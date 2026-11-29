@@ -28,15 +28,7 @@ interface ParseTreeNode {
 }
 interface WidgetOptions {
 }
-interface EventListener {
-	type: string;
-	handler: string;
-}
-
-// declare const module: {exports: any};
 declare const require: (name: string) => any;
-// declare const require: (name: "$:/core/modules/widgets/widget.js") => {widget: {new(): IWidget}}
-// 	| ((name: "$:/plugins/slaymaker1907/browser-nativesaver/saver.js") => {widget: {new(): IWidget}});
 
 // Messages and what they ask the saver to do. "ns-reset-file-saver" is the name used up to 0.9.
 const ACTIONS: {[message: string]: (saver: any) => void} = {
@@ -72,7 +64,8 @@ class SaverControllerWidget extends Widget {
 			this.addEventListener(message, () => {
 				const saver = Saver.getCurrentSaver();
 				if (saver) {
-					action(saver);
+					// Choosing a file and allowing access wait for the user's answer.
+					Promise.resolve(action(saver)).catch(err => console.error("browser-nativesaver:", err));
 				}
 				return false;
 			});
@@ -83,8 +76,6 @@ class SaverControllerWidget extends Widget {
 	}
 
 	execute() {
-		// Compute internal state here
-		// this.actionMessage = this.getAttribute("$message");
 		this.makeChildWidgets();
 	}
 

@@ -70,9 +70,14 @@ async function canRestoreHandles(launch, origin) {
 }
 
 // Replaces the file picker before the page's own scripts run. It picks wiki.html, or the
-// name set in window.__nextPick for the next pick.
+// name set in window.__nextPick for the next pick. With window.__strictPicker set, it refuses to
+// open without a recent click, like the real one.
 const PICKER_STUB = `
 	window.showSaveFilePicker = async options => {
+		// As in Chrome: the picker only opens within a few seconds of a click or a key press.
+		if (window.__strictPicker && !navigator.userActivation.isActive) {
+			throw new DOMException('Must be handling a user gesture to show a file picker.', 'SecurityError');
+		}
 		await window.__recordPick(options || {});
 		const name = window.__nextPick || 'wiki.html';
 		window.__nextPick = null;
@@ -343,6 +348,80 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.match(await page.textContent('.tc-modal-body'), /"demo\.html" has changes this page doesn't have/);
 		assert.equal(await readSavedFile('demo.html'), before);
 		assert.deepEqual(browserDialogs, []);
+	});
+
+	test('a wiki that takes longer to render than Chrome counts a click can still choose its file', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		// Rendering the wiki for a save takes 5.5 s, as a big password-protected wiki does; Chrome
+		// counts a click for about 5 s.
+		await page.evaluate(() => {
+			window.__strictPicker = true;
+			const render = $tw.wiki.renderTiddler;
+			$tw.wiki.renderTiddler = function(type, title) {
+				if (title === '$:/core/save/all') {
+					for (const end = Date.now() + 5500; Date.now() < end;) {}
+				}
+				return render.apply(this, arguments);
+			};
+		});
+		const before = picks.length;
+		await clickInDialog('Choose the wiki file');
+		await waitFor(async () => (await saverState()) === 'ready', 'the save after the slow render', 30000);
+		assert.equal(picks.length, before + 1);
+		assert.ok((await readSavedFile()).length > 100000, 'the whole wiki was saved');
+	});
+
+	test('the dialog works from the keyboard: focus moves into it, Tab stays in it, Esc closes it', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		const focused = () => page.evaluate(() => {
+			const element = document.activeElement;
+			return { label: element.textContent.trim(), inDialog: !!element.closest('.tc-modal-wrapper') };
+		});
+		assert.deepEqual(await focused(), { label: 'Choose the wiki file', inDialog: true });
+		// Announced as a dialog, by its title.
+		assert.deepEqual(await page.evaluate(() => {
+			const modal = document.querySelector('.tc-modal');
+			const title = document.getElementById(modal.getAttribute('aria-labelledby'));
+			return { role: modal.getAttribute('role'), modal: modal.getAttribute('aria-modal'), title: title && title.textContent.trim() };
+		}), { role: 'dialog', modal: 'true', title: 'Choose where to save this wiki' });
+		const seen = new Set();
+		for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+			await page.keyboard.press(key);
+			const now = await focused();
+			assert.ok(now.inDialog, key + ' left the dialog for: ' + now.label);
+			seen.add(now.label);
+		}
+		assert.ok(seen.has('Not now') && seen.has('Choose the wiki file'), [...seen].join(', '));
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape'); // a second press while it closes changes nothing
+		await dialogClosed();
+		assert.equal(await page.evaluate(() => $tw.modal.modalCount), 0);
+		assert.equal(await page.evaluate(() => document.body.classList.contains('tc-modal-prevent-scroll')), false);
+	});
+
+	test('closing the dialog gives the focus back to where it was', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await page.keyboard.press('Enter'); // "Choose the wiki file" has the focus
+		await dialogClosed();
+		await waitFor(async () => (await saverState()) === 'ready', 'the first save');
+		await editFileElsewhere('changed in another tab');
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'Browser test', text: 'after the conflict' }));
+		await page.focus('button[aria-label="save changes"]');
+		await page.keyboard.press('Enter');
+		await pluginDialog();
+		assert.equal(await saverState(), 'conflict');
+		// The focus is on the choice that loses nothing.
+		assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Save to a different file');
+		await page.keyboard.press('Escape');
+		await dialogClosed();
+		assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'save changes');
+		assert.equal(await readSavedFile(), 'changed in another tab');
 	});
 
 	test('the settings tab on the plugin page works like the settings in the Control Panel', async () => {

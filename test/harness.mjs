@@ -358,12 +358,13 @@ export function createWiki(settings = {}) {
 	return {
 		settings: fields,
 		tiddlers,
+		siteTitle: 'My Wiki',
 		getTiddler(title) {
 			if (title === SETTINGS) {
 				return wrap(fields);
 			}
 			if (title === '$:/SiteTitle') {
-				return wrap({ title, text: 'My Wiki' });
+				return wrap({ title, text: this.siteTitle });
 			}
 			return tiddlers.has(title) ? wrap(tiddlers.get(title)) : undefined;
 		},

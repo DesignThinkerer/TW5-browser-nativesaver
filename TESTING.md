@@ -1,0 +1,53 @@
+# Checking by hand
+
+`npm test` covers the saver's logic, the pages as TiddlyWiki renders them, and the main flows in
+Chrome with a stand-in file picker. It cannot reach Chrome's real file picker and permission
+prompt, files on a real disk, Edge or Android. Before a release that changes saving, go through
+this list in Chrome on a computer, with the plugin built by `npm run build`.
+
+## One file, over http(s)
+
+Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
+
+1. Open the wiki. The dialog opens with the focus on "Choose the wiki file". Esc closes it.
+2. Edit a few tiddlers. Nothing opens, neither the picker nor the dialog, and the save button
+   stays red.
+3. Click the save button and choose the wiki's file. The file on disk has the changes.
+4. Edit again. The file is updated without a picker.
+5. Close the tab and open the wiki again. "Allow saving" opens Chrome's prompt. Refuse it: the
+   status says Chrome did not allow saving, and no picker opens. Click "Allow saving" again and
+   pick "Allow on every visit": the wiki is saved, and the next visit saves without asking.
+6. Open the wiki in two tabs. Save in the first, then in the second: the second gets "The wiki
+   file was changed elsewhere". Try "Save to a different file" and "Replace".
+7. Delete the file on disk, then save: the plugin asks for a file, without an alert box.
+
+## One file, from disk (`file://`)
+
+8. Open the wiki from disk, save and choose its file. After closing and opening it again, the
+   first save asks for the file again.
+9. Tick "Remember the wiki file between visits", save, close and open again: the save needs
+   "Allow saving" at most, not the picker.
+10. Change the file in another tab, then save: the dialog offers "Reload", which opens the file's
+    version.
+
+## One file, with backups
+
+11. Choose "One file, with backups" and save: Chrome asks for a folder. Choosing a folder without
+    the wiki file asks before creating it there (wiki opened from disk).
+12. Save a few times: `backups/<wiki name>/` gets one dated copy per save, and no more than
+    "Backups to keep".
+13. Change "Wiki file name": the next save writes the new file, and backups go to a folder named
+    after it.
+
+## A wiki that is slow to render
+
+14. Set a password (Tools, "set password") on a wiki of 30 MB or more, so that rendering takes
+    over 5 seconds. "Choose the wiki file" in the dialog still opens the picker, and the save
+    completes.
+
+## Other browsers
+
+15. Edge on a computer: steps 1 to 5.
+16. Chrome on Android: steps 1 to 4.
+17. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
+    wiki as TiddlyWiki does without the plugin.

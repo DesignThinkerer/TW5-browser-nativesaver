@@ -19,6 +19,8 @@ const VARIANTS = [
 	{ name: 'choose', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '' } },
 	{ name: 'choose-cancelled', status: { ...base, state: 'choose', file: '', 'last-saved': '', error: 'Not saved: no file was chosen.' } },
 	{ name: 'allow', status: { ...base, state: 'allow', permission: 'prompt' } },
+	{ name: 'allow-refused', status: { ...base, state: 'allow', permission: 'denied', error: 'Chrome did not allow saving to "wiki.html".' } },
+	{ name: 'conflict-wikitext-name', status: { ...base, state: 'conflict', file: '__My__ WikiNotes.html', error: '"__My__ WikiNotes.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no' } },
 	{ name: 'choose-gone', status: { ...base, state: 'choose', file: '', remembered: 'no', error: '"demo.html" was moved or deleted.' } },
 	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' } },
 	{ name: 'conflict-reload', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
@@ -123,13 +125,33 @@ describe('npm run build', () => {
 		assert.match(variant('choose-cancelled').settings, /Not saved: no file was chosen\./);
 	});
 
-	test('settings and dialog, allow: one button to allow saving', () => {
+	test('settings and dialog, allow: a button to allow saving, and a way out by choosing another file', () => {
 		const { settings, settingsButtons, dialogTitle, dialog, dialogButtons } = variant('allow');
 		assert.match(settings, /Chrome needs permission to save to wiki\.html/);
-		assert.ok(settingsButtons.includes('Allow saving'), settingsButtons);
 		assert.equal(dialogTitle, 'Allow saving again');
 		assert.match(dialog, /wiki\.html/);
-		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Allow saving']);
+		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Allow saving', 'Choose a different file']);
+		assert.deepEqual(settingsButtons.slice(0, 2), ['Allow saving', 'Choose a different file']);
+		for (const text of [settings, dialog]) {
+			assert.doesNotMatch(text, /did not allow/);
+		}
+	});
+
+	test('settings and dialog, allow after a refusal in Chrome: say so', () => {
+		const { settings, dialog } = variant('allow-refused');
+		for (const text of [settings, dialog]) {
+			assert.match(text, /Chrome did not allow saving to "wiki\.html"\./);
+		}
+	});
+
+	test('a file name is shown as it is, never parsed as wikitext', () => {
+		const { settings, settingsButtons, dialog, dialogButtons } = variant('conflict-wikitext-name');
+		for (const buttons of [settingsButtons, dialogButtons]) {
+			assert.ok(buttons.includes('Replace __My__ WikiNotes.html'), buttons);
+		}
+		for (const text of [settings, dialog]) {
+			assert.match(text, /open __My__ WikiNotes\.html with Ctrl\+O/);
+		}
 	});
 
 	test('settings and dialog, conflict: what happened and the two ways forward', () => {
@@ -171,6 +193,7 @@ describe('npm run build', () => {
 		const { settings, dialog } = variant('choose-folder-web');
 		assert.match(dialog, /Choose a folder for this wiki\. It is saved there as wiki\.html ?, with backups in a backups folder\./);
 		assert.match(settings, /Saving asks for the folder that holds the wiki file\. Backups go into a backups folder inside it/);
+		assert.match(settings, /Empty: named after the wiki's title, wiki\.html ?\./);
 	});
 
 	test('settings, error: the error and a way to try again', () => {
