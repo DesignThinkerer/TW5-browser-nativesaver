@@ -155,6 +155,13 @@ describe('in Chrome', { skip: chromePath ? false : 'Chrome not found (set CHROME
 		assert.ok(/^\s*<!doctype html>/i.test(saved), 'the saved file is an HTML page');
 		assert.ok(saved.includes(P), 'the saved wiki contains the plugin');
 		assert.ok(saved.length > 100000, 'the saved wiki looks complete');
+		const status = await page.evaluate(() => {
+			const tiddler = $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status');
+			return tiddler && tiddler.fields;
+		});
+		assert.equal(status.file, 'wiki.html');
+		assert.equal(status.permission, 'granted');
+		assert.equal(status.error, '');
 	});
 
 	test('after a reload, the remembered file is reused without asking', async t => {

@@ -1,0 +1,31 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/readme
+
+Saves this wiki straight to its HTML file on your disk, with Chrome's File System Access API. It works in Chrome and Edge 86+ and in Chrome on Android 132+. In other browsers, TiddlyWiki uses its other savers.
+
+Settings and status: [[Control Panel|$:/ControlPanel]] → Saving → HTML Native File System Saver.
+
+!! How it works
+
+* The first save asks you to choose the wiki file. Chrome needs a click for this, so start it with the save button.
+* The picker opens in the folder you used last time, with your wiki's file name filled in. If you choose a file with another name, the plugin asks before saving to it.
+* Later saves write to that file directly. Each write replaces the file only once it is complete, so a failed save leaves the previous version intact.
+
+!! Remembering the file
+
+When the wiki is opened over http(s), the chosen file is remembered, so after a reload you are not asked for it again. Chrome may ask once for permission to edit the file; choose "Allow on every visit" if it offers it.
+
+When the wiki is opened from disk (`file://`), the file is only remembered if you tick "Remember the wiki file between visits". In Chrome, all pages opened from disk share that memory, so any HTML file you open from disk could then write to your wiki. Without it, choosing the file again takes a moment, since the picker suggests it.
+
+!! Consistency check
+
+Before saving, the plugin checks that the file was not changed since this tab last saved it, or since the page was opened, for example by saving the wiki from another tab. If it was, it refuses to save: reload the wiki first.
+
+!! Versioned backups
+
+With "Single file with versioned backups", you choose a folder instead of a file. Each save also writes a copy to `backups/<wiki file>/` in that folder.
+
+!! Reset
+
+"Reset file save location" forgets the chosen file or folder. The next save asks again.
+
+Source, issues and changes: https://github.com/DesignThinkerer/TW5-browser-nativesaver

@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, createBrowser, createWiki, startSaver, save, withTimeout, sha256Hex } from './harness.mjs';
+import { World, STATUS, createBrowser, createWiki, startSaver, save, withTimeout, sha256Hex } from './harness.mjs';
 
 // Picks wiki.html with a click and saves `text` once, returning the parts for further steps.
 async function savedOnce(text = 'v1', { url, settings, world = new World(), indexedDB } = {}) {
@@ -9,6 +9,7 @@ async function savedOnce(text = 'v1', { url, settings, world = new World(), inde
 	const { saver } = startSaver(browser, wiki);
 	const first = await save(saver, text);
 	assert.equal(first.error, null, 'first save should succeed');
+	await saver.ready; // the startup check (status, welcome dialog) has finished too
 	return { browser, wiki, saver, world: browser.world };
 }
 
@@ -256,5 +257,85 @@ describe('choosing the wiki file', () => {
 		const result = await save(startSaver(browser, createWiki()).saver, 'v1');
 		assert.equal(result.error, null);
 		assert.deepEqual(world.confirms, []);
+	});
+});
+
+describe('status shown in the settings', () => {
+	const status = wiki => wiki.tiddlers.get(STATUS) || {};
+
+	test('after a save: the file, that it is remembered, the permission and the time', async () => {
+		const { wiki } = await savedOnce('v1');
+		assert.equal(status(wiki).file, 'wiki.html');
+		assert.equal(status(wiki).remembered, 'yes');
+		assert.equal(status(wiki).permission, 'granted');
+		assert.match(status(wiki)['last-saved'], /^\d{17}$/, 'a TiddlyWiki date');
+		assert.equal(status(wiki).error, '');
+	});
+
+	test('over file:// without the IndexedDB option, the file is shown as not remembered', async () => {
+		const { wiki } = await savedOnce('v1', { url: 'file:///home/me/wiki.html' });
+		assert.equal(status(wiki).remembered, 'no');
+	});
+
+	test('a failed save shows its error', async () => {
+		const world = new World();
+		world.nextPicks = ['cancel'];
+		const wiki = createWiki();
+		const { saver } = startSaver(createBrowser({ world }), wiki);
+		const result = await save(saver, 'v1');
+		assert.equal(status(wiki).error, result.error);
+	});
+
+	test('on opening the wiki, a remembered file and its permission are shown', async () => {
+		const first = await savedOnce('v1');
+		first.world.permission = 'prompt';
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).file, 'wiki.html');
+		assert.equal(status(second.wiki).remembered, 'yes');
+		assert.equal(status(second.wiki).permission, 'prompt');
+	});
+
+	test('"Reset file save location" clears it', async () => {
+		const { saver, wiki } = await savedOnce('v1');
+		saver.reset();
+		assert.equal(status(wiki).file, '');
+		assert.equal(status(wiki).remembered, 'no');
+	});
+});
+
+describe('welcome dialog', () => {
+	const WELCOME = '$:/plugins/slaymaker1907/browser-nativesaver/welcome';
+	const on = { 'show-welcome-modal?': 'yes' };
+
+	test('is shown when no file is remembered yet', async () => {
+		const world = new World();
+		const { saver } = startSaver(createBrowser({ world }), createWiki(on));
+		await saver.ready;
+		assert.deepEqual(world.modals, [WELCOME]);
+	});
+
+	test('is not shown when the remembered file can be written without asking', async () => {
+		const first = await savedOnce('v1', { settings: on });
+		first.world.modals.length = 0;
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.deepEqual(first.world.modals, []);
+	});
+
+	test('is shown when Chrome will ask for permission first', async () => {
+		const first = await savedOnce('v1', { settings: on });
+		first.world.modals.length = 0;
+		first.world.permission = 'prompt';
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.deepEqual(first.world.modals, [WELCOME]);
+	});
+
+	test('is never shown when turned off', async () => {
+		const world = new World();
+		const { saver } = startSaver(createBrowser({ world }), createWiki({ 'show-welcome-modal?': 'no' }));
+		await saver.ready;
+		assert.deepEqual(world.modals, []);
 	});
 });

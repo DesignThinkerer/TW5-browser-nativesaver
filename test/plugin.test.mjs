@@ -19,6 +19,33 @@ describe('plugin sources', () => {
 	});
 });
 
+describe('plugin documentation and settings text', () => {
+	const built = () => buildPlugin();
+
+	test('has readme and license tabs', () => {
+		const { fields, tiddlers } = built();
+		assert.equal(fields.list, 'readme license');
+		assert.ok(tiddlers[PLUGIN + '/readme']?.text.length > 500, 'readme missing or short');
+		assert.match(tiddlers[PLUGIN + '/license']?.text || '', /MIT License/);
+	});
+
+	test('explains in plain words what the IndexedDB option does and its risk', () => {
+		const text = readTid(src('settings.tid')).text;
+		const label = text.match(/field="allow-indexedDB\?"[^>]*>([^<]*)<\/\$checkbox>/);
+		assert.ok(label, 'checkbox not found');
+		assert.match(label[1], /remember/i);
+		assert.match(text, /any HTML file/i);
+	});
+
+	test('warns that versioned backups give access to the whole folder', () => {
+		assert.match(readTid(src('settings.tid')).text, /whole folder/i);
+	});
+
+	test('shows the saver status', () => {
+		assert.match(readTid(src('settings.tid')).text, /\$:\/temp\/plugins\/slaymaker1907\/browser-nativesaver\/status/);
+	});
+});
+
 describe('example-wiki.html', () => {
 	test('ships the plugin built from the current sources', () => {
 		const shipped = readExamplePlugin(new URL('../example-wiki.html', import.meta.url));

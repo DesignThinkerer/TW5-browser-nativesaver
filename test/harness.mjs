@@ -13,6 +13,7 @@ import { IDBFactory } from 'fake-indexeddb';
 
 export const PLUGIN = '$:/plugins/slaymaker1907/browser-nativesaver';
 export const SETTINGS = PLUGIN + '/settings-data';
+export const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
 
 // Real FileSystemHandle objects are serializable, so they can be put in IndexedDB.
 // fake-indexeddb uses the global structuredClone, which would strip our fakes' methods.
@@ -40,6 +41,7 @@ export class World {
 		this.permissionRequests = 0;
 		this.confirmAnswer = true; // what the user answers to confirm() dialogs
 		this.confirms = [];
+		this.modals = []; // tiddlers shown with $tw.modal.display()
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
@@ -244,12 +246,13 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			world.confirms.push(message);
 			return world.confirmAnswer;
 		},
-		$tw: { modal: { display() {} } }
+		$tw: { modal: { display: title => world.modals.push(title) } }
 	};
 	return { window, world, indexedDB };
 }
 
-// A minimal stand-in for $tw.wiki with the plugin's settings.
+// A minimal stand-in for $tw.wiki with the plugin's settings. Tiddlers the plugin adds
+// (such as its status) are kept in `tiddlers`.
 export function createWiki(settings = {}) {
 	const fields = {
 		'enable-logging?': 'no',
@@ -260,16 +263,22 @@ export function createWiki(settings = {}) {
 		'show-welcome-modal?': 'no',
 		...settings
 	};
+	const tiddlers = new Map();
+	const wrap = tiddlerFields => ({ fields: tiddlerFields, getFieldString: name => String(tiddlerFields[name] ?? '') });
 	return {
 		settings: fields,
+		tiddlers,
 		getTiddler(title) {
 			if (title === SETTINGS) {
-				return { getFieldString: name => fields[name] ?? '' };
+				return wrap(fields);
 			}
 			if (title === '$:/SiteTitle') {
-				return { getFieldString: () => 'My Wiki' };
+				return wrap({ title, text: 'My Wiki' });
 			}
-			return undefined;
+			return tiddlers.has(title) ? wrap(tiddlers.get(title)) : undefined;
+		},
+		addTiddler(tiddlerFields) {
+			tiddlers.set(tiddlerFields.title, { ...tiddlerFields });
 		}
 	};
 }

@@ -23,7 +23,8 @@ $tw.boot.boot(() => {
 		widgetExports: Object.keys($tw.modules.execute(P + '/saver-controller.js')),
 		shadowTiddlers: $tw.wiki.allShadowTitles().filter(title => title.startsWith(P + '/')).sort(),
 		settings: render(P + '/settings'),
-		welcome: render(P + '/welcome')
+		welcome: render(P + '/welcome'),
+		readme: render(P + '/readme')
 	};
 	process.stdout.write(JSON.stringify(result));
 });
