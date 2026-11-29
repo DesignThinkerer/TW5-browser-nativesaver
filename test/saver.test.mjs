@@ -1181,6 +1181,36 @@ describe('autosaves, made by TiddlyWiki after each edit', () => {
 		await autosaves(saver, world, 1);
 		assert.equal(world.modals.length, 2);
 	});
+
+	test('an edit before the folder is chosen keeps the file remembered so far', async () => {
+		const first = await savedOnce('v1');
+		first.wiki.settings['save-style'] = 'single-file-version-backup';
+		await autosaves(first.saver, first.world, 1); // no folder chosen yet
+		assert.equal(status(first.wiki).state, 'choose');
+		// The folder picker still opens next to that file...
+		assert.equal((await save(first.saver, 'v2')).error, null);
+		assert.equal(first.world.pickerCalls.at(-1).options.startIn.name, 'wiki.html');
+		// ...and going back to one file instead still finds it.
+		const other = await savedOnce(wikiPage('v1', 'r1'), { world: new World() });
+		other.wiki.settings['save-style'] = 'single-file-version-backup';
+		await autosaves(other.saver, other.world, 1);
+		other.wiki.settings['save-style'] = 'single-file';
+		const back = await save(other.saver, wikiPage('v2', 'r2'));
+		assert.equal(back.reported, true);
+		assert.equal(back.error, null);
+		assert.equal(other.world.pickerCalls.length, 1, 'the remembered file was not forgotten');
+		assert.equal(other.world.content('wiki.html'), wikiPage('v2', 'r2'));
+	});
+
+	test('do not use up "Choose a different file": the next save still asks', async () => {
+		const { saver, world } = await savedOnce('v1');
+		saver.chooseNext = true; // as "Choose a different file" sets it, before its save
+		assert.equal((await save(saver, 'edit', 'autosave')).error, null);
+		assert.equal(world.content('wiki.html'), 'edit', 'the current file stays in use meanwhile');
+		world.nextPicks = ['notes.html'];
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.content('notes.html'), 'v2');
+	});
 });
 
 describe('actions from the dialog and the settings', () => {

@@ -932,9 +932,12 @@ class FileSystemSaver implements TWSaver {
         }
 
         // After "Choose a different file", the current file stays in use until another is chosen.
+        // Only a save that can open the picker uses the request up.
         const choose = this.chooseNext;
-        this.chooseNext = false;
-        if (this.location && !choose) {
+        if (interactive) {
+            this.chooseNext = false;
+        }
+        if (this.location && !(choose && interactive)) {
             return this.location;
         }
         const location = await this.findLocation(style, choose || this.rememberedGone, startIn, interactive);
@@ -948,6 +951,9 @@ class FileSystemSaver implements TWSaver {
     // The location remembered for `style`, or, with `skipRemembered` or none remembered, one the
     // user chooses.
     private async findLocation(style: SaverStyle, skipRemembered: boolean, startIn: FileSystemHandle | undefined, interactive: boolean): Promise<SaveLocation> {
+        // Whether the remembered folder turned out to be gone. An autosave that stops because
+        // nothing is chosen yet also needs a choice, but must not forget what is remembered.
+        let gone = false;
         try {
             if (style === SaverStyle.SingleFile) {
                 const { handle: fileHandle, picked, remembered } = await getFileHandle(this.wiki, skipRemembered, interactive);
@@ -956,6 +962,7 @@ class FileSystemSaver implements TWSaver {
             const { handle: dirHandle, picked, remembered } = await getDirectoryHandle(this.wiki, skipRemembered, startIn, interactive);
             if (!picked) {
                 if (!(await folderExists(dirHandle))) {
+                    gone = true;
                     throw new SaveError(goneMessage(dirHandle.name), undefined, "choose");
                 }
                 // A remembered folder that no longer has the file: ask, as for a new pick.
@@ -966,7 +973,7 @@ class FileSystemSaver implements TWSaver {
             const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
             return { style, fileHandle, dirHandle, permissionHandle: dirHandle, picked, remembered };
         } catch (err) {
-            if (err instanceof SaveError && err.needs === "choose" || errorName(err) === "NotFoundError") {
+            if (gone || errorName(err) === "NotFoundError") {
                 await this.forgetGone();
             }
             throw errorName(err) === "NotFoundError" ? new SaveError(goneMessage(), err, "choose") : locationError(err);
