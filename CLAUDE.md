@@ -18,10 +18,15 @@ which the maintainer uses, and over http(s), as the demo.
   - `backups.ts`: backup names, pruning, the list in the settings.
   - `accessible-dialog.ts`: keyboard and screen reader support for the dialog.
 - `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
-- `scripts/plugin-files.mjs`: builds the plugin file, updates `docs/`, makes the release notes.
+- `scripts/plugin-files.mjs`: builds the plugin file, the demo wiki and the site, updates
+  `docs/`, makes the release notes.
 - `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
-  loads the plugin into TiddlyWiki, current and oldest supported. `browser.test.mjs` and
-  `docs.test.mjs` use Chrome.
+  loads the plugin into TiddlyWiki, current and oldest supported. `plugin.test.mjs` checks the
+  plugin's tiddlers and modules, `release.test.mjs` the release notes and workflow.
+  `browser.test.mjs` (saving), `docs.test.mjs` (the site) and `library.test.mjs` (the demo as
+  plugin library) use Chrome.
+- `.github/workflows/`: `test.yml` on pushes and pull requests, `pages.yml` deploys the site
+  from `main`, `release.yml` publishes a release for a tag.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
   `browser-nativesaver.json` the download.
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki. It is
@@ -78,6 +83,11 @@ which the maintainer uses, and over http(s), as the demo.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
+- `saver.ts` is at 581 of its 600 lines: a new feature there starts by moving code out.
+- The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
+  Two builds of it differ, because the revision mark has the time.
+- The site is deployed by the Pages workflow; in the repository's settings, Pages has
+  "GitHub Actions" as its source.
 - The shipped JavaScript has no comments. `scripts/plugin-files.mjs` puts the header of the
   source on top of the compiled code.
 - A new `src/*.ts` file needs that header, with `module-type: library`, and is imported as
