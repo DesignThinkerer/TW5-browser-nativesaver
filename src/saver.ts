@@ -218,6 +218,8 @@ const tryCreateHandleStore = async (wiki: TWWiki) => {
 
     try {
         const db = await idbRequestToPromise(dbOpenRequest);
+        // Never block "Reset file save location" (which deletes the database) while we hold a connection.
+        db.onversionchange = () => db.close();
         logDebug("Successfully opened database for storing file handles %o.", db)
         return db;
     } catch (err) {
@@ -268,7 +270,9 @@ const requestDirectoryHandle = async (startIn?: FileSystemHandle) => {
 }
 
 const getIndexedDBKey = async () => {
-    return CURRENT_FILE_HANDLE_NAME + (await hashToString(window.location.href));
+    // Ignore the #fragment: it changes with permalinks and navigation, not with the wiki file.
+    const wikiUrl = window.location.href.split("#")[0];
+    return CURRENT_FILE_HANDLE_NAME + (await hashToString(wikiUrl));
 }
 
 interface IndexedDBCacheable<T> {
@@ -277,68 +281,53 @@ interface IndexedDBCacheable<T> {
 }
 
 async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheable: IndexedDBCacheable<T>): Promise<T> {
-    let transaction: IDBTransaction;
-    let store: IDBObjectStore;
-    let db: IDBDatabase;
-
     const storageKey = await getIndexedDBKey();
     logDebug("Computed storage key to be: [%s]", storageKey);
 
+    let db: IDBDatabase;
     try {
         db = await tryCreateHandleStore(wiki);
-        transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READONLY);
-        store = transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME);
     } catch (err) {
         logDebug("Could not get handle store due to error, must request file location from user: %o", err);
         return await cacheable.requestNew();
     }
-    // store must now be initialized
 
-    const requestAndStoreNewFile = async () => {
-        const handle = await cacheable.requestNew();
-
-        logDebug("Saving handle %o to object store to avoid requests in the future", handle);
-        // Don't await this and just let it execute in background since it isn't really that
-        // important.
+    try {
+        let previousHandle: unknown;
         try {
-            // Have to get a new transaction because requestFileHandle puts us in a new event loop.
-            transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READWRITE);
-            store = transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME);
-            idbRequestToPromise(store.put(handle, storageKey)).then(async () => {
-                await getTransactionCommitPromise(transaction);
-                logDebug("Successfully saved file handle %o to object store.", handle);
-            }, err => {
-                logDebug("Could not save file handle %o to object store (user will have to select file once they refresh): %o",
-                    handle, err);
-            });
+            const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READONLY);
+            previousHandle = await idbRequestToPromise(transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME).get(storageKey));
         } catch (err) {
-            logDebug("Failed to initate save request for file hande due to error: %o", err);
+            logDebug("Could not read the stored file handle: %o", err);
+        }
+
+        if (cacheable.oldIsValid(previousHandle)) {
+            logDebug("Found a previous file handle so try to avoid duplicate requests to user for file location %o", previousHandle);
+            try {
+                const status = await previousHandle.requestPermission({ mode: "readwrite" });
+                logDebug("Requesting permission for RW on file returned status: %o", status);
+                if (status === "granted") {
+                    return previousHandle;
+                }
+            } catch (err) {
+                logDebug("Could not get permission for the previous handle: %o", err);
+            }
+        }
+
+        const handle = await cacheable.requestNew();
+        try {
+            const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READWRITE);
+            transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME).put(handle, storageKey);
+            await getTransactionCommitPromise(transaction);
+            logDebug("Successfully saved file handle %o to object store.", handle);
+        } catch (err) {
+            logDebug("Could not save file handle %o to object store (user will have to select file once they refresh): %o",
+                handle, err);
         }
 
         return handle;
-    };
-
-    try {
-        const maybeFileHandle = await idbRequestToPromise(store.get(storageKey));
-        if (!cacheable.oldIsValid(maybeFileHandle)) {
-            logDebug("No existing file handle found, must request new one");
-            return await requestAndStoreNewFile();
-        }
-
-        // Explicitly request permission to readwrite to avoid permissions issues later on.
-        logDebug("Found a previous file handle so try to avoid duplicate requests to user for file location %o", maybeFileHandle);
-        logDebug("Requesting permission for RW on file object.");
-        const status = await maybeFileHandle.requestPermission({ mode: IDB_READWRITE }); // These strings happen to be the same for IDB and files.
-        logDebug("Requesting permission for RW on file returned status: %o", status);
-        if (status !== "granted") {
-            throw Error(`RW on file was not granted, status of the permission is: [${status}]`);
-        }
-        logDebug("Successfully obtained RW permission on file system object.");
-
-        return maybeFileHandle;
-    } catch (err) {
-        logDebug("Could not get previous handle, must request a new one due to error: %o", err);
-        return await requestAndStoreNewFile();
+    } finally {
+        db.close();
     }
 }
 
@@ -377,10 +366,9 @@ async function hashToString(data: string | ArrayBuffer): Promise<string> {
     // Adapted from example at https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/digest
     const hashBytes = await window.crypto.subtle.digest("SHA-256", buffer);
     const hashArray = Array.from(new Uint8Array(hashBytes));
-    const hexChars = hashArray.map(byte => byte.toString(16))
 
-    // Pad in case hash is small.
-    return hexChars.join("").padStart(64, "0");
+    // Two hex digits per byte, or different hashes can produce the same string.
+    return hashArray.map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function getWikiFileName(wiki: TWWiki): Promise<string> {
