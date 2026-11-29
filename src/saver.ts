@@ -7,6 +7,7 @@ Main module for saving to a file from a browser. Only Chromium based browsers cu
 support the necessary APIs.
 
 \*/
+"use strict";
 enum SaverCapability {
     Save = "save",
     AutoSave = "autosave",
@@ -339,8 +340,8 @@ const getDirectoryHandle = async (wiki: TWWiki, startHandle?: FileSystemHandle) 
 }
 
 // Returns a string hash in hex for easy comparison and printing.
-async function hashToString(data: string | ArrayBuffer): Promise<string> {
-    let buffer: ArrayBuffer;
+async function hashToString(data: string | BufferSource): Promise<string> {
+    let buffer: BufferSource;
     if (typeof data === "string") {
         const encoder = new TextEncoder();
         buffer = encoder.encode(data);
