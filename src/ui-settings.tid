@@ -57,7 +57,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <h3 class="tc-nativesaver-heading">Help</h3>
 
 <$list filter="[<state>!match[unsupported]]" variable="ignore">
-<$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> When the wiki opens and saving will need a click, show a dialog with the button to click</$checkbox>
+<$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> Show a dialog when the wiki opens and saving needs a click</$checkbox>
 </$list>
 
 <$checkbox tiddler=<<nativeSaverSettings>> field="enable-logging?" checked="yes" unchecked="no" default="no"> Log what the plugin does to the browser console</$checkbox>

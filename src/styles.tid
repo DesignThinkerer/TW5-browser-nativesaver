@@ -53,6 +53,10 @@ tags: $:/tags/Stylesheet
 	min-width: 0;
 }
 
+.tc-nativesaver-status-body > div + div {
+	margin-top: 0.35em;
+}
+
 .tc-nativesaver-headline {
 	font-weight: bold;
 	font-size: 1.1em;
@@ -71,6 +75,15 @@ tags: $:/tags/Stylesheet
 .tc-nativesaver-actions button,
 .tc-nativesaver-actions .tc-btn-big-green {
 	margin: 0;
+}
+
+/* The main button keeps the palette's green, with black or white text, whichever reads better
+   on it (the palette's own text colour can be too light). Each line replaces the one before
+   only in browsers that support it. */
+.tc-nativesaver .tc-btn-big-green {
+	color: <<colour download-foreground>>;
+	color: color(from <<colour download-background>> xyz-d65 calc(max(0, sign(0.17913 - y)) * 0.9505) max(0, sign(0.17913 - y)) calc(max(0, sign(0.17913 - y)) * 1.089));
+	color: contrast-color(<<colour download-background>>);
 }
 
 /* Notes stay readable: the palette's muted colour is too faint for text in some themes. */

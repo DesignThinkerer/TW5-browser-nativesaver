@@ -9,7 +9,8 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}}>
 <div class={{{ [[tc-nativesaver-status tc-nativesaver-status-]addsuffix<state>] }}}>
 <$list filter="[<state>match[ready]]" variable="ignore"><<icon done-button>></$list>
-<$list filter="[<state>match[choose]] [<state>match[allow]]" variable="ignore"><<icon save-button>></$list>
+<$list filter="[<state>match[choose]]" variable="ignore"><<icon file>></$list>
+<$list filter="[<state>match[allow]]" variable="ignore"><<icon locked-padlock>></$list>
 <$list filter="[<state>match[conflict]] [<state>match[error]]" variable="ignore"><<icon warning>></$list>
 <$list filter="[<state>match[off]] [<state>match[unsupported]]" variable="ignore"><<icon info-button>></$list>
 <div class="tc-nativesaver-status-body">
