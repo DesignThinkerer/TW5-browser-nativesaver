@@ -1,45 +1,35 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/readme
 
-Saves this wiki straight to its HTML file on your disk, with Chrome's File System Access API. It works in Chrome and Edge 86+ and in Chrome on Android 132+. In other browsers, TiddlyWiki uses its other savers.
+Saves the wiki to its HTML file on your disk, with Chrome's File System Access API. Works in Chrome and Edge 86+ and Chrome on Android 132+; other browsers use TiddlyWiki's other savers.
 
-Settings and status: the ''settings'' tab next to this one, also in [[Control Panel|$:/ControlPanel]] → Saving → HTML Native File System Saver. The panel at the top says where the wiki is saved and, when saving needs you, has the button for it.
+Settings and status: the ''settings'' tab, or [[Control Panel|$:/ControlPanel]] → Saving.
 
 !! How it works
 
-* The first save asks you to choose the wiki file. Chrome only lets a page do this after a click, so when the wiki opens, a dialog offers "Choose the wiki file". The save button works too.
-* The picker opens in the folder you used last time, with your wiki's file name filled in. If you choose a file with another name, the plugin asks before saving to it.
-* Later saves write to that file directly. Each write replaces the file only once it is complete, so a failed save leaves the previous version intact.
-* When a save needs you, the wiki stays unsaved and the plugin's dialog says what to do, with the button for it. "Not now" closes it; the settings show the same button. Cancelling the file picker just leaves the wiki unsaved.
-* "Choose a different file" in the settings saves to another file from then on. "Forget the file" makes the next save ask for it again.
-* If the file was moved, renamed or deleted, the plugin says so, when the wiki opens or at the next save, and asks for a file again.
+* The first save asks for the wiki file. Chrome needs a click for that, so when the wiki opens, a dialog offers "Choose the wiki file".
+* Later saves go straight to that file. A failed save leaves the previous version intact.
+* When a save needs you, the wiki stays unsaved and a dialog says what to do.
+* "Choose a different file" switches files. "Forget the file" makes the next save ask again.
+* If the file was moved or deleted, the plugin asks for a new one.
 
 !! Remembering the file
 
-When the wiki is opened over http(s), the chosen file is remembered, so after a reload you are not asked for it again. Chrome may ask for permission to edit the file: the dialog then offers "Allow saving", since Chrome only asks after a click. Choose "Allow on every visit" if Chrome offers it, and it stops asking.
+Over http(s), the file is remembered between visits. When Chrome asks for permission again, click "Allow saving"; pick "Allow on every visit" to stop it asking.
 
-When the wiki is opened from disk (`file://`), the file is only remembered if you tick "Remember the wiki file between visits". In Chrome, all pages opened from disk share that memory, so any HTML file you open from disk could then write to your wiki. Without it, choosing the file again takes a moment, since the picker suggests it.
+From disk (`file://`), tick "Remember the wiki file between visits". In Chrome, all pages opened from disk share this memory, so any HTML file you open from disk could then write to your wiki.
 
 !! When the file was changed elsewhere
 
-Before saving, the plugin checks that the file has no changes this page is missing: changes saved from another tab after this page was opened, or, when this page is another copy of the wiki, everything saved to the file since that copy. That happens when you open the demo on the project site again after saving a copy of it, or a wiki published on a website whose copy on your disk has newer saves. If the file has such changes, the dialog offers the choices below. When Chrome already allows saving to the file as the wiki opens, the plugin checks right then, so the dialog appears before you edit anything.
+If the file has changes this page lacks, saved from another tab or because this page is an older copy (such as the demo opened again), the plugin does not overwrite it. The dialog offers "Save to a different file", which keeps both, or "Replace". To keep the file's version, open it with Ctrl+O (⌘O on a Mac), or click "Reload" when this page is that file.
 
-* "Save to a different file", which keeps both versions;
-* "Replace" the file, which saves over it and loses those changes.
+Each save puts a version mark at the top of the file, from the [[revision mark|$:/plugins/slaymaker1907/browser-nativesaver/revision-mark]] tiddler. Only the start of the file is read to check it.
 
-To keep the other changes instead, open that file in your browser: in Chrome, press Ctrl+O (⌘O on a Mac) and choose it. When this page was opened from that file on disk, the dialog offers "Reload" instead. Either way, the changes made on this page since its last save are then lost. The dialog cannot link to the file: Chrome only tells the plugin the file's name, not its folder, and pages from a website cannot open `file://` links. The check can be turned off with "Ask before replacing a wiki file that was changed elsewhere".
+!! Backups
 
-To tell versions of the file apart, every save includes a mark at the top of the file: `<meta name="tw-nativesaver-revision">`, with the time of the save. TiddlyWiki writes it from the plugin's [[revision mark|$:/plugins/slaymaker1907/browser-nativesaver/revision-mark]] tiddler, tagged `$:/tags/RawMarkupWikified/TopHead`, so other savers include it too. TiddlyWiki 5.2.1 leaves such tiddlers out of saves, so there the plugin adds the mark itself. The plugin only reads the start of the file to check it.
-
-!! Versioned backups
-
-With "One file, plus a backup of each version", you choose the folder that holds the wiki file, instead of the file itself: for a wiki opened from disk, the folder it was opened from, which the dialog names. The wiki keeps being saved to its own file there, or to the name set in "Wiki file name"; if the folder does not have that file, the plugin asks before creating it. A new "Wiki file name" applies from the next save; the plugin asks before replacing a file that is already there. Each save also writes a copy into `backups/<wiki name>/` inside that folder, which the plugin creates: for `notes.html`, `backups/notes/`. Copies are named after the wiki and the date and time of the save, in UTC, such as `notes.2026-11-29T10-15-00-000Z.html`, so a copy moved elsewhere still says which wiki it belongs to. 20 are kept, spread over time: the newest, then the oldest one in each period going back, each period twice as long as the one before (under a minute, 1 to 2 minutes, 2 to 4 minutes, and so on), so the oldest backup always stays and 20 reach back about three months. You can change the number in the settings; 0 keeps all. Only backups named this way are ever deleted.
-
-!! Turning it off
-
-Untick "Save with this plugin": TiddlyWiki then saves with its other savers, such as downloading the wiki. This takes effect at once, and so does ticking it again.
+With "One file, with backups", saving asks for the folder that holds the wiki file. Each save also writes a copy to `backups/<wiki name>/` in it, such as `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The 20 kept are spread over time, the oldest always kept, reaching back about three months; 0 keeps all. Other files are never deleted.
 
 !! About this fork
 
-This fork was developed with Claude Opus 5.5, Anthropic's AI model, which wrote its code, tests and documentation, guided and tested by its maintainer. The original plugin is by Dyllon Gagnier.
+This fork was made with Claude Opus 5.5, guided and tested by its maintainer. Original plugin by Dyllon Gagnier.
 
-Source, issues and changes: https://github.com/DesignThinkerer/TW5-browser-nativesaver
+Source and changes: https://github.com/DesignThinkerer/TW5-browser-nativesaver

@@ -17,12 +17,12 @@ const VARIANTS = [
 	{ name: 'ready', status: { ...base, state: 'ready' } },
 	{ name: 'ready-disk', status: { ...base, state: 'ready', remembered: 'no', 'opened-from': 'disk' } },
 	{ name: 'choose', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '' } },
-	{ name: 'choose-cancelled', status: { ...base, state: 'choose', file: '', 'last-saved': '', error: 'No file was chosen, so the wiki was not saved.' } },
+	{ name: 'choose-cancelled', status: { ...base, state: 'choose', file: '', 'last-saved': '', error: 'Not saved: no file was chosen.' } },
 	{ name: 'allow', status: { ...base, state: 'allow', permission: 'prompt' } },
-	{ name: 'choose-gone', status: { ...base, state: 'choose', file: '', remembered: 'no', error: '"demo.html" is no longer where it was: it was moved, renamed or deleted.' } },
+	{ name: 'choose-gone', status: { ...base, state: 'choose', file: '', remembered: 'no', error: '"demo.html" was moved or deleted.' } },
 	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' } },
 	{ name: 'conflict-reload', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
-	{ name: 'error', status: { ...base, state: 'error', error: 'Encountered error while saving to file system: [Disk full]' } },
+	{ name: 'error', status: { ...base, state: 'error', error: 'Disk full' } },
 	{ name: 'choose-folder-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'demo2.html', 'page-file': 'demo2.html', 'page-folder': '/home/me/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'choose-folder-web', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
@@ -86,19 +86,19 @@ describe('npm run build', () => {
 	test('settings, ready: where it saves, that it is remembered, and a way to change the file', () => {
 		const { settings, settingsButtons } = variant('ready');
 		assert.match(settings, /Saving to wiki\.html/);
-		assert.match(settings, /Remembered for your next visits/);
+		assert.match(settings, /Remembered between visits\./);
 		assert.match(settings, /Last saved 2026-11-29 \d\d:15:00/);
 		assert.ok(settingsButtons.includes('Choose a different file'), settingsButtons);
 		assert.ok(settingsButtons.includes('Forget the file'), settingsButtons);
-		assert.match(settings, /Over http\(s\), the plugin always remembers the file/);
+		assert.match(settings, /Over http\(s\), the file is always remembered, for this site only\./);
 		assert.doesNotMatch(settings, /Remember the wiki file between visits/, 'the file:// option only shows when opened from disk');
 	});
 
 	test('settings, opened from disk: the file:// option and its risk, in readable text', () => {
 		const { settings } = variant('ready-disk');
-		assert.match(settings, /Not remembered: after you close the wiki, saving asks for the file again/);
+		assert.match(settings, /Not remembered: the next visit asks for the file again\./);
 		assert.match(settings, /Remember the wiki file between visits/);
-		assert.match(settings, /any HTML file you open from disk could save to your wiki/);
+		assert.match(settings, /any HTML file you open from disk could write to your wiki/);
 	});
 
 	test('settings and dialog, choose: one button to choose the file', () => {
@@ -114,18 +114,18 @@ describe('npm run build', () => {
 	test('dialog and settings, file no longer there: say so, with the button to choose one', () => {
 		const { settings, dialog, dialogButtons } = variant('choose-gone');
 		for (const text of [settings, dialog]) {
-			assert.match(text, /"demo\.html" is no longer where it was: it was moved, renamed or deleted\./);
+			assert.match(text, /"demo\.html" was moved or deleted\./);
 		}
 		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Choose the wiki file']);
 	});
 
 	test('settings, choose after a cancel: says the wiki was not saved', () => {
-		assert.match(variant('choose-cancelled').settings, /No file was chosen, so the wiki was not saved/);
+		assert.match(variant('choose-cancelled').settings, /Not saved: no file was chosen\./);
 	});
 
 	test('settings and dialog, allow: one button to allow saving', () => {
 		const { settings, settingsButtons, dialogTitle, dialog, dialogButtons } = variant('allow');
-		assert.match(settings, /Chrome needs your permission again to save to wiki\.html/);
+		assert.match(settings, /Chrome needs permission to save to wiki\.html/);
 		assert.ok(settingsButtons.includes('Allow saving'), settingsButtons);
 		assert.equal(dialogTitle, 'Allow saving again');
 		assert.match(dialog, /wiki\.html/);
@@ -141,7 +141,7 @@ describe('npm run build', () => {
 		}
 		assert.equal(dialogTitle, 'The wiki file was changed elsewhere');
 		assert.match(dialog, /Replacing it loses those changes/);
-		assert.match(dialog, /To keep them instead, open wiki\.html in your browser: press Ctrl\+O \(⌘O on a Mac\) and choose it/);
+		assert.match(dialog, /To keep both, save to a different file\. To keep the file's version, open wiki\.html with Ctrl\+O \(⌘O on a Mac\)\./);
 		for (const buttons of [settingsButtons, dialogButtons]) {
 			assert.ok(!buttons.includes('Reload'), 'reloading a page from a website does not open the file');
 		}
@@ -150,7 +150,7 @@ describe('npm run build', () => {
 	test('settings and dialog, conflict on a page opened from that file: a Reload button', () => {
 		const { settings, settingsButtons, dialog, dialogButtons } = variant('conflict-reload');
 		for (const [text, buttons] of [[settings, settingsButtons], [dialog, dialogButtons]]) {
-			assert.match(text, /To keep them instead, reload this page to open the newer version/);
+			assert.match(text, /To keep the file's version, reload this page\./);
 			assert.deepEqual(buttons.filter(label => ['Save to a different file', 'Reload', 'Replace wiki.html'].includes(label)),
 				['Save to a different file', 'Reload', 'Replace wiki.html']);
 		}
@@ -159,31 +159,29 @@ describe('npm run build', () => {
 	test('versioned backups, wiki opened from disk: choose the folder that holds its file', () => {
 		const { settings, dialog, dialogButtons } = variant('choose-folder-disk');
 		assert.match(dialog, /Choose the folder that holds demo2\.html ?: \/home\/me\/notes ?\./);
-		assert.match(dialog, /a backup of each version goes into a backups folder that the plugin creates inside it/);
+		assert.match(dialog, /Backups go into a backups folder inside it\./);
 		assert.ok(dialogButtons.includes('Choose the wiki folder'), dialogButtons);
-		assert.match(settings, /Leave it empty to use this page's own file name, demo2\.html ?\./);
-		assert.match(settings, /A new name applies from the next save, and the plugin asks before replacing a file that is already there\./);
-		assert.match(settings, /You choose the folder that holds the wiki file \(\/home\/me\/notes\)/);
-		assert.match(settings, /Kept backups are spread over time: the closer to now, the closer together\. 20 reach back about three months\. 0 keeps them all\./);
+		assert.match(settings, /Empty: this page's file name, demo2\.html ?\. A new name applies from the next save\./);
+		assert.match(settings, /Saving asks for the folder that holds the wiki file \(\/home\/me\/notes\)\. Backups go into a backups folder inside it/);
+		assert.match(settings, /Spread over time: 20 reach back about three months\. 0 keeps all\./);
 		assert.doesNotMatch(settings, /The oldest backups are deleted after each save/);
 	});
 
 	test('versioned backups, wiki from a website: choose a folder, saved under the page\'s file name', () => {
 		const { settings, dialog } = variant('choose-folder-web');
-		assert.match(dialog, /Choose the folder to save this wiki in\. It is saved there as wiki\.html/);
-		assert.match(dialog, /backups folder that the plugin creates inside it/);
-		assert.match(settings, /You choose the folder that holds the wiki file\./);
+		assert.match(dialog, /Choose a folder for this wiki\. It is saved there as wiki\.html ?, with backups in a backups folder\./);
+		assert.match(settings, /Saving asks for the folder that holds the wiki file\. Backups go into a backups folder inside it/);
 	});
 
 	test('settings, error: the error and a way to try again', () => {
 		const { settings, settingsButtons } = variant('error');
-		assert.match(settings, /The last save failed: Encountered error while saving to file system: \[Disk full\]/);
+		assert.match(settings, /The last save failed: Disk full/);
 		assert.ok(settingsButtons.includes('Try again'), settingsButtons);
 	});
 
 	test('settings, unsupported browser and plugin turned off: explained, without file actions', () => {
 		assert.match(variant('unsupported').settings, /This browser can't save to files directly/);
-		assert.match(variant('off').settings, /The plugin is turned off: TiddlyWiki saves with its other savers/);
+		assert.match(variant('off').settings, /Turned off: TiddlyWiki uses its other savers/);
 		for (const name of ['unsupported', 'off']) {
 			const { settingsButtons } = variant(name);
 			for (const label of ['Choose the wiki file', 'Choose a different file', 'Forget the file']) {

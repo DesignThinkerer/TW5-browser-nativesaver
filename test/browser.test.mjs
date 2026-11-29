@@ -231,7 +231,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await startSave('from the original page');
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
-		assert.match(await page.textContent('.tc-modal-body'), /has changes that this page doesn't have/);
+		assert.match(await page.textContent('.tc-modal-body'), /has changes this page doesn't have/);
 		assert.equal(await readSavedFile(), before, 'the saved file is untouched');
 		assert.deepEqual(browserDialogs, []);
 	});
@@ -340,7 +340,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
 		assert.match(await page.textContent('.tc-modal-header'), /changed elsewhere/);
-		assert.match(await page.textContent('.tc-modal-body'), /"demo\.html" has changes that this page doesn't have/);
+		assert.match(await page.textContent('.tc-modal-body'), /"demo\.html" has changes this page doesn't have/);
 		assert.equal(await readSavedFile('demo.html'), before);
 		assert.deepEqual(browserDialogs, []);
 	});

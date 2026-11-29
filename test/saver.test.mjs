@@ -154,7 +154,7 @@ describe('recovering from a failed save', () => {
 		const { saver, world } = await savedOnce('v1');
 		world.failNextWrite = true;
 		const failed = await save(saver, 'v2');
-		assert.notEqual(failed.error, null);
+		assert.equal(failed.error, 'Disk full', "the browser's message: TiddlyWiki already says the save failed");
 		assert.equal(world.content('wiki.html'), 'v1');
 		const next = await save(saver, 'v3');
 		assert.equal(next.error, null);
@@ -659,7 +659,7 @@ describe('revision mark: a page older than the remembered file', () => {
 			assert.equal(result.reported, false, 'no alert, and the wiki stays unsaved');
 			assert.equal(first.world.content('wiki.html'), copy);
 			assert.equal(status(second.wiki).state, 'conflict');
-			assert.match(status(second.wiki).error, /"wiki\.html" has changes that this page doesn't have/);
+			assert.match(status(second.wiki).error, /"wiki\.html" has changes this page doesn't have, saved from another tab or copy/);
 			assert.equal(first.world.modals.at(-1), DIALOG);
 			assert.equal(first.world.textReads, 0, 'only the start of the file is read');
 			second.saver.overwrite();
@@ -758,7 +758,7 @@ describe('on opening the wiki, a remembered file with changes this page does not
 		const second = reopen(first); // the original page again, without a mark
 		await second.saver.ready;
 		assert.equal(status(second.wiki).state, 'conflict');
-		assert.match(status(second.wiki).error, /"wiki\.html" has changes that this page doesn't have/);
+		assert.match(status(second.wiki).error, /"wiki\.html" has changes this page doesn't have, saved from another tab or copy/);
 		assert.deepEqual(first.world.modals, [DIALOG]);
 		assert.equal(first.world.content('wiki.html'), wikiPage('v1', 'r1'));
 		assert.equal(first.world.textReads, 0, 'only the start of the file is read');
@@ -832,7 +832,7 @@ describe('reloading to keep the changes in the file', () => {
 });
 
 describe('a file or folder that is no longer there', () => {
-	const gone = name => new RegExp('"' + name.replace('.', '\\.') + '" is no longer where it was: it was moved, renamed or deleted');
+	const gone = name => new RegExp('"' + name.replace('.', '\\.') + '" was moved or deleted');
 	const removeFolder = (world, folder) => {
 		for (const path of [...world.files.keys()].filter(path => path.startsWith(folder + '/'))) {
 			world.files.delete(path);
@@ -896,7 +896,7 @@ describe('a file or folder that is no longer there', () => {
 		const result = await save(saver, 'v2');
 		assert.equal(result.reported, false, 'no alert');
 		assert.equal(status(wiki).state, 'choose');
-		assert.match(status(wiki).error, /is no longer where it was/);
+		assert.match(status(wiki).error, /was moved or deleted/);
 	});
 });
 

@@ -1,75 +1,67 @@
 # TW5-browser-nativesaver
 
-A TiddlyWiki plugin that saves a single-file wiki straight to its HTML file on your disk,
-using Chrome's File System Access API. It is a fork of
-[slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver), which has
-not changed since February 2022 (version 0.7.1).
+A TiddlyWiki plugin that saves a single-file wiki straight to its HTML file, with Chrome's File
+System Access API. It is a fork of
+[slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver) 0.7.1, unchanged
+since February 2022.
 
-This fork was developed with Claude Opus 5.5, Anthropic's AI model, which wrote its code,
-tests and documentation, guided and tested by its maintainer.
+This fork was made with Claude Opus 5.5, guided and tested by its maintainer.
 
-It works in Chrome and Edge 86+ and in Chrome on Android 132+. Firefox and Safari don't
-have the file pickers it needs; there, TiddlyWiki falls back to its other savers.
+It works in Chrome and Edge 86+ and Chrome on Android 132+. Other browsers use TiddlyWiki's
+other savers.
 
 Project site, with a live demo: https://designthinkerer.github.io/TW5-browser-nativesaver/
 
 # Installing
 
-- Download the plugin from the [project site](https://designthinkerer.github.io/TW5-browser-nativesaver/)
-  or from a [GitHub release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases),
-  and drag the file into your wiki, or
-- open the [demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html) and
-  drag the plugin from it into your wiki, or
-- build the plugin file yourself (see Development).
-
-The plugin keeps the title `$:/plugins/slaymaker1907/browser-nativesaver`, so a new version
-replaces the old one and keeps your settings. Save once and reload after installing.
+Drag the plugin into your wiki, from the
+[project site](https://designthinkerer.github.io/TW5-browser-nativesaver/), a
+[release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases) or the
+[demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html), then save
+and reload. A new version replaces the old one and keeps your settings.
 
 # Using it
 
-- The first save asks you to choose the wiki file. Chrome only lets a page do this after a
-  click, so when the wiki opens, a dialog offers "Choose the wiki file". The save button works
-  too. The picker suggests your wiki's file name.
-- When a save needs you (to choose the file, to allow saving again, or because the file was
-  changed elsewhere), the wiki stays unsaved and the plugin's dialog says what to do, with the
-  button for it. There are no browser alert boxes for these.
-- Settings and status are in the plugin's settings tab, and in Control Panel, Saving, HTML
-  Native File System Saver. The panel at the top shows where the wiki is saved, whether the file is remembered, and the button that
-  fixes whatever needs you. "Choose a different file" and "Forget the file" are there too.
-- Leave "Ask before replacing a wiki file that was changed elsewhere" on: if the file has
-  changes the page doesn't (saved from another tab, or because the page is an older copy, such
-  as the demo opened again after saving a copy of it), the dialog lets you save to a different
-  file or replace it, instead of silently overwriting it. To tell versions apart, every save
-  includes a `<meta name="tw-nativesaver-revision">` mark at the top of the file.
+- The first save asks for the wiki file. Chrome needs a click for that, so when the wiki
+  opens, a dialog offers "Choose the wiki file".
+- When a save needs you, the wiki stays unsaved and a dialog says what to do. There are no
+  browser alert boxes for these.
+- Settings and status are in the plugin's settings tab, and in Control Panel, Saving.
+- Keep "Ask before replacing a file changed elsewhere" on. If the file has changes the page
+  lacks, saved from another tab or because the page is an older copy, the dialog lets you save
+  to a different file or replace it. Each save puts a
+  `<meta name="tw-nativesaver-revision">` mark at the top of the file to tell versions apart.
 
 ## Remembering the file
 
-Over http(s), the chosen file is remembered, so after a reload you are not asked for it
-again. Chrome may ask once for permission to edit it; choose "Allow on every visit" if it
-offers it.
+Over http(s), the file is remembered between visits. Chrome may ask for permission again;
+"Allow on every visit" stops it asking.
 
-When the wiki is opened from disk (`file://`), the file is only remembered if you tick
-"Remember the wiki file between visits" (the option only shows when the wiki is opened from disk). That is a potential security issue: Chromium
+From disk (`file://`), tick "Remember the wiki file between visits". This has a risk: Chromium
 browsers treat every page opened from disk as the same origin, so an untrusted HTML file you
-open from disk could then write to your wiki (and, with versioned backups, to every file in
-its folder). Merely visiting a website is not enough to exploit this. Serving the wiki folder
-from a local web server (for example `python3 -m http.server --bind 127.0.0.1`) avoids it.
+open from disk could then write to your wiki (with backups, to its whole folder). Serving the
+wiki folder from a local web server (for example `python3 -m http.server --bind 127.0.0.1`)
+avoids it.
 
 ## Backups
 
-It is recommended to back up the location where you store your wiki regularly. With "One
-file, plus a backup of each version", you choose the folder that holds the wiki file (for a
-wiki opened from disk, the folder it was opened from), and each save also
-writes a copy to `{folder}/backups/{wiki name}/` (for `notes.html`, `backups/notes/`), named
-after the wiki and the date and time of the save, in UTC
-(`notes.2026-11-29T10-15-00-000Z.html`), so a copy moved elsewhere still says which wiki it
-belongs to. 20 are kept, spread over time: the newest, then the
-oldest one in each period going back, each period twice as long as the one before (under a
-minute, 1 to 2 minutes, 2 to 4 minutes, and so on). The oldest backup always stays, and 20
-reach back about three months. You can change the number in the settings (0 keeps all). Only
-backups named this way are ever deleted.
+With "One file, with backups", saving asks for the folder that holds the wiki file, and each
+save also writes a copy to `backups/{wiki name}/` in it, such as
+`backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). 20 are kept, spread over time: the
+newest, then the oldest in each period going back, each period twice as long as the one
+before. The oldest always stays, and 20 reach back about three months. 0 keeps all. Other
+files are never deleted.
 
 # Changes
+
+## 0.13.3
+
+- **Shorter text throughout.** The plugin description fits on one line, and the readme,
+  settings, dialog and messages say the same in fewer words. Errors from the browser are shown
+  as they are, without "Encountered error while saving to file system".
+- "One file, plus a backup of each version" is now "One file, with backups", and "Ask before
+  replacing a wiki file that was changed elsewhere" is "Ask before replacing a file changed
+  elsewhere".
 
 ## 0.13.2
 

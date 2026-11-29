@@ -18,37 +18,37 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <fieldset class="tc-nativesaver-choice">
 <legend>Save as</legend>
 <$radio tiddler=<<nativeSaverSettings>> field="save-style" value="single-file" default="single-file"> One file</$radio>
-<$radio tiddler=<<nativeSaverSettings>> field="save-style" value="single-file-version-backup" default="single-file"> One file, plus a backup of each version</$radio>
+<$radio tiddler=<<nativeSaverSettings>> field="save-style" value="single-file-version-backup" default="single-file"> One file, with backups</$radio>
 </fieldset>
 
 <$list filter="[<folder>match[yes]]" variable="ignore">
-<div class="tc-nativesaver-note">You choose the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>. A backup of each version goes into a `backups` folder that the plugin creates inside it. Chrome gets access to the whole folder.</div>
+<div class="tc-nativesaver-note">Saving asks for the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>. Backups go into a `backups` folder inside it, and Chrome gets access to the whole folder.</div>
 
 <label class="tc-nativesaver-field"><span>Wiki file name</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[suggested-name]] }}}/></label>
 
-<div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""Leave it empty to use the name TiddlyWiki gives to downloads, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.""">Leave it empty to use this page's own file name, <code><$text text=<<pagefile>>/></code>.</$list> A new name applies from the next save, and the plugin asks before replacing a file that is already there.</div>
+<div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""Empty: the download name, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.""">Empty: this page's file name, <code><$text text=<<pagefile>>/></code>.</$list> A new name applies from the next save.</div>
 
 <label class="tc-nativesaver-field"><span>Backups to keep</span><$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/></label>
 
-<div class="tc-nativesaver-note">Kept backups are spread over time: the closer to now, the closer together. 20 reach back about three months. 0 keeps them all.</div>
+<div class="tc-nativesaver-note">Spread over time: 20 reach back about three months. 0 keeps all.</div>
 </$list>
 
-<$checkbox tiddler=<<nativeSaverSettings>> field="check-consistency?" checked="yes" unchecked="no" default="yes"> Ask before replacing a wiki file that was changed elsewhere</$checkbox>
+<$checkbox tiddler=<<nativeSaverSettings>> field="check-consistency?" checked="yes" unchecked="no" default="yes"> Ask before replacing a file changed elsewhere</$checkbox>
 
-<div class="tc-nativesaver-note">For example by another tab, or by a sync tool. Without this, the newest save wins and the other changes are lost.</div>
+<div class="tc-nativesaver-note">For example by another tab. Without this, the last save wins.</div>
 
 <h3 class="tc-nativesaver-heading">Remembering the file</h3>
 
-<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">Over http(s), the plugin always remembers the file, for this site only.</div>""">
+<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">Over http(s), the file is always remembered, for this site only.</div>""">
 <$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>
 
-<div class="tc-nativesaver-note">In Chrome, all pages opened from your disk (`file://`) share what they remember. With this ticked, any HTML file you open from disk could save to your wiki, and with backups, to every file in its folder. Leave it unticked if you might open HTML files you don't trust.</div>
+<div class="tc-nativesaver-note">All pages opened from disk (`file://`) share this memory: with it ticked, any HTML file you open from disk could write to your wiki, or with backups, to its whole folder. Leave it off if you open HTML files you don't trust.</div>
 </$list>
 
 <$list filter="[<file>!is[blank]]" variable="ignore">
 <div class="tc-nativesaver-actions">
 <<action "ns-forget-file" "Forget the file">>
-<span class="tc-nativesaver-note">The next save asks for the file again.</span>
+<span class="tc-nativesaver-note">The next save asks again.</span>
 </div>
 </$list>
 </$list>
@@ -60,9 +60,9 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> Show a dialog when the wiki opens and saving needs a click</$checkbox>
 </$list>
 
-<$checkbox tiddler=<<nativeSaverSettings>> field="enable-logging?" checked="yes" unchecked="no" default="no"> Log what the plugin does to the browser console</$checkbox>
+<$checkbox tiddler=<<nativeSaverSettings>> field="enable-logging?" checked="yes" unchecked="no" default="no"> Log to the browser console</$checkbox>
 
-<div class="tc-nativesaver-note">How it works and what to do when saving fails: [[readme|$:/plugins/slaymaker1907/browser-nativesaver]].</div>
+<div class="tc-nativesaver-note">Details in the [[readme|$:/plugins/slaymaker1907/browser-nativesaver]].</div>
 </$vars>
 </$vars>
 </$nativesavercontroller>

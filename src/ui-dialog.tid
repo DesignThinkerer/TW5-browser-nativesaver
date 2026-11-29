@@ -10,10 +10,10 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 <$nativesavercontroller>
 <$list filter="[<state>match[choose]]" variable="ignore">
 <$list filter="[<status>get[error]]" variable="error"><p><$text text=<<error>>/></p></$list>
-<$list filter="[<folder>match[yes]]" variable="ignore" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="<p>Choose a file to save this wiki to, for example <code><$text text=<<suggested>>/></code>. Every save after that goes to it.</p>"><p>To keep saving to the file you opened, choose <code><$text text=<<suggested>>/></code> in its folder. Every save after that goes to it.</p></$list>""">
+<$list filter="[<folder>match[yes]]" variable="ignore" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="<p>Choose the file to save this wiki to, such as <code><$text text=<<suggested>>/></code>.</p>"><p>Choose <code><$text text=<<suggested>>/></code>, the file you opened, to keep saving to it.</p></$list>""">
 <$vars wikifile={{{ [<nativeSaverSettings>get[wiki-file-name]trim[]] ~[<suggested>] }}}>
-<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<p>Choose the folder to save this wiki in. It is saved there as <code><$text text=<<wikifile>>/></code>, and a backup of each version goes into a <code>backups</code> folder that the plugin creates inside it.</p>""">
-<p>Choose the folder that holds <code><$text text=<<wikifile>>/></code>: <code><$text text={{{ [<status>get[page-folder]] }}}/></code>. The wiki keeps being saved there, and a backup of each version goes into a <code>backups</code> folder that the plugin creates inside it.</p>
+<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<p>Choose a folder for this wiki. It is saved there as <code><$text text=<<wikifile>>/></code>, with backups in a <code>backups</code> folder.</p>""">
+<p>Choose the folder that holds <code><$text text=<<wikifile>>/></code>: <code><$text text={{{ [<status>get[page-folder]] }}}/></code>. Backups go into a <code>backups</code> folder inside it.</p>
 </$list>
 </$vars>
 </$list>
@@ -22,14 +22,14 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 </div>
 </$list>
 <$list filter="[<state>match[allow]]" variable="ignore">
-<p>Chrome needs your permission again to save to <code><$text text=<<file>>/></code>. It asks each time you open the wiki, unless you pick "Allow on every visit" when it asks.</p>
+<p>Chrome needs permission to save to <code><$text text=<<file>>/></code>. Pick "Allow on every visit" to stop it asking.</p>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
 </div>
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
 <p><$text text={{{ [<status>get[error]] }}}/></p>
-<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="""<p>Replacing it loses those changes. To keep them instead, open <code><$text text=<<name>>/></code> in your browser: press Ctrl+O (⌘O on a Mac) and choose it. The changes made on this page since its last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</p>"""><p>Replacing it loses those changes. To keep them instead, reload this page to open the newer version; the changes made on it since its last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</p></$list>
+<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="""<p>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).</p>"""><p>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, reload this page.</p></$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>
 <$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
@@ -46,7 +46,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 <p>Every save goes to <code><$text text=<<file>>/></code>.</p>
 </$list>
 <$list filter="[<state>match[unsupported]] [<state>match[off]]" variable="ignore">
-<p>TiddlyWiki saves with its other savers, such as downloading the wiki.</p>
+<p>TiddlyWiki uses its other savers.</p>
 </$list>
 <$list filter="[<state>match[choose]] [<state>match[allow]]" variable="ignore">
 <div class="tc-nativesaver-note">
