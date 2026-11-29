@@ -4,8 +4,8 @@
   "description": "This project uses git-subtree to sync with TiddlyWiki 5 as described\r in https://www.atlassian.com/git/tutorials/git-subtree.",
   "main": "index.js",
   "scripts": {
-    "test": "tsc && node --test --test-force-exit --test-timeout=5000 test/*.test.mjs",
-    "build": "node ./build.js",
+    "test": "tsc && node --test --test-force-exit --test-timeout=60000 test/*.test.mjs",
+    "build": "tsc && node scripts/plugin-files.mjs build",
     "update-example": "tsc && node scripts/plugin-files.mjs update-example"
   },
   "repository": {
@@ -19,10 +19,9 @@
   },
   "homepage": "https://github.com/slaymaker1907/TW5-fsa-saver#readme",
   "devDependencies": {
-    "@ltd/j-toml": "^1.12.2",
     "@types/wicg-file-system-access": "^2023.10.7",
     "fake-indexeddb": "^6.2.8",
-    "mkdirp": "~1.0.4",
+    "tiddlywiki": "^5.4.1",
     "typescript": "^7.0.2"
   }
 }

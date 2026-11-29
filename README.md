@@ -50,37 +50,18 @@ It is recommended to backup the location where you store your wiki regularly.
 However, the single file with versioned backup saver style saves each version
 of your wiki under /{selected folder}/backups/{wiki filename/{version hash}.html.
 
-# Updating TW5 Version
-
-This project uses git-subtree to sync with TiddlyWiki 5 as described
-in https://www.atlassian.com/git/tutorials/git-subtree.
-
-## Adding Remote
-
-Add the TiddlyWiki5 remote via
-
-```
-git remote add tw5 git@github.com:Jermolene/TiddlyWiki5.git
-```
-
-## Fetch Changes From Remote
-
-```
-git fetch tw5 master
-git subtree pull --prefix TiddlyWiki5 tw5 master --squash
-```
-
 # Building
 
-1. Run `npm install`
-2. Run `node ./build.js`
-3. Open `./TiddlyWiki5/editions/tw5.com/output/index.html`
-4. Click and drag plugin icon to install in another wiki.
+1. Run `npm install` (Node.js 22 or later).
+2. Run `npm run build`. It compiles the TypeScript and writes the plugin to
+   `dist/$__plugins_slaymaker1907_browser-nativesaver.json`.
+3. Drag that file into a wiki to install the plugin.
 
 # Testing
 
-Run `npm test` (Node.js 22 or later). It compiles the TypeScript and runs the `node:test`
-suite in `test/` against the output in `build/`.
+Run `npm test`. It compiles the TypeScript and runs the `node:test` suite in `test/` against
+the output in `build/`. One test builds the plugin file and loads it into TiddlyWiki (the
+`tiddlywiki` npm package) to check that it registers and its pages render.
 
 `test/harness.mjs` is a fake browser modelled on the File System Access and File System
 specs: the pickers need a recent click, `getFile()` only checks permission while
