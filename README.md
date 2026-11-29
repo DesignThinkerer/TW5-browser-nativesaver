@@ -24,13 +24,18 @@ replaces the old one and keeps your settings. Save once and reload after install
 
 # Using it
 
-- The first save asks you to choose the wiki file. Chrome needs a click for this, so start it
-  with the save button. The picker suggests your wiki's file name.
-- Settings and status are in Control Panel, Saving, HTML Native File System Saver. The status
-  shows which file the wiki is saved to, whether it is remembered, and whether Chrome will ask
-  for permission at the next save.
-- Leave the consistency check on: it refuses to overwrite the file if it was changed
-  elsewhere, for example by the same wiki open in another tab.
+- The first save asks you to choose the wiki file. Chrome only lets a page do this after a
+  click, so when the wiki opens, a dialog offers "Choose the wiki file". The save button works
+  too. The picker suggests your wiki's file name.
+- When a save needs you (to choose the file, to allow saving again, or because the file was
+  changed elsewhere), the wiki stays unsaved and the plugin's dialog says what to do, with the
+  button for it. There are no browser alert boxes for these.
+- Settings and status are in Control Panel, Saving, HTML Native File System Saver. The panel at
+  the top shows where the wiki is saved, whether the file is remembered, and the button that
+  fixes whatever needs you. "Choose a different file" and "Forget the file" are there too.
+- Leave "Ask before replacing a wiki file that was changed elsewhere" on: if the same wiki was
+  saved from another tab, the dialog lets you save to a different file or replace it, instead
+  of silently overwriting it.
 
 ## Remembering the file
 
@@ -39,7 +44,7 @@ again. Chrome may ask once for permission to edit it; choose "Allow on every vis
 offers it.
 
 When the wiki is opened from disk (`file://`), the file is only remembered if you tick
-"Remember the wiki file between visits". That is a potential security issue: Chromium
+"Remember the wiki file between visits" (the option only shows when the wiki is opened from disk). That is a potential security issue: Chromium
 browsers treat every page opened from disk as the same origin, so an untrusted HTML file you
 open from disk could then write to your wiki (and, with versioned backups, to every file in
 its folder). Merely visiting a website is not enough to exploit this. Serving the wiki folder
@@ -47,13 +52,35 @@ from a local web server (for example `python3 -m http.server --bind 127.0.0.1`) 
 
 ## Backups
 
-It is recommended to back up the location where you store your wiki regularly. With "Single
-file with versioned backups", you choose a folder instead of a file, and each save also
+It is recommended to back up the location where you store your wiki regularly. With "One
+file, plus a backup of each version", you choose a folder instead of a file, and each save also
 writes a copy to `{folder}/backups/{wiki file name}/`, named after the date and time of the
 save (UTC). The 20 most recent are kept; you can change the number in the settings (0 keeps
 all). Only backups named this way are ever deleted.
 
 # Changes
+
+## 0.10.0
+
+- **No more browser alert boxes when a save needs you.** Choosing the file, allowing saving
+  again and a file changed elsewhere open the plugin's own dialog, with the button that
+  resolves it, and the wiki stays unsaved meanwhile. Cancelling the file picker is silent.
+- **A file changed elsewhere can be resolved from the dialog**: "Save to a different file"
+  keeps both versions, "Replace" saves over it once. Before, the only way out was reloading or
+  turning the check off.
+- **A remembered file that needs permission asks for permission** ("Allow saving") instead of
+  opening the file picker again.
+- **Redesigned settings**: a status panel with one line saying what is happening and the button
+  that fixes it; options grouped under Saving, Remembering the file and Help; radio buttons for
+  the save mode; the `file://` option only when the wiki was opened from disk; "Choose a
+  different file" and "Forget the file" (which replaces "Reset file save location").
+- **Follows the wiki's theme**: colours come from the palette, with TiddlyWiki's own buttons
+  and icons. Notes are readable (6.8:1 in Vanilla instead of 1.9:1), the main button picks
+  black or white text for its colour, and forced colours mode is supported.
+- **Turning the plugin off and on takes effect at once**, without saving and reloading.
+- The welcome dialog is replaced by the short action dialog.
+- Tests: rendering of every state in a real TiddlyWiki, and Chrome tests for the startup
+  dialog, a conflict resolved with "Replace", and choosing a different file.
 
 ## 0.9.0
 

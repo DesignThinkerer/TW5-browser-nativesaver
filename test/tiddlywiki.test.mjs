@@ -176,6 +176,6 @@ describe('npm run build', () => {
 		assert.deepEqual(wiki.pluginList, ['readme', 'license']);
 		assert.ok(wiki.shadowTiddlers.includes('$:/plugins/slaymaker1907/browser-nativesaver/license'));
 		assert.equal(wiki.readme.undefinedWidget, false);
-		assert.match(wiki.readme.html, /Consistency check/);
+		assert.match(wiki.readme.html, /When the file was changed elsewhere/);
 	});
 });

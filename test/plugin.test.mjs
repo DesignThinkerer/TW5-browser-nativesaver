@@ -31,6 +31,22 @@ describe('plugin documentation and settings text', () => {
 		assert.match(tiddlers[PLUGIN + '/license']?.text || '', /MIT License/);
 	});
 
+	test('the readme explains the buttons, and the docs no longer name removed ones', () => {
+		// The rendering tests (tiddlywiki.test.mjs) check that these labels are on the buttons.
+		const docs = [readTid(src('readme.tid')).text, readFileSync(new URL('../README.md', import.meta.url), 'utf8')];
+		const readme = docs[0];
+		for (const label of ['Choose the wiki file', 'Choose a different file', 'Forget the file', 'Allow saving', 'Save to a different file']) {
+			assert.ok(readme.includes(label), 'the readme does not explain: ' + label);
+		}
+		for (const text of docs) {
+			for (const gone of ['Reset file save location', 'Single file with versioned backups', 'welcome dialog']) {
+				// README.md's change log names them when saying what replaced them.
+				const current = text.split(/^# Changes/m)[0];
+				assert.ok(!current.includes(gone), 'still names: ' + gone);
+			}
+		}
+	});
+
 	test('explains in plain words what the IndexedDB option does and its risk', () => {
 		const text = settingsText();
 		const label = text.match(/field="allow-indexedDB\?"[^>]*>([^<]*)<\/\$checkbox>/);
