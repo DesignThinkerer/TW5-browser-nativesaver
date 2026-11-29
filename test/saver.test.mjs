@@ -17,8 +17,8 @@ async function savedOnce(text = 'v1', { url, settings, world = new World(), inde
 
 // Simulates closing the tab and opening the wiki again: same disk, same IndexedDB. `revision`
 // is the mark in the page that was opened: the file's own when it was opened from that file.
-function reopen(previous, { url, settings, revision = null } = {}) {
-	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision });
+function reopen(previous, { url, settings, revision = null, twVersion = null } = {}) {
+	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision, twVersion });
 	const wiki = createWiki(settings ?? previous.wiki.settings);
 	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };
 }
@@ -500,6 +500,86 @@ describe('revision mark: a page older than the remembered file', () => {
 		const first = await savedOnce(wikiPage('v1', 'r1'), { settings: { 'check-consistency?': 'no' } });
 		const second = reopen(first);
 		assert.equal((await save(second.saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(first.world.headReads, 0);
+	});
+});
+
+describe('revision mark on TiddlyWiki 5.2.1, which leaves raw markup out of saves', () => {
+	const MARK = /<meta name="tw-nativesaver-revision" content="(\d{17})">\n/;
+
+	test('the saver adds the mark itself, after the charset', async () => {
+		const world = new World();
+		const { saver } = startSaver(createBrowser({ world, twVersion: '5.2.1' }), createWiki());
+		assert.equal((await save(saver, wikiPage('v1'))).error, null);
+		const saved = world.content('wiki.html');
+		const mark = MARK.exec(saved);
+		assert.ok(mark, 'no mark in: ' + saved);
+		assert.ok(saved.indexOf('charset=utf-8') < mark.index && mark.index < 1024);
+		assert.equal(saved.replace(mark[0], ''), wikiPage('v1'), 'nothing else changes');
+	});
+
+	test('so the demo opened again from the website does not overwrite the copy saved from it', async () => {
+		const world = new World();
+		const browser = createBrowser({ world, twVersion: '5.2.1' });
+		const first = { browser, world, wiki: createWiki() };
+		first.saver = startSaver(browser, first.wiki).saver;
+		await save(first.saver, wikiPage('demo + my notes'));
+		const copy = world.content('wiki.html');
+		const second = reopen(first, { twVersion: '5.2.1' }); // the original demo again, no mark
+		await save(second.saver, wikiPage('demo + other notes'));
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(world.content('wiki.html'), copy);
+		// Opened from the saved copy, it saves normally.
+		const third = reopen(first, { twVersion: '5.2.1', revision: MARK.exec(copy)[1] });
+		assert.equal((await save(third.saver, wikiPage('demo + my notes + more'))).error, null);
+	});
+
+	test('on TiddlyWiki 5.2.2 and later, the text is written unchanged, even without a mark', async () => {
+		const world = new World();
+		const { saver } = startSaver(createBrowser({ world, twVersion: '5.2.2' }), createWiki());
+		await save(saver, wikiPage('v1'));
+		assert.equal(world.content('wiki.html'), wikiPage('v1'));
+	});
+});
+
+describe('on opening the wiki, a remembered file with changes this page does not have', () => {
+	const dialogOn = { 'show-welcome-modal?': 'yes' };
+
+	test('shows the conflict at once, before anything is saved', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'), { settings: dialogOn });
+		first.world.modals.length = 0;
+		const second = reopen(first); // the original page again, without a mark
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.match(status(second.wiki).error, /"wiki\.html" has changes that this page doesn't have/);
+		assert.deepEqual(first.world.modals, [DIALOG]);
+		assert.equal(first.world.content('wiki.html'), wikiPage('v1', 'r1'));
+		assert.equal(first.world.textReads, 0, 'only the start of the file is read');
+	});
+
+	test('is not reported when the page was opened from that file', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'), { settings: dialogOn });
+		first.world.modals.length = 0;
+		const second = reopen(first, { revision: 'r1' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'ready');
+		assert.deepEqual(first.world.modals, []);
+	});
+
+	test('shows in the status only, when the dialog on opening is turned off', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.deepEqual(first.world.modals, []);
+	});
+
+	test('is not checked with "Ask before replacing" unticked', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'), { settings: { ...dialogOn, 'check-consistency?': 'no' } });
+		first.world.modals.length = 0;
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'ready');
 		assert.equal(first.world.headReads, 0);
 	});
 });

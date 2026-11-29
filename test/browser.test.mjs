@@ -304,6 +304,47 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.equal(await page.evaluate(() => document.characterSet), 'UTF-8');
 	});
 
+	// The demo on the project site runs TiddlyWiki 5.2.1, which leaves raw markup out of saves.
+	const demoHtml = () => readFileSync(join(root, 'docs', 'demo.html'), 'utf8');
+	const demoUrl = () => url.replace('wiki.html', 'demo.html');
+
+	test('the demo (TiddlyWiki 5.2.1) saves with a revision mark', async () => {
+		await newPage();
+		const html = demoHtml();
+		await page.route(demoUrl(), route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+		await page.goto(demoUrl());
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		assert.equal(await page.evaluate(() => $tw.version), '5.2.1');
+		await pluginDialog();
+		await page.evaluate(() => { window.__nextPick = 'demo.html'; });
+		await clickInDialog('Choose the wiki file');
+		await dialogClosed();
+		const saved = await waitFor(async () => {
+			const text = await readSavedFile('demo.html');
+			return text && text.length > 100000 ? text : null;
+		}, 'the demo to be saved');
+		const mark = /<meta name="tw-nativesaver-revision" content="(\d{17})">/.exec(saved);
+		assert.ok(mark, 'no revision mark in the saved demo');
+		assert.ok(saved.search(/charset=/i) < mark.index && mark.index < 1024, 'after the charset, in the first 1024 bytes');
+	});
+
+	test('the demo opened again from the website warns on opening, and the copy is untouched', async t => {
+		if (!restoresHandles) {
+			t.skip(NO_RESTORE);
+			return;
+		}
+		const before = await readSavedFile('demo.html');
+		browserDialogs.length = 0;
+		await page.goto(demoUrl()); // the original demo, as the website serves it
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		await pluginDialog();
+		assert.equal(await saverState(), 'conflict');
+		assert.match(await page.textContent('.tc-modal-header'), /changed elsewhere/);
+		assert.match(await page.textContent('.tc-modal-body'), /"demo\.html" has changes that this page doesn't have/);
+		assert.equal(await readSavedFile('demo.html'), before);
+		assert.deepEqual(browserDialogs, []);
+	});
+
 	test('the settings tab on the plugin page works like the settings in the Control Panel', async () => {
 		await newPage();
 		await openWiki();

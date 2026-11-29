@@ -588,7 +588,8 @@ const CLOCK_TOLERANCE_MS = 2000;
 // Every save of the wiki carries a revision mark at the top of its <head>:
 //     <meta name="tw-nativesaver-revision" content="20261129101500000">
 // TiddlyWiki writes it, from the plugin's revision-mark tiddler (tagged
-// $:/tags/RawMarkupWikified/TopHead), with the time of the save; the saver only reads it. A page
+// $:/tags/RawMarkupWikified/TopHead), with the time of the save; the saver only reads it, except
+// on TiddlyWiki 5.2.1, which leaves that tiddler out (see coreLeavesOutRawMarkup). A page
 // opened from that file carries the same mark. Before the first save to a remembered file, the
 // mark at the start of the file is compared with the page's own: if they differ, the file has
 // changes that this page doesn't have (saved from another tab, or the page is an older copy,
@@ -614,6 +615,47 @@ function pageRevision(): string | null {
 async function fileRevision(file: File): Promise<string | null> {
     const match = REVISION_PATTERN.exec(await file.slice(0, REVISION_SEARCH_BYTES).text());
     return match ? match[1] : null;
+}
+
+// The message when the file's mark differs from the page's, or null when they match. Without a
+// mark on either side, nothing can be told: the time-based check decides.
+function revisionConflict(name: string, saved: string | null, page: string | null): string | null {
+    if ((saved === null && page === null) || saved === page) {
+        return null;
+    }
+    logDebug("The file has revision %o, this page %o", saved, page);
+    return `"${name}" has changes that this page doesn't have: it was saved from another tab or another copy of this wiki.`;
+}
+
+// TiddlyWiki 5.2.1 leaves raw markup tiddlers out of saves (its save template misses an
+// enlist[], fixed in 5.2.2), so the revision-mark tiddler is not written there.
+function coreLeavesOutRawMarkup(): boolean {
+    const tw = (window as any).$tw;
+    return !!(tw && tw.version && tw.utils && tw.utils.compareVersions && tw.utils.compareVersions(tw.version, "5.2.2") < 0);
+}
+
+// The time now, as the revision-mark tiddler writes it: [UTC]YYYY0MM0DD0hh0mm0ss0XXX.
+function revisionNow(): string {
+    const now = new Date();
+    const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+    return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}`
+        + `${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}${pad(now.getUTCMilliseconds(), 3)}`;
+}
+
+// `text` with a revision mark where the revision-mark tiddler would have put it: at the top of
+// <head>, after the charset declaration. Text without <head> is left as it is.
+function withRevision(text: string, revision: string): string {
+    const start = text.slice(0, 4096);
+    const head = /<head(\s[^>]*)?>\r?\n/i.exec(start);
+    if (!head) {
+        return text;
+    }
+    let at = head.index + head[0].length;
+    const charset = /<meta[^>]*charset[^>]*>\r?\n/i.exec(start.slice(at));
+    if (charset && at + charset.index + charset[0].length <= 1024) {
+        at += charset.index + charset[0].length;
+    }
+    return text.slice(0, at) + `<meta name="${REVISION_META}" content="${revision}">\n` + text.slice(at);
 }
 
 class FileSystemSaver implements TWSaver {
@@ -698,10 +740,9 @@ class FileSystemSaver implements TWSaver {
                 throw new SaveError(`"${location.fileHandle.name}" was changed outside this tab since it last saved it, for example in another tab.`, undefined, "conflict");
             }
         } else if (!location.picked && !this.hasWritten) {
-            const saved = await fileRevision(file);
-            if ((saved !== null || this.revision !== null) && saved !== this.revision) {
-                logDebug("The file has revision %o, this page %o", saved, this.revision);
-                throw new SaveError(`"${location.fileHandle.name}" has changes that this page doesn't have: it was saved from another tab or another copy of this wiki.`, undefined, "conflict");
+            const conflict = revisionConflict(location.fileHandle.name, await fileRevision(file), this.revision);
+            if (conflict) {
+                throw new SaveError(conflict, undefined, "conflict");
             }
             if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
                 logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
@@ -807,9 +848,14 @@ class FileSystemSaver implements TWSaver {
                 const permission = await handle.queryPermission({ mode: "readwrite" });
                 const file = style === SaverStyle.SingleFile ? handle.name : `${handle.name}/${await getWikiFileName(this.wiki)}`;
                 state = permission === "granted" ? "ready" : "allow";
+                // With access already allowed, tell now if the file has changes this page doesn't.
+                const conflict = state === "ready" && this.shouldCheckConsistency() ? await this.openingConflict(handle, style) : null;
+                if (conflict) {
+                    state = "conflict";
+                }
                 // A save may have finished meanwhile; its outcome is more recent.
                 if (!this.saveSettled) {
-                    this.updateStatus({ state, file, remembered: "yes", permission });
+                    this.updateStatus({ state, file, remembered: "yes", permission, ...(conflict ? { error: conflict } : {}) });
                 }
             }
         } catch (err) {
@@ -819,6 +865,20 @@ class FileSystemSaver implements TWSaver {
         const showDialog = this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(SHOW_WELCOME_MODAL_FIELD) === YES;
         if (showDialog && isEnabled(this.wiki) && state !== "ready" && !this.saveSettled) {
             this.showDialog();
+        }
+    }
+
+    // On opening the wiki: the conflict message if the remembered file has changes that this page
+    // doesn't have, or null. Any failure leaves it to the check before the first save.
+    private async openingConflict(handle: FileSystemHandle, style: SaverStyle): Promise<string | null> {
+        try {
+            const fileHandle = style === SaverStyle.SingleFile
+                ? handle as FileSystemFileHandle
+                : await (handle as FileSystemDirectoryHandle).getFileHandle(await getWikiFileName(this.wiki));
+            return revisionConflict(fileHandle.name, await fileRevision(await fileHandle.getFile()), this.revision);
+        } catch (err) {
+            logDebug("Could not check the remembered file's revision: %o", err);
+            return null;
         }
     }
 
@@ -869,14 +929,17 @@ class FileSystemSaver implements TWSaver {
             await this.checkConsistency(location);
         }
 
+        // Where TiddlyWiki could not write the revision mark, the saver adds it.
+        const content = textRevision(text) === null && coreLeavesOutRawMarkup() ? withRevision(text, revisionNow()) : text;
+
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            await this.saveBackup(location, text);
+            await this.saveBackup(location, content);
         }
 
-        await writeFile(location.fileHandle, text);
+        await writeFile(location.fileHandle, content);
         // Only remember what the file looks like once the new content is actually on disk.
         this.hasWritten = true;
-        this.revision = textRevision(text);
+        this.revision = textRevision(content);
         if (checkConsistency) {
             const written = await location.fileHandle.getFile();
             this.lastWritten = { lastModified: written.lastModified, size: written.size };
