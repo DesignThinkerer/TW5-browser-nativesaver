@@ -2,7 +2,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/readme
 
 Saves this wiki straight to its HTML file on your disk, with Chrome's File System Access API. It works in Chrome and Edge 86+ and in Chrome on Android 132+. In other browsers, TiddlyWiki uses its other savers.
 
-Settings and status: [[Control Panel|$:/ControlPanel]] → Saving → HTML Native File System Saver. The panel at the top says where the wiki is saved and, when saving needs you, has the button for it.
+Settings and status: the ''settings'' tab next to this one, also in [[Control Panel|$:/ControlPanel]] → Saving → HTML Native File System Saver. The panel at the top says where the wiki is saved and, when saving needs you, has the button for it.
 
 !! How it works
 

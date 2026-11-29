@@ -4,9 +4,9 @@
 	"description": "TW saver which saves to the file system using the File System Access API. Fork of TW5-fsa-saver 0.7.1 with fixes and improvements.",
 	"author": "Dyllon Gagnier",
 	"dependents": [],
-	"list": "readme license",
+	"list": "readme settings license",
 	"plugin-type": "plugin",
 	"source": "https://github.com/DesignThinkerer/TW5-browser-nativesaver",
-	"version": "0.10.0",
+	"version": "0.10.1",
 	"core-version": ">=5.2.1"
 }

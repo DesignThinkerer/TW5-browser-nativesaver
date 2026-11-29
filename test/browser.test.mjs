@@ -257,4 +257,20 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.match(await page.textContent('.tc-nativesaver-status .tc-nativesaver-headline'), /Saving to notes\.html/);
 		assert.deepEqual(browserDialogs, []);
 	});
+
+	test('the settings tab on the plugin page works like the settings in the Control Panel', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await clickInDialog('Not now');
+		await dialogClosed();
+		await page.evaluate(plugin => new $tw.Story().navigateTiddler(plugin), P);
+		const frame = await page.waitForSelector(`.tc-tiddler-frame[data-tiddler-title="${P}"]`, { state: 'visible' });
+		await (await frame.$('.tc-tab-buttons button:has-text("settings")')).click();
+		const status = await frame.waitForSelector('.tc-nativesaver-status-choose', { state: 'visible' });
+		await (await status.$('button:has-text("Choose the wiki file")')).click();
+		await waitFor(async () => (await saverState()) === 'ready', 'the save started from the tab');
+		assert.ok((await readSavedFile()).length > 100000, 'the whole wiki was saved');
+		await frame.waitForSelector('.tc-nativesaver-status-ready', { state: 'visible' });
+	});
 });

@@ -24,9 +24,10 @@ describe('plugin sources', () => {
 describe('plugin documentation and settings text', () => {
 	const built = () => buildPlugin();
 
-	test('has readme and license tabs', () => {
+	test('has readme, settings and license tabs', () => {
 		const { fields, tiddlers } = built();
-		assert.equal(fields.list, 'readme license');
+		assert.equal(fields.list, 'readme settings license');
+		assert.ok(tiddlers[PLUGIN + '/settings'], 'no settings tiddler for the tab');
 		assert.ok(tiddlers[PLUGIN + '/readme']?.text.length > 500, 'readme missing or short');
 		assert.match(tiddlers[PLUGIN + '/license']?.text || '', /MIT License/);
 	});
@@ -35,6 +36,7 @@ describe('plugin documentation and settings text', () => {
 		// The rendering tests (tiddlywiki.test.mjs) check that these labels are on the buttons.
 		const docs = [readTid(src('readme.tid')).text, readFileSync(new URL('../README.md', import.meta.url), 'utf8')];
 		const readme = docs[0];
+		assert.match(readme, /''settings'' tab/, 'the readme does not point to the settings tab');
 		for (const label of ['Choose the wiki file', 'Choose a different file', 'Forget the file', 'Allow saving', 'Save to a different file']) {
 			assert.ok(readme.includes(label), 'the readme does not explain: ' + label);
 		}

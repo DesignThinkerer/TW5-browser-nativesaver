@@ -171,9 +171,22 @@ describe('npm run build', () => {
 		assert.doesNotMatch(wiki.settings.html, /<select/);
 	});
 
-	test('the plugin page has readme and license tabs, and the readme renders', () => {
+	test('the settings tab of the plugin page shows the status and the settings', () => {
 		assert.ok(wiki, 'no plugin file to load');
-		assert.deepEqual(wiki.pluginList, ['readme', 'license']);
+		const { html, undefinedWidget } = wiki.settingsTab;
+		assert.equal(undefinedWidget, false);
+		assert.match(html, /class="tc-nativesaver-status /);
+		assert.match(html, /Save with this plugin/);
+		assert.doesNotMatch(html, /No information found/i, 'TiddlyWiki found no tiddler for the tab');
+		// TiddlyWiki's tab template wraps every tab in a paragraph (the readme too); inside it,
+		// the settings have none around their blocks.
+		const settings = html.slice(html.indexOf('<div class="tc-nativesaver">'));
+		assert.doesNotMatch(settings, /<p>\s*<div/, 'a div in a paragraph');
+	});
+
+	test('the plugin page has readme, settings and license tabs, and the readme renders', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.deepEqual(wiki.pluginList, ['readme', 'settings', 'license']);
 		assert.ok(wiki.shadowTiddlers.includes('$:/plugins/slaymaker1907/browser-nativesaver/license'));
 		assert.equal(wiki.readme.undefinedWidget, false);
 		assert.match(wiki.readme.html, /When the file was changed elsewhere/);
