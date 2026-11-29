@@ -5,6 +5,9 @@ using Chrome's File System Access API. It is a fork of
 [slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver), which has
 not changed since February 2022 (version 0.7.1).
 
+This fork was developed with Claude Opus 5.5, Anthropic's AI model, which wrote its code,
+tests and documentation, guided and tested by its maintainer.
+
 It works in Chrome and Edge 86+ and in Chrome on Android 132+. Firefox and Safari don't
 have the file pickers it needs; there, TiddlyWiki falls back to its other savers.
 
@@ -67,6 +70,11 @@ reach back about three months. You can change the number in the settings (0 keep
 backups named this way are ever deleted.
 
 # Changes
+
+## 0.13.2
+
+- The plugin description and the readme say that this fork was developed with Claude Opus 5.5,
+  and the readme credits the original plugin's author.
 
 ## 0.13.1
 

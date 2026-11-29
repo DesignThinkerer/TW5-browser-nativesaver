@@ -49,6 +49,15 @@ describe('plugin documentation and settings text', () => {
 		}
 	});
 
+	test('the description and both readmes say the fork was developed with Claude Opus 5.5', () => {
+		const { fields, tiddlers } = built();
+		assert.match(fields.description, /, developed with Claude Opus 5\.5\.$/);
+		const sentence = /This fork was developed with Claude Opus 5\.5, Anthropic's AI model, which wrote its code, tests and documentation, guided and tested by its maintainer\./;
+		assert.match(tiddlers[PLUGIN + '/readme'].text, sentence);
+		assert.match(tiddlers[PLUGIN + '/readme'].text, /The original plugin is by Dyllon Gagnier\./);
+		assert.match(readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\n/g, ' '), sentence);
+	});
+
 	test('explains in plain words what the IndexedDB option does and its risk', () => {
 		const text = settingsText();
 		const label = text.match(/field="allow-indexedDB\?"[^>]*>([^<]*)<\/\$checkbox>/);
