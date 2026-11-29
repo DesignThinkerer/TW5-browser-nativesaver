@@ -1236,6 +1236,20 @@ describe('autosaves, made by TiddlyWiki after each edit', () => {
 		assert.equal((await save(saver, 'v2')).error, null);
 		assert.equal(world.content('notes.html'), 'v2');
 	});
+
+	test('...and cancelling the picker does not use it up either', async () => {
+		const { saver, world, browser } = await savedOnce('v1');
+		const indexedDB = browser.window.indexedDB;
+		browser.window.indexedDB = undefined; // forgetting fails: the file stays remembered
+		saver.reset();
+		await saver.idle();
+		browser.window.indexedDB = indexedDB;
+		world.nextPicks = ['cancel', 'notes.html'];
+		assert.equal((await save(saver, 'v2')).reported, false);
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.equal(world.content('notes.html'), 'v3', 'asked again, instead of going back to the forgotten file');
+		assert.equal(world.content('wiki.html'), 'v1');
+	});
 });
 
 describe('actions from the dialog and the settings', () => {

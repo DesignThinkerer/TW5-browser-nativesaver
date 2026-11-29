@@ -741,8 +741,16 @@ interface SaveLocation {
     dirHandle?: FileSystemDirectoryHandle;
     // The handle the permission was granted on (the folder in versioned-backup mode).
     permissionHandle: FileSystemHandle;
-    // True when the user just chose it in a picker, false when it was remembered.
-    picked: boolean;
+    // What this page knows of the file, for the check before each save:
+    // - unverified: a remembered file this page has not written yet. Its first save compares the
+    //   file with this page. A file the user just chose is theirs to replace, so it starts false.
+    // - stamp: what the file looked like after this page's last write, when that was recorded.
+    //   Later saves compare against it, without reading the file.
+    unverified: boolean;
+    stamp: FileStamp | null;
+    // In versioned-backup mode: the files in the folder this page has written, which it may go
+    // back to without asking.
+    writtenFiles: Set<string>;
     // In versioned-backup mode: the folder in backups/ (also the start of backup names), once
     // known, and whether older backups were moved or renamed in this session.
     backupFolder?: string;
@@ -978,14 +986,13 @@ class FileSystemSaver implements TWSaver {
         priority: 100000,
         capabilities: [SaverCapability.Save, SaverCapability.AutoSave]
     };
+    // Where saves go, with what this page knows of the file there. Null until it is found or
+    // chosen, and again once it is forgotten or gone.
     private location: SaveLocation | null = null;
-    // When this page was opened, and what the file looked like after this tab's last write:
-    // the consistency check compares against these instead of reading the whole file.
+    // When this page was opened, and the revision of its content (the opened page's mark, then
+    // each save's): a remembered file is compared with these before its first save.
     private pageOpenedAt: number;
-    // The revision of the content in this page: the opened page's mark, then each save's.
     private revision: string | null;
-    private lastWritten: FileStamp | null = null;
-    private hasWritten = false;
     // Time used for the last backup name; names only ever increase within a session.
     private lastBackupTime = 0;
     // Saves run one after another, never interleaved.
@@ -993,20 +1000,16 @@ class FileSystemSaver implements TWSaver {
     private status: SaverStatus = { ...EMPTY_STATUS };
     // Settles once the startup check (status and dialog) is done.
     public ready: Promise<void> = Promise.resolve();
-    // One-shot requests from the dialog and settings, used by the next save.
-    private chooseNext = false;
+    // Set by "Replace": the next save skips the check before saving, once.
     private overwriteNext = false;
+    // Set when the remembered file or folder must not be used: after "Forget the file", or when
+    // it no longer exists. Saves ask for one, without trying it again, until one is chosen.
+    private askForLocation = false;
     // Set once a save has finished or a file was chosen, after which that outcome, not the
     // startup check, is shown.
     private saveSettled = false;
     // The situation the dialog was last shown for, until a save succeeds.
     private dialogShownFor: string | null = null;
-    // Set when the remembered file or folder no longer exists: saves ask for a new one, without
-    // trying it again, until one is chosen.
-    private rememberedGone = false;
-    // In versioned-backup mode: the files in the folder this page has written, which it may go
-    // back to without asking.
-    private writtenFiles = new Set<string>();
 
     constructor(private wiki: TWWiki) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
@@ -1022,18 +1025,12 @@ class FileSystemSaver implements TWSaver {
         const startIn = this.fileOfOtherStyle(style);
         if (startIn) {
             logDebug("Save style changed to %o, choosing a new location.", style);
-            this.forgetLocation();
+            this.location = null;
         }
         if (this.location) {
             return this.location;
         }
-        // After "Forget the file", the next save asks, whatever is still remembered. Only a save
-        // that can open the picker uses the request up.
-        const choose = this.chooseNext;
-        if (interactive) {
-            this.chooseNext = false;
-        }
-        const location = await this.findLocation(style, choose || this.rememberedGone, startIn, interactive);
+        const location = await this.findLocation(style, this.askForLocation, startIn, interactive);
         this.useLocation(location);
         return location;
     }
@@ -1061,10 +1058,8 @@ class FileSystemSaver implements TWSaver {
 
     // Saves go to `location` from now on.
     private useLocation(location: SaveLocation) {
-        this.forgetLocation();
         this.location = location;
-        this.rememberedGone = false;
-        this.chooseNext = false;
+        this.askForLocation = false;
         this.updateStatus({ file: locationName(location), remembered: location.remembered ? "yes" : "no" });
     }
 
@@ -1077,7 +1072,7 @@ class FileSystemSaver implements TWSaver {
         try {
             if (style === SaverStyle.SingleFile) {
                 const { handle: fileHandle, picked, remembered } = await getFileHandle(this.wiki, skipRemembered, interactive);
-                return { style, fileHandle, permissionHandle: fileHandle, picked, remembered };
+                return { style, fileHandle, permissionHandle: fileHandle, remembered, unverified: !picked, stamp: null, writtenFiles: new Set() };
             }
             const { handle: dirHandle, picked, remembered } = await getDirectoryHandle(this.wiki, skipRemembered, startIn, interactive);
             if (!picked) {
@@ -1091,7 +1086,7 @@ class FileSystemSaver implements TWSaver {
             const wikiFileName = await folderWikiFileName(this.wiki);
             logDebug("Filename of wiki is: %o", wikiFileName);
             const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
-            return { style, fileHandle, dirHandle, permissionHandle: dirHandle, picked, remembered };
+            return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, unverified: !picked, stamp: null, writtenFiles: new Set() };
         } catch (err) {
             if (gone || errorName(err) === "NotFoundError") {
                 await this.forgetGone();
@@ -1103,7 +1098,7 @@ class FileSystemSaver implements TWSaver {
     // The remembered file or folder no longer exists: saves ask for a new one, and it is forgotten
     // so that the next visit doesn't say so again.
     private async forgetGone() {
-        this.rememberedGone = true;
+        this.askForLocation = true;
         await forgetRememberedHandle();
     }
 
@@ -1124,13 +1119,13 @@ class FileSystemSaver implements TWSaver {
             logDebug("The wiki file is empty, so saving is safe");
             return;
         }
-        if (this.lastWritten) {
-            if ((file.lastModified !== this.lastWritten.lastModified || file.size !== this.lastWritten.size)
+        if (location.stamp) {
+            if ((file.lastModified !== location.stamp.lastModified || file.size !== location.stamp.size)
                 && !(await this.hasSameRevision(file))) {
-                logDebug("Expected file stamp %o but found %o", this.lastWritten, { lastModified: file.lastModified, size: file.size });
+                logDebug("Expected file stamp %o but found %o", location.stamp, { lastModified: file.lastModified, size: file.size });
                 throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict");
             }
-        } else if (!location.picked && !this.hasWritten) {
+        } else if (location.unverified) {
             const saved = await fileRevision(file);
             if (saved !== null && saved === this.revision) {
                 logDebug("The wiki file has this page's revision, so saving is safe");
@@ -1166,7 +1161,7 @@ class FileSystemSaver implements TWSaver {
             return location;
         }
         const dir = location.dirHandle!;
-        if (!this.writtenFiles.has(name) && await hasFile(dir, name)) {
+        if (!location.writtenFiles.has(name) && await hasFile(dir, name)) {
             if (!interactive) {
                 throw new SaveError(`Not saved: "${dir.name}" already has "${name}".`, undefined, "ask");
             }
@@ -1176,18 +1171,11 @@ class FileSystemSaver implements TWSaver {
         }
         logDebug("Wiki file name changed to %o", name);
         const fileHandle = await dir.getFileHandle(name, { create: true });
-        // Chosen by the user, so not checked against what this page last wrote elsewhere.
-        this.location = { ...location, fileHandle, picked: true, backupFolder: undefined, backupsMoved: false };
-        this.lastWritten = null;
+        // Named by the user, so not checked against this page, or against what it last wrote to
+        // the previous file.
+        this.location = { ...location, fileHandle, unverified: false, stamp: null, backupFolder: undefined, backupsMoved: false };
         this.updateStatus({ file: locationName(this.location) });
         return this.location;
-    }
-
-    private forgetLocation() {
-        this.location = null;
-        this.lastWritten = null;
-        this.hasWritten = false;
-        this.writtenFiles.clear();
     }
 
     private updateStatus(changes: Partial<SaverStatus>) {
@@ -1469,7 +1457,7 @@ class FileSystemSaver implements TWSaver {
         } catch (err) {
             // The file or its folder was moved or deleted: ask for a new one, without an alert.
             if (errorName(err) === "NotFoundError") {
-                this.forgetLocation();
+                this.location = null;
                 await this.forgetGone();
                 throw new SaveError(goneMessage(locationName(location)), err, "choose");
             }
@@ -1495,15 +1483,15 @@ class FileSystemSaver implements TWSaver {
         }
 
         await writeFile(location.fileHandle, content);
-        this.writtenFiles.add(location.fileHandle.name);
         // Only remember what the file looks like once the new content is actually on disk.
-        this.hasWritten = true;
+        location.writtenFiles.add(location.fileHandle.name);
+        location.unverified = false;
         this.revision = textRevision(content);
         if (checkConsistency) {
             const written = await location.fileHandle.getFile();
-            this.lastWritten = { lastModified: written.lastModified, size: written.size };
+            location.stamp = { lastModified: written.lastModified, size: written.size };
         } else {
-            this.lastWritten = null;
+            location.stamp = null;
         }
     }
 
@@ -1567,8 +1555,8 @@ class FileSystemSaver implements TWSaver {
         setupLogging(this.wiki);
         logDebug("Forgetting the file...");
         this.queue = this.queue.then(forgetRememberedHandle);
-        this.forgetLocation();
-        this.chooseNext = true;
+        this.location = null;
+        this.askForLocation = true;
         this.updateStatus({
             ...EMPTY_STATUS,
             state: "choose",

@@ -63,6 +63,15 @@ deleted.
 
 # Changes
 
+## 0.15.1
+
+- **Simpler bookkeeping inside the saver, with no change in normal use.** What the page knows
+  of the wiki file (whether it has written it, and what it looked like afterwards) is now kept
+  with the file's location, so forgetting or changing the file cannot leave any of it behind.
+  The two flags that made a save ask for a file are now one.
+- After "Forget the file", cancelling the file picker no longer goes back to the forgotten
+  file in the rare case where forgetting it had failed. The next save asks again.
+
 ## 0.15.0
 
 - **Big or password-protected wikis can choose their file.** Chrome only opens a file picker
