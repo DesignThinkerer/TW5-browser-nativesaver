@@ -100,11 +100,12 @@ for (const core of CORES) describe('npm run build, on ' + core.label, () => {
 		assert.ok(existsSync(pluginFile), pluginFile + ' not written');
 	});
 
-	test('the plugin loads in TiddlyWiki with its saver module, and adds no widget', () => {
+	test('the plugin loads in TiddlyWiki with its saver module and libraries, and adds no widget', () => {
 		assert.ok(wiki, 'no plugin file to load');
 		assert.equal(wiki.tiddlywikiVersion, coreVersion(core.name));
 		assert.equal(wiki.pluginVersion, info.version);
 		assert.deepEqual(wiki.savers, ['$:/plugins/slaymaker1907/browser-nativesaver/saver.js']);
+		assert.ok(wiki.libraries.length > 0, 'the saver is split into library modules');
 		assert.deepEqual(wiki.widgets, [], 'the buttons are heard at the root widget');
 		assert.deepEqual(wiki.syncadaptors, []);
 		assert.deepEqual(wiki.saverExports.sort(), ['canSave', 'create']);

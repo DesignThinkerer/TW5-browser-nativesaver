@@ -73,6 +73,14 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 
 # Changes
 
+## 0.20.1
+
+Saving works as before.
+
+- The saver's source is split into 11 files, one per concern, which the plugin ships as the
+  saver and 10 library modules. It now adds 102 kB instead of 90 kB to every saved wiki and
+  every backup.
+
 ## 0.20.0
 
 Saving works as before. The plugin is smaller and leaves more to TiddlyWiki's own code.

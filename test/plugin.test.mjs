@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { PLUGIN } from './harness.mjs';
 import { readTid, buildPlugin } from '../scripts/plugin-files.mjs';
 
@@ -22,26 +22,49 @@ describe('plugin sources', () => {
 });
 
 describe('the JavaScript the plugin ships', () => {
-	const module = () => buildPlugin().tiddlers[PLUGIN + '/saver.js'];
+	const modules = () => Object.values(buildPlugin().tiddlers).filter(tiddler => tiddler.type === 'application/javascript');
+	const sources = readdirSync(src('')).filter(name => name.endsWith('.ts'));
 
-	test('is the only module, with the fields TiddlyWiki loads it by', () => {
-		const modules = Object.values(buildPlugin().tiddlers).filter(tiddler => tiddler.type === 'application/javascript');
-		assert.deepEqual(modules.map(tiddler => tiddler.title), [PLUGIN + '/saver.js']);
-		assert.equal(module()['module-type'], 'saver');
+	test('is one module for each source file: the saver, and the libraries it is split into', () => {
+		assert.ok(sources.length > 1, 'src/ has only ' + sources);
+		assert.deepEqual(modules().map(tiddler => tiddler.title).sort(), sources.map(name => PLUGIN + '/' + name.replace(/\.ts$/, '.js')).sort());
+		for (const module of modules()) {
+			assert.equal(module['module-type'], module.title === PLUGIN + '/saver.js' ? 'saver' : 'library', module.title);
+		}
 	});
 
-	test('keeps its header, which says what it is and where the commented source is', () => {
-		const header = /^\/\*\\\n([\s\S]*?)\n\\\*\/\n/.exec(module().text);
-		assert.ok(header, 'no /*\\ ... \\*/ header at the top');
-		assert.match(header[1], /^title: \$:\/plugins\/slaymaker1907\/browser-nativesaver\/saver\.js$/m);
-		assert.match(header[1], /https:\/\/github\.com\/DesignThinkerer\/TW5-browser-nativesaver/);
+	test('requires only modules of the plugin, by relative name as TiddlyWiki resolves them', () => {
+		const titles = modules().map(tiddler => tiddler.title);
+		for (const module of modules()) {
+			for (const [, name] of module.text.matchAll(/\brequire\("([^"]*)"\)/g)) {
+				assert.match(name, /^\.\//, module.title + ' requires ' + name);
+				assert.ok(titles.includes(PLUGIN + '/' + name.slice(2) + '.js'), module.title + ' requires ' + name);
+			}
+		}
+	});
+
+	test('no source file is long: a task reads only the part it touches', () => {
+		for (const name of sources) {
+			const lines = readFileSync(src(name), 'utf8').split('\n').length;
+			assert.ok(lines <= 600, name + ' has ' + lines + ' lines');
+		}
+	});
+
+	test('keeps its headers, which say what each module is, and where the commented source is', () => {
+		for (const module of modules()) {
+			const header = /^\/\*\\\n([\s\S]*?)\n\\\*\/\n/.exec(module.text);
+			assert.ok(header, module.title + ' has no /*\\ ... \\*/ header at the top');
+			assert.ok(header[1].includes('\ntitle: ' + module.title + '\n') || header[1].startsWith('title: ' + module.title + '\n'), module.title);
+		}
+		assert.match(modules().find(module => module['module-type'] === 'saver').text, /https:\/\/github\.com\/DesignThinkerer\/TW5-browser-nativesaver/);
 	});
 
 	test('carries no other comments: they stay in the source, not in every saved wiki', () => {
-		const { text } = module();
-		const code = text.slice(text.indexOf('\\*/') + 3);
-		const comments = code.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));
-		assert.deepEqual(comments.slice(0, 3), [], comments.length + ' comment lines');
+		for (const { title, text } of modules()) {
+			const code = text.slice(text.indexOf('\\*/') + 3);
+			const comments = code.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));
+			assert.deepEqual(comments.slice(0, 3), [], title + ': ' + comments.length + ' comment lines');
+		}
 	});
 });
 

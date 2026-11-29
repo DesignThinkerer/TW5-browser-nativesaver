@@ -7,7 +7,16 @@ which the maintainer uses, and over http(s), as the demo.
 
 ## Layout
 
-- `src/saver.ts`: the saver, the plugin's only JavaScript module.
+- `src/*.ts`: the plugin's JavaScript, one TiddlyWiki module per file. `saver.ts` is the saver
+  (what TiddlyWiki calls, the buttons, the save itself); it imports the others, which ship as
+  libraries. Each file's header says what it holds:
+  - `config.ts`: settings and the debug log. `status.ts`: the status tiddler.
+  - `page.ts`: what the page's address and its server tell. `errors.ts`: `SaveError`, messages.
+  - `files.ts`: reading, writing and permission through handles.
+  - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
+  - `conflict.ts`: the check before a save, the revision mark.
+  - `backups.ts`: backup names, pruning, the list in the settings.
+  - `accessible-dialog.ts`: keyboard and screen reader support for the dialog.
 - `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
 - `scripts/plugin-files.mjs`: builds the plugin file, updates `docs/`, makes the release notes.
 - `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
@@ -52,7 +61,7 @@ which the maintainer uses, and over http(s), as the demo.
 
 ## Things that bite
 
-- `src/saver.ts`, `src/*.tid` and `tsconfig.json` have CRLF line endings. Keep them: replace
+- `src/*.ts`, `src/*.tid` and `tsconfig.json` have CRLF line endings. Keep them: replace
   exact strings, and never rewrite these files with a tool that turns CRLF into LF.
 - `core-version` in `src/plugin.info`, the `tiddlywiki-oldest` dev dependency and the demo's
   TiddlyWiki go together.
@@ -60,6 +69,8 @@ which the maintainer uses, and over http(s), as the demo.
   browsers.
 - The shipped JavaScript has no comments. `scripts/plugin-files.mjs` puts the header of the
   source on top of the compiled code.
+- A new `src/*.ts` file needs that header, with `module-type: library`, and is imported as
+  `"./name"`. Each one adds about 1 kB to the plugin; no file is over 600 lines (a test).
 - Do not add `--test-force-exit` to the test command: Node then drops results.
 - Three Chrome tests that reload the page are skipped where headless Chrome cannot read a
   stored file handle. They run on GitHub: the pull request's run must show 0 skipped.

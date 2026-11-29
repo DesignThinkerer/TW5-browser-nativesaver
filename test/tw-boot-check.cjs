@@ -22,6 +22,7 @@ $tw.boot.boot(() => {
 		pluginVersion: plugin ? plugin.fields.version : null,
 		pluginList: plugin ? plugin.fields.list : null,
 		savers: fromPlugin('saver'),
+		libraries: fromPlugin('library'),
 		widgets: fromPlugin('widget'),
 		syncadaptors: fromPlugin('syncadaptor'),
 		saverExports: Object.keys($tw.modules.execute(P + '/saver.js')),

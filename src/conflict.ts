@@ -1,0 +1,166 @@
+/*\
+title: $:/plugins/slaymaker1907/browser-nativesaver/conflict.js
+type: application/javascript
+module-type: library
+
+The check before a save: whether the wiki file has changes this page does not have.
+
+\*/
+import { CHECK_CONSISTENCY_FIELD, logDebug, SaverStyle, setting, TWWiki } from "./config";
+import { folderWikiFileName, pageIsServedFrom, reloadOpensFile } from "./page";
+import { ConflictHelp, SaveError } from "./errors";
+import { SaveLocation } from "./location";
+
+// Leeway for file times that are rounded or come from a slightly different clock.
+const CLOCK_TOLERANCE_MS = 2000;
+
+// Every save of the wiki carries a revision mark at the top of its <head>:
+//     <meta name="tw-nativesaver-revision" content="20261129101500000">
+// TiddlyWiki writes it, from the plugin's revision-mark tiddler (tagged
+// $:/tags/RawMarkupWikified/TopHead), with the time of the save; the saver only reads it.
+// TiddlyWiki 5.2.1 left that tiddler out of saves, which is why the plugin needs 5.2.2. A page
+// opened from that file carries the same mark. Before the first save to a remembered file, the
+// mark at the start of the file is compared with the page's own: if they differ, the file has
+// changes that this page doesn't have (saved from another tab, or the page is an older copy,
+// such as a demo served by a website). Only the start of the file is read.
+const REVISION_META = "tw-nativesaver-revision";
+const REVISION_PATTERN = /<meta name="tw-nativesaver-revision" content="([^"]*)">/;
+// How much of the file is read to find the mark; TiddlyWiki writes it near the top of <head>.
+const REVISION_SEARCH_BYTES = 64 * 1024;
+
+// The revision mark in the text of a save, or null if it has none.
+function textRevision(text: string): string | null {
+    const match = REVISION_PATTERN.exec(text.slice(0, REVISION_SEARCH_BYTES));
+    return match ? match[1] : null;
+}
+
+// The revision mark of the page that was opened, or null if it has none.
+function pageRevision(): string | null {
+    const meta = window.document && window.document.querySelector(`meta[name="${REVISION_META}"]`);
+    return meta ? meta.getAttribute("content") : null;
+}
+
+// The revision mark at the start of a file, or null if it has none.
+async function fileRevision(file: File): Promise<string | null> {
+    const match = REVISION_PATTERN.exec(await file.slice(0, REVISION_SEARCH_BYTES).text());
+    return match ? match[1] : null;
+}
+
+// The message when the file's mark differs from the page's, or null when they match. Without a
+// mark on either side, nothing can be told: the time-based check decides.
+function revisionConflict(name: string, saved: string | null, page: string | null): string | null {
+    if ((saved === null && page === null) || saved === page) {
+        return null;
+    }
+    logDebug("The file has revision %o, this page %o", saved, page);
+    return `"${name}" has changes this page doesn't have, saved from another tab or copy.`;
+}
+
+// Compares the wiki file with what this page knows of it.
+export class ConflictCheck {
+    // When this page was opened, and the revision of its content (the opened page's mark, then
+    // each save's): a remembered file is compared with these before its first save.
+    private pageOpenedAt: number;
+    private revision: string | null;
+    // For a conflict on a page from a web server: whether the server serves the wiki file, and
+    // what the file looked like when it was asked.
+    private servedFile: { stamp: string, served: boolean } | null = null;
+
+    constructor(private wiki: TWWiki) {
+        this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
+        this.revision = pageRevision();
+    }
+
+    shouldCheck() {
+        // On unless explicitly turned off, matching the checkbox default.
+        return setting(this.wiki, CHECK_CONSISTENCY_FIELD) !== "no";
+    }
+
+    // After a save of `text`: the file now holds this revision.
+    saved(text: string) {
+        this.revision = textRevision(text);
+    }
+
+    // Refuses to save over a file that someone else changed: since this tab's last write, or,
+    // for the first save of a remembered file, since this page was opened. A file just chosen
+    // in the picker is not checked: the user picked it to be overwritten. A file with the same
+    // revision mark as this page holds what this page has, even if something rewrote it, such as
+    // a sync tool.
+    async check(location: SaveLocation) {
+        const file = await location.fileHandle.getFile();
+        // An empty file, such as one created for this save, has no changes to lose.
+        if (file.size === 0) {
+            logDebug("The wiki file is empty, so saving is safe");
+            return;
+        }
+        if (location.stamp) {
+            // Another size is another content, whatever the mark says: a text editor or a script
+            // leaves the mark as it was. With the same size and this page's mark, only the time
+            // changed, as when a sync tool rewrites the file.
+            const sameSize = file.size === location.stamp.size;
+            const sameTime = file.lastModified === location.stamp.lastModified;
+            if (!sameSize || (!sameTime && !(await this.hasSameRevision(file)))) {
+                logDebug("Expected file stamp %o but found %o", location.stamp, { lastModified: file.lastModified, size: file.size });
+                // This page has saved changes of its own, so it is not just the website's version.
+                throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict",
+                    await this.conflictHelp(file, location.fileHandle.name, false));
+            }
+        } else if (location.unverified) {
+            const saved = await fileRevision(file);
+            if (saved !== null && saved === this.revision) {
+                logDebug("The wiki file has this page's revision, so saving is safe");
+                return;
+            }
+            const conflict = revisionConflict(location.fileHandle.name, saved, this.revision);
+            if (conflict) {
+                throw new SaveError(conflict, undefined, "conflict", await this.conflictHelp(file, location.fileHandle.name, true));
+            }
+            if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
+                logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
+                throw new SaveError(`"${location.fileHandle.name}" was changed after this page was opened.`, undefined, "conflict",
+                    await this.conflictHelp(file, location.fileHandle.name, true));
+            }
+        }
+        logDebug("The wiki file is as expected, so saving is safe");
+    }
+
+    // What a conflict over `file`, named `name`, means for this page (see ConflictHelp). `fresh`:
+    // the page has not saved to the file, so it may be the website's version of a wiki whose
+    // saved version is the file. The server is asked once for each state of the file.
+    private async conflictHelp(file: File, name: string, fresh: boolean): Promise<ConflictHelp> {
+        if (reloadOpensFile(name)) {
+            return { reload: true, website: false };
+        }
+        if (!/^https?:$/.test(window.location.protocol)) {
+            return { reload: false, website: false };
+        }
+        const stamp = `${file.size} ${file.lastModified}`;
+        if (!this.servedFile || this.servedFile.stamp !== stamp) {
+            this.servedFile = { stamp, served: await pageIsServedFrom(file) };
+        }
+        return { reload: this.servedFile.served, website: fresh && !this.servedFile.served };
+    }
+
+    // Whether `file` has the revision mark of this page's content.
+    private async hasSameRevision(file: File): Promise<boolean> {
+        const saved = await fileRevision(file);
+        return saved !== null && saved === this.revision;
+    }
+
+    // On opening the wiki: the conflict message, and what it means for this page, if the
+    // remembered file has changes that this page doesn't have, or null. Any failure leaves it to the check before the first save.
+    async openingConflict(handle: FileSystemHandle, style: SaverStyle): Promise<{ message: string, help: ConflictHelp } | null> {
+        try {
+            const fileHandle = style === SaverStyle.SingleFile
+                ? handle as FileSystemFileHandle
+                : await (handle as FileSystemDirectoryHandle).getFileHandle(await folderWikiFileName(this.wiki));
+            const file = await fileHandle.getFile();
+            // An empty file has no changes to lose.
+            const message = file.size === 0 ? null : revisionConflict(fileHandle.name, await fileRevision(file), this.revision);
+            return message ? { message, help: await this.conflictHelp(file, fileHandle.name, true) } : null;
+        } catch (err) {
+            logDebug("Could not check the remembered file's revision: %o", err);
+            return null;
+        }
+    }
+}

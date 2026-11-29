@@ -1,0 +1,69 @@
+/*\
+title: $:/plugins/slaymaker1907/browser-nativesaver/files.js
+type: application/javascript
+module-type: library
+
+Reading and writing through File System Access handles.
+
+\*/
+import { errorName, notAllowedMessage, SaveError } from "./errors";
+
+export async function hasFile(dir: FileSystemDirectoryHandle, name: string): Promise<boolean> {
+    try {
+        await dir.getFileHandle(name);
+        return true;
+    } catch (err) {
+        if (errorName(err) === "NotFoundError") {
+            return false;
+        }
+        throw err;
+    }
+}
+
+// Whether a folder still exists: listing a moved or deleted folder fails with "not found".
+export async function folderExists(dir: FileSystemDirectoryHandle): Promise<boolean> {
+    try {
+        await dir.values().next();
+        return true;
+    } catch (err) {
+        return errorName(err) !== "NotFoundError";
+    }
+}
+
+// Makes sure we may write through `handle`. Chrome can revoke access, for example after the tab
+// has been in the background for a while; asking again needs a recent click, and autosaves
+// don't ask.
+export async function ensurePermission(handle: FileSystemHandle, interactive: boolean): Promise<void> {
+    if ((await handle.queryPermission({ mode: "readwrite" })) === "granted") {
+        return;
+    }
+    if (!interactive) {
+        throw new SaveError(`Chrome needs permission to save to "${handle.name}".`, undefined, "allow");
+    }
+
+    let status: PermissionState;
+    try {
+        status = await handle.requestPermission({ mode: "readwrite" });
+    } catch (err) {
+        if (errorName(err) === "SecurityError") {
+            throw new SaveError(`Chrome needs permission to save to "${handle.name}".`, err, "allow");
+        }
+        throw err;
+    }
+
+    if (status !== "granted") {
+        throw new SaveError(notAllowedMessage(handle.name), undefined, "allow");
+    }
+}
+
+// Writes `text` through a temporary file that replaces the original only when complete.
+export async function writeFile(fileHandle: FileSystemFileHandle, text: string): Promise<void> {
+    const writable = await fileHandle.createWritable();
+    try {
+        await writable.write(text);
+    } catch (err) {
+        await writable.abort().catch(() => {});
+        throw err;
+    }
+    await writable.close();
+}
