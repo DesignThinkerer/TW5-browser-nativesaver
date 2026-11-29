@@ -584,6 +584,46 @@ describe('on opening the wiki, a remembered file with changes this page does not
 	});
 });
 
+describe('reloading to keep the changes in the file', () => {
+	const disk = 'file:///home/me/wiki.html';
+
+	test('is offered when the page was opened from that file on disk', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { url: disk });
+		world.writeFile('wiki.html', 'saved from another tab');
+		await save(saver, 'v2');
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki)['can-reload'], 'yes');
+	});
+
+	test('is not offered for a page from a website, or opened from a file with another name', async () => {
+		for (const url of ['https://example.com/wiki.html', 'file:///home/me/copy.html']) {
+			const { saver, wiki, world } = await savedOnce('v1', { url }); // the picker gives wiki.html
+			world.writeFile('wiki.html', 'saved elsewhere');
+			await save(saver, 'v2');
+			assert.equal(status(wiki).state, 'conflict', url);
+			assert.equal(status(wiki)['can-reload'], 'no', url);
+		}
+	});
+
+	test('is offered when the conflict shows on opening, too', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r2'), { url: disk, settings: { 'allow-indexedDB?': 'yes' } });
+		const second = reopen(first, { url: disk, revision: 'r1' }); // an older version of that file
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['can-reload'], 'yes');
+	});
+
+	test('is cleared once the conflict is resolved', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { url: disk });
+		world.writeFile('wiki.html', 'saved from another tab');
+		await save(saver, 'v2');
+		saver.overwrite();
+		await save(saver, 'v3');
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal(status(wiki)['can-reload'], '');
+	});
+});
+
 describe('turning the plugin off and on', () => {
 	test('takes effect without reloading: while off, saves go to the other savers', async () => {
 		const world = new World();

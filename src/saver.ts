@@ -551,10 +551,12 @@ interface SaverStatus {
     error: string;
     "opened-from": "" | "disk" | "web";
     "suggested-name": string;
+    // For a conflict: "yes" when reloading this page opens the file (opened from it on disk).
+    "can-reload": "" | "yes" | "no";
 }
 
 const EMPTY_STATUS: SaverStatus = {
-    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": ""
+    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "can-reload": ""
 };
 
 function writeStatus(wiki: TWWiki, status: SaverStatus) {
@@ -625,6 +627,13 @@ function revisionConflict(name: string, saved: string | null, page: string | nul
     }
     logDebug("The file has revision %o, this page %o", saved, page);
     return `"${name}" has changes that this page doesn't have: it was saved from another tab or another copy of this wiki.`;
+}
+
+// Whether reloading this page opens the file `name`: the page was opened from disk, from a file
+// with that name. The folder cannot be told (Chrome only gives the file's name), so this is a
+// best guess; if it is wrong, the conflict simply shows again when the page opens.
+function reloadOpensFile(name: string): boolean {
+    return isServedFromFS() && (pageFileName() || "").toLowerCase() === name.toLowerCase();
 }
 
 // TiddlyWiki 5.2.1 leaves raw markup tiddlers out of saves (its save template misses an
@@ -855,7 +864,10 @@ class FileSystemSaver implements TWSaver {
                 }
                 // A save may have finished meanwhile; its outcome is more recent.
                 if (!this.saveSettled) {
-                    this.updateStatus({ state, file, remembered: "yes", permission, ...(conflict ? { error: conflict } : {}) });
+                    this.updateStatus({
+                        state, file, remembered: "yes", permission,
+                        ...(conflict ? { error: conflict.message, "can-reload": reloadOpensFile(conflict.name) ? "yes" : "no" } : {})
+                    });
                 }
             }
         } catch (err) {
@@ -868,14 +880,15 @@ class FileSystemSaver implements TWSaver {
         }
     }
 
-    // On opening the wiki: the conflict message if the remembered file has changes that this page
-    // doesn't have, or null. Any failure leaves it to the check before the first save.
-    private async openingConflict(handle: FileSystemHandle, style: SaverStyle): Promise<string | null> {
+    // On opening the wiki: the conflict message and file name if the remembered file has changes
+    // that this page doesn't have, or null. Any failure leaves it to the check before the first save.
+    private async openingConflict(handle: FileSystemHandle, style: SaverStyle): Promise<{ message: string, name: string } | null> {
         try {
             const fileHandle = style === SaverStyle.SingleFile
                 ? handle as FileSystemFileHandle
                 : await (handle as FileSystemDirectoryHandle).getFileHandle(await getWikiFileName(this.wiki));
-            return revisionConflict(fileHandle.name, await fileRevision(await fileHandle.getFile()), this.revision);
+            const message = revisionConflict(fileHandle.name, await fileRevision(await fileHandle.getFile()), this.revision);
+            return message ? { message, name: fileHandle.name } : null;
         } catch (err) {
             logDebug("Could not check the remembered file's revision: %o", err);
             return null;
@@ -963,7 +976,7 @@ class FileSystemSaver implements TWSaver {
         result.then(() => {
             this.saveSettled = true;
             logDebug("Successfully saved to file system");
-            this.updateStatus({ state: "ready", permission: "granted", "last-saved": tiddlyWikiDate(new Date()), error: "" });
+            this.updateStatus({ state: "ready", permission: "granted", "last-saved": tiddlyWikiDate(new Date()), error: "", "can-reload": "" });
             callback(null);
         }, err => {
             this.saveSettled = true;
@@ -973,7 +986,8 @@ class FileSystemSaver implements TWSaver {
             if (needs) {
                 // The user can act on this: show it in the status and, unless they cancelled,
                 // in the dialog. Not calling back leaves the wiki unsaved, without an alert.
-                this.updateStatus({ state: needs === "cancelled" ? "choose" : needs, error: message });
+                const reload = needs === "conflict" && this.location && reloadOpensFile(this.location.fileHandle.name) ? "yes" : "no";
+                this.updateStatus({ state: needs === "cancelled" ? "choose" : needs, error: message, "can-reload": needs === "conflict" ? reload : "" });
                 if (needs !== "cancelled") {
                     this.showDialog();
                 }

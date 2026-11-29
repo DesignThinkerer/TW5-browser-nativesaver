@@ -74,6 +74,14 @@ describe('plugin documentation and settings text', () => {
 	});
 });
 
+describe('Reload button', () => {
+	test('sends TiddlyWiki\'s own tm-browser-refresh message, in the dialog and the status panel', () => {
+		for (const name of ['ui-dialog.tid', 'ui-status.tid']) {
+			assert.match(readTid(src(name)).text, /<\$button message="tm-browser-refresh">Reload<\/\$button>/, name);
+		}
+	});
+});
+
 describe('settings page controller', () => {
 	test('"Reset file save location" does not throw when the saver is not active in this browser', () => {
 		class Widget {
