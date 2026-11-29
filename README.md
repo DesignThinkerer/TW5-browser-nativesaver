@@ -72,6 +72,14 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 
 # Changes
 
+## 0.19.1
+
+- **A file edited outside TiddlyWiki is not replaced without asking.** A text editor or a
+  script changes the file but keeps its version mark, and the plugin took the same mark to
+  mean that a sync tool had rewritten the file. After this tab has saved, a file of another
+  size now counts as changed elsewhere, whatever its mark. A sync tool that rewrites the file
+  keeps its size, so it still raises no warning.
+
 ## 0.19.0
 
 - **A page from a website says where your saved version is.** After saving a wiki opened from

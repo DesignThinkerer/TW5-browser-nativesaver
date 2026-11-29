@@ -24,7 +24,7 @@ If the file has changes this page lacks, saved from another tab or copy, the plu
 
 A wiki from a website, such as the demo, is the website's version again after a refresh. The dialog says so: your saved version is in the file, and you carry on by opening it.
 
-Each save puts a version mark at the top of the file, from the [[revision mark|$:/plugins/slaymaker1907/browser-nativesaver/revision-mark]] tiddler. Only the start of the file is read to check it. A file with this page's mark has no other changes, even if a sync tool rewrote it.
+Each save puts a version mark at the top of the file, from the [[revision mark|$:/plugins/slaymaker1907/browser-nativesaver/revision-mark]] tiddler. Only the start of the file is read to check it. A file with this page's mark, and the same size as this tab's last save, has no other changes, even if a sync tool rewrote it.
 
 !! Backups
 

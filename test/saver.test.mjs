@@ -73,6 +73,29 @@ describe('"Check consistency?" setting', () => {
 		assert.equal(status(wiki).state, 'conflict', 'a save with another mark still counts');
 	});
 
+	test('a file edited outside TiddlyWiki keeps its mark: another size is a change elsewhere', async () => {
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		const edited = wikiPage('v1, with a line added in a text editor', 'r1'); // the mark is left as it was
+		world.writeFile('wiki.html', edited);
+		const result = await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(result.reported, false);
+		assert.equal(status(wiki).state, 'conflict');
+		assert.match(status(wiki).error, /"wiki\.html" was changed elsewhere since this tab last saved it/);
+		assert.equal(world.content('wiki.html'), edited, 'not replaced without asking');
+		saver.overwrite(); // "Replace"
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('wiki.html'), wikiPage('v2', 'r2'));
+	});
+
+	test('...and a file cut short, with its mark still at the top', async () => {
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1 '.repeat(50), 'r1'));
+		const cut = world.content('wiki.html').slice(0, 200);
+		world.writeFile('wiki.html', cut);
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content('wiki.html'), cut);
+	});
+
 	test('...also when it is rewritten after the page was opened', async () => {
 		const first = await savedOnce(wikiPage('v1', 'r1'));
 		const second = reopen(first, { revision: 'r1' }); // opened from that save
