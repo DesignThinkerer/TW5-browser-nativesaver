@@ -196,13 +196,43 @@ describe('"Reset file save location"', () => {
 
 describe('versioned backups', () => {
 	const settings = { 'save-style': 'single-file-version-backup' };
+	const keepAll = { ...settings, 'backups-to-keep': '0' };
 
-	const backups = world => world.filesUnder('folder/backups/wiki.html/').map(path => path.split('/').pop()).sort();
+	const backups = (world, folder = 'folder/backups/wiki/') => world.filesUnder(folder).map(path => path.split('/').pop()).sort();
 	const DATED = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
+	const MINUTE = 60 * 1000;
+	const DAY = 24 * 60 * MINUTE;
+	// The name of a backup made `age` ms ago, as the plugin names them.
+	const backupAt = age => new Date(Date.now() - age).toISOString().replace(/:/g, '-').replace('.', '-') + '.html';
+	// A folder with the wiki file and backups made at these ages.
+	const withBackups = (ages, folder = 'folder/backups/wiki') => {
+		const world = new World();
+		world.dirs.add('folder').add('folder/backups').add(folder);
+		world.writeFile('folder/wiki.html', 'before');
+		const names = Object.fromEntries(ages.map(age => [age, backupAt(age)]));
+		for (const [age, name] of Object.entries(names)) {
+			world.writeFile(folder + '/' + name, 'age ' + age);
+		}
+		return { world, names };
+	};
+
+	test('backups go into backups/<wiki file name without .html>/', async () => {
+		const { world } = await savedOnce('v1', { settings });
+		assert.deepEqual(world.filesUnder('folder/backups/').map(path => path.split('/').slice(0, -1).join('/')), ['folder/backups/wiki']);
+	});
+
+	test('the folder keeps the extension when another wiki in the folder has the same name', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.writeFile('folder/wiki.htm', 'another wiki');
+		await savedOnce('v1', { world, settings });
+		assert.equal(backups(world, 'folder/backups/wiki.html/').length, 1);
+		assert.equal(world.dirs.has('folder/backups/wiki'), false);
+	});
 
 	test('each backup is named after the UTC date and time of the save, in order', async () => {
 		const before = new Date().toISOString().replace(/:/g, '-').replace('.', '-');
-		const { saver, world } = await savedOnce('v1', { settings });
+		const { saver, world } = await savedOnce('v1', { settings: keepAll });
 		await save(saver, 'v2');
 		await save(saver, 'v3');
 		const names = backups(world);
@@ -211,33 +241,61 @@ describe('versioned backups', () => {
 			assert.match(name, DATED);
 			assert.ok(name >= before, name + ' is not the time of the save');
 		}
-		const contents = names.map(name => world.content('folder/backups/wiki.html/' + name));
+		const contents = names.map(name => world.content('folder/backups/wiki/' + name));
 		assert.deepEqual(contents, ['v1', 'v2', 'v3'], 'sorting by name sorts by save time');
 	});
 
-	test('only the most recent backups are kept', async () => {
-		const { saver, world } = await savedOnce('v1', { settings: { ...settings, 'backups-to-keep': '3' } });
-		for (const text of ['v2', 'v3', 'v4', 'v5']) {
-			await save(saver, text);
+	test('kept backups are spread over time: the newest, then one per period, each twice as long', async () => {
+		// Periods back from now: under 1 minute, 1-2, 2-4, 4-8 minutes, ... Each keeps its oldest.
+		const ages = [0.2 * MINUTE, 0.5 * MINUTE, 1.5 * MINUTE, 3 * MINUTE, 3.5 * MINUTE, 5 * MINUTE, 7 * MINUTE, 2 * DAY, 200 * DAY];
+		const { world, names } = withBackups(ages);
+		await savedOnce('v1', { world, settings });
+		const kept = backups(world);
+		for (const age of [0.5 * MINUTE, 1.5 * MINUTE, 3.5 * MINUTE, 7 * MINUTE, 2 * DAY, 200 * DAY]) {
+			assert.ok(kept.includes(names[age]), 'kept: ' + age / MINUTE + ' minutes');
 		}
-		const kept = backups(world).map(name => world.content('folder/backups/wiki.html/' + name));
-		assert.deepEqual(kept, ['v3', 'v4', 'v5']);
+		for (const age of [0.2 * MINUTE, 3 * MINUTE, 5 * MINUTE]) {
+			assert.ok(!kept.includes(names[age]), 'removed: ' + age / MINUTE + ' minutes');
+		}
+		assert.equal(kept.length, 7, 'the 6 above and the new one');
+		assert.equal(world.content('folder/backups/wiki/' + kept.at(-1)), 'v1', 'the newest is always kept');
 	});
 
-	test('20 backups are kept by default, and 0 keeps all', async () => {
-		const byDefault = await savedOnce('v0', { settings });
-		const keepAll = await savedOnce('v0', { settings: { ...settings, 'backups-to-keep': '0' } });
-		for (let i = 1; i <= 21; i++) {
-			await save(byDefault.saver, 'v' + i);
-			await save(keepAll.saver, 'v' + i);
-		}
-		assert.equal(backups(byDefault.world).length, 20);
-		assert.equal(backups(keepAll.world).length, 22);
+	test('the number to keep caps the total, and the oldest backup always stays', async () => {
+		const ages = [0.5 * MINUTE, 3 * MINUTE, 7 * MINUTE, 300 * DAY];
+		const { world, names } = withBackups(ages);
+		await savedOnce('v1', { world, settings: { ...settings, 'backups-to-keep': '3' } });
+		const kept = backups(world);
+		assert.equal(kept.length, 3);
+		assert.ok(kept.includes(names[0.5 * MINUTE]) && kept.includes(names[300 * DAY]));
 	});
 
-	test('other files in the backup folder are never deleted', async () => {
-		const world = new World();
-		world.dirs.add('folder').add('folder/backups').add('folder/backups/wiki.html');
+	test('20 by default reach back months, and 0 keeps all', async () => {
+		// A backup every 6 hours for 120 days: 480 of them.
+		const ages = Array.from({ length: 480 }, (_, i) => (i + 1) * 6 * 60 * MINUTE);
+		const byDefault = withBackups(ages);
+		await savedOnce('v1', { world: byDefault.world, settings });
+		const kept = backups(byDefault.world);
+		assert.ok(kept.length <= 20, kept.length + ' kept');
+		assert.ok(kept.includes(byDefault.names[ages.at(-1)]), 'the oldest, 120 days ago, is kept');
+		const days = kept.map(name => (Date.now() - Date.parse(name.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d\d\d)Z\.html$/, 'T$1:$2:$3.$4Z'))) / DAY);
+		assert.ok(days.some(age => age > 7 && age < 60), 'something from weeks ago: ' + days.map(Math.round));
+		const all = withBackups(ages);
+		await savedOnce('v1', { world: all.world, settings: keepAll });
+		assert.equal(backups(all.world).length, 481);
+	});
+
+	test('backups from before 0.12, in backups/wiki.html/, are moved into backups/wiki/', async () => {
+		const { world, names } = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki.html');
+		await savedOnce('v1', { world, settings: keepAll });
+		const moved = backups(world);
+		assert.ok(moved.includes(names[MINUTE]) && moved.includes(names[2 * DAY]), moved);
+		assert.equal(world.content('folder/backups/wiki/' + names[2 * DAY]), 'age ' + 2 * DAY);
+		assert.equal(world.dirs.has('folder/backups/wiki.html'), false, 'the empty old folder is removed');
+	});
+
+	test('other files in a backup folder are never deleted or moved', async () => {
+		const { world } = withBackups([MINUTE], 'folder/backups/wiki.html');
 		world.writeFile('folder/backups/wiki.html/0f3a9c.html', 'a 0.8.0 backup');
 		world.writeFile('folder/backups/wiki.html/notes.txt', 'my notes');
 		const { saver } = await savedOnce('v1', { world, settings: { ...settings, 'backups-to-keep': '1' } });
@@ -245,6 +303,7 @@ describe('versioned backups', () => {
 		assert.equal(world.content('folder/backups/wiki.html/0f3a9c.html'), 'a 0.8.0 backup');
 		assert.equal(world.content('folder/backups/wiki.html/notes.txt'), 'my notes');
 		assert.deepEqual(backups(world).filter(name => DATED.test(name)).length, 1);
+		assert.deepEqual(backups(world, 'folder/backups/wiki.html/').filter(name => DATED.test(name)), [], 'its dated backups moved');
 	});
 
 	test('saves into the file the page was opened from, not one named after the wiki title', async () => {
@@ -255,7 +314,7 @@ describe('versioned backups', () => {
 		assert.equal(world.content('folder/demo2.html'), 'v1');
 		assert.equal(world.content('folder/My Wiki.html'), undefined);
 		assert.equal(status(wiki).file, 'folder/demo2.html');
-		assert.equal(world.filesUnder('folder/backups/demo2.html/').length, 1);
+		assert.equal(world.filesUnder('folder/backups/demo2/').length, 1);
 		assert.deepEqual(world.confirms, [], 'the folder has the file: nothing to ask');
 	});
 

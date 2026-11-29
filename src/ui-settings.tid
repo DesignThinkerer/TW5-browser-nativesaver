@@ -30,7 +30,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <label class="tc-nativesaver-field"><span>Backups to keep</span><$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/></label>
 
-<div class="tc-nativesaver-note">The oldest backups are deleted after each save. 0 keeps them all.</div>
+<div class="tc-nativesaver-note">Kept backups are spread over time: the closer to now, the closer together. 20 reach back about three months. 0 keeps them all.</div>
 </$list>
 
 <$checkbox tiddler=<<nativeSaverSettings>> field="check-consistency?" checked="yes" unchecked="no" default="yes"> Ask before replacing a wiki file that was changed elsewhere</$checkbox>

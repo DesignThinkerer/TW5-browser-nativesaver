@@ -57,11 +57,27 @@ from a local web server (for example `python3 -m http.server --bind 127.0.0.1`) 
 It is recommended to back up the location where you store your wiki regularly. With "One
 file, plus a backup of each version", you choose the folder that holds the wiki file (for a
 wiki opened from disk, the folder it was opened from), and each save also
-writes a copy to `{folder}/backups/{wiki file name}/`, named after the date and time of the
-save (UTC). The 20 most recent are kept; you can change the number in the settings (0 keeps
-all). Only backups named this way are ever deleted.
+writes a copy to `{folder}/backups/{wiki name}/` (for `notes.html`, `backups/notes/`), named
+after the date and time of the save (UTC). 20 are kept, spread over time: the newest, then the
+oldest one in each period going back, each period twice as long as the one before (under a
+minute, 1 to 2 minutes, 2 to 4 minutes, and so on). The oldest backup always stays, and 20
+reach back about three months. You can change the number in the settings (0 keeps all). Only
+backups named this way are ever deleted.
 
 # Changes
+
+## 0.12.0
+
+- **Kept backups are spread over time.** Every save makes a backup, autosaves included, so
+  keeping the 20 most recent covered only the last few minutes of editing. Now the newest is
+  kept, then the oldest one in each period going back, each period twice as long as the one
+  before. The oldest backup always stays, and 20 reach back about three months.
+- **Backups go into `backups/notes/` for `notes.html`**, instead of a folder named like a
+  file, `backups/notes.html/`. The extension stays in the folder name only when another wiki
+  in the same folder has the same name, such as `notes.htm`.
+- Upgrading: on the first save, the dated backups in `backups/notes.html/` move into
+  `backups/notes/`, and the old folder is removed if nothing else is in it. The kept backups
+  are then spread over time, so most of those made minutes apart are removed.
 
 ## 0.11.4
 

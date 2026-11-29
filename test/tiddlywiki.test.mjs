@@ -163,6 +163,8 @@ describe('npm run build', () => {
 		assert.ok(dialogButtons.includes('Choose the wiki folder'), dialogButtons);
 		assert.match(settings, /Leave it empty to use this page's own file name, demo2\.html ?\./);
 		assert.match(settings, /You choose the folder that holds the wiki file \(\/home\/me\/notes\)/);
+		assert.match(settings, /Kept backups are spread over time: the closer to now, the closer together\. 20 reach back about three months\. 0 keeps them all\./);
+		assert.doesNotMatch(settings, /The oldest backups are deleted after each save/);
 	});
 
 	test('versioned backups, wiki from a website: choose a folder, saved under the page\'s file name', () => {
