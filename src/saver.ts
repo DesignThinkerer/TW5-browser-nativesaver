@@ -1225,8 +1225,12 @@ class FileSystemSaver implements TWSaver {
             return;
         }
         if (location.stamp) {
-            if ((file.lastModified !== location.stamp.lastModified || file.size !== location.stamp.size)
-                && !(await this.hasSameRevision(file))) {
+            // Another size is another content, whatever the mark says: a text editor or a script
+            // leaves the mark as it was. With the same size and this page's mark, only the time
+            // changed, as when a sync tool rewrites the file.
+            const sameSize = file.size === location.stamp.size;
+            const sameTime = file.lastModified === location.stamp.lastModified;
+            if (!sameSize || (!sameTime && !(await this.hasSameRevision(file)))) {
                 logDebug("Expected file stamp %o but found %o", location.stamp, { lastModified: file.lastModified, size: file.size });
                 // This page has saved changes of its own, so it is not just the website's version.
                 throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict",
