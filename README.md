@@ -68,6 +68,14 @@ backups named this way are ever deleted.
 
 # Changes
 
+## 0.13.1
+
+- **A new "Wiki file name" applies from the next save.** In versioned-backup mode, the plugin
+  kept saving to the previous file until the wiki was reloaded. Now the next save goes to the
+  new name, and its backups to the matching folder. If a file with that name is already in the
+  folder, and this page has not saved to it, the plugin asks before replacing it; saying no
+  leaves both files as they are and shows the reason in the settings.
+
 ## 0.13.0
 
 - **Backup names start with the wiki's name**, such as

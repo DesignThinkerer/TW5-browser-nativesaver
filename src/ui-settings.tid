@@ -26,7 +26,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <label class="tc-nativesaver-field"><span>Wiki file name</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[suggested-name]] }}}/></label>
 
-<div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""Leave it empty to use the name TiddlyWiki gives to downloads, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.""">Leave it empty to use this page's own file name, <code><$text text=<<pagefile>>/></code>.</$list></div>
+<div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""Leave it empty to use the name TiddlyWiki gives to downloads, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.""">Leave it empty to use this page's own file name, <code><$text text=<<pagefile>>/></code>.</$list> A new name applies from the next save, and the plugin asks before replacing a file that is already there.</div>
 
 <label class="tc-nativesaver-field"><span>Backups to keep</span><$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/></label>
 
