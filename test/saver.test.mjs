@@ -304,7 +304,7 @@ describe('versioned backups', () => {
 		const list = listed(wiki);
 		assert.deepEqual(list.map(backup => backup.name).sort(), backups(world));
 		for (const backup of list) {
-			assert.equal(backup.title, LISTED + backup.name);
+			assert.equal(backup.title, LISTED + 'folder/backups/wiki/' + backup.name, 'titled by its path from the chosen folder, for the tree');
 			const time = backup.saved.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d{3})$/, '$1-$2-$3T$4-$5-$6-$7Z');
 			assert.equal(backup.name, 'wiki.' + time + '.html', 'the time in the name, as a TiddlyWiki date: ' + backup.saved);
 		}
@@ -313,6 +313,18 @@ describe('versioned backups', () => {
 		assert.deepEqual(opened.map(text => text.slice(0, 5)), ['yyyyy', 'xxxxx', 'first'], 'each address opens its backup');
 		assert.equal(status(wiki)['backup-folder'], 'folder/backups/wiki');
 		assert.equal(status(wiki)['backups-more'], '');
+	});
+
+	test('in the tree, the folders down to the backups start open, and one the user closed stays closed', async () => {
+		// TiddlyWiki's tree keeps each folder's state in $:/state/tree/<path>: "show" is open.
+		const STATE = '$:/state/tree/' + LISTED;
+		const { saver, wiki } = await savedOnce('v1', { settings });
+		for (const folder of ['folder/', 'folder/backups/', 'folder/backups/wiki/']) {
+			assert.equal(wiki.tiddlers.get(STATE + folder)?.text, 'show', folder);
+		}
+		wiki.addTiddler({ title: STATE + 'folder/backups/', text: 'hide' });
+		await save(saver, 'v2');
+		assert.equal(wiki.tiddlers.get(STATE + 'folder/backups/').text, 'hide');
 	});
 
 	test('a backup removed to keep the number leaves the list, and its address is released', async () => {
@@ -362,6 +374,7 @@ describe('versioned backups', () => {
 		assert.equal(world.blobs.size, 0);
 		await save(saver, 'v2');
 		assert.equal(listed(wiki).length, 1);
+		assert.ok(listed(wiki)[0].title.startsWith(LISTED + 'other/backups/wiki/wiki.'), listed(wiki)[0].title);
 		assert.equal(status(wiki)['backup-folder'], 'other/backups/wiki');
 		saver.reset();
 		assert.deepEqual(listed(wiki), []);
