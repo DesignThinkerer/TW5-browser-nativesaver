@@ -132,6 +132,18 @@ describe('plugin documentation and settings text', () => {
 		assert.ok(label, 'checkbox not found');
 		assert.match(label[1], /remember/i);
 		assert.match(text, /any HTML file/i);
+		// The dialog offers the same setting, under the same name.
+		const inDialog = readTid(src('ui-dialog.tid')).text.match(/field="allow-indexedDB\?"[^>]*>([^<]*)<\/\$checkbox>/);
+		assert.ok(inDialog, 'checkbox not found in the dialog');
+		assert.equal(inDialog[1], label[1]);
+	});
+
+	test('the dialog turns backups on and off with the values of the settings page', () => {
+		const values = [...settingsText().matchAll(/field="save-style" value="([^"]*)"/g)].map(match => match[1]);
+		assert.deepEqual(values, ['single-file', 'single-file-version-backup']);
+		const box = readTid(src('ui-dialog.tid')).text.match(/field="save-style" checked="([^"]*)" unchecked="([^"]*)" default="([^"]*)"/);
+		assert.ok(box, 'checkbox not found in the dialog');
+		assert.deepEqual(box.slice(1), ['single-file-version-backup', 'single-file', 'single-file']);
 	});
 
 	test('warns that versioned backups give access to the whole folder', () => {

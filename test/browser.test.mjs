@@ -288,6 +288,19 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.deepEqual(browserDialogs, []);
 	});
 
+	test('ticking backups in the dialog changes what it asks for, at once', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		const mainButton = () => page.textContent('.tc-modal .tc-nativesaver-actions button');
+		assert.equal((await mainButton()).trim(), 'Choose the wiki file');
+		await page.getByLabel('Keep a backup of each save').check();
+		await waitFor(async () => (await mainButton()).trim() === 'Choose the wiki folder', 'the button to ask for the folder');
+		assert.match(await page.textContent('.tc-modal-body'), /with backups in a backups folder/);
+		await page.getByLabel('Keep a backup of each save').uncheck();
+		await waitFor(async () => (await mainButton()).trim() === 'Choose the wiki file', 'the button to ask for the file again');
+	});
+
 	test('a save waits while another tab holds the lock shared by the tabs, then goes through', async () => {
 		await newPage();
 		await openWiki();

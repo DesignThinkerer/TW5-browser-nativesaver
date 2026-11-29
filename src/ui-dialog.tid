@@ -16,6 +16,15 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 </$list>
 </$vars>
 </$list>
+<div class="tc-nativesaver-note">
+<$checkbox tiddler=<<nativeSaverSettings>> field="save-style" checked="single-file-version-backup" unchecked="single-file" default="single-file"> Keep a backup of each save</$checkbox>
+</div>
+<$list filter="[<status>field:opened-from[disk]]" variable="ignore">
+<div class="tc-nativesaver-note">
+<$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>
+<div>Otherwise the next visit asks for it again. With it ticked, any HTML file you open from disk could write to that <$text text=<<picker>>/>.</div>
+</div>
+</$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose the wiki ]] }}} class="tc-btn-big-green"/>
 </div>
