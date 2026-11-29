@@ -1,7 +1,10 @@
 // Boot a real TiddlyWiki (from the tiddlywiki npm package) on a wiki folder and print, as
 // JSON, what it made of the plugin. Run in its own process: TiddlyWiki sets globals.
-// Usage: node test/tw-boot-check.cjs WIKI_FOLDER
+// Usage: node test/tw-boot-check.cjs WIKI_FOLDER [VARIANTS_JSON]
+// VARIANTS_JSON lists {name, status} objects: for each, the status tiddler is set to `status`
+// and the settings page and the dialog are rendered again, as text.
 const wikiFolder = process.argv[2];
+const variantsFile = process.argv[3];
 const $tw = require('tiddlywiki').TiddlyWiki();
 $tw.boot.argv = [wikiFolder];
 $tw.boot.boot(() => {
@@ -23,8 +26,42 @@ $tw.boot.boot(() => {
 		widgetExports: Object.keys($tw.modules.execute(P + '/saver-controller.js')),
 		shadowTiddlers: $tw.wiki.allShadowTitles().filter(title => title.startsWith(P + '/')).sort(),
 		settings: render(P + '/settings'),
-		welcome: render(P + '/welcome'),
-		readme: render(P + '/readme')
+		dialog: render(P + '/dialog'),
+		readme: render(P + '/readme'),
+		variants: {}
 	};
+	const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+	const buttons = html => [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(match => text(match[1]));
+	const renderField = (title, field) => {
+		const tiddler = $tw.wiki.getTiddler(title);
+		return tiddler && tiddler.fields[field] ? $tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki', tiddler.fields[field]) : '';
+	};
+	const stylesheets = $tw.wiki.filterTiddlers('[all[shadows+tiddlers]tag[$:/tags/Stylesheet]prefix[' + P + '/]]');
+	if (stylesheets.length) {
+		result.stylesheet = {
+			text: $tw.wiki.getTiddlerText(stylesheets[0]),
+			css: $tw.wiki.renderTiddler('text/plain', stylesheets[0])
+		};
+	}
+	const variants = variantsFile ? JSON.parse(require('fs').readFileSync(variantsFile, 'utf8')) : [];
+	const defaultSettings = $tw.wiki.getTiddler(P + '/settings-data');
+	for (const { name, status, settings } of variants) {
+		$tw.wiki.addTiddler(new $tw.Tiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/status' }, status));
+		$tw.wiki.addTiddler(new $tw.Tiddler(defaultSettings, settings || {}));
+		const settingsHtml = $tw.wiki.renderTiddler('text/html', P + '/settings');
+		const dialogHtml = $tw.wiki.renderTiddler('text/html', P + '/dialog');
+		const titleHtml = renderField(P + '/dialog', 'subtitle');
+		const footerHtml = renderField(P + '/dialog', 'footer');
+		result.variants[name] = {
+			settings: text(settingsHtml),
+			settingsButtons: buttons(settingsHtml),
+			settingsUndefinedWidget: /Undefined widget/.test(settingsHtml),
+			dialogTitle: text(titleHtml),
+			dialog: text(dialogHtml),
+			dialogButtons: buttons(dialogHtml).concat(buttons(footerHtml)),
+			dialogFooter: text(footerHtml),
+			dialogUndefinedWidget: /Undefined widget/.test(dialogHtml + titleHtml + footerHtml)
+		};
+	}
 	process.stdout.write(JSON.stringify(result));
 });

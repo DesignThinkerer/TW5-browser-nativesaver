@@ -14,6 +14,7 @@ import { IDBFactory } from 'fake-indexeddb';
 export const PLUGIN = '$:/plugins/slaymaker1907/browser-nativesaver';
 export const SETTINGS = PLUGIN + '/settings-data';
 export const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+export const DIALOG = PLUGIN + '/dialog';
 
 // Real FileSystemHandle objects are serializable, so they can be put in IndexedDB.
 // fake-indexeddb uses the global structuredClone, which would strip our fakes' methods.
@@ -42,6 +43,8 @@ export class World {
 		this.confirmAnswer = true; // what the user answers to confirm() dialogs
 		this.confirms = [];
 		this.modals = []; // tiddlers shown with $tw.modal.display()
+		this.closedModals = 0; // how many of them the user has closed
+		this.events = []; // messages sent to $tw.rootWidget, e.g. tm-save-wiki
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
@@ -283,7 +286,14 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			world.confirms.push(message);
 			return world.confirmAnswer;
 		},
-		$tw: { modal: { display: title => world.modals.push(title) } }
+		$tw: {
+			modal: { display: title => world.modals.push(title) },
+			rootWidget: { dispatchEvent: event => world.events.push(event.type) }
+		},
+		// Just enough DOM to tell whether the plugin's dialog is open.
+		document: {
+			querySelector: selector => selector === '.tc-nativesaver-dialog' && world.modals.length > world.closedModals ? {} : null
+		}
 	};
 	return { window, world, indexedDB };
 }
@@ -347,23 +357,29 @@ export function startSaver(browser, wiki) {
 	return { saverModule, saver: saverModule.create(wiki) };
 }
 
-// Call saver.save() like TiddlyWiki does. Resolves with:
-//   handled: what save() returned (false makes TiddlyWiki try the next saver)
-//   error:   what the callback reported (null on success)
+// Call saver.save() like TiddlyWiki does, and wait until the save is over. Resolves with:
+//   handled:  what save() returned (false makes TiddlyWiki try the next saver)
+//   reported: whether the callback was called. TiddlyWiki then marks the wiki as saved, or
+//             shows the error in an alert. Not calling it leaves the wiki unsaved, silently.
+//   error:    what the callback reported (null on success)
 export function save(saver, text, method = 'save') {
 	return new Promise(resolve => {
 		let handled;
-		let called = false;
+		let reported = false;
 		let error = null;
-		const finish = () => setTimeout(() => resolve({ handled, error: error && String(error) }), 0);
+		const finish = () => setTimeout(() => resolve({ handled, reported, error: error && String(error) }), 0);
 		handled = saver.save(text, method, err => {
-			called = true;
+			reported = true;
 			error = err || null;
-			if (handled !== undefined) {
+			if (handled !== undefined && !saver.idle) {
 				finish();
 			}
 		});
-		if (called || !handled) {
+		if (!handled) {
+			finish();
+		} else if (saver.idle) {
+			saver.idle().then(finish);
+		} else if (reported) {
 			finish();
 		}
 	});

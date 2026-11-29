@@ -1,0 +1,12 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/dialog/footer
+
+\whitespace trim
+<$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
+<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
+<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}}>
+<$list filter="[<state>match[ready]] [<state>match[off]] [<state>match[unsupported]]" variable="ignore" emptyMessage="""<$button message="tm-close-tiddler">Not now</$button>""">
+<$button message="tm-close-tiddler">Close</$button>
+</$list>
+</$vars>
+</$vars>
+</$set>
