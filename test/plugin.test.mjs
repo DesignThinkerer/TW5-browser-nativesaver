@@ -72,6 +72,32 @@ describe('settings page controller', () => {
 		widget.render({}, null);
 		assert.doesNotThrow(() => widget.listeners['ns-reset-file-saver']({}));
 	});
+
+	test('the buttons in the settings and the dialog reach the saver', () => {
+		class Widget {
+			initialise() {}
+			computeAttributes() { return {}; }
+			makeChildWidgets() {}
+			renderChildren() {}
+			addEventListener(type, handler) { (this.listeners ||= {})[type] = handler; }
+		}
+		const calls = [];
+		const saver = {};
+		for (const method of ['reset', 'chooseFile', 'allowAccess', 'overwrite']) {
+			saver[method] = () => calls.push(method);
+		}
+		const { window } = createBrowser();
+		const exports = loadModule('saver-controller.js', window, {
+			'$:/core/modules/widgets/widget.js': { widget: Widget },
+			[PLUGIN + '/saver.js']: { getCurrentSaver: () => saver }
+		});
+		const widget = new exports.nativesavercontroller({}, {});
+		widget.render({}, null);
+		for (const message of ['ns-forget-file', 'ns-choose-file', 'ns-allow-access', 'ns-overwrite', 'ns-reset-file-saver']) {
+			assert.equal(widget.listeners[message]({}), false, message + ' should stop here');
+		}
+		assert.deepEqual(calls, ['reset', 'chooseFile', 'allowAccess', 'overwrite', 'reset']);
+	});
 });
 
 describe('package.json', () => {

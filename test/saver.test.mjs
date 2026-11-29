@@ -1,6 +1,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, STATUS, createBrowser, createWiki, startSaver, save, withTimeout } from './harness.mjs';
+import { World, STATUS, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout } from './harness.mjs';
+
+const status = wiki => wiki.tiddlers.get(STATUS) || {};
 
 // Picks wiki.html with a click and saves `text` once, returning the parts for further steps.
 async function savedOnce(text = 'v1', { url, settings, world = new World(), indexedDB } = {}) {
@@ -29,20 +31,24 @@ describe('"Check consistency?" setting', () => {
 		assert.equal(world.content('wiki.html'), 'v3');
 	});
 
-	test('when ticked, a file changed outside this tab is not overwritten', async () => {
-		const { saver, world } = await savedOnce('v1');
+	test('when ticked, a file changed outside this tab is not overwritten, and the dialog explains', async () => {
+		const { saver, wiki, world } = await savedOnce('v1');
 		world.writeFile('wiki.html', 'edited in another tab');
 		const result = await save(saver, 'v2');
-		assert.match(result.error, /changed/);
 		assert.equal(world.content('wiki.html'), 'edited in another tab');
+		assert.equal(result.reported, false, 'no alert, and the wiki stays unsaved');
+		assert.equal(status(wiki).state, 'conflict');
+		assert.match(status(wiki).error, /changed/);
+		assert.deepEqual(world.modals, [DIALOG]);
 	});
 
 	test('when ticked, a remembered file changed after the page was opened is not overwritten by the first save', async () => {
 		const first = await savedOnce('v1');
 		const second = reopen(first);
 		first.world.writeFile('wiki.html', 'saved later from another tab');
-		const result = await save(second.saver, 'v2');
-		assert.match(result.error, /changed after this page was opened/);
+		await save(second.saver, 'v2');
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.match(status(second.wiki).error, /changed after this page was opened/);
 		assert.equal(first.world.content('wiki.html'), 'saved later from another tab');
 	});
 
@@ -100,13 +106,17 @@ describe('remembering the chosen file between visits', () => {
 });
 
 describe('recovering from a failed save', () => {
-	test('after cancelling the file picker, the next save asks again and works', async () => {
+	test('cancelling the file picker is not an error, and the next save asks again and works', async () => {
 		const world = new World();
 		world.nextPicks = ['cancel'];
 		const browser = createBrowser({ world });
-		const { saver } = startSaver(browser, createWiki());
+		const wiki = createWiki();
+		const { saver } = startSaver(browser, wiki);
 		const cancelled = await save(saver, 'v1');
-		assert.notEqual(cancelled.error, null);
+		assert.equal(cancelled.reported, false, 'no alert, and the wiki stays unsaved');
+		assert.deepEqual(world.modals, [], 'no dialog either: the user chose to cancel');
+		assert.equal(status(wiki).state, 'choose');
+		assert.match(status(wiki).error, /no file was chosen/i);
 		const retried = await save(saver, 'v2');
 		assert.equal(retried.error, null);
 		assert.equal(world.pickerCalls.length, 2);
@@ -114,27 +124,29 @@ describe('recovering from a failed save', () => {
 	});
 
 	test('a failed save is reported once, without also falling back to another saver', async () => {
-		const world = new World();
-		world.nextPicks = ['cancel', 'cancel'];
-		const { saver } = startSaver(createBrowser({ world }), createWiki());
-		for (const text of ['v1', 'v2']) {
+		const { saver, world } = await savedOnce('v1');
+		for (const text of ['v2', 'v3']) {
+			world.failNextWrite = true;
 			const result = await save(saver, text);
+			assert.equal(result.reported, true);
 			assert.notEqual(result.error, null);
 			assert.equal(result.handled, true, 'returning false after reporting an error makes TiddlyWiki also download the wiki');
 		}
 	});
 
-	test('a save with no recent click fails, and the next save after a click works', async () => {
+	test('a save with no recent click opens the dialog instead of an alert, and the next save after a click works', async () => {
 		const world = new World();
 		world.activation = false;
-		const { saver } = startSaver(createBrowser({ world }), createWiki());
+		const wiki = createWiki({ 'show-welcome-modal?': 'no' });
+		const { saver } = startSaver(createBrowser({ world }), wiki);
 		const blocked = await save(saver, 'v1', 'autosave');
-		assert.notEqual(blocked.error, null);
+		assert.equal(blocked.reported, false, 'no alert, and the wiki stays unsaved');
+		assert.equal(status(wiki).state, 'choose');
+		assert.deepEqual(world.modals, [DIALOG], 'shown even with the startup dialog turned off');
 		world.activation = true;
 		const retried = await save(saver, 'v2');
 		assert.equal(retried.error, null);
 		assert.equal(world.content('wiki.html'), 'v2');
-		assert.match(blocked.error, /click/i, 'the message should tell the user what to do');
 	});
 
 	test('after a failed write, the previous version stays on disk and the next save works', async () => {
@@ -279,11 +291,13 @@ describe('choosing the wiki file', () => {
 		world.nextPicks = ['other.html'];
 		world.confirmAnswer = false;
 		const browser = createBrowser({ world, url: 'https://example.com/wiki.html' });
-		const { saver } = startSaver(browser, createWiki({ 'allow-indexedDB?': 'yes' }));
+		const wiki = createWiki({ 'allow-indexedDB?': 'yes' });
+		const { saver } = startSaver(browser, wiki);
 		const cancelled = await save(saver, 'v1');
 		assert.equal(world.confirms.length, 1);
 		assert.match(world.confirms[0], /wiki\.html[\s\S]*other\.html/);
-		assert.match(cancelled.error, /not saved/i);
+		assert.equal(cancelled.reported, false, 'no alert: the user chose to cancel');
+		assert.match(status(wiki).error, /not saved/i);
 		assert.equal(world.content('other.html'), '', 'nothing written beyond what the picker did');
 		world.confirmAnswer = true;
 		const retried = await save(saver, 'v2');
@@ -302,7 +316,6 @@ describe('choosing the wiki file', () => {
 });
 
 describe('status shown in the settings', () => {
-	const status = wiki => wiki.tiddlers.get(STATUS) || {};
 
 	test('after a save: the file, that it is remembered, the permission and the time', async () => {
 		const { wiki } = await savedOnce('v1');
@@ -319,12 +332,11 @@ describe('status shown in the settings', () => {
 	});
 
 	test('a failed save shows its error', async () => {
-		const world = new World();
-		world.nextPicks = ['cancel'];
-		const wiki = createWiki();
-		const { saver } = startSaver(createBrowser({ world }), wiki);
-		const result = await save(saver, 'v1');
+		const { saver, wiki, world } = await savedOnce('v1');
+		world.failNextWrite = true;
+		const result = await save(saver, 'v2');
 		assert.equal(status(wiki).error, result.error);
+		assert.equal(status(wiki).state, 'error');
 	});
 
 	test('on opening the wiki, a remembered file and its permission are shown', async () => {
@@ -345,8 +357,8 @@ describe('status shown in the settings', () => {
 	});
 });
 
-describe('welcome dialog', () => {
-	const WELCOME = '$:/plugins/slaymaker1907/browser-nativesaver/welcome';
+describe('dialog at startup', () => {
+	const WELCOME = DIALOG;
 	const on = { 'show-welcome-modal?': 'yes' };
 
 	test('is shown when no file is remembered yet', async () => {
@@ -378,5 +390,124 @@ describe('welcome dialog', () => {
 		const { saver } = startSaver(createBrowser({ world }), createWiki({ 'show-welcome-modal?': 'no' }));
 		await saver.ready;
 		assert.deepEqual(world.modals, []);
+	});
+});
+
+describe('state shown in the status', () => {
+	test('is "ready" after a save, and says whether the wiki was opened from disk', async () => {
+		const web = await savedOnce('v1');
+		assert.equal(status(web.wiki).state, 'ready');
+		assert.equal(status(web.wiki)['opened-from'], 'web');
+		const disk = await savedOnce('v1', { url: 'file:///home/me/wiki.html' });
+		assert.equal(status(disk.wiki)['opened-from'], 'disk');
+	});
+
+	test('on opening the wiki with a remembered file: "ready", or "allow" when Chrome will ask', async () => {
+		const first = await savedOnce('v1');
+		const granted = reopen(first);
+		await granted.saver.ready;
+		assert.equal(status(granted.wiki).state, 'ready');
+		first.world.permission = 'prompt';
+		const prompt = reopen(first);
+		await prompt.saver.ready;
+		assert.equal(status(prompt.wiki).state, 'allow');
+	});
+
+	test('a wiki opened with nothing remembered shows "choose"', async () => {
+		const wiki = createWiki();
+		const { saver } = startSaver(createBrowser(), wiki);
+		await saver.ready;
+		assert.equal(status(wiki).state, 'choose');
+		assert.equal(status(wiki)['suggested-name'], 'wiki.html');
+	});
+
+	test('is "unsupported" in a browser without the file pickers', () => {
+		const browser = createBrowser();
+		delete browser.window.showSaveFilePicker;
+		const wiki = createWiki();
+		startSaver(browser, wiki);
+		assert.equal(status(wiki).state, 'unsupported');
+	});
+
+	test('is "off" when the plugin is turned off', () => {
+		const wiki = createWiki({ 'enable-saver?': 'no' });
+		startSaver(createBrowser(), wiki);
+		assert.equal(status(wiki).state, 'off');
+	});
+});
+
+describe('needing permission again', () => {
+	test('without a click, the save opens the dialog to allow saving, and the wiki stays unsaved', async () => {
+		const { saver, wiki, world } = await savedOnce('v1');
+		world.permission = 'prompt';
+		world.activation = false;
+		const result = await save(saver, 'v2', 'autosave');
+		assert.equal(result.reported, false);
+		assert.equal(status(wiki).state, 'allow');
+		assert.deepEqual(world.modals, [DIALOG]);
+		assert.equal(world.content('wiki.html'), 'v1');
+	});
+
+	test('a remembered file that needs permission asks for permission, not for another file', async () => {
+		const first = await savedOnce('v1');
+		first.world.permission = 'prompt';
+		first.world.activation = false;
+		const second = reopen(first);
+		await second.saver.ready;
+		await save(second.saver, 'v2', 'autosave');
+		assert.equal(status(second.wiki).state, 'allow');
+		assert.equal(first.world.pickerCalls.length, 1, 'the picker was not tried');
+	});
+});
+
+describe('actions from the dialog and the settings', () => {
+	test('"Allow saving" starts a save', async () => {
+		const { saver, world } = await savedOnce('v1');
+		saver.allowAccess();
+		assert.deepEqual(world.events, ['tm-save-wiki']);
+	});
+
+	test('"Choose a different file" asks for a new file even though one is remembered, and remembers it', async () => {
+		const first = await savedOnce('v1');
+		first.saver.chooseFile();
+		assert.deepEqual(first.world.events, ['tm-save-wiki']);
+		first.world.nextPicks = ['notes.html'];
+		const result = await save(first.saver, 'v2'); // the save TiddlyWiki starts
+		assert.equal(result.error, null);
+		assert.equal(first.world.pickerCalls.length, 2);
+		assert.equal(first.world.content('notes.html'), 'v2');
+		assert.equal(first.world.content('wiki.html'), 'v1');
+		const second = reopen(first);
+		await save(second.saver, 'v3');
+		assert.equal(first.world.content('notes.html'), 'v3');
+		assert.equal(first.world.pickerCalls.length, 2);
+	});
+
+	test('"Replace" saves over a file changed elsewhere, once', async () => {
+		const { saver, wiki, world } = await savedOnce('v1');
+		world.writeFile('wiki.html', 'edited elsewhere');
+		await save(saver, 'v2');
+		assert.equal(status(wiki).state, 'conflict');
+		saver.overwrite();
+		assert.deepEqual(world.events, ['tm-save-wiki']);
+		const replaced = await save(saver, 'v3');
+		assert.equal(replaced.error, null);
+		assert.equal(world.content('wiki.html'), 'v3');
+		assert.equal(status(wiki).state, 'ready');
+		world.writeFile('wiki.html', 'edited elsewhere again');
+		await save(saver, 'v4');
+		assert.equal(status(wiki).state, 'conflict', 'the check is back on after one replace');
+		assert.equal(world.content('wiki.html'), 'edited elsewhere again');
+	});
+
+	test('the dialog is not opened again while it is still open', async () => {
+		const { saver, world } = await savedOnce('v1');
+		world.writeFile('wiki.html', 'edited elsewhere');
+		await save(saver, 'v2');
+		await save(saver, 'v3');
+		assert.equal(world.modals.length, 1);
+		world.closedModals = 1;
+		await save(saver, 'v4');
+		assert.equal(world.modals.length, 2);
 	});
 });
