@@ -1,8 +1,11 @@
 // Assemble the plugin from src/ and the compiled build/, and read or update the copy
-// embedded in example-wiki.html.
+// embedded in example-wiki.html. Run `tsc` first (the npm scripts do).
 //
-// Usage: node scripts/plugin-files.mjs update-example   (run `tsc` first)
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+// Usage:
+//   node scripts/plugin-files.mjs build [FILE]     write the plugin file (default: dist/)
+//   node scripts/plugin-files.mjs update-example   replace the plugin in example-wiki.html
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = new URL('../', import.meta.url);
@@ -104,11 +107,26 @@ export function updateExampleWiki(url) {
 	writeFileSync(url, html.replace(whole, () => open + lines.join('\n') + close));
 }
 
+// The plugin as a file TiddlyWiki imports by drag and drop: a JSON array with one tiddler.
+export function writePluginFile(path) {
+	const { fields, tiddlers } = buildPlugin();
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, JSON.stringify([{ ...fields, type: 'application/json', text: JSON.stringify({ tiddlers }) }]));
+}
+
+export const DEFAULT_PLUGIN_FILE = fileURLToPath(new URL('dist/$__plugins_slaymaker1907_browser-nativesaver.json', ROOT));
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	if (process.argv[2] !== 'update-example') {
-		console.error('Usage: node scripts/plugin-files.mjs update-example');
+	const [command, file] = process.argv.slice(2);
+	if (command === 'build') {
+		const path = file || DEFAULT_PLUGIN_FILE;
+		writePluginFile(path);
+		console.log('Wrote ' + path + ' (plugin version ' + buildPlugin().fields.version + ')');
+	} else if (command === 'update-example') {
+		updateExampleWiki(new URL('example-wiki.html', ROOT));
+		console.log('Updated example-wiki.html with plugin version ' + buildPlugin().fields.version);
+	} else {
+		console.error('Usage: node scripts/plugin-files.mjs build [FILE] | update-example');
 		process.exit(1);
 	}
-	updateExampleWiki(new URL('example-wiki.html', ROOT));
-	console.log('Updated example-wiki.html with plugin version ' + buildPlugin().fields.version);
 }

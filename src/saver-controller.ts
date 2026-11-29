@@ -6,6 +6,7 @@ module-type: widget
 Provides a message catcher for manipulating the native saver.
 
 \*/
+"use strict";
 const Widget: {new(): IWidget} = require("$:/core/modules/widgets/widget.js").widget;
 const Saver: any = require("$:/plugins/slaymaker1907/browser-nativesaver/saver.js");
 declare class IWidget {

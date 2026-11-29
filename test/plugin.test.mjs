@@ -19,6 +19,41 @@ describe('plugin sources', () => {
 	});
 });
 
+describe('plugin documentation and settings text', () => {
+	const built = () => buildPlugin();
+
+	test('has readme and license tabs', () => {
+		const { fields, tiddlers } = built();
+		assert.equal(fields.list, 'readme license');
+		assert.ok(tiddlers[PLUGIN + '/readme']?.text.length > 500, 'readme missing or short');
+		assert.match(tiddlers[PLUGIN + '/license']?.text || '', /MIT License/);
+	});
+
+	test('explains in plain words what the IndexedDB option does and its risk', () => {
+		const text = readTid(src('settings.tid')).text;
+		const label = text.match(/field="allow-indexedDB\?"[^>]*>([^<]*)<\/\$checkbox>/);
+		assert.ok(label, 'checkbox not found');
+		assert.match(label[1], /remember/i);
+		assert.match(text, /any HTML file/i);
+	});
+
+	test('warns that versioned backups give access to the whole folder', () => {
+		assert.match(readTid(src('settings.tid')).text, /whole folder/i);
+	});
+
+	test('offers the number of backups to keep, matching the shipped default', () => {
+		const shipped = readTid(src('settings-data.tid')).fields['backups-to-keep'];
+		assert.equal(shipped, '20');
+		const input = readTid(src('settings.tid')).text.match(/<\$edit-text [^\n]*field="backups-to-keep"[^\n]*/);
+		assert.ok(input, 'no input for backups-to-keep');
+		assert.match(input[0], /default="20"/);
+	});
+
+	test('shows the saver status', () => {
+		assert.match(readTid(src('settings.tid')).text, /\$:\/temp\/plugins\/slaymaker1907\/browser-nativesaver\/status/);
+	});
+});
+
 describe('example-wiki.html', () => {
 	test('ships the plugin built from the current sources', () => {
 		const shipped = readExamplePlugin(new URL('../example-wiki.html', import.meta.url));
@@ -49,5 +84,22 @@ describe('settings page controller', () => {
 		const widget = new exports.nativesavercontroller({}, {});
 		widget.render({}, null);
 		assert.doesNotThrow(() => widget.listeners['ns-reset-file-saver']({}));
+	});
+});
+
+describe('package.json', () => {
+	const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+	const info = JSON.parse(readFileSync(src('plugin.info'), 'utf8'));
+
+	test('has the same version as the plugin', () => {
+		assert.equal(pkg.version, info.version);
+	});
+
+	test('describes this fork', () => {
+		assert.equal(pkg.name, 'tw5-browser-nativesaver');
+		assert.equal(pkg.repository.url, 'git+https://github.com/DesignThinkerer/TW5-browser-nativesaver.git');
+		assert.equal(pkg.homepage, 'https://github.com/DesignThinkerer/TW5-browser-nativesaver#readme');
+		assert.equal(pkg.bugs.url, 'https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues');
+		assert.doesNotMatch(pkg.description, /subtree/);
 	});
 });

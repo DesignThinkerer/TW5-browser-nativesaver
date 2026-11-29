@@ -13,6 +13,7 @@ import { IDBFactory } from 'fake-indexeddb';
 
 export const PLUGIN = '$:/plugins/slaymaker1907/browser-nativesaver';
 export const SETTINGS = PLUGIN + '/settings-data';
+export const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
 
 // Real FileSystemHandle objects are serializable, so they can be put in IndexedDB.
 // fake-indexeddb uses the global structuredClone, which would strip our fakes' methods.
@@ -36,9 +37,16 @@ export class World {
 		this.nextPicks = []; // queued answers: a path, or 'cancel'
 		this.pickerCalls = [];
 		this.reads = 0;
+		this.textReads = 0;
+		this.permissionRequests = 0;
+		this.confirmAnswer = true; // what the user answers to confirm() dialogs
+		this.confirms = [];
+		this.modals = []; // tiddlers shown with $tw.modal.display()
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
-		this.clock = 0;
+		// Wall-clock time in ms. Every write advances it, so a write is always later than
+		// the moment a page was opened before it.
+		this.clock = Date.UTC(2026, 0, 1);
 	}
 
 	content(path) {
@@ -46,7 +54,8 @@ export class World {
 	}
 
 	writeFile(path, content) {
-		this.files.set(path, { content, mtime: ++this.clock });
+		this.clock += 5000;
+		this.files.set(path, { content, mtime: this.clock });
 	}
 
 	filesUnder(prefix) {
@@ -71,6 +80,7 @@ class FakeHandle {
 
 	async requestPermission() {
 		const world = this.world;
+		world.permissionRequests++;
 		if (world.permission !== 'prompt') {
 			return world.permission;
 		}
@@ -111,7 +121,10 @@ export class FakeFileHandle extends FakeHandle {
 			name: this.name,
 			size: file.content.length,
 			lastModified: file.mtime,
-			text: async () => file.content
+			text: async () => {
+				world.textReads++;
+				return file.content;
+			}
 		};
 	}
 
@@ -179,6 +192,43 @@ export class FakeDirectoryHandle extends FakeHandle {
 		return new FakeDirectoryHandle(this.world, path);
 	}
 
+	// Lists direct children, like the real handle's async iterator.
+	async *entries() {
+		this.requestAccessIf(false);
+		const prefix = this.path + '/';
+		const childName = path => path.startsWith(prefix) && !path.slice(prefix.length).includes('/') ? path.slice(prefix.length) : null;
+		for (const dir of this.world.dirs) {
+			const name = childName(dir);
+			if (name) {
+				yield [name, new FakeDirectoryHandle(this.world, dir)];
+			}
+		}
+		for (const file of this.world.files.keys()) {
+			const name = childName(file);
+			if (name) {
+				yield [name, new FakeFileHandle(this.world, file)];
+			}
+		}
+	}
+
+	async *values() {
+		for await (const [, handle] of this.entries()) {
+			yield handle;
+		}
+	}
+
+	[Symbol.asyncIterator]() {
+		return this.entries();
+	}
+
+	async removeEntry(name) {
+		this.requestAccess();
+		const path = this.path + '/' + name;
+		if (!this.world.files.delete(path)) {
+			throw domError('NotFoundError');
+		}
+	}
+
 	requestAccessIf(create) {
 		if (create) {
 			this.requestAccess();
@@ -208,6 +258,8 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		return new FakeDirectoryHandle(world, answer);
 	};
 	const location = new URL(url);
+	const openedAt = world.clock; // when this page load started (performance.timeOrigin)
+	world.clock += 1000;
 	const window = {
 		location: {
 			get href() { return location.href; },
@@ -217,6 +269,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			get hash() { return location.hash; }
 		},
 		crypto: webcrypto,
+		performance: { timeOrigin: openedAt },
 		indexedDB,
 		isSecureContext: true,
 		setTimeout,
@@ -226,12 +279,17 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		showSaveFilePicker: options => pick('file', options),
 		showDirectoryPicker: options => pick('directory', options),
 		alert: message => { throw new Error('alert() called: ' + message); },
-		$tw: { modal: { display() {} } }
+		confirm: message => {
+			world.confirms.push(message);
+			return world.confirmAnswer;
+		},
+		$tw: { modal: { display: title => world.modals.push(title) } }
 	};
 	return { window, world, indexedDB };
 }
 
-// A minimal stand-in for $tw.wiki with the plugin's settings.
+// A minimal stand-in for $tw.wiki with the plugin's settings. Tiddlers the plugin adds
+// (such as its status) are kept in `tiddlers`.
 export function createWiki(settings = {}) {
 	const fields = {
 		'enable-logging?': 'no',
@@ -242,16 +300,22 @@ export function createWiki(settings = {}) {
 		'show-welcome-modal?': 'no',
 		...settings
 	};
+	const tiddlers = new Map();
+	const wrap = tiddlerFields => ({ fields: tiddlerFields, getFieldString: name => String(tiddlerFields[name] ?? '') });
 	return {
 		settings: fields,
+		tiddlers,
 		getTiddler(title) {
 			if (title === SETTINGS) {
-				return { getFieldString: name => fields[name] ?? '' };
+				return wrap(fields);
 			}
 			if (title === '$:/SiteTitle') {
-				return { getFieldString: () => 'My Wiki' };
+				return wrap({ title, text: 'My Wiki' });
 			}
-			return undefined;
+			return tiddlers.has(title) ? wrap(tiddlers.get(title)) : undefined;
+		},
+		addTiddler(tiddlerFields) {
+			tiddlers.set(tiddlerFields.title, { ...tiddlerFields });
 		}
 	};
 }

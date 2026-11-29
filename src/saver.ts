@@ -7,10 +7,10 @@ Main module for saving to a file from a browser. Only Chromium based browsers cu
 support the necessary APIs.
 
 \*/
+"use strict";
 enum SaverCapability {
     Save = "save",
-    AutoSave = "autosave",
-    Download = "download"
+    AutoSave = "autosave"
 }
 
 enum SaverStyle {
@@ -59,7 +59,6 @@ interface TWModalManager {
 interface TWWiki {
     getTiddler(name: string): Tiddler|undefined;
     addTiddler(tiddler: any): void;
-    modal: TWModalManager;
 }
 
 interface SaverHandler {
@@ -71,7 +70,6 @@ declare const module: {exports: any};
 const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";
 const BASE_TIDDLER_PATH = `$:/plugins/${PLUGIN_NAME}`;
 const PLUGIN_SETTINGS_DATA = `${BASE_TIDDLER_PATH}/settings-data`
-const PLUGIN_SETTINGS_TIDDLER = `${BASE_TIDDLER_PATH}/settings`
 const ENABLE_LOGGING_FIELD = "enable-logging?";
 const ENABLE_SAVER_FIELD = "enable-saver?";
 const CHECK_CONSISTENCY_FIELD = "check-consistency?";
@@ -82,7 +80,26 @@ const SHOW_WELCOME_MODAL_FIELD = "show-welcome-modal?";
 const YES = "yes";
 const UNIQUE_PLUGIN_ID = "QqiTNHy4qkN9TtIYbd5i";
 const WELCOME_PAGE = "$:/plugins/slaymaker1907/browser-nativesaver/welcome";
+// Not saved with the wiki ($:/temp/); the settings page shows it.
+const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
 const BACKUP_FOLDER_NAME = "backups";
+const BACKUPS_TO_KEEP_FIELD = "backups-to-keep";
+const DEFAULT_BACKUPS_TO_KEEP = 20;
+// Backups this plugin names after the save time, e.g. 2026-11-29T10-15-00-000Z.html. Only
+// these are ever deleted.
+const DATED_BACKUP = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
+
+// How many dated backups to keep; 0 keeps all.
+function backupsToKeep(wiki: TWWiki): number {
+    const value = wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(BACKUPS_TO_KEEP_FIELD).trim();
+    const count = Number(value);
+    return value !== "" && Number.isInteger(count) && count >= 0 ? count : DEFAULT_BACKUPS_TO_KEEP;
+}
+
+// The backup file name for a save at `time`, in UTC, sortable, and valid on every system.
+function backupName(time: number): string {
+    return new Date(time).toISOString().replace(/:/g, "-").replace(".", "-") + ".html";
+}
 
 let logDebug = console.log;
 
@@ -186,7 +203,6 @@ const DB_HANDLE_OBJECT_STORE_NAME = "FileHandles";
 const CURRENT_FILE_HANDLE_NAME = "CURRENT_FILE_HANDLE";
 const IDB_READWRITE = "readwrite";
 const IDB_READONLY = "readonly";
-const IDB_RELAXED = "relaxed";
 const tryCreateHandleStore = async (wiki: TWWiki) => {
     if (!window.indexedDB) {
         const message = "Cannot save file handle across browser sessions because your browser does not support IndexedDB.";
@@ -227,7 +243,20 @@ const tryCreateHandleStore = async (wiki: TWWiki) => {
     }
 };
 
-const requestFileHandle = async (startIn?: FileSystemHandle) => {
+// The file name the wiki was opened from, if its address ends with one.
+function pageFileName(): string | null {
+    try {
+        const name = decodeURIComponent(window.location.pathname.split("/").pop() || "");
+        return /\.html?$/i.test(name) ? name : null;
+    } catch (err) {
+        return null;
+    }
+}
+
+// Asks for the wiki file. The picker starts in the folder used last time (same id) with the
+// page's own file name filled in. Choosing a file with another name needs a confirmation.
+const requestFileHandle = async (wiki: TWWiki) => {
+    const expected = pageFileName();
     const handle = await window.showSaveFilePicker({
         types: [{
             description: "HTML file",
@@ -239,16 +268,20 @@ const requestFileHandle = async (startIn?: FileSystemHandle) => {
             }
         }],
         id: UNIQUE_PLUGIN_ID,
-        startIn
+        suggestedName: expected || await getWikiFileName(wiki)
     } as any);
     logDebug("Received file handle: %o", handle)
+
+    if (expected && handle.name.toLowerCase() !== expected.toLowerCase()
+        && !window.confirm(`This wiki was opened from "${expected}", but you chose "${handle.name}".\n\nSave the wiki to "${handle.name}"?`)) {
+        throw new SaveError(`Not saved: you chose "${handle.name}" instead of "${expected}". Save again to choose the file.`);
+    }
     return handle;
 }
 
-const requestDirectoryHandle = async (startIn?: FileSystemHandle) => {
+const requestDirectoryHandle = async () => {
     const handle = await window.showDirectoryPicker({
-        id: UNIQUE_PLUGIN_ID,
-        startIn
+        id: UNIQUE_PLUGIN_ID
     } as any);
     logDebug("Received directory handle: %o", handle)
     return handle;
@@ -265,7 +298,40 @@ interface IndexedDBCacheable<T> {
     oldIsValid(old: any): old is T;
 }
 
-async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheable: IndexedDBCacheable<T>): Promise<T> {
+// A handle, whether the user just picked it, and whether it is stored for the next visits.
+interface CachedHandle<T> {
+    handle: T;
+    picked: boolean;
+    remembered: boolean;
+}
+
+async function readStoredHandle(db: IDBDatabase, storageKey: string): Promise<unknown> {
+    try {
+        const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READONLY);
+        return await idbRequestToPromise(transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME).get(storageKey));
+    } catch (err) {
+        logDebug("Could not read the stored file handle: %o", err);
+        return undefined;
+    }
+}
+
+// The handle remembered for this wiki, if any, without asking the user for anything.
+async function readRememberedHandle(wiki: TWWiki): Promise<FileSystemHandle | null> {
+    let db: IDBDatabase;
+    try {
+        db = await tryCreateHandleStore(wiki);
+    } catch (err) {
+        return null;
+    }
+    try {
+        const handle = await readStoredHandle(db, await getIndexedDBKey());
+        return handle && typeof handle === "object" && "kind" in handle ? handle as FileSystemHandle : null;
+    } finally {
+        db.close();
+    }
+}
+
+async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheable: IndexedDBCacheable<T>): Promise<CachedHandle<T>> {
     const storageKey = await getIndexedDBKey();
     logDebug("Computed storage key to be: [%s]", storageKey);
 
@@ -274,25 +340,23 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
         db = await tryCreateHandleStore(wiki);
     } catch (err) {
         logDebug("Could not get handle store due to error, must request file location from user: %o", err);
-        return await cacheable.requestNew();
+        return { handle: await cacheable.requestNew(), picked: true, remembered: false };
     }
 
     try {
-        let previousHandle: unknown;
-        try {
-            const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READONLY);
-            previousHandle = await idbRequestToPromise(transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME).get(storageKey));
-        } catch (err) {
-            logDebug("Could not read the stored file handle: %o", err);
-        }
+        const previousHandle = await readStoredHandle(db, storageKey);
 
         if (cacheable.oldIsValid(previousHandle)) {
             logDebug("Found a previous file handle so try to avoid duplicate requests to user for file location %o", previousHandle);
             try {
-                const status = await previousHandle.requestPermission({ mode: "readwrite" });
-                logDebug("Requesting permission for RW on file returned status: %o", status);
+                // Only ask when needed: requesting needs a click and may show a prompt.
+                let status = await previousHandle.queryPermission({ mode: "readwrite" });
+                if (status !== "granted") {
+                    status = await previousHandle.requestPermission({ mode: "readwrite" });
+                }
+                logDebug("Permission for RW on the previous handle: %o", status);
                 if (status === "granted") {
-                    return previousHandle;
+                    return { handle: previousHandle, picked: false, remembered: true };
                 }
             } catch (err) {
                 logDebug("Could not get permission for the previous handle: %o", err);
@@ -300,47 +364,49 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
         }
 
         const handle = await cacheable.requestNew();
+        let remembered = false;
         try {
             const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READWRITE);
             transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME).put(handle, storageKey);
             await getTransactionCommitPromise(transaction);
+            remembered = true;
             logDebug("Successfully saved file handle %o to object store.", handle);
         } catch (err) {
             logDebug("Could not save file handle %o to object store (user will have to select file once they refresh): %o",
                 handle, err);
         }
 
-        return handle;
+        return { handle, picked: true, remembered };
     } finally {
         db.close();
     }
 }
 
-const getFileHandle = (wiki: TWWiki, startHandle?: FileSystemHandle) => {
+const getFileHandle = (wiki: TWWiki) => {
     function isFileHandle(obj: any): obj is FileSystemFileHandle {
         return obj && obj.kind === "file";
     }
 
     return getCachedHandle(wiki, {
-        requestNew: () => requestFileHandle(startHandle),
+        requestNew: () => requestFileHandle(wiki),
         oldIsValid: isFileHandle
     });
 }
 
-const getDirectoryHandle = async (wiki: TWWiki, startHandle?: FileSystemHandle) => {
+const getDirectoryHandle = async (wiki: TWWiki) => {
     function isDirectoryHandle(obj: any): obj is FileSystemDirectoryHandle {
         return obj && obj.kind === "directory"
     }
 
     return getCachedHandle(wiki, {
-        requestNew: () => requestDirectoryHandle(startHandle),
+        requestNew: () => requestDirectoryHandle(),
         oldIsValid: isDirectoryHandle
     });
 }
 
 // Returns a string hash in hex for easy comparison and printing.
-async function hashToString(data: string | ArrayBuffer): Promise<string> {
-    let buffer: ArrayBuffer;
+async function hashToString(data: string | BufferSource): Promise<string> {
+    let buffer: BufferSource;
     if (typeof data === "string") {
         const encoder = new TextEncoder();
         buffer = encoder.encode(data);
@@ -445,7 +511,42 @@ interface SaveLocation {
     dirHandle?: FileSystemDirectoryHandle;
     // The handle the permission was granted on (the folder in versioned-backup mode).
     permissionHandle: FileSystemHandle;
+    // True when the user just chose it in a picker, false when it was remembered.
+    picked: boolean;
+    // Whether it is stored for the next visits.
+    remembered: boolean;
 }
+
+// What the settings page shows about saving. Field values are strings, as in any tiddler.
+interface SaverStatus {
+    file: string;
+    remembered: "yes" | "no";
+    permission: string; // "granted", "prompt", "denied", or "" when unknown
+    "last-saved": string; // TiddlyWiki date (UTC), or ""
+    error: string;
+}
+
+const EMPTY_STATUS: SaverStatus = { file: "", remembered: "no", permission: "", "last-saved": "", error: "" };
+
+// A date in TiddlyWiki's format: YYYYMMDDHHMMSSmmm, in UTC.
+function tiddlyWikiDate(date: Date): string {
+    const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+    return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}`
+        + `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}${pad(date.getUTCMilliseconds(), 3)}`;
+}
+
+function locationName(location: SaveLocation): string {
+    return location.dirHandle ? `${location.dirHandle.name}/${location.fileHandle.name}` : location.fileHandle.name;
+}
+
+// The size and modification time of the wiki file right after this tab wrote it.
+interface FileStamp {
+    lastModified: number;
+    size: number;
+}
+
+// Leeway for file times that are rounded or come from a slightly different clock.
+const CLOCK_TOLERANCE_MS = 2000;
 
 class FileSystemSaver implements TWSaver {
     public info: SaverInfo = {
@@ -454,12 +555,21 @@ class FileSystemSaver implements TWSaver {
         capabilities: [SaverCapability.Save, SaverCapability.AutoSave]
     };
     private location: SaveLocation | null = null;
-    // Hash of the text this tab last wrote, for the consistency check.
-    private prevPageHash: string | null = null;
+    // When this page was opened, and what the file looked like after this tab's last write:
+    // the consistency check compares against these instead of reading the whole file.
+    private pageOpenedAt: number;
+    private lastWritten: FileStamp | null = null;
+    private hasWritten = false;
+    // Time used for the last backup name; names only ever increase within a session.
+    private lastBackupTime = 0;
     // Saves run one after another, never interleaved.
     private queue: Promise<void> = Promise.resolve();
+    private status: SaverStatus = { ...EMPTY_STATUS };
+    // Settles once the startup check (status and welcome dialog) is done.
+    public ready: Promise<void> = Promise.resolve();
 
     constructor(private wiki: TWWiki) {
+        this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
         setupLogging(wiki);
         logDebug("Constructing a FileSystemSaver");
     }
@@ -470,25 +580,25 @@ class FileSystemSaver implements TWSaver {
         const style = getSaverStyle(this.wiki);
         if (this.location && this.location.style !== style) {
             logDebug("Save style changed to %o, choosing a new location.", style);
-            this.location = null;
-            this.prevPageHash = null;
+            this.forgetLocation();
         }
 
         if (!this.location) {
             try {
                 if (style === SaverStyle.SingleFile) {
-                    const fileHandle = await getFileHandle(this.wiki);
-                    this.location = { style, fileHandle, permissionHandle: fileHandle };
+                    const { handle: fileHandle, picked, remembered } = await getFileHandle(this.wiki);
+                    this.location = { style, fileHandle, permissionHandle: fileHandle, picked, remembered };
                 } else {
-                    const dirHandle = await getDirectoryHandle(this.wiki);
+                    const { handle: dirHandle, picked, remembered } = await getDirectoryHandle(this.wiki);
                     const wikiFileName = await getWikiFileName(this.wiki);
                     logDebug("Filename of wiki is: %o", wikiFileName);
                     const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
-                    this.location = { style, fileHandle, dirHandle, permissionHandle: dirHandle };
+                    this.location = { style, fileHandle, dirHandle, permissionHandle: dirHandle, picked, remembered };
                 }
             } catch (err) {
-                throw new SaveError(locationErrorMessage(err), err);
+                throw err instanceof SaveError ? err : new SaveError(locationErrorMessage(err), err);
             }
+            this.updateStatus({ file: locationName(this.location), remembered: this.location.remembered ? "yes" : "no" });
         }
 
         return this.location;
@@ -499,31 +609,116 @@ class FileSystemSaver implements TWSaver {
         return this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(CHECK_CONSISTENCY_FIELD) !== "no";
     }
 
-    // Refuses to save if the file no longer holds what this tab last wrote.
-    async checkConsistency(fileHandle: FileSystemFileHandle) {
-        if (!this.prevPageHash) {
-            logDebug("No previous known hash to compare against");
+    // Refuses to save over a file that someone else changed: since this tab's last write, or,
+    // for the first save of a remembered file, since this page was opened. A file just chosen
+    // in the picker is not checked: the user picked it to be overwritten.
+    async checkConsistency(location: SaveLocation) {
+        const file = await location.fileHandle.getFile();
+        if (this.lastWritten) {
+            if (file.lastModified !== this.lastWritten.lastModified || file.size !== this.lastWritten.size) {
+                logDebug("Expected file stamp %o but found %o", this.lastWritten, { lastModified: file.lastModified, size: file.size });
+                throw new SaveError("The wiki file was changed outside this tab since the last save (for example in another tab). Reload the wiki before saving again.");
+            }
+        } else if (!location.picked && !this.hasWritten) {
+            if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
+                logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
+                throw new SaveError("The wiki file was changed after this page was opened (for example in another tab). Reload the wiki before saving, or untick \"Check consistency\" in the saver settings to overwrite it.");
+            }
+        }
+        logDebug("The wiki file is as expected, so saving is safe");
+    }
+
+    private forgetLocation() {
+        this.location = null;
+        this.lastWritten = null;
+        this.hasWritten = false;
+    }
+
+    private updateStatus(changes: Partial<SaverStatus>) {
+        this.status = { ...this.status, ...changes };
+        try {
+            this.wiki.addTiddler({ title: STATUS_TIDDLER, ...this.status });
+        } catch (err) {
+            logDebug("Could not update the status tiddler: %o", err);
+        }
+    }
+
+    private async refreshPermission() {
+        if (!this.location) {
             return;
         }
+        try {
+            this.updateStatus({ permission: await this.location.permissionHandle.queryPermission({ mode: "readwrite" }) });
+        } catch (err) {
+            logDebug("Could not query permission: %o", err);
+        }
+    }
 
-        logDebug("Reading current value to check consistency");
-        const currentText = await (await fileHandle.getFile()).text();
-        const currentHash = await hashToString(currentText);
-        if (currentHash !== this.prevPageHash) {
-            logDebug("Expected hash to be [%s] but it is currently [%s]", this.prevPageHash, currentHash);
-            throw new SaveError("Previous page source does not match the current text: the wiki file was changed outside this tab since the last save. Reload the wiki before saving again.");
+    // On opening the wiki: show whether a file is remembered and whether Chrome will ask for
+    // permission, and show the welcome dialog only when the first save will need a click.
+    async startup() {
+        // Let TiddlyWiki finish starting up (the modal manager comes later).
+        await new Promise(resolve => window.setTimeout(resolve, 0));
+        let canSaveWithoutClick = false;
+        try {
+            const style = getSaverStyle(this.wiki);
+            const handle = await readRememberedHandle(this.wiki);
+            const expectedKind = style === SaverStyle.SingleFile ? "file" : "directory";
+            if (handle && handle.kind === expectedKind) {
+                const permission = await handle.queryPermission({ mode: "readwrite" });
+                const file = style === SaverStyle.SingleFile ? handle.name : `${handle.name}/${await getWikiFileName(this.wiki)}`;
+                this.updateStatus({ file, remembered: "yes", permission });
+                canSaveWithoutClick = permission === "granted";
+            } else {
+                this.updateStatus({});
+            }
+        } catch (err) {
+            logDebug("Could not check the remembered file: %o", err);
         }
 
-        logDebug("Previous value matches the current value so saving is safe");
+        if (this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(SHOW_WELCOME_MODAL_FIELD) === YES && !canSaveWithoutClick) {
+            const tw = (window as any).$tw;
+            if (tw && tw.modal) {
+                logDebug("Showing welcome modal.");
+                (tw.modal as TWModalManager).display(WELCOME_PAGE);
+            }
+        }
     }
 
     async saveBackup(location: SaveLocation, text: string) {
         const backupDir = await location.dirHandle!.getDirectoryHandle(BACKUP_FOLDER_NAME, { create: true });
         const wikiBackupDir = await backupDir.getDirectoryHandle(location.fileHandle.name, { create: true });
-        const backupFileName = `${await hashToString(text)}.html`;
+        // Strictly increasing, so two saves in the same millisecond keep separate backups.
+        this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
+        const backupFileName = backupName(this.lastBackupTime);
         logDebug("Backing up wiki file to %o", backupFileName);
         const backupFile = await wikiBackupDir.getFileHandle(backupFileName, { create: true });
         await writeFile(backupFile, text);
+
+        try {
+            await this.pruneBackups(wikiBackupDir);
+        } catch (err) {
+            logDebug("Could not remove old backups: %o", err);
+        }
+    }
+
+    // Deletes the oldest dated backups beyond the number to keep. Other files are left alone.
+    async pruneBackups(wikiBackupDir: FileSystemDirectoryHandle) {
+        const keep = backupsToKeep(this.wiki);
+        if (keep === 0) {
+            return;
+        }
+        const names: string[] = [];
+        for await (const [name, handle] of wikiBackupDir.entries()) {
+            if (handle.kind === "file" && DATED_BACKUP.test(name)) {
+                names.push(name);
+            }
+        }
+        names.sort();
+        for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+            logDebug("Removing old backup %o", name);
+            await wikiBackupDir.removeEntry(name);
+        }
     }
 
     async saveToDisk(text: string) {
@@ -532,7 +727,7 @@ class FileSystemSaver implements TWSaver {
 
         const checkConsistency = this.shouldCheckConsistency();
         if (checkConsistency) {
-            await this.checkConsistency(location.fileHandle);
+            await this.checkConsistency(location);
         }
 
         if (location.style === SaverStyle.SingleFileVersionBackup) {
@@ -540,8 +735,14 @@ class FileSystemSaver implements TWSaver {
         }
 
         await writeFile(location.fileHandle, text);
-        // Only remember the new content once it is actually on disk.
-        this.prevPageHash = checkConsistency ? await hashToString(text) : null;
+        // Only remember what the file looks like once the new content is actually on disk.
+        this.hasWritten = true;
+        if (checkConsistency) {
+            const written = await location.fileHandle.getFile();
+            this.lastWritten = { lastModified: written.lastModified, size: written.size };
+        } else {
+            this.lastWritten = null;
+        }
     }
 
     save(text: string, method: SaverCapability, callback: TWSaverCB) {
@@ -558,10 +759,14 @@ class FileSystemSaver implements TWSaver {
 
         result.then(() => {
             logDebug("Successfully saved to file system");
+            this.updateStatus({ permission: "granted", "last-saved": tiddlyWikiDate(new Date()), error: "" });
             callback(null);
         }, err => {
             logDebug("Encountered error while saving: %o", err);
-            callback(err instanceof SaveError ? err.message : `Encountered error while saving to file system: [${errorText(err)}]`);
+            const message = err instanceof SaveError ? err.message : `Encountered error while saving to file system: [${errorText(err)}]`;
+            this.updateStatus({ error: message });
+            this.refreshPermission();
+            callback(message);
         });
 
         // Always true once we have tried: returning false makes TiddlyWiki also try the next saver.
@@ -576,8 +781,8 @@ class FileSystemSaver implements TWSaver {
             logDebug("Failed to delete file save location: %o", err);
         }
         setupLogging(this.wiki);
-        this.location = null;
-        this.prevPageHash = null;
+        this.forgetLocation();
+        this.updateStatus({ ...EMPTY_STATUS });
         logDebug("Reset file save location.");
     }
 }
@@ -586,7 +791,7 @@ class FileSystemSaver implements TWSaver {
 const canSave = (handler: SaverHandler) => {
     try {
         setupLogging(handler.wiki);
-        return isEnabled(handler.wiki) && (!!window.showOpenFilePicker) && window.isSecureContext;
+        return isEnabled(handler.wiki) && typeof window.showSaveFilePicker === "function" && window.isSecureContext;
     } catch(err) {
         logDebug(err);
         return false;
@@ -599,18 +804,7 @@ let currentSaver: FileSystemSaver | null = null;
 const create = (wiki: TWWiki) => {
     const result = new FileSystemSaver(wiki);
     currentSaver = result;
-
-    // Wait one event cycle before trying to show the welcome page.
-    window.setTimeout(() => {
-        if (wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(SHOW_WELCOME_MODAL_FIELD) === YES) {
-            logDebug("Showing welcome modal.");
-            const modal = (window as any).$tw.modal as TWModalManager;
-            modal.display(WELCOME_PAGE);
-        } else {
-            logDebug("Not showing welcome modal since it is not enabled.");
-        }
-    }, 0);
-
+    result.ready = result.startup();
     return result;
 };
 

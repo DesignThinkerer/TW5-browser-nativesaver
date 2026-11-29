@@ -4,25 +4,45 @@ caption: HTML Native File System Saver
 
 <$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
 <$nativesavercontroller>
+<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
 
-<$checkbox tiddler=<<nativeSaverSettings>> field="enable-saver?" checked="yes" unchecked="no"
-    default="yes"> Enable saver?</$checkbox>
+!! Status
 
-<$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> Show welcome modal?</$checkbox>
+<$list filter="[<status>get[file]]" variable="file" emptyMessage="<div>No wiki file chosen yet: the first save asks for one.</div>"><div>Saving to: <code><$text text=<<file>>/></code></div></$list>
+<$list filter="[<status>has[file]field:remembered[yes]]" variable="ignore"><div>Remembered for your next visits.</div></$list>
+<$list filter="[<status>has[file]field:remembered[no]]" variable="ignore"><div>Not remembered: after you close the wiki, the next save asks for the file again.</div></$list>
+<$list filter="[<status>has[file]field:permission[granted]]" variable="ignore"><div>Chrome lets this page write to the file.</div></$list>
+<$list filter="[<status>has[file]field:permission[prompt]]" variable="ignore"><div>Chrome will ask for permission at the next save. Start it with a click, for example the save button.</div></$list>
+<$list filter="[<status>has[file]field:permission[denied]]" variable="ignore"><div>Chrome denied access to the file. Use "Reset file save location" and choose it again.</div></$list>
+<$list filter="[<status>has[last-saved]]" variable="ignore"><div>Last saved: <$view tiddler=<<status>> field="last-saved" format="date" template="YYYY-0MM-0DD 0hh:0mm:0ss"/></div></$list>
+<$list filter="[<status>has[error]]" variable="ignore"><div>Last error: <$view tiddler=<<status>> field="error"/></div></$list>
 
-<$checkbox tiddler=<<nativeSaverSettings>> field="enable-logging?" checked="yes" unchecked="no" default="no"> Enable debug logging?</$checkbox>
+!! Settings
 
-<$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Allow FS to use indexedDB? (some security issues since everything on file:// has the same origin)</$checkbox>
+<$checkbox tiddler=<<nativeSaverSettings>> field="enable-saver?" checked="yes" unchecked="no" default="yes"> Save with this plugin</$checkbox>
 
-<$checkbox tiddler=<<nativeSaverSettings>> field="check-consistency?" checked="yes" unchecked="no" default="yes"> Check consistency to avoid parallel writes?</$checkbox>
+<$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> Show the welcome dialog when a click is needed to start saving</$checkbox>
 
-<$select tiddler=<<nativeSaverSettings>> field="save-style" default="single-file">
+<$checkbox tiddler=<<nativeSaverSettings>> field="check-consistency?" checked="yes" unchecked="no" default="yes"> Check consistency: refuse to overwrite the wiki file if it was changed elsewhere, for example in another tab</$checkbox>
+
+<$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits when it is opened from disk (`file://`)</$checkbox>
+
+<div class="tc-subtitle">Over http(s), the file is always remembered. In Chrome, all pages opened from your disk share this memory: with this ticked, any HTML file you open from disk could write to your wiki (and, with versioned backups, to every file in its folder). Leave it unticked if you might open HTML files you don't trust.</div>
+
+<$checkbox tiddler=<<nativeSaverSettings>> field="enable-logging?" checked="yes" unchecked="no" default="no"> Log debug messages to the browser console</$checkbox>
+
+Save as: <$select tiddler=<<nativeSaverSettings>> field="save-style" default="single-file">
     <option value="single-file">Single file</option>
-    <option value="single-file-version-backup">Single file with versioned backups (all stored in a single directory)</option>
+    <option value="single-file-version-backup">Single file with versioned backups (all stored in a single folder)</option>
 </$select>
 
 <$reveal type="match" stateTitle=<<nativeSaverSettings>> stateField="save-style" text="single-file-version-backup">
-    Wiki file name (same as download saver if empty): <$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" />
+
+You choose a folder instead of a file, and Chrome is given access to the whole folder: the wiki file and the `backups` folder next to it.
+
+Wiki file name (same as download saver if empty): <$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" />
+
+Backups to keep (0 keeps all): <$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/>
 </$reveal>
 
 <$button>
@@ -30,5 +50,6 @@ caption: HTML Native File System Saver
 Reset file save location
 </$button>
 
+</$vars>
 </$nativesavercontroller>
 </$set>
