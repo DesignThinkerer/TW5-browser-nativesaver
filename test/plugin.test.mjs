@@ -51,3 +51,20 @@ describe('settings page controller', () => {
 		assert.doesNotThrow(() => widget.listeners['ns-reset-file-saver']({}));
 	});
 });
+
+describe('package.json', () => {
+	const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+	const info = JSON.parse(readFileSync(src('plugin.info'), 'utf8'));
+
+	test('has the same version as the plugin', () => {
+		assert.equal(pkg.version, info.version);
+	});
+
+	test('describes this fork', () => {
+		assert.equal(pkg.name, 'tw5-browser-nativesaver');
+		assert.equal(pkg.repository.url, 'git+https://github.com/DesignThinkerer/TW5-browser-nativesaver.git');
+		assert.equal(pkg.homepage, 'https://github.com/DesignThinkerer/TW5-browser-nativesaver#readme');
+		assert.equal(pkg.bugs.url, 'https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues');
+		assert.doesNotMatch(pkg.description, /subtree/);
+	});
+});

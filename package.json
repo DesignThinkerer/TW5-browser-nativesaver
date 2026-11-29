@@ -1,8 +1,8 @@
 {
-  "name": "tw5-fsa-saver",
-  "version": "0.2.0",
-  "description": "This project uses git-subtree to sync with TiddlyWiki 5 as described\r in https://www.atlassian.com/git/tutorials/git-subtree.",
-  "main": "index.js",
+  "name": "tw5-browser-nativesaver",
+  "version": "0.8.0",
+  "private": true,
+  "description": "TiddlyWiki saver that saves a single-file wiki straight to disk with the File System Access API (fork of TW5-fsa-saver).",
   "scripts": {
     "test": "tsc && node --test --test-force-exit --test-timeout=60000 test/*.test.mjs",
     "build": "tsc && node scripts/plugin-files.mjs build",
@@ -10,14 +10,17 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/slaymaker1907/TW5-fsa-saver.git"
+    "url": "git+https://github.com/DesignThinkerer/TW5-browser-nativesaver.git"
   },
   "author": "Dyllon Gagnier",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/slaymaker1907/TW5-fsa-saver/issues"
+    "url": "https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues"
   },
-  "homepage": "https://github.com/slaymaker1907/TW5-fsa-saver#readme",
+  "homepage": "https://github.com/DesignThinkerer/TW5-browser-nativesaver#readme",
+  "engines": {
+    "node": ">=22"
+  },
   "devDependencies": {
     "@types/wicg-file-system-access": "^2023.10.7",
     "fake-indexeddb": "^6.2.8",
