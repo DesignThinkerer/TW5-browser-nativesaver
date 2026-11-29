@@ -200,14 +200,40 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.equal(status.error, '');
 	});
 
-	test('after a reload, the remembered file is reused without asking', async t => {
+	// Over http(s), a reload gets whatever the server has: the saved file when the server serves
+	// the wiki's folder, or the original page, like the demo on the project site.
+	const NO_RESTORE = 'this Chrome closes the page when reading a private file handle from IndexedDB';
+
+	test('after a reload from the saved file, the remembered file is reused without asking', async t => {
 		if (!restoresHandles) {
-			t.skip('this Chrome closes the page when reading a private file handle from IndexedDB');
+			t.skip(NO_RESTORE);
 			return;
 		}
-		await openWiki();
-		await saveWith('second save, after a reload');
-		assert.equal(picks.length, 1, 'the picker should not open again');
+		const saved = await readSavedFile();
+		await page.route(url, route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: saved }));
+		try {
+			await openWiki();
+			await saveWith('second save, after a reload');
+			assert.equal(picks.length, 1, 'the picker should not open again');
+		} finally {
+			await page.unroute(url);
+		}
+	});
+
+	test('after a reload of the original page, saving does not overwrite the file saved from it', async t => {
+		if (!restoresHandles) {
+			t.skip(NO_RESTORE);
+			return;
+		}
+		const before = await readSavedFile();
+		await openWiki(); // the page as the server first sent it
+		browserDialogs.length = 0;
+		await startSave('from the original page');
+		await pluginDialog();
+		assert.equal(await saverState(), 'conflict');
+		assert.match(await page.textContent('.tc-modal-body'), /has changes that this page doesn't have/);
+		assert.equal(await readSavedFile(), before, 'the saved file is untouched');
+		assert.deepEqual(browserDialogs, []);
 	});
 
 	// The tests below start from a fresh browser profile: nothing remembered, no files.
