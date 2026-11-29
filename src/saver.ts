@@ -86,9 +86,16 @@ const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status
 const BACKUP_FOLDER_NAME = "backups";
 const BACKUPS_TO_KEEP_FIELD = "backups-to-keep";
 const DEFAULT_BACKUPS_TO_KEEP = 20;
-// Backups this plugin names after the save time, e.g. 2026-11-29T10-15-00-000Z.html. Only
-// these are ever deleted.
-const DATED_BACKUP = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
+// Backups are named after their wiki and the save time, in UTC:
+// notes.2026-11-29T10-15-00-000Z.html. Only these, and those named after the time only as 0.9 to
+// 0.12 did, are ever deleted.
+const BACKUP_TIME = "\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z";
+const TIME_ONLY_BACKUP = new RegExp(`^${BACKUP_TIME}\\.html$`);
+
+// Whether `name` is one of this wiki's backups: `prefix` (the wiki's name), a dot, and the time.
+function isOwnBackup(name: string, prefix: string): boolean {
+    return name.startsWith(prefix + ".") && TIME_ONLY_BACKUP.test(name.slice(prefix.length + 1));
+}
 
 // How many dated backups to keep; 0 keeps all.
 function backupsToKeep(wiki: TWWiki): number {
@@ -97,14 +104,16 @@ function backupsToKeep(wiki: TWWiki): number {
     return value !== "" && Number.isInteger(count) && count >= 0 ? count : DEFAULT_BACKUPS_TO_KEEP;
 }
 
-// The backup file name for a save at `time`, in UTC, sortable, and valid on every system.
-function backupName(time: number): string {
-    return new Date(time).toISOString().replace(/:/g, "-").replace(".", "-") + ".html";
+// The backup file name for a save at `time`: the wiki's name, then the time in UTC, sortable, and
+// valid on every system.
+function backupName(time: number, prefix: string): string {
+    return `${prefix}.${new Date(time).toISOString().replace(/:/g, "-").replace(".", "-")}.html`;
 }
 
 // The time of a dated backup, from its name.
 function backupTime(name: string): number {
-    return Date.parse(name.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d\d\d)Z\.html$/, "T$1:$2:$3.$4Z"));
+    const match = /(\d{4}-\d{2}-\d{2})T(\d\d)-(\d\d)-(\d\d)-(\d\d\d)Z\.html$/.exec(name);
+    return match ? Date.parse(`${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z`) : NaN;
 }
 
 // The dated backups to delete so that `keep` stay, spread over time: the newest, then the oldest
@@ -130,6 +139,27 @@ function backupsToRemove(names: string[], keep: number, now: number): string[] {
         kept.add(name);
     }
     return names.filter(name => !kept.has(name));
+}
+
+// Moves the backups in `from` that are named after the time only into `to`, each named after the
+// wiki: copied first, then removed, so an interruption loses nothing. Other files stay.
+async function renameTimeOnlyBackups(from: FileSystemDirectoryHandle, to: FileSystemDirectoryHandle, prefix: string) {
+    const timeOnly: [string, FileSystemFileHandle][] = [];
+    for await (const [name, handle] of from.entries()) {
+        if (handle.kind === "file" && TIME_ONLY_BACKUP.test(name)) {
+            timeOnly.push([name, handle as FileSystemFileHandle]);
+        }
+    }
+    for (const [name, handle] of timeOnly) {
+        const newName = `${prefix}.${name}`;
+        if (!(await hasFile(to, newName))) {
+            await writeFile(await to.getFileHandle(newName, { create: true }), await (await handle.getFile()).text());
+        }
+        await from.removeEntry(name);
+    }
+    if (timeOnly.length) {
+        logDebug("Renamed %o backups after %o", timeOnly.length, prefix);
+    }
 }
 
 // The folder in backups/ for the wiki file `fileName`: its name without .html, unless another
@@ -649,8 +679,8 @@ interface SaveLocation {
     permissionHandle: FileSystemHandle;
     // True when the user just chose it in a picker, false when it was remembered.
     picked: boolean;
-    // In versioned-backup mode: the folder in backups/, once known, and whether backups from
-    // before 0.12 were moved into it in this session.
+    // In versioned-backup mode: the folder in backups/ (also the start of backup names), once
+    // known, and whether older backups were moved or renamed in this session.
     backupFolder?: string;
     backupsMoved?: boolean;
     // Whether it is stored for the next visits.
@@ -1072,23 +1102,21 @@ class FileSystemSaver implements TWSaver {
         const wikiBackupDir = await backupDir.getDirectoryHandle(location.backupFolder, { create: true });
         if (!location.backupsMoved) {
             location.backupsMoved = true;
-            if (location.backupFolder !== location.fileHandle.name) {
-                try {
-                    await this.moveOldBackups(backupDir, location.fileHandle.name, wikiBackupDir);
-                } catch (err) {
-                    logDebug("Could not move the backups from before 0.12: %o", err);
-                }
+            try {
+                await this.moveOldBackups(backupDir, location.fileHandle.name, wikiBackupDir, location.backupFolder);
+            } catch (err) {
+                logDebug("Could not move or rename older backups: %o", err);
             }
         }
         // Strictly increasing, so two saves in the same millisecond keep separate backups.
         this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
-        const backupFileName = backupName(this.lastBackupTime);
+        const backupFileName = backupName(this.lastBackupTime, location.backupFolder);
         logDebug("Backing up wiki file to %o", backupFileName);
         const backupFile = await wikiBackupDir.getFileHandle(backupFileName, { create: true });
         await writeFile(backupFile, text);
 
         try {
-            await this.pruneBackups(wikiBackupDir);
+            await this.pruneBackups(wikiBackupDir, location.backupFolder);
         } catch (err) {
             logDebug("Could not remove old backups: %o", err);
         }
@@ -1096,14 +1124,14 @@ class FileSystemSaver implements TWSaver {
 
     // Deletes dated backups so that the number to keep stay, spread over time. Other files are
     // left alone.
-    async pruneBackups(wikiBackupDir: FileSystemDirectoryHandle) {
+    async pruneBackups(wikiBackupDir: FileSystemDirectoryHandle, prefix: string) {
         const keep = backupsToKeep(this.wiki);
         if (keep === 0) {
             return;
         }
         const names: string[] = [];
         for await (const [name, handle] of wikiBackupDir.entries()) {
-            if (handle.kind === "file" && DATED_BACKUP.test(name)) {
+            if (handle.kind === "file" && (isOwnBackup(name, prefix) || TIME_ONLY_BACKUP.test(name))) {
                 names.push(name);
             }
         }
@@ -1113,33 +1141,27 @@ class FileSystemSaver implements TWSaver {
         }
     }
 
-    // Up to 0.11, backups went into backups/<wiki file name>/, extension included. Moves the
-    // dated ones into the new folder, then removes the old folder if nothing else is in it.
-    private async moveOldBackups(backupDir: FileSystemDirectoryHandle, oldName: string, newDir: FileSystemDirectoryHandle) {
-        let oldDir: FileSystemDirectoryHandle;
-        try {
-            oldDir = await backupDir.getDirectoryHandle(oldName);
-        } catch (err) {
-            return; // no backups from before 0.12
-        }
-        const dated: [string, FileSystemFileHandle][] = [];
-        for await (const [name, handle] of oldDir.entries()) {
-            if (handle.kind === "file" && DATED_BACKUP.test(name)) {
-                dated.push([name, handle as FileSystemFileHandle]);
+    // Older backups, named after the time only: up to 0.11 in backups/<wiki file name>/,
+    // extension included, and in 0.12 in the new folder. Moves them into the new folder with names
+    // that start with the wiki's name, then removes the old folder if nothing else is in it.
+    private async moveOldBackups(backupDir: FileSystemDirectoryHandle, oldName: string, newDir: FileSystemDirectoryHandle, prefix: string) {
+        if (oldName !== prefix) {
+            let oldDir: FileSystemDirectoryHandle | null = null;
+            try {
+                oldDir = await backupDir.getDirectoryHandle(oldName);
+            } catch (err) {
+                // no backups from before 0.12
+            }
+            if (oldDir) {
+                await renameTimeOnlyBackups(oldDir, newDir, prefix);
+                try {
+                    await backupDir.removeEntry(oldName);
+                } catch (err) {
+                    logDebug("Kept %o: other files are in it", oldName);
+                }
             }
         }
-        for (const [name, handle] of dated) {
-            if (!(await hasFile(newDir, name))) {
-                await writeFile(await newDir.getFileHandle(name, { create: true }), await (await handle.getFile()).text());
-            }
-            await oldDir.removeEntry(name);
-        }
-        logDebug("Moved %o backups from %o", dated.length, oldName);
-        try {
-            await backupDir.removeEntry(oldName);
-        } catch (err) {
-            logDebug("Kept %o: other files are in it", oldName);
-        }
+        await renameTimeOnlyBackups(newDir, newDir, prefix);
     }
 
     async saveToDisk(text: string) {
