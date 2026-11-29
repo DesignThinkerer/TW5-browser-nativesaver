@@ -585,43 +585,23 @@ interface FileStamp {
 // Leeway for file times that are rounded or come from a slightly different clock.
 const CLOCK_TOLERANCE_MS = 2000;
 
-// Every save writes a revision mark into the <head> of the wiki file:
-//     <meta name="tw-nativesaver-revision" content="0123456789abcdef">
-// A page opened from that file carries the same mark. Before the first save to a remembered
-// file, the mark at the start of the file is compared with the page's own: if they differ, the
-// file has changes that this page doesn't have (saved from another tab, or the page is an older
-// copy, such as a demo served by a website). Only the start of the file is read.
+// Every save of the wiki carries a revision mark at the top of its <head>:
+//     <meta name="tw-nativesaver-revision" content="20261129101500000">
+// TiddlyWiki writes it, from the plugin's revision-mark tiddler (tagged
+// $:/tags/RawMarkupWikified/TopHead), with the time of the save; the saver only reads it. A page
+// opened from that file carries the same mark. Before the first save to a remembered file, the
+// mark at the start of the file is compared with the page's own: if they differ, the file has
+// changes that this page doesn't have (saved from another tab, or the page is an older copy,
+// such as a demo served by a website). Only the start of the file is read.
 const REVISION_META = "tw-nativesaver-revision";
-const REVISION_PATTERN = /<meta name="tw-nativesaver-revision" content="([0-9a-f]*)">\n?/;
-// How much of the file is read to find the mark; it is written near the top of <head>.
+const REVISION_PATTERN = /<meta name="tw-nativesaver-revision" content="([^"]*)">/;
+// How much of the file is read to find the mark; TiddlyWiki writes it near the top of <head>.
 const REVISION_SEARCH_BYTES = 64 * 1024;
-// Browsers look for the charset declaration in the first 1024 bytes; the mark stays after it.
-const CHARSET_SEARCH_BYTES = 1024;
 
-function newRevision(): string {
-    const bytes = new Uint8Array(8);
-    window.crypto.getRandomValues(bytes);
-    return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
-// `text` with the revision mark set to `revision`: replaced if it has one, otherwise inserted
-// at the start of <head>, after the charset declaration. Text without <head> is left as it is.
-function withRevision(text: string, revision: string): string {
-    const tag = `<meta name="${REVISION_META}" content="${revision}">\n`;
-    if (REVISION_PATTERN.test(text.slice(0, REVISION_SEARCH_BYTES))) {
-        return text.replace(REVISION_PATTERN, tag);
-    }
-    const start = text.slice(0, 4096);
-    const head = /<head(\s[^>]*)?>\r?\n?/i.exec(start);
-    if (!head) {
-        return text;
-    }
-    let at = head.index + head[0].length;
-    const charset = /<meta[^>]*charset[^>]*>\r?\n?/i.exec(start.slice(at));
-    if (charset && at + charset.index + charset[0].length <= CHARSET_SEARCH_BYTES) {
-        at += charset.index + charset[0].length;
-    }
-    return text.slice(0, at) + tag + text.slice(at);
+// The revision mark in the text of a save, or null if it has none.
+function textRevision(text: string): string | null {
+    const match = REVISION_PATTERN.exec(text.slice(0, REVISION_SEARCH_BYTES));
+    return match ? match[1] : null;
 }
 
 // The revision mark of the page that was opened, or null if it has none.
@@ -889,19 +869,14 @@ class FileSystemSaver implements TWSaver {
             await this.checkConsistency(location);
         }
 
-        const revision = newRevision();
-        const marked = withRevision(text, revision);
-
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            await this.saveBackup(location, marked);
+            await this.saveBackup(location, text);
         }
 
-        await writeFile(location.fileHandle, marked);
+        await writeFile(location.fileHandle, text);
         // Only remember what the file looks like once the new content is actually on disk.
         this.hasWritten = true;
-        if (marked !== text) {
-            this.revision = revision;
-        }
+        this.revision = textRevision(text);
         if (checkConsistency) {
             const written = await location.fileHandle.getFile();
             this.lastWritten = { lastModified: written.lastModified, size: written.size };

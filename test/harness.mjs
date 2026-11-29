@@ -414,13 +414,10 @@ export async function sha256Hex(text) {
 	return Buffer.from(digest).toString('hex');
 }
 
-// A small single-file wiki page, as TiddlyWiki renders it: the charset first in <head>.
-export function wikiPage(body) {
-	return '<!doctype html>\n<html lang="en">\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8" />\n<title>My Wiki</title>\n</head>\n<body>' + body + '</body>\n</html>\n';
+// A small single-file wiki page, as TiddlyWiki renders it: the charset first in <head>, then
+// the plugin's revision mark when `revision` is given.
+export function wikiPage(body, revision = null) {
+	const mark = revision === null ? '' : '<meta name="tw-nativesaver-revision" content="' + revision + '">\n';
+	return '<!doctype html>\n<html lang="en">\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8" />\n' + mark + '<title>My Wiki</title>\n</head>\n<body>' + body + '</body>\n</html>\n';
 }
 
-// The revision mark the plugin wrote into a saved page, or null.
-export function revisionOf(content) {
-	const match = /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(content || '');
-	return match ? match[1] : null;
-}

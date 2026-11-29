@@ -36,8 +36,8 @@ replaces the old one and keeps your settings. Save once and reload after install
 - Leave "Ask before replacing a wiki file that was changed elsewhere" on: if the file has
   changes the page doesn't (saved from another tab, or because the page is an older copy, such
   as the demo opened again after saving a copy of it), the dialog lets you save to a different
-  file or replace it, instead of silently overwriting it. To recognise its own saves, the
-  plugin writes a `<meta name="tw-nativesaver-revision">` mark at the top of the file.
+  file or replace it, instead of silently overwriting it. To tell versions apart, every save
+  includes a `<meta name="tw-nativesaver-revision">` mark at the top of the file.
 
 ## Remembering the file
 
@@ -64,11 +64,14 @@ all). Only backups named this way are ever deleted.
 
 ## 0.11.0
 
-- **A page older than the file no longer overwrites it.** Each save writes a revision mark
-  into the file's `<head>`. Before the first save to a remembered file, the plugin compares it
-  with the page's own mark and, if they differ, shows the "changed elsewhere" dialog. This
-  protects a copy saved from the demo on the project site, or from a wiki published on a
-  website, when that page is opened again. Only the start of the file is read.
+- **A page older than the file no longer overwrites it.** Every save includes a revision mark,
+  the time of the save, at the top of the file's `<head>`. Before the first save to a remembered
+  file, the plugin compares the file's mark with the page's own and, if they differ, shows the
+  "changed elsewhere" dialog. This protects a copy saved from the demo on the project site, or
+  from a wiki published on a website, when that page is opened again. TiddlyWiki writes the
+  mark from a plugin tiddler tagged `$:/tags/RawMarkupWikified/TopHead`, like its own `<meta>`
+  tags, so other savers include it too; the saver itself writes the text unchanged and reads
+  only the start of the file.
 - **The conflict dialog says to open that file** to keep its changes, instead of reloading,
   which brings back the same page when it comes from a website.
 - **A dialog no longer goes missing** when a save fails while the previous one is still

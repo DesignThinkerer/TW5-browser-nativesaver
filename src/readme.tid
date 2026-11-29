@@ -27,7 +27,7 @@ Before saving, the plugin checks that the file has no changes this page is missi
 
 To keep the other changes instead, open that file in your browser: the changes made on this page since its last save are then lost. The check can be turned off with "Ask before replacing a wiki file that was changed elsewhere".
 
-To recognise its own saves, the plugin writes a small mark at the top of the file each time it saves, `<meta name="tw-nativesaver-revision">`, and only reads the start of the file to check it.
+To tell versions of the file apart, every save includes a mark at the top of the file: `<meta name="tw-nativesaver-revision">`, with the time of the save. TiddlyWiki writes it from the plugin's [[revision mark|$:/plugins/slaymaker1907/browser-nativesaver/revision-mark]] tiddler, tagged `$:/tags/RawMarkupWikified/TopHead`, so other savers include it too. The plugin only reads the start of the file to check it.
 
 !! Versioned backups
 

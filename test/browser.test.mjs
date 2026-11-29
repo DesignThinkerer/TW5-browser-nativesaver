@@ -265,7 +265,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await clickInDialog('Not now');
 		await dialogClosed();
 		const saved = await saveWith('marked by the saver');
-		const revision = /<meta name="tw-nativesaver-revision" content="([0-9a-f]{16})">/.exec(saved);
+		const revision = /<meta name="tw-nativesaver-revision" content="(\d{17})">/.exec(saved);
 		assert.ok(revision, 'no revision mark');
 		assert.ok(revision.index < 1024 && saved.search(/charset=/i) < revision.index, 'after the charset, in the first 1024 bytes');
 		assert.ok(revision.index < saved.indexOf('</head>'));

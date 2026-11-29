@@ -171,6 +171,18 @@ describe('npm run build', () => {
 		assert.doesNotMatch(wiki.settings.html, /<select/);
 	});
 
+	test('every save of the wiki carries a new revision mark, added the TiddlyWiki way', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.ok(wiki.markTiddler, 'no plugin tiddler tagged $:/tags/RawMarkupWikified/TopHead');
+		const mark = /\n<meta name="tw-nativesaver-revision" content="(\d{17})">\n/;
+		const [first, second] = wiki.savedHeads.map(head => ({ head, match: mark.exec(head) }));
+		assert.ok(first.match, 'no mark on its own line in the saved HTML: ' + first.head.slice(0, 500));
+		assert.ok(first.head.indexOf('charset=utf-8') < first.match.index, 'after the charset');
+		assert.ok(first.match.index < 1024, 'in the first 1024 bytes');
+		assert.ok(first.match.index < first.head.indexOf('<meta name="generator"'), 'at the top of <head>');
+		assert.ok(second.match && second.match[1] !== first.match[1], 'a new value on each save');
+	});
+
 	test('the settings tab of the plugin page shows the status and the settings', () => {
 		assert.ok(wiki, 'no plugin file to load');
 		const { html, undefinedWidget } = wiki.settingsTab;
