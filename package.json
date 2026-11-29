@@ -4,7 +4,7 @@
   "private": true,
   "description": "TiddlyWiki saver that saves a single-file wiki straight to disk with the File System Access API (fork of TW5-fsa-saver).",
   "scripts": {
-    "test": "tsc && node --test --test-force-exit --test-timeout=60000 test/*.test.mjs",
+    "test": "tsc && node --test --test-timeout=60000 test/*.test.mjs",
     "build": "tsc && node scripts/plugin-files.mjs build",
     "update-docs": "tsc && node scripts/plugin-files.mjs update-docs"
   },
