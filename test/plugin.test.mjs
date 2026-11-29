@@ -49,10 +49,10 @@ describe('plugin documentation and settings text', () => {
 		}
 	});
 
-	test('the description fits on one line and, with both readmes, says the fork was made with Claude Opus 5.5', () => {
+	test('the description fits on one line and, with both readmes, says the fork was made with Claude Fable 5.2', () => {
 		const { fields, tiddlers } = built();
-		assert.equal(fields.description, 'Saves to disk. Made with Claude Opus 5.5');
-		const sentence = /This fork was made with Claude Opus 5\.5, guided and tested by its maintainer\./;
+		assert.equal(fields.description, 'Saves to disk. Made with Claude Fable 5.2');
+		const sentence = /This fork was made with Claude Fable 5\.2, guided and tested by its maintainer\./;
 		assert.match(tiddlers[PLUGIN + '/readme'].text, sentence);
 		assert.match(tiddlers[PLUGIN + '/readme'].text, /Original plugin by Dyllon Gagnier\./);
 		assert.match(readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\n/g, ' '), sentence);
@@ -134,6 +134,33 @@ describe('settings page controller', () => {
 			assert.equal(widget.listeners[message]({}), false, message + ' should stop here');
 		}
 		assert.deepEqual(calls, ['reset', 'chooseFile', 'allowAccess', 'overwrite', 'reset']);
+	});
+
+	test('an action that fails later, once the picker has closed, does not leave an unhandled rejection', async () => {
+		class Widget {
+			initialise() {}
+			computeAttributes() { return {}; }
+			makeChildWidgets() {}
+			renderChildren() {}
+			addEventListener(type, handler) { (this.listeners ||= {})[type] = handler; }
+		}
+		const unhandled = [];
+		const onUnhandled = reason => unhandled.push(reason);
+		process.on('unhandledRejection', onUnhandled);
+		try {
+			const { window } = createBrowser();
+			const exports = loadModule('saver-controller.js', window, {
+				'$:/core/modules/widgets/widget.js': { widget: Widget },
+				[PLUGIN + '/saver.js']: { getCurrentSaver: () => ({ chooseFile: async () => { throw new Error('render failed'); } }) }
+			});
+			const widget = new exports.nativesavercontroller({}, {});
+			widget.render({}, null);
+			assert.equal(widget.listeners['ns-choose-file']({}), false);
+			await new Promise(resolve => setTimeout(resolve, 20));
+		} finally {
+			process.off('unhandledRejection', onUnhandled);
+		}
+		assert.deepEqual(unhandled, []);
 	});
 });
 

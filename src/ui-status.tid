@@ -1,7 +1,7 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 
 \define action(message, label, class:"")
-<$button class="$class$" actions="""<$action-sendmessage $message="$message$"/>""">$label$</$button>
+<$button class="$class$" actions="""<$action-sendmessage $message="$message$"/>"""><$text text=<<__label__>>/></$button>
 \end
 \define icon(name)
 <span class="tc-nativesaver-icon">{{$:/core/images/$name$}}</span>
@@ -37,6 +37,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </div>
 </$list>
 <$list filter="[<state>match[allow]]" variable="ignore">
+<$list filter="[<status>get[error]prefix[Chrome did not allow]]" variable="error"><div><$text text=<<error>>/></div></$list>
 <div>Pick "Allow on every visit" to stop Chrome asking.</div>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>

@@ -508,9 +508,21 @@ describe('versioned backups', () => {
 		assert.equal(world.content('folder/custom.html'), 'v1');
 	});
 
-	test('without a file name in the address, the file is named as TiddlyWiki names downloads', async () => {
+	test('without a file name in the address, the file is named after the wiki\'s title', async () => {
 		const { world } = await savedOnce('v1', { url: 'https://example.com/', settings });
 		assert.equal(world.content('folder/My Wiki.html'), 'v1');
+	});
+
+	test('...with what a file name cannot have replaced, and a name when nothing is left', async () => {
+		for (const [title, file] of [['Notes: work/home?', 'Notes_ work_home_.html'], [' a\\b <c>|"d"*  ', 'a_b _c___d__.html'], ['...', 'tiddlywiki.html'], ['', 'tiddlywiki.html']]) {
+			const world = new World();
+			const wiki = createWiki(settings);
+			wiki.siteTitle = title;
+			const { saver } = startSaver(createBrowser({ url: 'https://example.com/', world }), wiki);
+			const result = await save(saver, 'v1');
+			assert.equal(result.error, null, JSON.stringify(title));
+			assert.deepEqual(world.filesUnder('folder/').filter(path => !path.includes('/backups/')), ['folder/' + file]);
+		}
 	});
 
 	test('over http(s), a folder without the file is used without asking', async () => {
@@ -560,6 +572,15 @@ describe('versioned backups', () => {
 		const first = await savedOnce('v1');
 		const second = reopen(first, { settings: { ...first.wiki.settings, ...settings } });
 		await save(second.saver, 'v2');
+		const folderPick = first.world.pickerCalls.find(call => call.kind === 'directory');
+		assert.equal(folderPick.options.startIn?.name, 'wiki.html');
+	});
+
+	test('...and from the dialog\'s button, which opens the picker itself', async () => {
+		const first = await savedOnce('v1');
+		const second = reopen(first, { settings: { ...first.wiki.settings, ...settings } });
+		await second.saver.ready;
+		await second.saver.chooseFile();
 		const folderPick = first.world.pickerCalls.find(call => call.kind === 'directory');
 		assert.equal(folderPick.options.startIn?.name, 'wiki.html');
 	});
@@ -1202,11 +1223,15 @@ describe('autosaves, made by TiddlyWiki after each edit', () => {
 		assert.equal(other.world.content('wiki.html'), wikiPage('v2', 'r2'));
 	});
 
-	test('do not use up "Choose a different file": the next save still asks', async () => {
-		const { saver, world } = await savedOnce('v1');
-		saver.chooseNext = true; // as "Choose a different file" sets it, before its save
-		assert.equal((await save(saver, 'edit', 'autosave')).error, null);
-		assert.equal(world.content('wiki.html'), 'edit', 'the current file stays in use meanwhile');
+	test('after "Forget the file", an edit does not use up the request: the next save asks, even if forgetting failed', async () => {
+		const { saver, world, browser } = await savedOnce('v1');
+		const indexedDB = browser.window.indexedDB;
+		browser.window.indexedDB = undefined; // forgetting fails: the file stays remembered
+		saver.reset();
+		await saver.idle();
+		browser.window.indexedDB = indexedDB;
+		assert.equal((await save(saver, 'edit', 'autosave')).reported, false);
+		assert.equal(world.content('wiki.html'), 'v1');
 		world.nextPicks = ['notes.html'];
 		assert.equal((await save(saver, 'v2')).error, null);
 		assert.equal(world.content('notes.html'), 'v2');
@@ -1214,17 +1239,91 @@ describe('autosaves, made by TiddlyWiki after each edit', () => {
 });
 
 describe('actions from the dialog and the settings', () => {
-	test('"Allow saving" starts a save', async () => {
-		const { saver, world } = await savedOnce('v1');
-		saver.allowAccess();
-		assert.deepEqual(world.events, ['tm-save-wiki']);
+	// Chrome opens a picker or its permission prompt only within a few seconds of a click. A big
+	// or password-protected wiki takes longer than that to render, so the buttons ask on the click
+	// itself, before the save.
+	const slowRender = world => { world.activation = false; };
+
+	test('"Choose the wiki file" asks on the click, so a wiki that is slow to render can choose its file', async () => {
+		const world = new World();
+		const wiki = createWiki();
+		const { saver } = startSaver(createBrowser({ world }), wiki);
+		await saver.ready;
+		await saver.chooseFile();
+		assert.equal(world.pickerCalls.length, 1, 'asked before TiddlyWiki renders the wiki');
+		assert.equal(status(wiki).file, 'wiki.html');
+		assert.deepEqual(world.events, ['tm-save-wiki'], 'then the save starts');
+		slowRender(world);
+		const result = await save(saver, 'v1'); // the save TiddlyWiki starts
+		assert.equal(result.reported, true);
+		assert.equal(result.error, null);
+		assert.equal(world.content('wiki.html'), 'v1');
+		assert.equal(world.pickerCalls.length, 1);
+	});
+
+	test('...and the folder, with backups', async () => {
+		const world = new World();
+		const wiki = createWiki({ 'save-style': 'single-file-version-backup' });
+		const { saver } = startSaver(createBrowser({ world }), wiki);
+		await saver.ready;
+		await saver.chooseFile();
+		assert.equal(world.pickerCalls[0].kind, 'directory');
+		slowRender(world);
+		const result = await save(saver, 'v1');
+		assert.equal(result.error, null);
+		assert.equal(world.content('folder/wiki.html'), 'v1');
+	});
+
+	test('"Allow saving" asks Chrome on the click, so a wiki that is slow to render can be saved', async () => {
+		const first = await savedOnce('v1');
+		first.world.permission = 'prompt';
+		const second = reopen(first);
+		await second.saver.ready;
+		first.world.events.length = 0;
+		await second.saver.allowAccess();
+		assert.equal(first.world.permission, 'granted');
+		assert.deepEqual(first.world.events, ['tm-save-wiki']);
+		slowRender(first.world);
+		const result = await save(second.saver, 'v2');
+		assert.equal(result.reported, true);
+		assert.equal(result.error, null);
+		assert.equal(first.world.content('wiki.html'), 'v2');
+		assert.equal(first.world.pickerCalls.length, 1);
+	});
+
+	test('"Allow saving" refused in Chrome: nothing is saved, no picker opens, and the status says so', async () => {
+		const { saver, wiki, world } = await savedOnce('v1');
+		world.permission = 'prompt';
+		world.answerToPrompt = 'denied';
+		await saver.allowAccess();
+		assert.deepEqual(world.events, [], 'no save');
+		assert.equal(world.pickerCalls.length, 1);
+		assert.equal(status(wiki).state, 'allow');
+		assert.match(status(wiki).error, /Chrome did not allow saving to "wiki\.html"/);
+		assert.deepEqual(world.modals, [], 'they just answered Chrome: no dialog on top');
+	});
+
+	test('refusing Chrome\'s prompt during a save does not open the file picker', async () => {
+		const first = await savedOnce('v1');
+		first.world.permission = 'prompt';
+		first.world.answerToPrompt = 'denied';
+		const second = reopen(first);
+		await second.saver.ready;
+		const result = await save(second.saver, 'v2');
+		assert.equal(result.reported, false);
+		assert.equal(first.world.pickerCalls.length, 1, 'no picker');
+		assert.equal(status(second.wiki).state, 'allow');
+		assert.match(status(second.wiki).error, /Chrome did not allow saving to "wiki\.html"/);
+		assert.deepEqual(first.world.modals, [DIALOG], 'the dialog offers to allow, or to choose another file');
+		assert.equal(first.world.content('wiki.html'), 'v1');
 	});
 
 	test('"Choose a different file" asks for a new file even though one is remembered, and remembers it', async () => {
 		const first = await savedOnce('v1');
-		first.saver.chooseFile();
-		assert.deepEqual(first.world.events, ['tm-save-wiki']);
 		first.world.nextPicks = ['notes.html'];
+		await first.saver.chooseFile();
+		assert.equal(first.world.pickerCalls.length, 2);
+		assert.deepEqual(first.world.events, ['tm-save-wiki']);
 		const result = await save(first.saver, 'v2'); // the save TiddlyWiki starts
 		assert.equal(result.error, null);
 		assert.equal(first.world.pickerCalls.length, 2);
@@ -1237,18 +1336,44 @@ describe('actions from the dialog and the settings', () => {
 		assert.equal(first.world.pickerCalls.length, 2);
 	});
 
-	test('cancelling "Choose a different file" keeps saving to the current file, without a warning', async () => {
+	test('cancelling "Choose a different file" changes nothing: no save, same file, same status', async () => {
 		const { saver, wiki, world } = await savedOnce('v1');
-		saver.chooseFile();
 		world.nextPicks = ['cancel'];
-		const cancelled = await save(saver, 'v2'); // the save TiddlyWiki starts
-		assert.equal(cancelled.reported, false, 'no alert: the user chose to cancel');
+		await saver.chooseFile();
+		assert.deepEqual(world.events, [], 'no save');
+		assert.equal(status(wiki).state, 'ready');
 		assert.equal(status(wiki).file, 'wiki.html');
-		const next = await save(saver, 'v3');
+		assert.equal(status(wiki).error, '');
+		const next = await save(saver, 'v2');
 		assert.equal(next.reported, true);
 		assert.equal(next.error, null);
-		assert.equal(world.content('wiki.html'), 'v3');
+		assert.equal(world.content('wiki.html'), 'v2');
 		assert.deepEqual(world.modals, []);
+	});
+
+	test('cancelling "Choose the wiki file" with no file yet: the status still asks for one', async () => {
+		const world = new World();
+		const wiki = createWiki();
+		const { saver } = startSaver(createBrowser({ world }), wiki);
+		await saver.ready;
+		world.nextPicks = ['cancel'];
+		await saver.chooseFile();
+		assert.deepEqual(world.events, []);
+		assert.equal(status(wiki).state, 'choose');
+		assert.deepEqual(world.modals, [], 'no dialog: the user chose to cancel');
+	});
+
+	test('"Choose a different file" during a save: that save ends in the old file, the next goes to the new one', async () => {
+		const { saver, world } = await savedOnce('v1');
+		world.writeDelayMs = 20;
+		const running = save(saver, 'v2');
+		world.nextPicks = ['notes.html'];
+		await saver.chooseFile();
+		assert.equal((await running).error, null);
+		assert.equal(world.content('wiki.html'), 'v2');
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.equal(world.content('notes.html'), 'v3');
+		assert.equal(world.content('wiki.html'), 'v2');
 	});
 
 	test('"Replace" saves over a file changed elsewhere, once', async () => {

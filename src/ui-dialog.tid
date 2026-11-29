@@ -1,7 +1,7 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 
 \define action(message, label, class:"")
-<$button class="$class$" actions="""<$action-sendmessage $message="tm-close-tiddler"/><$action-sendmessage $message="$message$"/>""">$label$</$button>
+<$button class="$class$" actions="""<$action-sendmessage $message="tm-close-tiddler"/><$action-sendmessage $message="$message$"/>"""><$text text=<<__label__>>/></$button>
 \end
 <$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
 <$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
@@ -22,9 +22,11 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 </div>
 </$list>
 <$list filter="[<state>match[allow]]" variable="ignore">
+<$list filter="[<status>get[error]prefix[Chrome did not allow]]" variable="error"><p><$text text=<<error>>/></p></$list>
 <p>Chrome needs permission to save to <code><$text text=<<file>>/></code>. Pick "Allow on every visit" to stop it asking.</p>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
+<$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
 </div>
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">

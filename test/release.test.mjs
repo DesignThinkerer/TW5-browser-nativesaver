@@ -14,7 +14,7 @@ describe('release notes', () => {
 
 	test('tell how to install the file attached to the release', () => {
 		assert.match(notes, /^## Install\n\nDownload `browser-nativesaver-0\.10\.0\.json` below and drag it into your wiki/);
-		assert.match(notes, /Works in Chrome and Edge 86\+ and in Chrome on Android 132\+\./);
+		assert.match(notes, /Tested in Chrome on a computer \(86\+\)\. Edge 86\+ and Chrome on Android 132\+ should work, untested\./);
 	});
 
 	test('list the changes of that version from README.md, and only those', () => {

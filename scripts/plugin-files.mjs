@@ -154,7 +154,7 @@ export function releaseNotes(version, readme) {
 
 Download \`${file}\` below and drag it into your wiki, then save and reload. It replaces earlier versions and keeps your settings.
 
-Works in Chrome and Edge 86+ and in Chrome on Android 132+.
+Tested in Chrome on a computer (86+). Edge 86+ and Chrome on Android 132+ should work, untested.
 
 ## Changes
 

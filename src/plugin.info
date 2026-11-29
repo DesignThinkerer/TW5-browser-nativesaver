@@ -1,12 +1,12 @@
 {
 	"title": "$:/plugins/slaymaker1907/browser-nativesaver",
 	"name": "HTML Native File System Saver",
-	"description": "Saves to disk. Made with Claude Opus 5.5",
+	"description": "Saves to disk. Made with Claude Fable 5.2",
 	"author": "Dyllon Gagnier",
 	"dependents": [],
 	"list": "readme settings license",
 	"plugin-type": "plugin",
 	"source": "https://github.com/DesignThinkerer/TW5-browser-nativesaver",
-	"version": "0.14.0",
+	"version": "0.15.0",
 	"core-version": ">=5.2.1"
 }

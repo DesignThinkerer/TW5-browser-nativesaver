@@ -265,7 +265,7 @@ function idbRequestToPromise<T>(request: IDBRequest<T>): Promise<T> {
 
 /**
  * Return a Promise which will resolve when the transaction succeeds or
- * reject when it faild and/or aborts.
+ * reject when it fails or aborts.
  */
 const getTransactionCommitPromise = (transaction: IDBTransaction) => {
     return new Promise<void>((resolve, reject) => {
@@ -475,7 +475,7 @@ async function readStoredHandle(db: IDBDatabase, storageKey: string): Promise<un
 }
 
 // Forgets the file or folder remembered for this wiki. Other wikis on the same site keep theirs.
-// Done whatever "Allow FS to use indexedDB?" says, since it only removes data.
+// Done whatever "Remember the wiki file between visits" says, since it only removes data.
 async function forgetRememberedHandle(): Promise<void> {
     if (!window.indexedDB) {
         return;
@@ -550,6 +550,8 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
                 if (status === "granted") {
                     return { handle: previousHandle, picked: false, remembered: true };
                 }
+                // Refused: say so, rather than opening a picker the user did not ask for.
+                throw new SaveError(notAllowedMessage(previousHandle.name), undefined, "allow");
             } catch (err) {
                 logDebug("Could not get permission for the previous handle: %o", err);
                 if (err instanceof SaveError) {
@@ -625,23 +627,27 @@ async function hashToString(data: string | BufferSource): Promise<string> {
     return hashArray.map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// A file name made from the wiki's title. What file systems refuse in a name is replaced, as
+// TiddlyWiki does for tiddler files; a title with nothing left gives TiddlyWiki's download name.
+function fileNameFromTitle(title: string): string {
+    const name = title.replace(/[<>:"\/\\|?*\x00-\x1f]/g, "_").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "");
+    return `${name || "tiddlywiki"}.html`;
+}
+
+// The wiki's file name when the page's address has none: the "Wiki file name" setting, else the
+// name set for TiddlyWiki's save button, else one made from the wiki's title.
 async function getWikiFileName(wiki: TWWiki): Promise<string> {
-    const explicitName = wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(WIKI_FILENAME_FIELD);
-
-    if (!explicitName || explicitName.trim() === "") {
-        const wikiButtonFilename = wiki.getTiddler("$:/config/SaveWikiButton/Filename");
-        const siteTitle = wiki.getTiddler("$:/SiteTitle");
-
-        if (wikiButtonFilename) {
-            return wikiButtonFilename.getFieldString("text").trim();
-        } else if (siteTitle) {
-            return `${siteTitle.getFieldString("text").trim()}.html`;
-        } else {
-            return "index.html"
-        }
-    } else {
-        return explicitName.trim();
+    const explicitName = wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(WIKI_FILENAME_FIELD).trim();
+    if (explicitName) {
+        return explicitName;
     }
+    const wikiButtonFilename = wiki.getTiddler("$:/config/SaveWikiButton/Filename");
+    const buttonName = wikiButtonFilename ? wikiButtonFilename.getFieldString("text").trim() : "";
+    if (buttonName) {
+        return buttonName;
+    }
+    const siteTitle = wiki.getTiddler("$:/SiteTitle");
+    return fileNameFromTitle(siteTitle ? siteTitle.getFieldString("text") : "");
 }
 
 // What a failed save needs from the user, if anything:
@@ -685,6 +691,11 @@ function locationError(err: unknown): SaveError {
     }
 }
 
+// The message when the user refused Chrome's permission prompt, or Chrome blocks it.
+function notAllowedMessage(name: string): string {
+    return `Chrome did not allow saving to "${name}".`;
+}
+
 // Makes sure we may write through `handle`. Chrome can revoke access, for example after the tab
 // has been in the background for a while; asking again needs a recent click, and autosaves
 // don't ask.
@@ -707,7 +718,7 @@ async function ensurePermission(handle: FileSystemHandle, interactive: boolean):
     }
 
     if (status !== "granted") {
-        throw new SaveError(`Chrome did not allow saving to "${handle.name}".`, undefined, "allow");
+        throw new SaveError(notAllowedMessage(handle.name), undefined, "allow");
     }
 }
 
@@ -877,6 +888,90 @@ function withRevision(text: string, revision: string): string {
     return text.slice(0, at) + `<meta name="${REVISION_META}" content="${revision}">\n` + text.slice(at);
 }
 
+// TiddlyWiki's modal is a plain overlay. This gives the plugin's dialog, just opened, what a native
+// modal dialog has: it is announced as a dialog, by its title; the focus moves into it and Tab
+// keeps it there; Esc closes it; and the focus then goes back to where it was.
+let dialogTitles = 0;
+function makeDialogAccessible() {
+    const document = window.document;
+    if (!document || typeof document.querySelectorAll !== "function") {
+        return;
+    }
+    const content = Array.from(document.querySelectorAll(".tc-modal-wrapper .tc-nativesaver-dialog")).pop();
+    const wrapper = content && content.closest(".tc-modal-wrapper");
+    const modal = wrapper && wrapper.querySelector(".tc-modal");
+    const backdrop = wrapper && wrapper.querySelector<HTMLElement>(".tc-modal-backdrop");
+    if (!wrapper || !modal || !backdrop) {
+        return;
+    }
+
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    const title = modal.querySelector(".tc-modal-header h3");
+    if (title) {
+        title.id = title.id || `tc-nativesaver-dialog-title-${++dialogTitles}`;
+        modal.setAttribute("aria-labelledby", title.id);
+    }
+
+    const focusable = () => Array.from(modal.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea"))
+        .filter(element => !(element as HTMLButtonElement).disabled && element.getClientRects().length > 0);
+    // The first action is the one to take or, for a file changed elsewhere, the one that loses
+    // nothing. The modal slides in from above the window: don't scroll to it.
+    const previous = document.activeElement as HTMLElement | null;
+    const first = modal.querySelector<HTMLElement>(".tc-nativesaver-actions button") || focusable()[0];
+    if (first) {
+        first.focus({ preventScroll: true });
+    }
+
+    let closing = false;
+    const onKeyDown = (event: KeyboardEvent) => {
+        if (!wrapper.isConnected) {
+            stop();
+        } else if (event.key === "Escape") {
+            // The footer's button closes the modal: "Not now" or "Close".
+            const close = wrapper.querySelector<HTMLElement>(".tc-modal-footer button");
+            if (close) {
+                event.preventDefault();
+                event.stopPropagation();
+                close.click();
+            }
+        } else if (event.key === "Tab") {
+            const items = focusable();
+            const at = items.indexOf(document.activeElement as HTMLElement);
+            const wrapTo = event.shiftKey ? (at <= 0 ? items.length - 1 : -1) : (at === -1 || at === items.length - 1 ? 0 : -1);
+            if (items.length && wrapTo !== -1) {
+                event.preventDefault();
+                items[wrapTo].focus();
+            }
+        }
+    };
+    // While the modal slides away, its buttons do nothing more: a second click, or a key held
+    // down, would close it twice.
+    const onClick = (event: Event) => {
+        if (closing) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+    };
+    // TiddlyWiki fades the backdrop out when the modal closes, however it was closed.
+    const observer = new MutationObserver(() => {
+        if (!closing && backdrop.style.opacity === "0") {
+            closing = true;
+            stop();
+            if (previous && previous !== document.body && previous.isConnected && typeof previous.focus === "function") {
+                previous.focus({ preventScroll: true });
+            }
+        }
+    });
+    const stop = () => {
+        document.removeEventListener("keydown", onKeyDown, true);
+        observer.disconnect();
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    wrapper.addEventListener("click", onClick, true);
+    observer.observe(backdrop, { attributes: true, attributeFilter: ["style"] });
+}
+
 class FileSystemSaver implements TWSaver {
     public info: SaverInfo = {
         name: PLUGIN_NAME,
@@ -896,12 +991,13 @@ class FileSystemSaver implements TWSaver {
     // Saves run one after another, never interleaved.
     private queue: Promise<void> = Promise.resolve();
     private status: SaverStatus = { ...EMPTY_STATUS };
-    // Settles once the startup check (status and welcome dialog) is done.
+    // Settles once the startup check (status and dialog) is done.
     public ready: Promise<void> = Promise.resolve();
     // One-shot requests from the dialog and settings, used by the next save.
     private chooseNext = false;
     private overwriteNext = false;
-    // Set once a save has finished, after which its outcome, not the startup check, is shown.
+    // Set once a save has finished or a file was chosen, after which that outcome, not the
+    // startup check, is shown.
     private saveSettled = false;
     // The situation the dialog was last shown for, until a save succeeds.
     private dialogShownFor: string | null = null;
@@ -923,29 +1019,53 @@ class FileSystemSaver implements TWSaver {
     // Nothing is cached on failure, so the next save asks again.
     async getLocation(interactive = true): Promise<SaveLocation> {
         const style = getSaverStyle(this.wiki);
-        // The file used so far, for the folder picker to open next to it.
-        let startIn: FileSystemHandle | undefined;
-        if (this.location && this.location.style !== style) {
+        const startIn = this.fileOfOtherStyle(style);
+        if (startIn) {
             logDebug("Save style changed to %o, choosing a new location.", style);
-            startIn = this.location.fileHandle;
             this.forgetLocation();
         }
-
-        // After "Choose a different file", the current file stays in use until another is chosen.
-        // Only a save that can open the picker uses the request up.
+        if (this.location) {
+            return this.location;
+        }
+        // After "Forget the file", the next save asks, whatever is still remembered. Only a save
+        // that can open the picker uses the request up.
         const choose = this.chooseNext;
         if (interactive) {
             this.chooseNext = false;
         }
-        if (this.location && !(choose && interactive)) {
-            return this.location;
-        }
         const location = await this.findLocation(style, choose || this.rememberedGone, startIn, interactive);
+        this.useLocation(location);
+        return location;
+    }
+
+    // The file in use when it was chosen for another save style than `style`: the picker for the
+    // new style opens next to it.
+    private fileOfOtherStyle(style: SaverStyle): FileSystemHandle | undefined {
+        return this.location && this.location.style !== style ? this.location.fileHandle : undefined;
+    }
+
+    // For "Choose the wiki folder": the file to open the folder picker next to, in use or
+    // remembered from one-file mode. The file picker opens where it was last used by itself.
+    private async fileToStartIn(style: SaverStyle): Promise<FileSystemHandle | undefined> {
+        const inUse = this.fileOfOtherStyle(style);
+        if (inUse || style === SaverStyle.SingleFile) {
+            return inUse;
+        }
+        try {
+            const remembered = await readRememberedHandle(this.wiki);
+            return remembered && remembered.kind === "file" ? remembered : undefined;
+        } catch (err) {
+            return undefined;
+        }
+    }
+
+    // Saves go to `location` from now on.
+    private useLocation(location: SaveLocation) {
         this.forgetLocation();
         this.location = location;
         this.rememberedGone = false;
+        this.chooseNext = false;
         this.updateStatus({ file: locationName(location), remembered: location.remembered ? "yes" : "no" });
-        return location;
     }
 
     // The location remembered for `style`, or, with `skipRemembered` or none remembered, one the
@@ -1102,10 +1222,14 @@ class FileSystemSaver implements TWSaver {
         }
         logDebug("Showing the dialog for state %o", this.status.state);
         (tw.modal as TWModalManager).display(DIALOG_PAGE);
+        try {
+            makeDialogAccessible();
+        } catch (err) {
+            logDebug("Could not set up the dialog for the keyboard: %o", err);
+        }
     }
 
-    // Starts a save, as the save button does. Called from a button, so Chrome can still show a
-    // picker or a permission prompt.
+    // Starts a save, as the save button does.
     private saveNow() {
         const tw = (window as any).$tw;
         if (tw && tw.rootWidget) {
@@ -1113,14 +1237,49 @@ class FileSystemSaver implements TWSaver {
         }
     }
 
-    // "Allow saving": the save asks Chrome for permission.
-    allowAccess() {
+    // "Allow saving": asks Chrome for permission, then saves. Asked now, not during the save:
+    // Chrome only opens its prompt, like the pickers, within a few seconds of a click, and
+    // rendering a big or password-protected wiki for the save can take longer than that.
+    async allowAccess() {
+        try {
+            const handle = this.location ? this.location.permissionHandle : await readRememberedHandle(this.wiki);
+            if (handle && (await handle.queryPermission({ mode: "readwrite" })) !== "granted") {
+                const permission = await handle.requestPermission({ mode: "readwrite" });
+                if (permission !== "granted") {
+                    // The user has just answered Chrome: the status says so, without a dialog.
+                    this.saveSettled = true;
+                    this.updateStatus({ state: "allow", permission, error: notAllowedMessage(handle.name), "can-reload": "" });
+                    return;
+                }
+            }
+        } catch (err) {
+            // The save asks again, and reports what is wrong.
+            logDebug("Could not ask for permission: %o", err);
+        }
         this.saveNow();
     }
 
-    // "Choose a different file": the save asks for a file, even if one is remembered.
-    chooseFile() {
-        this.chooseNext = true;
+    // "Choose the wiki file", "Choose a different file": asks for it, even if one is remembered,
+    // then saves. Asked now, not during the save, for the same reason as in allowAccess.
+    async chooseFile() {
+        const style = getSaverStyle(this.wiki);
+        let location: SaveLocation;
+        try {
+            location = await this.findLocation(style, true, await this.fileToStartIn(style), true);
+        } catch (err) {
+            // Cancelling leaves the file in use as it is. Anything else is shown; TiddlyWiki is
+            // not saving, so its alert has to be replaced by the dialog.
+            const cancelled = err instanceof SaveError && err.needs === "cancelled";
+            if (!(cancelled && this.location) && this.reportFailure(err, true) !== null) {
+                this.showDialog();
+            }
+            return;
+        }
+        // A save under way ends in the file it started with. From here on the status shows what
+        // was chosen, not what the startup check finds.
+        this.queue = this.queue.then(() => this.useLocation(location));
+        await this.queue;
+        this.saveSettled = true;
         this.saveNow();
     }
 
@@ -1368,30 +1527,38 @@ class FileSystemSaver implements TWSaver {
             this.updateStatus({ state: "ready", permission: "granted", "last-saved": tiddlyWikiDate(new Date()), error: "", "can-reload": "" });
             callback(null);
         }, err => {
-            this.saveSettled = true;
-            logDebug("Encountered error while saving: %o", err);
-            // TiddlyWiki's alert already says "Error while saving": the browser's message is enough.
-            const message = err instanceof SaveError ? err.message : errorText(err);
-            const needs = err instanceof SaveError ? err.needs : undefined;
-            if (needs) {
-                // The user can act on this: show it in the status and, unless they cancelled,
-                // in the dialog. Autosaves show the dialog once per situation, so that "Not now"
-                // holds. Not calling back leaves the wiki unsaved, without an alert.
-                const reload = needs === "conflict" && this.location && reloadOpensFile(this.location.fileHandle.name) ? "yes" : "no";
-                const state: SaverState = needs === "cancelled" ? "choose" : needs === "declined" || needs === "ask" ? "error" : needs;
-                this.updateStatus({ state, error: message, "can-reload": needs === "conflict" ? reload : "" });
-                if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {
-                    this.showDialog();
-                }
-                return;
+            // Not calling back leaves the wiki unsaved, without an alert.
+            const message = this.reportFailure(err, interactive);
+            if (message !== null) {
+                callback(message);
             }
-            this.updateStatus({ state: "error", error: message });
-            this.refreshPermission();
-            callback(message);
         });
 
         // Always true once we have tried: returning false makes TiddlyWiki also try the next saver.
         return true;
+    }
+
+    // Shows why a save, or choosing the file, failed. What the user can act on goes in the status
+    // and, unless they cancelled, in the dialog; autosaves show the dialog once per situation, so
+    // that "Not now" holds. Returns null then, and otherwise the message for TiddlyWiki's alert,
+    // which already says "Error while saving": the browser's message is enough.
+    private reportFailure(err: unknown, interactive: boolean): string | null {
+        this.saveSettled = true;
+        logDebug("Encountered error while saving: %o", err);
+        const message = err instanceof SaveError ? err.message : errorText(err);
+        const needs = err instanceof SaveError ? err.needs : undefined;
+        if (needs) {
+            const reload = needs === "conflict" && this.location && reloadOpensFile(this.location.fileHandle.name) ? "yes" : "no";
+            const state: SaverState = needs === "cancelled" ? "choose" : needs === "declined" || needs === "ask" ? "error" : needs;
+            this.updateStatus({ state, error: message, "can-reload": needs === "conflict" ? reload : "" });
+            if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {
+                this.showDialog();
+            }
+            return null;
+        }
+        this.updateStatus({ state: "error", error: message });
+        this.refreshPermission();
+        return message;
     }
 
     // "Forget the file": forgets the file or folder remembered for this wiki, and the next save

@@ -5,10 +5,10 @@ System Access API. It is a fork of
 [slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver) 0.7.1, unchanged
 since February 2022.
 
-This fork was made with Claude Opus 5.5, guided and tested by its maintainer.
+This fork was made with Claude Fable 5.2, guided and tested by its maintainer.
 
-It works in Chrome and Edge 86+ and Chrome on Android 132+. Other browsers use TiddlyWiki's
-other savers.
+It is tested in Chrome on a computer (86+). Edge 86+ and Chrome on Android 132+ have the same
+file access and should work, but are untested. Other browsers use TiddlyWiki's other savers.
 
 Project site, with a live demo: https://designthinkerer.github.io/TW5-browser-nativesaver/
 
@@ -27,6 +27,11 @@ and reload. A new version replaces the old one and keeps your settings.
 - When a save needs you, the wiki stays unsaved and a dialog says what to do, once for the
   saves TiddlyWiki makes after edits. Only the save button opens a file picker, Chrome's
   permission prompt or a question.
+- The dialog's buttons open the file picker or Chrome's permission prompt at once, before the
+  wiki is rendered for saving. Chrome only opens them within a few seconds of a click, which a
+  big or password-protected wiki can exceed.
+- The dialog works from the keyboard: the focus starts on its main button, Tab stays inside,
+  and Esc closes it.
 - "Forget the file" makes the next save ask for the file; other wikis keep theirs. A file that
   was moved or deleted is forgotten too.
 - Settings and status are in the plugin's settings tab, and in Control Panel, Saving.
@@ -57,6 +62,34 @@ the last save before a break, such as yesterday's, stays. 0 keeps all. Other fil
 deleted.
 
 # Changes
+
+## 0.15.0
+
+- **Big or password-protected wikis can choose their file.** Chrome only opens a file picker
+  or its permission prompt within a few seconds of a click. "Choose the wiki file" and "Allow
+  saving" asked during the save, after TiddlyWiki had rendered the wiki. When rendering took
+  over 5 seconds that was too late, and the dialog came back every time. They now ask at once,
+  then save.
+- **The dialog works from the keyboard.** The focus starts on its main button (for a file
+  changed elsewhere, on the choice that loses nothing), Tab stays inside, Esc closes it, and
+  the focus goes back to where it was. Screen readers announce it as a dialog, by its title.
+- **Refusing Chrome's permission prompt no longer opens the file picker.** The status says
+  that Chrome did not allow saving, and the dialog offers "Allow saving" or "Choose a
+  different file".
+- **Cancelling "Choose a different file" changes nothing.** No save is attempted, and the
+  status stays as it was.
+- **File names are shown as they are.** In the "Replace" button, a name such as
+  `MyNotes.html` or `__draft__.html` was parsed as wikitext.
+- **A default file name is always valid.** With backups and no file name in the page's
+  address, the file is named after the wiki's title. A title with `/` or `:` failed with "Name
+  is not allowed"; such characters are now replaced by `_`. The settings called this "the
+  download name" and now say where the name comes from.
+- The readme, the site and the release notes say what is tested (Chrome on a computer) and
+  what should work but is untested (Edge, Chrome on Android). `TESTING.md` lists what to check
+  by hand before a release.
+- The plugin description and the readme now credit Claude Fable 5.2.
+
+Upgrading: nothing to do.
 
 ## 0.14.0
 
@@ -287,6 +320,9 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   without errors, fits a 320 px screen, and its save example, download and demo link work.
 
 The tests run on GitHub for every push to `main` and every pull request.
+
+They cannot reach Chrome's real file picker and permission prompt, files on a real disk, Edge
+or Android. [TESTING.md](TESTING.md) lists what to check by hand before a release.
 
 ## The project site
 

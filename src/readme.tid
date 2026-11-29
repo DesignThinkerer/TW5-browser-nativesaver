@@ -1,6 +1,6 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/readme
 
-Saves the wiki to its HTML file on your disk, with Chrome's File System Access API. Works in Chrome and Edge 86+ and Chrome on Android 132+; other browsers use TiddlyWiki's other savers.
+Saves the wiki to its HTML file on your disk, with Chrome's File System Access API. Tested in Chrome on a computer (86+). Edge 86+ and Chrome on Android 132+ have the same file access and should work, untested. Other browsers use TiddlyWiki's other savers.
 
 Settings and status: the ''settings'' tab, or [[Control Panel|$:/ControlPanel]] → Saving.
 
@@ -8,7 +8,7 @@ Settings and status: the ''settings'' tab, or [[Control Panel|$:/ControlPanel]] 
 
 * The first save asks for the wiki file. Chrome needs a click for that, so when the wiki opens, a dialog offers "Choose the wiki file".
 * Later saves go straight to that file. A failed save leaves the previous version intact.
-* When a save needs you, the wiki stays unsaved and a dialog says what to do, once for saves after edits. Only the save button opens a picker or asks a question.
+* When a save needs you, the wiki stays unsaved and a dialog says what to do, once for saves after edits. Only the save button opens a picker or asks a question. The dialog works from the keyboard; Esc closes it.
 * "Choose a different file" switches files. "Forget the file" makes the next save ask again; other wikis keep theirs.
 * If the file was moved or deleted, the plugin forgets it and asks for a new one.
 
@@ -30,6 +30,6 @@ With "One file, with backups", saving asks for the folder that holds the wiki fi
 
 !! About this fork
 
-This fork was made with Claude Opus 5.5, guided and tested by its maintainer. Original plugin by Dyllon Gagnier.
+This fork was made with Claude Fable 5.2, guided and tested by its maintainer. Original plugin by Dyllon Gagnier.
 
 Source and changes: https://github.com/DesignThinkerer/TW5-browser-nativesaver
