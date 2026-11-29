@@ -353,8 +353,8 @@ const requestFileHandle = async (wiki: TWWiki, checkName = true) => {
     logDebug("Received file handle: %o", handle)
 
     if (checkName && expected && handle.name.toLowerCase() !== expected.toLowerCase()
-        && !window.confirm(`This wiki was opened from "${expected}", but you chose "${handle.name}".\n\nSave the wiki to "${handle.name}"?`)) {
-        throw new SaveError(`Not saved: you chose "${handle.name}" instead of "${expected}". Save again to choose the file.`, undefined, "cancelled");
+        && !window.confirm(`This page is "${expected}". Save the wiki to "${handle.name}" instead?`)) {
+        throw new SaveError(`Not saved: you chose "${handle.name}" instead of "${expected}".`, undefined, "cancelled");
     }
     return handle;
 }
@@ -402,13 +402,13 @@ async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TWWiki): 
         return;
     }
     if (!window.confirm(`"${dir.name}" has no "${name}".\n\nSave the wiki there as a new file?`)) {
-        throw new SaveError(`Not saved: "${dir.name}" has no "${name}". Choose the folder that holds it, or set "Wiki file name" in the settings.`, undefined, "cancelled");
+        throw new SaveError(`Not saved: "${dir.name}" has no "${name}".`, undefined, "cancelled");
     }
 }
 
 // The message when the remembered file or folder `name` no longer exists.
-function goneMessage(name: string): string {
-    return `"${name}" is no longer where it was: it was moved, renamed or deleted.`;
+function goneMessage(name?: string): string {
+    return name ? `"${name}" was moved or deleted.` : "The wiki file was moved or deleted.";
 }
 
 // Whether a folder still exists: listing a moved or deleted folder fails with "not found".
@@ -512,7 +512,7 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
                 logDebug("Could not get permission for the previous handle: %o", err);
                 if (errorName(err) === "SecurityError") {
                     // Asking needs a click. Ask for permission then, rather than for another file.
-                    throw new SaveError(`Chrome needs your permission again to save to "${previousHandle.name}".`, err, "allow");
+                    throw new SaveError(`Chrome needs permission to save to "${previousHandle.name}".`, err, "allow");
                 }
             }
         }
@@ -629,7 +629,7 @@ function locationError(err: unknown): SaveError {
     }
     switch (errorName(err)) {
         case "AbortError":
-            return new SaveError("No file was chosen, so the wiki was not saved.", err, "cancelled");
+            return new SaveError("Not saved: no file was chosen.", err, "cancelled");
         case "SecurityError":
             return new SaveError("Choosing where to save the wiki needs a click.", err, "choose");
         default:
@@ -649,7 +649,7 @@ async function ensurePermission(handle: FileSystemHandle): Promise<void> {
         status = await handle.requestPermission({ mode: "readwrite" });
     } catch (err) {
         if (errorName(err) === "SecurityError") {
-            throw new SaveError(`Chrome needs your permission again to save to "${handle.name}".`, err, "allow");
+            throw new SaveError(`Chrome needs permission to save to "${handle.name}".`, err, "allow");
         }
         throw err;
     }
@@ -784,7 +784,7 @@ function revisionConflict(name: string, saved: string | null, page: string | nul
         return null;
     }
     logDebug("The file has revision %o, this page %o", saved, page);
-    return `"${name}" has changes that this page doesn't have: it was saved from another tab or another copy of this wiki.`;
+    return `"${name}" has changes this page doesn't have, saved from another tab or copy.`;
 }
 
 // Whether reloading this page opens the file `name`: the page was opened from disk, from a file
@@ -902,7 +902,7 @@ class FileSystemSaver implements TWSaver {
                 if (err instanceof SaveError && err.needs === "choose" || errorName(err) === "NotFoundError") {
                     this.rememberedGone = true;
                 }
-                throw errorName(err) === "NotFoundError" ? new SaveError(goneMessage("The wiki file"), err, "choose") : locationError(err);
+                throw errorName(err) === "NotFoundError" ? new SaveError(goneMessage(), err, "choose") : locationError(err);
             }
             this.rememberedGone = false;
             this.updateStatus({ file: locationName(this.location), remembered: this.location.remembered ? "yes" : "no" });
@@ -924,7 +924,7 @@ class FileSystemSaver implements TWSaver {
         if (this.lastWritten) {
             if (file.lastModified !== this.lastWritten.lastModified || file.size !== this.lastWritten.size) {
                 logDebug("Expected file stamp %o but found %o", this.lastWritten, { lastModified: file.lastModified, size: file.size });
-                throw new SaveError(`"${location.fileHandle.name}" was changed outside this tab since it last saved it, for example in another tab.`, undefined, "conflict");
+                throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict");
             }
         } else if (!location.picked && !this.hasWritten) {
             const conflict = revisionConflict(location.fileHandle.name, await fileRevision(file), this.revision);
@@ -933,7 +933,7 @@ class FileSystemSaver implements TWSaver {
             }
             if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
                 logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
-                throw new SaveError(`"${location.fileHandle.name}" was changed after this page was opened, for example in another tab.`, undefined, "conflict");
+                throw new SaveError(`"${location.fileHandle.name}" was changed after this page was opened.`, undefined, "conflict");
             }
         }
         logDebug("The wiki file is as expected, so saving is safe");
@@ -952,7 +952,7 @@ class FileSystemSaver implements TWSaver {
         const dir = location.dirHandle!;
         if (!this.writtenFiles.has(name) && await hasFile(dir, name)
             && !window.confirm(`"${dir.name}" already has "${name}".\n\nReplace it with this wiki?`)) {
-            throw new SaveError(`Not saved: "${dir.name}" already has "${name}". Change "Wiki file name" in the settings, or save again and choose to replace it.`, undefined, "declined");
+            throw new SaveError(`Not saved: "${dir.name}" already has "${name}".`, undefined, "declined");
         }
         logDebug("Wiki file name changed to %o", name);
         const fileHandle = await dir.getFileHandle(name, { create: true });
@@ -1259,7 +1259,8 @@ class FileSystemSaver implements TWSaver {
         }, err => {
             this.saveSettled = true;
             logDebug("Encountered error while saving: %o", err);
-            const message = err instanceof SaveError ? err.message : `Encountered error while saving to file system: [${errorText(err)}]`;
+            // TiddlyWiki's alert already says "Error while saving": the browser's message is enough.
+            const message = err instanceof SaveError ? err.message : errorText(err);
             const needs = err instanceof SaveError ? err.needs : undefined;
             if (needs) {
                 // The user can act on this: show it in the status and, unless they cancelled,

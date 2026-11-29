@@ -17,27 +17,27 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <div class="tc-nativesaver-headline" role="status">
 <$list filter="[<state>match[ready]]" variable="ignore">Saving to <code><$text text=<<file>>/></code></$list>
 <$list filter="[<state>match[choose]]" variable="ignore">No wiki <$text text=<<picker>>/> chosen yet</$list>
-<$list filter="[<state>match[allow]]" variable="ignore">Chrome needs your permission again to save to <code><$text text=<<file>>/></code></$list>
+<$list filter="[<state>match[allow]]" variable="ignore">Chrome needs permission to save to <code><$text text=<<file>>/></code></$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">The wiki file was changed elsewhere</$list>
 <$list filter="[<state>match[error]]" variable="ignore">The last save failed: <$text text={{{ [<status>get[error]] }}}/></$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">This browser can't save to files directly</$list>
-<$list filter="[<state>match[off]]" variable="ignore">The plugin is turned off: TiddlyWiki saves with its other savers, such as downloading the wiki</$list>
+<$list filter="[<state>match[off]]" variable="ignore">Turned off: TiddlyWiki uses its other savers</$list>
 </div>
 <$list filter="[<state>match[ready]]" variable="ignore">
-<$list filter="[<status>field:remembered[yes]]" variable="ignore" emptyMessage="""<div>Not remembered: after you close the wiki, saving asks for the file again.</div>"""><div>Remembered for your next visits.</div></$list>
+<$list filter="[<status>field:remembered[yes]]" variable="ignore" emptyMessage="""<div>Not remembered: the next visit asks for the file again.</div>"""><div>Remembered between visits.</div></$list>
 <$list filter="[<status>has[last-saved]]" variable="ignore"><div>Last saved <$view tiddler=<<status>> field="last-saved" format="date" template="YYYY-0MM-0DD 0hh:0mm:0ss"/></div></$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
 </div>
 </$list>
 <$list filter="[<state>match[choose]]" variable="ignore">
-<$list filter="[<status>get[error]]" variable="error" emptyMessage="""<div>The first save asks where to save the wiki. Every save after that goes to the same <$text text=<<picker>>/>.</div>"""><div><$text text=<<error>>/></div></$list>
+<$list filter="[<status>get[error]]" variable="error" emptyMessage="""<div>The first save asks for it.</div>"""><div><$text text=<<error>>/></div></$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose the wiki ]] }}} class="tc-btn-big-green"/>
 </div>
 </$list>
 <$list filter="[<state>match[allow]]" variable="ignore">
-<div>Chrome asks again each time you open the wiki, unless you pick "Allow on every visit" when it asks.</div>
+<div>Pick "Allow on every visit" to stop Chrome asking.</div>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
@@ -45,7 +45,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
 <div><$text text={{{ [<status>get[error]] }}}/></div>
-<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="""<div>Replacing it loses those changes. To keep them instead, open <code><$text text=<<name>>/></code> in your browser: press Ctrl+O (⌘O on a Mac) and choose it. The changes made on this page since its last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</div>"""><div>Replacing it loses those changes. To keep them instead, reload this page to open the newer version; the changes made on it since its last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</div></$list>
+<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="""<div>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).</div>"""><div>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, reload this page.</div></$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>
 <$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
@@ -59,10 +59,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </div>
 </$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">
-<div>TiddlyWiki saves with its other savers, such as downloading the wiki. To save straight to the wiki file, open it in Chrome, Edge or another Chromium-based browser, from your disk or over https.</div>
-</$list>
-<$list filter="[<state>match[off]]" variable="ignore">
-<div>Tick "Save with this plugin" to save to the wiki file again.</div>
+<div>TiddlyWiki uses its other savers. To save to the file, open the wiki in Chrome or Edge.</div>
 </$list>
 </div>
 </div>
