@@ -45,9 +45,10 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
 <div><$text text={{{ [<status>get[error]] }}}/></div>
-<div>Replacing it loses those changes. To keep them instead, open that file in your browser; the changes made on this page since its last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</div>
+<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="""<div>Replacing it loses those changes. To keep them instead, open <code><$text text=<<name>>/></code> in your browser: press Ctrl+O (⌘O on a Mac) and choose it. The changes made on this page since its last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</div>"""><div>Replacing it loses those changes. To keep them instead, reload this page to open the newer version; the changes made on it since its last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</div></$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>
+<$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
 <$macrocall $name="action" message="ns-overwrite" label={{{ [<name>addprefix[Replace ]] }}}/>
 </div>
 </$list>

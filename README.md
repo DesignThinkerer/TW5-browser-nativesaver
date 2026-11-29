@@ -62,6 +62,13 @@ all). Only backups named this way are ever deleted.
 
 # Changes
 
+## 0.11.2
+
+- **The conflict dialog helps you open the file** whose changes you want to keep: a "Reload"
+  button when the page was opened from that file on disk, and otherwise how to open it (in
+  Chrome, Ctrl+O, or ⌘O on a Mac). A direct link is not possible: Chrome only tells the plugin
+  the file's name, not its folder, and pages from a website cannot open `file://` links.
+
 ## 0.11.1
 
 - **Wikis on TiddlyWiki 5.2.1, such as the demo, are protected too.** TiddlyWiki 5.2.1 leaves

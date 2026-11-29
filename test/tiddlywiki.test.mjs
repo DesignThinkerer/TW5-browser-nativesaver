@@ -19,7 +19,8 @@ const VARIANTS = [
 	{ name: 'choose', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '' } },
 	{ name: 'choose-cancelled', status: { ...base, state: 'choose', file: '', 'last-saved': '', error: 'No file was chosen, so the wiki was not saved.' } },
 	{ name: 'allow', status: { ...base, state: 'allow', permission: 'prompt' } },
-	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.' } },
+	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' } },
+	{ name: 'conflict-reload', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
 	{ name: 'error', status: { ...base, state: 'error', error: 'Encountered error while saving to file system: [Disk full]' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
@@ -129,7 +130,19 @@ describe('npm run build', () => {
 		}
 		assert.equal(dialogTitle, 'The wiki file was changed elsewhere');
 		assert.match(dialog, /Replacing it loses those changes/);
-		assert.match(dialog, /To keep them instead, open that file in your browser/);
+		assert.match(dialog, /To keep them instead, open wiki\.html in your browser: press Ctrl\+O \(⌘O on a Mac\) and choose it/);
+		for (const buttons of [settingsButtons, dialogButtons]) {
+			assert.ok(!buttons.includes('Reload'), 'reloading a page from a website does not open the file');
+		}
+	});
+
+	test('settings and dialog, conflict on a page opened from that file: a Reload button', () => {
+		const { settings, settingsButtons, dialog, dialogButtons } = variant('conflict-reload');
+		for (const [text, buttons] of [[settings, settingsButtons], [dialog, dialogButtons]]) {
+			assert.match(text, /To keep them instead, reload this page to open the newer version/);
+			assert.deepEqual(buttons.filter(label => ['Save to a different file', 'Reload', 'Replace wiki.html'].includes(label)),
+				['Save to a different file', 'Reload', 'Replace wiki.html']);
+		}
 	});
 
 	test('settings, error: the error and a way to try again', () => {
