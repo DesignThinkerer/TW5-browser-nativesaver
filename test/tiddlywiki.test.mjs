@@ -16,8 +16,14 @@ const base = { file: 'wiki.html', remembered: 'yes', permission: 'granted', 'las
 const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
 const listedBackup = (time, saved, size, number) => {
 	const name = 'wiki.' + time + '.html';
-	return { title: LISTED + name, name, saved, size, url: 'blob:https://example.com/' + number };
+	return { title: LISTED + 'folder/backups/wiki/' + name, name, saved, size, url: 'blob:https://example.com/' + number };
 };
+const listedBackups = [
+	listedBackup('2026-11-28T09-00-00-000Z', '20261128090000000', '2.3 MB', 2),
+	listedBackup('2026-11-29T10-15-00-000Z', '20261129101500000', '2.4 MB', 1)
+];
+// TiddlyWiki's tree keeps a folder open while its state tiddler says "show".
+const folderState = (path, text) => ({ title: '$:/state/tree/' + LISTED + path, text });
 const VARIANTS = [
 	{ name: 'ready', status: { ...base, state: 'ready' } },
 	{ name: 'ready-disk', status: { ...base, state: 'ready', remembered: 'no', 'opened-from': 'disk' } },
@@ -36,10 +42,13 @@ const VARIANTS = [
 		name: 'backups-listed',
 		status: { ...base, state: 'ready', file: 'folder/wiki.html', 'backup-folder': 'folder/backups/wiki', 'backups-more': '31' },
 		settings: { 'save-style': 'single-file-version-backup' },
-		tiddlers: [
-			listedBackup('2026-11-28T09-00-00-000Z', '20261128090000000', '2.3 MB', 2),
-			listedBackup('2026-11-29T10-15-00-000Z', '20261129101500000', '2.4 MB', 1)
-		]
+		tiddlers: [...listedBackups, folderState('folder/', 'show'), folderState('folder/backups/', 'show'), folderState('folder/backups/wiki/', 'show')]
+	},
+	{
+		name: 'backups-closed',
+		status: { ...base, state: 'ready', file: 'folder/wiki.html', 'backup-folder': 'folder/backups/wiki' },
+		settings: { 'save-style': 'single-file-version-backup' },
+		tiddlers: [...listedBackups, folderState('folder/', 'hide'), folderState('folder/backups/', 'show'), folderState('folder/backups/wiki/', 'show')]
 	},
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'copy', status: { state: 'copy' } },
@@ -211,29 +220,40 @@ describe('npm run build', () => {
 		assert.match(settings, /Empty: named after the wiki's title, wiki\.html ?\./);
 	});
 
-	test('with backups: the settings list them, newest first, each a link that opens it in a new tab', () => {
-		const { settings, settingsLinks, settingsHtml } = variant('backups-listed');
-		assert.match(settings, /In folder\/backups\/wiki ?, newest first\. Each opens in a new tab\./);
+	test('with backups: the settings show them as a tree like the Explorer, each backup a file that opens in a new tab', () => {
+		const { settings, settingsLinks, settingsButtons, settingsHtml } = variant('backups-listed');
+		assert.match(settings, /This wiki's backups, in the folder you chose\. Each opens in a new tab\./);
+		assert.match(settingsHtml, /<div class="tc-tree">/, "TiddlyWiki's own tree");
+		for (const folder of ['folder/', 'backups/', 'wiki/']) {
+			assert.ok(settingsButtons.includes(folder), 'no folder ' + folder + ' in: ' + settingsButtons);
+		}
+		assert.match(settings, /folder\/ \(2\)[\s\S]*backups\/ \(2\)[\s\S]*wiki\/ \(2\)/, 'each folder says how many backups it holds');
+		// The files, by name as in a file manager: the oldest first.
 		const backups = settingsLinks.filter(link => link.href.startsWith('blob:'));
-		assert.deepEqual(backups.map(link => link.href), ['blob:https://example.com/1', 'blob:https://example.com/2']);
-		assert.match(backups[0].text, /^2026-11-29 \d\d:15:00$/);
-		assert.match(backups[1].text, /^2026-11-28 \d\d:00:00$/);
+		assert.deepEqual(backups.map(link => link.text), ['wiki.2026-11-28T09-00-00-000Z.html', 'wiki.2026-11-29T10-15-00-000Z.html']);
+		assert.deepEqual(backups.map(link => link.href), ['blob:https://example.com/2', 'blob:https://example.com/1']);
 		for (const link of backups) {
 			assert.equal(link.target, '_blank');
 			assert.equal(link.rel, 'noopener noreferrer');
 		}
-		assert.match(settings, /:15:00 2\.4 MB/);
+		assert.match(backups[1].title, /^Saved 2026-11-29 \d\d:15:00$/, 'the local time of the save, as a tooltip');
+		assert.match(settings, /wiki\.2026-11-29T10-15-00-000Z\.html 2\.4 MB/);
 		assert.match(settings, /And 31 older ones in the folder\./);
-		const list = /<ul class="tc-nativesaver-backup-list">[\s\S]*?<\/ul>/.exec(settingsHtml);
-		assert.ok(list, 'no list');
-		assert.doesNotMatch(list[0], /<p>/, 'a paragraph in the list');
-		assert.equal((list[0].match(/<li>/g) || []).length, 2);
+		assert.doesNotMatch(settingsHtml, /<a [^>]*href="#[^"]*temp/, 'no link to the tiddlers behind the list');
+	});
+
+	test('with backups: a folder the user closed hides what is in it', () => {
+		const { settingsLinks, settingsButtons, settings } = variant('backups-closed');
+		assert.ok(settingsButtons.includes('folder/'), settingsButtons);
+		assert.match(settings, /folder\/ \(2\)/);
+		assert.ok(!settingsButtons.includes('wiki/'), settingsButtons);
+		assert.deepEqual(settingsLinks.filter(link => link.href.startsWith('blob:')), []);
 	});
 
 	test('with backups, before any is listed: say when they will be; with one file: no list', () => {
 		assert.match(variant('choose-folder-web').settings, /Backups are listed here once the folder is chosen and Chrome allows access\./);
 		for (const name of ['ready', 'choose']) {
-			assert.doesNotMatch(variant(name).settings, /newest first|listed here/);
+			assert.doesNotMatch(variant(name).settings, /backups, in the folder you chose|listed here/);
 		}
 	});
 

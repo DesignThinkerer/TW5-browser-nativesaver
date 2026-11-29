@@ -61,6 +61,7 @@ $tw.boot.boot(() => {
 		href: (/href="([^"]*)"/.exec(match[1]) || [])[1] || '',
 		target: (/target="([^"]*)"/.exec(match[1]) || [])[1] || '',
 		rel: (/rel="([^"]*)"/.exec(match[1]) || [])[1] || '',
+		title: (/title="([^"]*)"/.exec(match[1]) || [])[1] || '',
 		text: text(match[2])
 	}));
 	for (const { name, status, settings, tiddlers } of variants) {
@@ -69,7 +70,9 @@ $tw.boot.boot(() => {
 		for (const fields of tiddlers || []) {
 			$tw.wiki.addTiddler(new $tw.Tiddler(fields));
 		}
-		const settingsHtml = $tw.wiki.renderTiddler('text/html', P + '/settings');
+		// As on a page, where TiddlyWiki's global macros are in reach.
+		const settingsHtml = $tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki',
+			'<$importvariables filter="[all[shadows+tiddlers]tag[$:/tags/Macro]!has[draft.of]]">\n\n<$transclude tiddler="' + P + '/settings" mode="block"/>\n\n</$importvariables>\n');
 		const dialogHtml = $tw.wiki.renderTiddler('text/html', P + '/dialog');
 		const titleHtml = renderField(P + '/dialog', 'subtitle');
 		const footerHtml = renderField(P + '/dialog', 'footer');

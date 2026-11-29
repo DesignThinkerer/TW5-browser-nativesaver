@@ -104,22 +104,49 @@ tags: $:/tags/Stylesheet
 	margin: 1.75em 0 0.5em;
 }
 
-/* The backups: one per line, scrolling when there are many. */
-.tc-nativesaver-backup-list {
-	list-style: none;
+/* The backups, shown with TiddlyWiki's tree macro, as the sidebar's Explorer shows tiddlers.
+   The tree starts with the prefix of the tiddlers it lists, which says nothing to the reader,
+   and its fixed greys are faint on some palettes. */
+.tc-nativesaver .tc-tree {
 	margin: 0 0 0.75em;
-	padding: 0 0.5em 0 0;
-	max-height: 15em;
-	overflow-y: auto;
 	line-height: 1.7;
 	font-variant-numeric: tabular-nums;
 }
 
-.tc-nativesaver-backup-list span {
-	margin-left: 0.75em;
-	font-size: 0.9em;
+.tc-nativesaver .tc-tree > span {
+	display: none;
+}
+
+.tc-nativesaver .tc-tree > div {
+	padding: 0;
+}
+
+.tc-nativesaver .tc-tree ol {
+	margin-bottom: 0;
+}
+
+.tc-nativesaver .tc-tree button {
+	color: <<colour foreground>>;
+}
+
+.tc-nativesaver .tc-tree svg {
+	fill: <<colour foreground>>;
+	fill: color-mix(in oklab, <<colour foreground>> 60%, <<colour tiddler-background>>);
+}
+
+.tc-nativesaver .tc-tree li span {
 	color: <<colour foreground>>;
 	color: color-mix(in oklab, <<colour foreground>> 78%, <<colour tiddler-background>>);
+}
+
+.tc-nativesaver .tc-tree a {
+	overflow-wrap: anywhere;
+}
+
+.tc-nativesaver .tc-tree .tc-nativesaver-backup-size {
+	margin-left: 0.5em;
+	font-size: 0.9em;
+	white-space: nowrap;
 }
 
 .tc-nativesaver label {

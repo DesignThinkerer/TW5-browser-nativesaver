@@ -91,6 +91,10 @@ const DEFAULT_BACKUPS_TO_KEEP = 20;
 // of its save, its size, and an address that opens it. At most this many, the newest.
 const BACKUP_LIST_PREFIX = "$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/";
 const MAX_LISTED_BACKUPS = 100;
+// The settings show them with TiddlyWiki's tree macro, as the sidebar's Explorer shows tiddlers,
+// so each is titled by its path from the chosen folder: <prefix>notes/backups/wiki/<file name>.
+// The macro keeps a folder closed until the tiddler <this prefix><path of the folder> says "show".
+const TREE_STATE_PREFIX = "$:/state/tree/";
 const MINUTE_MS = 60 * 1000;
 // Backups are named after their wiki and the save time, in UTC:
 // notes.2026-11-29T10-15-00-000Z.html. Only these, and those named after the time only as 0.9 to
@@ -1041,7 +1045,7 @@ class FileSystemSaver implements TWSaver {
     private saveSettled = false;
     // The situation the dialog was last shown for, until a save succeeds.
     private dialogShownFor: string | null = null;
-    // The backups listed in the settings: for each file name, the address that opens it, to
+    // The backups listed in the settings: for the tiddler of each, the address that opens it, to
     // release when it leaves the list. `listRun` tells a listing under way that it is outdated.
     private listedBackups = new Map<string, string>();
     private listRun = 0;
@@ -1412,36 +1416,52 @@ class FileSystemSaver implements TWSaver {
     // are not read again. `folder` says where they are, as "folder/backups/wiki".
     private async listBackups(dir: FileSystemDirectoryHandle, prefix: string, folder: string) {
         const run = ++this.listRun;
-        const names = (await datedBackups(dir, prefix)).sort((a, b) => backupTime(b) - backupTime(a));
-        const shown = new Set(names.slice(0, MAX_LISTED_BACKUPS));
+        const all = (await datedBackups(dir, prefix)).sort((a, b) => backupTime(b) - backupTime(a));
+        const names = all.slice(0, MAX_LISTED_BACKUPS);
+        const titleOf = (name: string) => `${BACKUP_LIST_PREFIX}${folder}/${name}`;
+        const shown = new Set(names.map(titleOf));
         const files = new Map<string, File>();
-        for (const name of shown) {
-            if (!this.listedBackups.has(name)) {
+        for (const name of names) {
+            if (!this.listedBackups.has(titleOf(name))) {
                 files.set(name, await (await dir.getFileHandle(name)).getFile());
             }
         }
         if (run !== this.listRun) {
             return; // a later listing, or another folder, came meanwhile
         }
-        this.unlistBackups(name => !shown.has(name));
+        this.unlistBackups(title => !shown.has(title));
         for (const [name, file] of files) {
             // The address lasts as long as this page, so a tab opened from it can be reloaded.
             const url = window.URL.createObjectURL(file);
-            this.listedBackups.set(name, url);
+            this.listedBackups.set(titleOf(name), url);
             this.wiki.addTiddler({
-                title: BACKUP_LIST_PREFIX + name, name, saved: tiddlyWikiDate(new Date(backupTime(name))), size: formatSize(file.size), url
+                title: titleOf(name), name, saved: tiddlyWikiDate(new Date(backupTime(name))), size: formatSize(file.size), url
             });
         }
-        this.updateStatus({ "backup-folder": folder, "backups-more": names.length > shown.size ? String(names.length - shown.size) : "" });
+        this.openTreeFolders(folder);
+        this.updateStatus({ "backup-folder": folder, "backups-more": all.length > names.length ? String(all.length - names.length) : "" });
     }
 
-    // Takes off the list the backups that `leaving` selects, and releases their addresses.
-    private unlistBackups(leaving: (name: string) => boolean) {
-        for (const [name, url] of [...this.listedBackups]) {
-            if (leaving(name)) {
+    // In the tree, opens the folders from the chosen one down to the backups, so that the files
+    // show. A folder the user has opened or closed before is left as they left it.
+    private openTreeFolders(folder: string) {
+        let path = BACKUP_LIST_PREFIX;
+        for (const part of folder.split("/")) {
+            path += `${part}/`;
+            if (!this.wiki.getTiddler(TREE_STATE_PREFIX + path)) {
+                this.wiki.addTiddler({ title: TREE_STATE_PREFIX + path, text: "show" });
+            }
+        }
+    }
+
+    // Takes off the list the backups, by tiddler title, that `leaving` selects, and releases
+    // their addresses.
+    private unlistBackups(leaving: (title: string) => boolean) {
+        for (const [title, url] of [...this.listedBackups]) {
+            if (leaving(title)) {
                 window.URL.revokeObjectURL(url);
-                this.wiki.deleteTiddler(BACKUP_LIST_PREFIX + name);
-                this.listedBackups.delete(name);
+                this.wiki.deleteTiddler(title);
+                this.listedBackups.delete(title);
             }
         }
     }

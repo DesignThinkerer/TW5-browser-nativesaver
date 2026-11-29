@@ -61,11 +61,23 @@ are too many, the backup whose neighbours are closest together for their age goe
 the last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
 deleted.
 
-The settings list the backups, newest first, with the time and size of each. Clicking one
-opens it in a new tab, read straight from the folder. That tab is a copy to look at: in it the
-plugin does not save, and saving downloads the copy as TiddlyWiki does on its own.
+The settings show the backups as a tree, like the Explorer in TiddlyWiki's sidebar: the
+folders from the one you chose down to the backups, then the files, with their size. Clicking
+a file opens it in a new tab, read straight from the folder. That tab is a copy to look at: in
+it the plugin does not save, and saving downloads the copy as TiddlyWiki does on its own.
 
 # Changes
+
+## 0.17.0
+
+- **The backups are shown as a tree, like the Explorer in TiddlyWiki's sidebar.** Instead of a
+  list of dates, the settings show the folders from the one you chose down to the backups,
+  such as `notes/`, `backups/`, `wiki/`, each with the number of backups in it, then the
+  backup files under their own names, with their size. Folders open and close with a click,
+  and start open. The files are in name order, the oldest first, as in a file manager. A file
+  still opens in a new tab, and its tooltip gives the local time of the save.
+- The tree is TiddlyWiki's own `tree` macro, so it looks and works like the Explorer, with the
+  wiki's palette colours.
 
 ## 0.16.0
 

@@ -447,12 +447,21 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			$tw.wiki.addTiddler({ title: 'Saver settings test', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}' });
 			new $tw.Story().navigateTiddler('Saver settings test');
 		});
-		await page.waitForSelector('.tc-nativesaver-backup-list a', { state: 'visible' });
-		assert.match(await page.textContent('.tc-nativesaver'), /In notes\/backups\/wiki, newest first\./);
-		const links = await page.$$('.tc-nativesaver-backup-list a');
+		// A tree like TiddlyWiki's Explorer: the folders from the chosen one down, open, then the files.
+		const tree = await page.waitForSelector('.tc-nativesaver .tc-tree', { state: 'visible' });
+		assert.deepEqual(await tree.$$eval('button', buttons => buttons.map(button => button.textContent.trim())), ['notes/', 'backups/', 'wiki/']);
+		assert.equal(await tree.$eval(':scope > span', label => getComputedStyle(label).display), 'none', 'where the list is kept is not shown');
+		const links = await tree.$$('a[href^="blob:"]');
 		assert.equal(links.length, 2);
-		// Newest first: the second link is the first save.
-		for (const [link, text] of [[links[1], 'first version'], [links[0], 'second version']]) {
+		assert.match(await links[0].textContent(), /^wiki\.\d{4}-\d\d-\d\dT[\d-]+Z\.html$/);
+		// Closing a folder hides the files; opening it shows them again.
+		await tree.$eval('button:has-text("backups/")', button => button.click()).catch(async () => (await tree.$$('button'))[1].click());
+		await page.waitForFunction(() => document.querySelectorAll('.tc-nativesaver .tc-tree a[href^="blob:"]').length === 0);
+		await (await page.$$('.tc-nativesaver .tc-tree button'))[1].click();
+		await page.waitForFunction(() => document.querySelectorAll('.tc-nativesaver .tc-tree a[href^="blob:"]').length === 2);
+		// By name, as in a file manager: the first file is the first save.
+		const files = await page.$$('.tc-nativesaver .tc-tree a[href^="blob:"]');
+		for (const [link, text] of [[files[0], 'first version'], [files[1], 'second version']]) {
 			const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
 			await tab.waitForFunction(() => window.$tw && $tw.wiki && $tw.rootWidget);
 			assert.match(tab.url(), /^blob:/);

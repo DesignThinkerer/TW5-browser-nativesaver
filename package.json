@@ -1,6 +1,6 @@
 {
   "name": "tw5-browser-nativesaver",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "description": "TiddlyWiki saver that saves a single-file wiki straight to disk with the File System Access API (fork of TW5-fsa-saver).",
   "scripts": {
