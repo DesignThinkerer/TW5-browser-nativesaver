@@ -163,7 +163,7 @@ describe('npm run build', () => {
 		assert.ok(dialogButtons.includes('Choose the wiki folder'), dialogButtons);
 		assert.match(settings, /Empty: this page's file name, demo2\.html ?\. A new name applies from the next save\./);
 		assert.match(settings, /Saving asks for the folder that holds the wiki file \(\/home\/me\/notes\)\. Backups go into a backups folder inside it/);
-		assert.match(settings, /Spread over time: 20 reach back about three months\. 0 keeps all\./);
+		assert.match(settings, /Spread over time: close together for recent saves, further apart for older ones, back to the first\. 0 keeps all\./);
 		assert.doesNotMatch(settings, /The oldest backups are deleted after each save/);
 	});
 

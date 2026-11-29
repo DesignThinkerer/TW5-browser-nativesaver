@@ -24,8 +24,11 @@ and reload. A new version replaces the old one and keeps your settings.
 
 - The first save asks for the wiki file. Chrome needs a click for that, so when the wiki
   opens, a dialog offers "Choose the wiki file".
-- When a save needs you, the wiki stays unsaved and a dialog says what to do. There are no
-  browser alert boxes for these.
+- When a save needs you, the wiki stays unsaved and a dialog says what to do, once for the
+  saves TiddlyWiki makes after edits. Only the save button opens a file picker, Chrome's
+  permission prompt or a question.
+- "Forget the file" makes the next save ask for the file; other wikis keep theirs. A file that
+  was moved or deleted is forgotten too.
 - Settings and status are in the plugin's settings tab, and in Control Panel, Saving.
 - Keep "Ask before replacing a file changed elsewhere" on. If the file has changes the page
   lacks, saved from another tab or because the page is an older copy, the dialog lets you save
@@ -47,12 +50,36 @@ avoids it.
 
 With "One file, with backups", saving asks for the folder that holds the wiki file, and each
 save also writes a copy to `backups/{wiki name}/` in it, such as
-`backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). 20 are kept, spread over time: the
-newest, then the oldest in each period going back, each period twice as long as the one
-before. The oldest always stays, and 20 reach back about three months. 0 keeps all. Other
-files are never deleted.
+`backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). 20 are kept, spread over time:
+close together for recent saves, further apart for older ones, back to the first. When there
+are too many, the backup whose neighbours are closest together for their age goes first, so
+the last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
+deleted.
 
 # Changes
+
+## 0.14.0
+
+- **Backups keep the last save before a break.** The kept backups were the oldest in each
+  period, so after today's first save, only the first of yesterday's saves was left. Now the
+  backup whose neighbours are closest together for their age goes first: recent saves stay
+  close together, older ones further apart, and the last save before a break stays. A small
+  number to keep is spread over time too; 5 used to keep only the last minutes and the first
+  backup.
+- **Saves after edits no longer ask.** The saves TiddlyWiki makes after each edit no longer
+  open the file picker, Chrome's permission prompt or a question, and show the dialog once per
+  situation, so "Not now" holds. The save button still asks.
+- **No question after choosing a file with another name.** The picker has already emptied the
+  chosen file, so answering no left it empty. Chrome asks before replacing a file.
+- **Fewer false "changed elsewhere" warnings.** A file with the page's version mark is not
+  treated as changed, even if a sync tool rewrote it. Cancelling "Choose a different file"
+  keeps saving to the current file, instead of warning at the next save.
+- **"Forget the file" forgets only this wiki's file.** It forgot the file of every wiki on the
+  same site, or of every wiki opened from disk.
+- **A file that was moved or deleted is forgotten**, so the next visit doesn't say so again.
+
+Upgrading: nothing to do. Backups kept by the previous rule stay, and are thinned by the new
+one as new backups are made.
 
 ## 0.13.4
 

@@ -86,6 +86,7 @@ const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status
 const BACKUP_FOLDER_NAME = "backups";
 const BACKUPS_TO_KEEP_FIELD = "backups-to-keep";
 const DEFAULT_BACKUPS_TO_KEEP = 20;
+const MINUTE_MS = 60 * 1000;
 // Backups are named after their wiki and the save time, in UTC:
 // notes.2026-11-29T10-15-00-000Z.html. Only these, and those named after the time only as 0.9 to
 // 0.12 did, are ever deleted.
@@ -116,29 +117,35 @@ function backupTime(name: string): number {
     return match ? Date.parse(`${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z`) : NaN;
 }
 
-// The dated backups to delete so that `keep` stay, spread over time: the newest, then the oldest
-// backup in each period going back from `now`: under 1 minute, 1-2 minutes, 2-4, 4-8 and so on,
-// each twice as long as the one before. The last period has no end, so the oldest backup always
-// stays. With 20, they reach back about three months. 0 keeps all.
+// The dated backups to delete so that `keep` stay, spread over time. 0 keeps all.
+// To get the wiki back as it was at some moment, one takes the newest backup made before it, so
+// deleting a backup leaves a gap from the one before it up to the one after it. While there are too
+// many, this deletes the backup that leaves the smallest gap compared with the age of the one after
+// it. Recent backups stay close together, older ones further apart, and the last save before a
+// break stays. The newest and the oldest always stay, except that 1 keeps only the newest.
 function backupsToRemove(names: string[], keep: number, now: number): string[] {
-    if (keep === 0 || names.length <= 1) {
+    if (keep === 0 || names.length <= keep) {
         return [];
     }
-    const newestFirst = names.map(name => ({ name, time: backupTime(name) })).sort((a, b) => b.time - a.time);
-    const kept = new Set([newestFirst[0].name]);
-    const periods = keep - 1;
-    const oldestIn = new Map<number, string>();
-    if (periods > 0) {
-        for (const { name, time } of newestFirst.slice(1)) {
-            const minutes = Math.max(0, (now - time) / 60000);
-            const period = minutes < 1 ? 0 : Math.min(periods - 1, Math.floor(Math.log2(minutes)) + 1);
-            oldestIn.set(period, name); // older ones come later, so the last one set is the oldest
+    const oldestFirst = names.map(name => ({ name, time: backupTime(name) })).sort((a, b) => a.time - b.time);
+    if (keep === 1) {
+        return oldestFirst.slice(0, -1).map(backup => backup.name);
+    }
+    const kept = oldestFirst.slice();
+    while (kept.length > keep) {
+        let remove = 1;
+        let smallest = Infinity;
+        for (let i = 1; i < kept.length - 1; i++) {
+            const gap = (kept[i + 1].time - kept[i - 1].time) / Math.max(now - kept[i + 1].time, MINUTE_MS);
+            if (gap < smallest) {
+                smallest = gap;
+                remove = i;
+            }
         }
+        kept.splice(remove, 1);
     }
-    for (const name of oldestIn.values()) {
-        kept.add(name);
-    }
-    return names.filter(name => !kept.has(name));
+    const stay = new Set(kept.map(backup => backup.name));
+    return names.filter(name => !stay.has(name));
 }
 
 // Moves the backups in `from` that are named after the time only into `to`, each named after the
@@ -295,6 +302,10 @@ const tryCreateHandleStore = async (wiki: TWWiki) => {
     }
 
     logDebug("Browser supports IndexedDB so will attempt to create/retrieve a DB for storing a file handle.");
+    return openHandleStore();
+};
+
+const openHandleStore = async () => {
     const dbOpenRequest = window.indexedDB.open(DB_NAME, DB_VERSION);
 
     dbOpenRequest.onupgradeneeded = event => {
@@ -311,7 +322,7 @@ const tryCreateHandleStore = async (wiki: TWWiki) => {
 
     try {
         const db = await idbRequestToPromise(dbOpenRequest);
-        // Never block "Reset file save location" (which deletes the database) while we hold a connection.
+        // Never block a version change, or the deletion of the database, while holding a connection.
         db.onversionchange = () => db.close();
         logDebug("Successfully opened database for storing file handles %o.", db)
         return db;
@@ -332,11 +343,9 @@ function pageFileName(): string | null {
 }
 
 // Asks for the wiki file. The picker starts in the folder used last time (same id) with the
-// page's own file name filled in. Choosing a file with another name needs a confirmation.
-// Asks the user for the wiki file. When `checkName` is set and they pick a file with another
-// name than the page's, asks whether that was intended (it is not after "Choose a different file").
-const requestFileHandle = async (wiki: TWWiki, checkName = true) => {
-    const expected = pageFileName();
+// page's own file name filled in. Whatever file is chosen is used without asking again: the picker
+// has already emptied it, and Chrome asks before replacing an existing file.
+const requestFileHandle = async (wiki: TWWiki) => {
     const handle = await window.showSaveFilePicker({
         types: [{
             description: "HTML file",
@@ -348,14 +357,9 @@ const requestFileHandle = async (wiki: TWWiki, checkName = true) => {
             }
         }],
         id: UNIQUE_PLUGIN_ID,
-        suggestedName: expected || await getWikiFileName(wiki)
+        suggestedName: pageFileName() || await getWikiFileName(wiki)
     } as any);
     logDebug("Received file handle: %o", handle)
-
-    if (checkName && expected && handle.name.toLowerCase() !== expected.toLowerCase()
-        && !window.confirm(`This page is "${expected}". Save the wiki to "${handle.name}" instead?`)) {
-        throw new SaveError(`Not saved: you chose "${handle.name}" instead of "${expected}".`, undefined, "cancelled");
-    }
     return handle;
 }
 
@@ -395,11 +399,14 @@ async function hasFile(dir: FileSystemDirectoryHandle, name: string): Promise<bo
 }
 
 // Asks before saving the wiki as a new file in a folder that doesn't have it. Declining stops
-// the save, like cancelling the picker.
-async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TWWiki): Promise<void> {
+// the save, like cancelling the picker. Autosaves don't ask: they stop, for a save to ask.
+async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TWWiki, interactive = true): Promise<void> {
     const name = await folderWikiFileName(wiki);
     if (await hasFile(dir, name)) {
         return;
+    }
+    if (!interactive) {
+        throw new SaveError(`Not saved: "${dir.name}" has no "${name}".`, undefined, "ask");
     }
     if (!window.confirm(`"${dir.name}" has no "${name}".\n\nSave the wiki there as a new file?`)) {
         throw new SaveError(`Not saved: "${dir.name}" has no "${name}".`, undefined, "cancelled");
@@ -446,6 +453,8 @@ interface IndexedDBCacheable<T> {
     // Asks the user; `previous` is the handle remembered for the other save style, if any.
     requestNew(previous?: FileSystemHandle): Promise<T>;
     oldIsValid(old: any): old is T;
+    // What the user chooses, for messages: "file" or "folder".
+    kind: string;
 }
 
 // A handle, whether the user just picked it, and whether it is stored for the next visits.
@@ -465,6 +474,28 @@ async function readStoredHandle(db: IDBDatabase, storageKey: string): Promise<un
     }
 }
 
+// Forgets the file or folder remembered for this wiki. Other wikis on the same site keep theirs.
+// Done whatever "Allow FS to use indexedDB?" says, since it only removes data.
+async function forgetRememberedHandle(): Promise<void> {
+    if (!window.indexedDB) {
+        return;
+    }
+    try {
+        const storageKey = await getIndexedDBKey();
+        const db = await openHandleStore();
+        try {
+            const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READWRITE);
+            transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME).delete(storageKey);
+            await getTransactionCommitPromise(transaction);
+            logDebug("Forgot the remembered file or folder");
+        } finally {
+            db.close();
+        }
+    } catch (err) {
+        logDebug("Could not forget the remembered file or folder: %o", err);
+    }
+}
+
 // The handle remembered for this wiki, if any, without asking the user for anything.
 async function readRememberedHandle(wiki: TWWiki): Promise<FileSystemHandle | null> {
     let db: IDBDatabase;
@@ -481,16 +512,24 @@ async function readRememberedHandle(wiki: TWWiki): Promise<FileSystemHandle | nu
     }
 }
 
-async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheable: IndexedDBCacheable<T>, skipRemembered = false): Promise<CachedHandle<T>> {
+// The remembered handle, or a new one the user picks. `interactive` is false for autosaves,
+// which never open a picker or a permission prompt: they stop, for a save to ask.
+async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheable: IndexedDBCacheable<T>, skipRemembered = false, interactive = true): Promise<CachedHandle<T>> {
     const storageKey = await getIndexedDBKey();
     logDebug("Computed storage key to be: [%s]", storageKey);
+    const requestNew = (previous?: FileSystemHandle) => {
+        if (!interactive) {
+            throw new SaveError(`Not saved: no ${cacheable.kind} chosen yet.`, undefined, "choose");
+        }
+        return cacheable.requestNew(previous);
+    };
 
     let db: IDBDatabase;
     try {
         db = await tryCreateHandleStore(wiki);
     } catch (err) {
         logDebug("Could not get handle store due to error, must request file location from user: %o", err);
-        return { handle: await cacheable.requestNew(), picked: true, remembered: false };
+        return { handle: await requestNew(), picked: true, remembered: false };
     }
 
     try {
@@ -501,6 +540,9 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
             try {
                 // Only ask when needed: requesting needs a click and may show a prompt.
                 let status = await previousHandle.queryPermission({ mode: "readwrite" });
+                if (status !== "granted" && !interactive) {
+                    throw new SaveError(`Chrome needs permission to save to "${previousHandle.name}".`, undefined, "allow");
+                }
                 if (status !== "granted") {
                     status = await previousHandle.requestPermission({ mode: "readwrite" });
                 }
@@ -510,6 +552,9 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
                 }
             } catch (err) {
                 logDebug("Could not get permission for the previous handle: %o", err);
+                if (err instanceof SaveError) {
+                    throw err;
+                }
                 if (errorName(err) === "SecurityError") {
                     // Asking needs a click. Ask for permission then, rather than for another file.
                     throw new SaveError(`Chrome needs permission to save to "${previousHandle.name}".`, err, "allow");
@@ -518,7 +563,7 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
         }
 
         const previous = previousHandle && typeof previousHandle === "object" && "kind" in previousHandle ? previousHandle as FileSystemHandle : undefined;
-        const handle = await cacheable.requestNew(previous);
+        const handle = await requestNew(previous);
         let remembered = false;
         try {
             const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READWRITE);
@@ -537,27 +582,29 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
     }
 }
 
-const getFileHandle = (wiki: TWWiki, skipRemembered = false) => {
+const getFileHandle = (wiki: TWWiki, skipRemembered = false, interactive = true) => {
     function isFileHandle(obj: any): obj is FileSystemFileHandle {
         return obj && obj.kind === "file";
     }
 
     return getCachedHandle(wiki, {
-        requestNew: () => requestFileHandle(wiki, !skipRemembered),
-        oldIsValid: isFileHandle
-    }, skipRemembered);
+        requestNew: () => requestFileHandle(wiki),
+        oldIsValid: isFileHandle,
+        kind: "file"
+    }, skipRemembered, interactive);
 }
 
 // `startIn`: where the folder picker opens when nothing else is known, such as the file used so far.
-const getDirectoryHandle = async (wiki: TWWiki, skipRemembered = false, startIn?: FileSystemHandle) => {
+const getDirectoryHandle = async (wiki: TWWiki, skipRemembered = false, startIn?: FileSystemHandle, interactive = true) => {
     function isDirectoryHandle(obj: any): obj is FileSystemDirectoryHandle {
         return obj && obj.kind === "directory"
     }
 
     return getCachedHandle(wiki, {
         requestNew: previous => requestDirectoryHandle(wiki, previous || startIn),
-        oldIsValid: isDirectoryHandle
-    }, skipRemembered);
+        oldIsValid: isDirectoryHandle,
+        kind: "folder"
+    }, skipRemembered, interactive);
 }
 
 // Returns a string hash in hex for easy comparison and printing.
@@ -602,8 +649,9 @@ async function getWikiFileName(wiki: TWWiki): Promise<string> {
 // - choose: a click to choose the file;
 // - allow: a click to give Chrome's permission again;
 // - conflict: a decision, because the file was changed elsewhere;
-// - declined: nothing, the user said no to a question; the save failed, the location stays.
-type NeedsUser = "cancelled" | "choose" | "allow" | "conflict" | "declined";
+// - declined: nothing, the user said no to a question; the save failed, the location stays;
+// - ask: a save, to ask a question that an autosave doesn't ask.
+type NeedsUser = "cancelled" | "choose" | "allow" | "conflict" | "declined" | "ask";
 
 // An error whose message is written for the user and shown as is.
 class SaveError extends Error {
@@ -638,10 +686,14 @@ function locationError(err: unknown): SaveError {
 }
 
 // Makes sure we may write through `handle`. Chrome can revoke access, for example after the tab
-// has been in the background for a while; asking again needs a recent click.
-async function ensurePermission(handle: FileSystemHandle): Promise<void> {
+// has been in the background for a while; asking again needs a recent click, and autosaves
+// don't ask.
+async function ensurePermission(handle: FileSystemHandle, interactive: boolean): Promise<void> {
     if ((await handle.queryPermission({ mode: "readwrite" })) === "granted") {
         return;
+    }
+    if (!interactive) {
+        throw new SaveError(`Chrome needs permission to save to "${handle.name}".`, undefined, "allow");
     }
 
     let status: PermissionState;
@@ -851,6 +903,8 @@ class FileSystemSaver implements TWSaver {
     private overwriteNext = false;
     // Set once a save has finished, after which its outcome, not the startup check, is shown.
     private saveSettled = false;
+    // The situation the dialog was last shown for, until a save succeeds.
+    private dialogShownFor: string | null = null;
     // Set when the remembered file or folder no longer exists: saves ask for a new one, without
     // trying it again, until one is chosen.
     private rememberedGone = false;
@@ -867,7 +921,7 @@ class FileSystemSaver implements TWSaver {
 
     // Returns where to save for the current save style, asking the user if needed.
     // Nothing is cached on failure, so the next save asks again.
-    async getLocation(): Promise<SaveLocation> {
+    async getLocation(interactive = true): Promise<SaveLocation> {
         const style = getSaverStyle(this.wiki);
         // The file used so far, for the folder picker to open next to it.
         let startIn: FileSystemHandle | undefined;
@@ -877,38 +931,60 @@ class FileSystemSaver implements TWSaver {
             this.forgetLocation();
         }
 
-        if (!this.location) {
-            const skipRemembered = this.chooseNext || this.rememberedGone;
+        // After "Choose a different file", the current file stays in use until another is chosen.
+        // Only a save that can open the picker uses the request up.
+        const choose = this.chooseNext;
+        if (interactive) {
             this.chooseNext = false;
-            try {
-                if (style === SaverStyle.SingleFile) {
-                    const { handle: fileHandle, picked, remembered } = await getFileHandle(this.wiki, skipRemembered);
-                    this.location = { style, fileHandle, permissionHandle: fileHandle, picked, remembered };
-                } else {
-                    const { handle: dirHandle, picked, remembered } = await getDirectoryHandle(this.wiki, skipRemembered, startIn);
-                    if (!picked) {
-                        if (!(await folderExists(dirHandle))) {
-                            throw new SaveError(goneMessage(dirHandle.name), undefined, "choose");
-                        }
-                        // A remembered folder that no longer has the file: ask, as for a new pick.
-                        await confirmWikiFileIn(dirHandle, this.wiki);
-                    }
-                    const wikiFileName = await folderWikiFileName(this.wiki);
-                    logDebug("Filename of wiki is: %o", wikiFileName);
-                    const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
-                    this.location = { style, fileHandle, dirHandle, permissionHandle: dirHandle, picked, remembered };
-                }
-            } catch (err) {
-                if (err instanceof SaveError && err.needs === "choose" || errorName(err) === "NotFoundError") {
-                    this.rememberedGone = true;
-                }
-                throw errorName(err) === "NotFoundError" ? new SaveError(goneMessage(), err, "choose") : locationError(err);
-            }
-            this.rememberedGone = false;
-            this.updateStatus({ file: locationName(this.location), remembered: this.location.remembered ? "yes" : "no" });
         }
+        if (this.location && !(choose && interactive)) {
+            return this.location;
+        }
+        const location = await this.findLocation(style, choose || this.rememberedGone, startIn, interactive);
+        this.forgetLocation();
+        this.location = location;
+        this.rememberedGone = false;
+        this.updateStatus({ file: locationName(location), remembered: location.remembered ? "yes" : "no" });
+        return location;
+    }
 
-        return this.location;
+    // The location remembered for `style`, or, with `skipRemembered` or none remembered, one the
+    // user chooses.
+    private async findLocation(style: SaverStyle, skipRemembered: boolean, startIn: FileSystemHandle | undefined, interactive: boolean): Promise<SaveLocation> {
+        // Whether the remembered folder turned out to be gone. An autosave that stops because
+        // nothing is chosen yet also needs a choice, but must not forget what is remembered.
+        let gone = false;
+        try {
+            if (style === SaverStyle.SingleFile) {
+                const { handle: fileHandle, picked, remembered } = await getFileHandle(this.wiki, skipRemembered, interactive);
+                return { style, fileHandle, permissionHandle: fileHandle, picked, remembered };
+            }
+            const { handle: dirHandle, picked, remembered } = await getDirectoryHandle(this.wiki, skipRemembered, startIn, interactive);
+            if (!picked) {
+                if (!(await folderExists(dirHandle))) {
+                    gone = true;
+                    throw new SaveError(goneMessage(dirHandle.name), undefined, "choose");
+                }
+                // A remembered folder that no longer has the file: ask, as for a new pick.
+                await confirmWikiFileIn(dirHandle, this.wiki, interactive);
+            }
+            const wikiFileName = await folderWikiFileName(this.wiki);
+            logDebug("Filename of wiki is: %o", wikiFileName);
+            const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
+            return { style, fileHandle, dirHandle, permissionHandle: dirHandle, picked, remembered };
+        } catch (err) {
+            if (gone || errorName(err) === "NotFoundError") {
+                await this.forgetGone();
+            }
+            throw errorName(err) === "NotFoundError" ? new SaveError(goneMessage(), err, "choose") : locationError(err);
+        }
+    }
+
+    // The remembered file or folder no longer exists: saves ask for a new one, and it is forgotten
+    // so that the next visit doesn't say so again.
+    private async forgetGone() {
+        this.rememberedGone = true;
+        await forgetRememberedHandle();
     }
 
     shouldCheckConsistency() {
@@ -918,7 +994,9 @@ class FileSystemSaver implements TWSaver {
 
     // Refuses to save over a file that someone else changed: since this tab's last write, or,
     // for the first save of a remembered file, since this page was opened. A file just chosen
-    // in the picker is not checked: the user picked it to be overwritten.
+    // in the picker is not checked: the user picked it to be overwritten. A file with the same
+    // revision mark as this page holds what this page has, even if something rewrote it, such as
+    // a sync tool.
     async checkConsistency(location: SaveLocation) {
         const file = await location.fileHandle.getFile();
         // An empty file, such as one created for this save, has no changes to lose.
@@ -927,12 +1005,18 @@ class FileSystemSaver implements TWSaver {
             return;
         }
         if (this.lastWritten) {
-            if (file.lastModified !== this.lastWritten.lastModified || file.size !== this.lastWritten.size) {
+            if ((file.lastModified !== this.lastWritten.lastModified || file.size !== this.lastWritten.size)
+                && !(await this.hasSameRevision(file))) {
                 logDebug("Expected file stamp %o but found %o", this.lastWritten, { lastModified: file.lastModified, size: file.size });
                 throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict");
             }
         } else if (!location.picked && !this.hasWritten) {
-            const conflict = revisionConflict(location.fileHandle.name, await fileRevision(file), this.revision);
+            const saved = await fileRevision(file);
+            if (saved !== null && saved === this.revision) {
+                logDebug("The wiki file has this page's revision, so saving is safe");
+                return;
+            }
+            const conflict = revisionConflict(location.fileHandle.name, saved, this.revision);
             if (conflict) {
                 throw new SaveError(conflict, undefined, "conflict");
             }
@@ -944,9 +1028,16 @@ class FileSystemSaver implements TWSaver {
         logDebug("The wiki file is as expected, so saving is safe");
     }
 
+    // Whether `file` has the revision mark of this page's content.
+    private async hasSameRevision(file: File): Promise<boolean> {
+        const saved = await fileRevision(file);
+        return saved !== null && saved === this.revision;
+    }
+
     // In versioned-backup mode, follows a change of "Wiki file name" made while the page is open:
-    // the next save goes to the new file. Asks before replacing a file this page has not written.
-    private async followWikiFileName(location: SaveLocation): Promise<SaveLocation> {
+    // the next save goes to the new file. Asks before replacing a file this page has not written;
+    // autosaves stop instead, for a save to ask.
+    private async followWikiFileName(location: SaveLocation, interactive: boolean): Promise<SaveLocation> {
         if (location.style !== SaverStyle.SingleFileVersionBackup) {
             return location;
         }
@@ -955,9 +1046,13 @@ class FileSystemSaver implements TWSaver {
             return location;
         }
         const dir = location.dirHandle!;
-        if (!this.writtenFiles.has(name) && await hasFile(dir, name)
-            && !window.confirm(`"${dir.name}" already has "${name}".\n\nReplace it with this wiki?`)) {
-            throw new SaveError(`Not saved: "${dir.name}" already has "${name}".`, undefined, "declined");
+        if (!this.writtenFiles.has(name) && await hasFile(dir, name)) {
+            if (!interactive) {
+                throw new SaveError(`Not saved: "${dir.name}" already has "${name}".`, undefined, "ask");
+            }
+            if (!window.confirm(`"${dir.name}" already has "${name}".\n\nReplace it with this wiki?`)) {
+                throw new SaveError(`Not saved: "${dir.name}" already has "${name}".`, undefined, "declined");
+            }
         }
         logDebug("Wiki file name changed to %o", name);
         const fileHandle = await dir.getFileHandle(name, { create: true });
@@ -980,6 +1075,11 @@ class FileSystemSaver implements TWSaver {
         writeStatus(this.wiki, this.status);
     }
 
+    // What the dialog is about: the state and the file.
+    private situation(): string {
+        return `${this.status.state}\n${this.status.file}`;
+    }
+
     // Opens the dialog, unless it is already open. A dialog closed by a click stays on screen
     // while it animates away: if a save fails meanwhile, try again once it has gone.
     private showDialog(retry = true) {
@@ -987,6 +1087,7 @@ class FileSystemSaver implements TWSaver {
         if (!tw || !tw.modal) {
             return;
         }
+        this.dialogShownFor = this.situation();
         if (window.document && window.document.querySelector(".tc-nativesaver-dialog")) {
             if (retry) {
                 const state = this.status.state;
@@ -1019,7 +1120,6 @@ class FileSystemSaver implements TWSaver {
 
     // "Choose a different file": the save asks for a file, even if one is remembered.
     chooseFile() {
-        this.forgetLocation();
         this.chooseNext = true;
         this.saveNow();
     }
@@ -1077,7 +1177,7 @@ class FileSystemSaver implements TWSaver {
                 }
                 if (gone) {
                     state = "choose";
-                    this.rememberedGone = true;
+                    await this.forgetGone();
                     if (!this.saveSettled) {
                         this.updateStatus({ state, file: "", remembered: "no", permission, error: goneMessage(handle.name) });
                     }
@@ -1200,24 +1300,26 @@ class FileSystemSaver implements TWSaver {
         await renameTimeOnlyBackups(newDir, newDir, prefix);
     }
 
-    async saveToDisk(text: string) {
-        let location = await this.getLocation();
+    // `interactive` is false for autosaves: they never open a picker, a permission prompt or a
+    // question, so that declining one doesn't bring it back after every edit.
+    async saveToDisk(text: string, interactive = true) {
+        let location = await this.getLocation(interactive);
         try {
-            location = await this.followWikiFileName(location);
-            await this.writeTo(location, text);
+            location = await this.followWikiFileName(location, interactive);
+            await this.writeTo(location, text, interactive);
         } catch (err) {
             // The file or its folder was moved or deleted: ask for a new one, without an alert.
             if (errorName(err) === "NotFoundError") {
                 this.forgetLocation();
-                this.rememberedGone = true;
+                await this.forgetGone();
                 throw new SaveError(goneMessage(locationName(location)), err, "choose");
             }
             throw err;
         }
     }
 
-    private async writeTo(location: SaveLocation, text: string) {
-        await ensurePermission(location.permissionHandle);
+    private async writeTo(location: SaveLocation, text: string, interactive: boolean) {
+        await ensurePermission(location.permissionHandle, interactive);
 
         const checkConsistency = this.shouldCheckConsistency();
         const overwrite = this.overwriteNext;
@@ -1254,12 +1356,14 @@ class FileSystemSaver implements TWSaver {
         }
 
         logDebug("Saving with method %o", method);
-        const run = () => this.saveToDisk(text);
+        const interactive = method !== SaverCapability.AutoSave;
+        const run = () => this.saveToDisk(text, interactive);
         const result = this.queue.then(run, run);
         this.queue = result.catch(() => {});
 
         result.then(() => {
             this.saveSettled = true;
+            this.dialogShownFor = null;
             logDebug("Successfully saved to file system");
             this.updateStatus({ state: "ready", permission: "granted", "last-saved": tiddlyWikiDate(new Date()), error: "", "can-reload": "" });
             callback(null);
@@ -1271,11 +1375,12 @@ class FileSystemSaver implements TWSaver {
             const needs = err instanceof SaveError ? err.needs : undefined;
             if (needs) {
                 // The user can act on this: show it in the status and, unless they cancelled,
-                // in the dialog. Not calling back leaves the wiki unsaved, without an alert.
+                // in the dialog. Autosaves show the dialog once per situation, so that "Not now"
+                // holds. Not calling back leaves the wiki unsaved, without an alert.
                 const reload = needs === "conflict" && this.location && reloadOpensFile(this.location.fileHandle.name) ? "yes" : "no";
-                const state: SaverState = needs === "cancelled" ? "choose" : needs === "declined" ? "error" : needs;
+                const state: SaverState = needs === "cancelled" ? "choose" : needs === "declined" || needs === "ask" ? "error" : needs;
                 this.updateStatus({ state, error: message, "can-reload": needs === "conflict" ? reload : "" });
-                if (needs !== "cancelled" && needs !== "declined") {
+                if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {
                     this.showDialog();
                 }
                 return;
@@ -1289,15 +1394,14 @@ class FileSystemSaver implements TWSaver {
         return true;
     }
 
+    // "Forget the file": forgets the file or folder remembered for this wiki, and the next save
+    // asks for one, even if forgetting failed. Saves wait until it is forgotten.
     reset() {
-        logDebug("Reseting file saver...");
-        try {
-            window.indexedDB.deleteDatabase(DB_NAME);
-        } catch(err) {
-            logDebug("Failed to delete file save location: %o", err);
-        }
         setupLogging(this.wiki);
+        logDebug("Forgetting the file...");
+        this.queue = this.queue.then(forgetRememberedHandle);
         this.forgetLocation();
+        this.chooseNext = true;
         this.updateStatus({
             ...EMPTY_STATUS,
             state: "choose",
@@ -1306,7 +1410,7 @@ class FileSystemSaver implements TWSaver {
             "page-file": this.status["page-file"],
             "page-folder": this.status["page-folder"]
         });
-        logDebug("Reset file save location.");
+        logDebug("The next save asks for a file.");
     }
 }
 
