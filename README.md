@@ -1,16 +1,79 @@
-# TW5-fsa-saver
+# TW5-browser-nativesaver
 
-A fork of [slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver),
-which has not changed since February 2022 (version 0.7.1). Version 0.8.0 fixes the bugs
-listed below.
+A TiddlyWiki plugin that saves a single-file wiki straight to its HTML file on your disk,
+using Chrome's File System Access API. It is a fork of
+[slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver), which has
+not changed since February 2022 (version 0.7.1).
 
-If you just want to install the plugin, download [example-wiki.html](./example-wiki.html)
-and import into your wiki.
+It works in Chrome and Edge 86+ and in Chrome on Android 132+. Firefox and Safari don't
+have the file pickers it needs; there, TiddlyWiki falls back to its other savers.
 
-The plugin works in Chrome and Edge 86+ and in Chrome on Android 132+. Firefox and Safari
-don't have the file pickers it needs; there, TiddlyWiki falls back to its other savers.
+# Installing
 
-# Changes in 0.8.0
+- Download the plugin file attached to a
+  [GitHub release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases)
+  and drag it into your wiki, or
+- open [example-wiki.html](./example-wiki.html) and drag the plugin from it into your wiki, or
+- build the plugin file yourself (see Development).
+
+The plugin keeps the title `$:/plugins/slaymaker1907/browser-nativesaver`, so a new version
+replaces the old one and keeps your settings. Save once and reload after installing.
+
+# Using it
+
+- The first save asks you to choose the wiki file. Chrome needs a click for this, so start it
+  with the save button. The picker suggests your wiki's file name.
+- Settings and status are in Control Panel, Saving, HTML Native File System Saver. The status
+  shows which file the wiki is saved to, whether it is remembered, and whether Chrome will ask
+  for permission at the next save.
+- Leave the consistency check on: it refuses to overwrite the file if it was changed
+  elsewhere, for example by the same wiki open in another tab.
+
+## Remembering the file
+
+Over http(s), the chosen file is remembered, so after a reload you are not asked for it
+again. Chrome may ask once for permission to edit it; choose "Allow on every visit" if it
+offers it.
+
+When the wiki is opened from disk (`file://`), the file is only remembered if you tick
+"Remember the wiki file between visits". That is a potential security issue: Chromium
+browsers treat every page opened from disk as the same origin, so an untrusted HTML file you
+open from disk could then write to your wiki (and, with versioned backups, to every file in
+its folder). Merely visiting a website is not enough to exploit this. Serving the wiki folder
+from a local web server (for example `python3 -m http.server --bind 127.0.0.1`) avoids it.
+
+## Backups
+
+It is recommended to back up the location where you store your wiki regularly. With "Single
+file with versioned backups", you choose a folder instead of a file, and each save also
+writes a copy to `{folder}/backups/{wiki file name}/`, named after the date and time of the
+save (UTC). The 20 most recent are kept; you can change the number in the settings (0 keeps
+all). Only backups named this way are ever deleted.
+
+# Changes
+
+## 0.9.0
+
+- **The file picker suggests your wiki's file name**, in the folder used last time, and asks
+  before saving to a file with another name.
+- **The first save after opening the wiki is checked too**: a remembered file changed after the
+  page was opened is not overwritten. The check compares the file's time and size instead of
+  reading the whole wiki on every save.
+- **The settings page shows the status**: the file, whether it is remembered, whether Chrome
+  will ask for permission, the last save and the last error.
+- **Clearer settings**, including what the IndexedDB option exposes and that versioned backups
+  give access to the whole folder.
+- **The welcome dialog only appears when a click is needed** to start saving.
+- **Readme and license tabs** on the plugin page.
+- **Versioned backups are named by date and time**, and only the most recent 20 are kept
+  (configurable). 0.8.0's hash-named backups are never deleted.
+- A remembered file that still has permission is reused without requesting it again, and the
+  saver is offered when the browser has the save file picker it uses.
+- Tooling: TypeScript 7; `npm run build` writes a standalone plugin file; the bundled copy of
+  TiddlyWiki and the tiddlywiki.com build are gone; tests run in real TiddlyWiki and Chrome;
+  GitHub Actions run the tests and publish releases.
+
+## 0.8.0
 
 - **"Check consistency?" works.** The checkbox had no effect: the check always ran.
 - **The chosen file is remembered over https.** 0.7.1 only remembered it if the `file://`
@@ -34,42 +97,41 @@ don't have the file pickers it needs; there, TiddlyWiki falls back to its other 
 After upgrading from 0.7.1, the remembered location uses a new key, so the file is asked
 for once more.
 
-On startup, a modal is displayed with file saver settings. Note that it
-is recommended to leave the consistency check on. This helps avoid concurrent
-writes such as happens when the same wiki is open in separate tabs.
+# Development
 
-Allowing IndexedDB usage when the wiki is loaded from file:// instead
-of a webserver is a potential security issue. Chromium based browsers
-consider every page from file:// to be the same origin. This means if you
-open an untrusted html file, it could read/write to your wiki file. Note
-that this requires you to explicitly download the html page and then
-open it from your file system. Merely going to a webpage served via http(s)
-is not enough to exploit this vulnerability.
+Needs Node.js 22 or later. Run `npm install` first.
 
-It is recommended to backup the location where you store your wiki regularly.
-However, the single file with versioned backup saver style saves each version
-of your wiki under /{selected folder}/backups/{wiki filename/{version hash}.html.
+## Building
 
-# Building
+Run `npm run build`. It compiles the TypeScript in `src/` and writes the plugin to
+`dist/$__plugins_slaymaker1907_browser-nativesaver.json`, which you can drag into a wiki.
 
-1. Run `npm install` (Node.js 22 or later).
-2. Run `npm run build`. It compiles the TypeScript and writes the plugin to
-   `dist/$__plugins_slaymaker1907_browser-nativesaver.json`.
-3. Drag that file into a wiki to install the plugin.
+## Testing
 
-# Testing
+Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `test/`:
 
-Run `npm test`. It compiles the TypeScript and runs the `node:test` suite in `test/` against
-the output in `build/`. One test builds the plugin file and loads it into TiddlyWiki (the
-`tiddlywiki` npm package) to check that it registers and its pages render.
+- `saver.test.mjs` runs the saver against `test/harness.mjs`, a fake browser modelled on the
+  File System Access and File System specs: the pickers need a recent click, `getFile()` only
+  checks permission while `createWritable()` can ask again, and writes replace the file on
+  close.
+- `tiddlywiki.test.mjs` builds the plugin file and loads it into TiddlyWiki (the `tiddlywiki`
+  npm package): it registers, and its pages render with the status.
+- `browser.test.mjs` saves a real single-file wiki in Chrome (`playwright-core`). Chrome's
+  picker cannot be automated, so it returns a file from the browser's private storage
+  instead. It uses the Chrome at `CHROME_PATH` or a usual install location, and is skipped
+  without one.
+- `plugin.test.mjs` checks the plugin's tiddlers, `package.json` and `example-wiki.html`.
 
-`test/harness.mjs` is a fake browser modelled on the File System Access and File System
-specs: the pickers need a recent click, `getFile()` only checks permission while
-`createWritable()` can ask again, and writes replace the file on close. It runs the plugin
-outside Chrome, so it does not replace trying a change in the real browser.
+The tests run on GitHub for every push to `main` and every pull request.
 
-# Updating example-wiki.html
+## Updating example-wiki.html
 
-After changing the plugin, run `npm run update-example`. It compiles the TypeScript and
-replaces the plugin inside `example-wiki.html`, leaving the rest of the wiki untouched. A
-test fails if the example is out of date.
+After changing the plugin, run `npm run update-example`. It replaces the plugin inside
+`example-wiki.html` and leaves the rest of the wiki untouched. A test fails if the example is
+out of date.
+
+## Releasing
+
+Set the version in `src/plugin.info` and `package.json` (a test checks they match), update
+the example, then push a tag named after the version, for example `v0.9.0`. The Release
+workflow runs the tests and publishes a GitHub release with the plugin file attached.
