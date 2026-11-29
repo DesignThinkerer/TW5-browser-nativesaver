@@ -331,17 +331,17 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.equal(await page.evaluate(() => document.characterSet), 'UTF-8');
 	});
 
-	// The demo on the project site runs TiddlyWiki 5.2.1, which leaves raw markup out of saves.
+	// The demo on the project site runs the oldest TiddlyWiki the plugin supports.
 	const demoHtml = () => readFileSync(join(root, 'docs', 'demo.html'), 'utf8');
 	const demoUrl = () => url.replace('wiki.html', 'demo.html');
 
-	test('the demo (TiddlyWiki 5.2.1) saves with a revision mark', async () => {
+	test('the demo (TiddlyWiki 5.2.2, the oldest supported) saves with a revision mark of its own', async () => {
 		await newPage();
 		const html = demoHtml();
 		await page.route(demoUrl(), route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
 		await page.goto(demoUrl());
 		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
-		assert.equal(await page.evaluate(() => $tw.version), '5.2.1');
+		assert.equal(await page.evaluate(() => $tw.version), '5.2.2');
 		await pluginDialog();
 		await page.evaluate(() => { window.__nextPick = 'demo.html'; });
 		await clickInDialog('Choose the wiki file');
@@ -350,8 +350,10 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			const text = await readSavedFile('demo.html');
 			return text && text.length > 100000 ? text : null;
 		}, 'the demo to be saved');
-		const mark = /<meta name="tw-nativesaver-revision" content="(\d{17})">/.exec(saved);
+		const MARK = /<meta name="tw-nativesaver-revision" content="(\d{17})">/;
+		const mark = MARK.exec(saved);
 		assert.ok(mark, 'no revision mark in the saved demo');
+		assert.notEqual(mark[1], MARK.exec(html)[1], 'TiddlyWiki writes a new mark at each save');
 		assert.ok(saved.search(/charset=/i) < mark.index && mark.index < 1024, 'after the charset, in the first 1024 bytes');
 	});
 

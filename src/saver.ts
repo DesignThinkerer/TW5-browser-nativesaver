@@ -884,13 +884,6 @@ function writeStatus(wiki: TWWiki, status: SaverStatus) {
     }
 }
 
-// A date in TiddlyWiki's format: YYYYMMDDHHMMSSmmm, in UTC.
-function tiddlyWikiDate(date: Date): string {
-    const pad = (value: number, width = 2) => String(value).padStart(width, "0");
-    return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}`
-        + `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}${pad(date.getUTCMilliseconds(), 3)}`;
-}
-
 function locationName(location: SaveLocation): string {
     return location.dirHandle ? `${location.dirHandle.name}/${location.fileHandle.name}` : location.fileHandle.name;
 }
@@ -907,8 +900,8 @@ const CLOCK_TOLERANCE_MS = 2000;
 // Every save of the wiki carries a revision mark at the top of its <head>:
 //     <meta name="tw-nativesaver-revision" content="20261129101500000">
 // TiddlyWiki writes it, from the plugin's revision-mark tiddler (tagged
-// $:/tags/RawMarkupWikified/TopHead), with the time of the save; the saver only reads it, except
-// on TiddlyWiki 5.2.1, which leaves that tiddler out (see coreLeavesOutRawMarkup). A page
+// $:/tags/RawMarkupWikified/TopHead), with the time of the save; the saver only reads it.
+// TiddlyWiki 5.2.1 left that tiddler out of saves, which is why the plugin needs 5.2.2. A page
 // opened from that file carries the same mark. Before the first save to a remembered file, the
 // mark at the start of the file is compared with the page's own: if they differ, the file has
 // changes that this page doesn't have (saved from another tab, or the page is an older copy,
@@ -951,37 +944,6 @@ function revisionConflict(name: string, saved: string | null, page: string | nul
 // best guess; if it is wrong, the conflict simply shows again when the page opens.
 function reloadOpensFile(name: string): boolean {
     return isServedFromFS() && (pageFileName() || "").toLowerCase() === name.toLowerCase();
-}
-
-// TiddlyWiki 5.2.1 leaves raw markup tiddlers out of saves (its save template misses an
-// enlist[], fixed in 5.2.2), so the revision-mark tiddler is not written there.
-function coreLeavesOutRawMarkup(): boolean {
-    const tw = (window as any).$tw;
-    return !!(tw && tw.version && tw.utils && tw.utils.compareVersions && tw.utils.compareVersions(tw.version, "5.2.2") < 0);
-}
-
-// The time now, as the revision-mark tiddler writes it: [UTC]YYYY0MM0DD0hh0mm0ss0XXX.
-function revisionNow(): string {
-    const now = new Date();
-    const pad = (value: number, width = 2) => String(value).padStart(width, "0");
-    return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}`
-        + `${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}${pad(now.getUTCMilliseconds(), 3)}`;
-}
-
-// `text` with a revision mark where the revision-mark tiddler would have put it: at the top of
-// <head>, after the charset declaration. Text without <head> is left as it is.
-function withRevision(text: string, revision: string): string {
-    const start = text.slice(0, 4096);
-    const head = /<head(\s[^>]*)?>\r?\n/i.exec(start);
-    if (!head) {
-        return text;
-    }
-    let at = head.index + head[0].length;
-    const charset = /<meta[^>]*charset[^>]*>\r?\n/i.exec(start.slice(at));
-    if (charset && at + charset.index + charset[0].length <= 1024) {
-        at += charset.index + charset[0].length;
-    }
-    return text.slice(0, at) + `<meta name="${REVISION_META}" content="${revision}">\n` + text.slice(at);
 }
 
 // TiddlyWiki's modal is a plain overlay. This gives the plugin's dialog, just opened, what a native
@@ -1549,7 +1511,7 @@ class FileSystemSaver implements TWSaver {
             }
             if (!listed || listed.url !== url) {
                 this.listedBackups.set(title, { url, size });
-                this.wiki.addTiddler({ title, name, saved: tiddlyWikiDate(new Date(backupTime(name))), size, url });
+                this.wiki.addTiddler({ title, name, saved: $tw.utils.stringifyDate(new Date(backupTime(name))), size, url });
             }
         }
         this.openTreeFolders(folder);
@@ -1751,18 +1713,15 @@ class FileSystemSaver implements TWSaver {
             await this.checkConsistency(location);
         }
 
-        // Where TiddlyWiki could not write the revision mark, the saver adds it.
-        const content = textRevision(text) === null && coreLeavesOutRawMarkup() ? withRevision(text, revisionNow()) : text;
-
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            await this.saveBackup(location, content);
+            await this.saveBackup(location, text);
         }
 
-        await writeFile(location.fileHandle, content);
+        await writeFile(location.fileHandle, text);
         // Only remember what the file looks like once the new content is actually on disk.
         location.writtenFiles.add(location.fileHandle.name);
         location.unverified = false;
-        this.revision = textRevision(content);
+        this.revision = textRevision(text);
         if (checkConsistency) {
             const written = await location.fileHandle.getFile();
             location.stamp = { lastModified: written.lastModified, size: written.size };
@@ -1788,7 +1747,7 @@ class FileSystemSaver implements TWSaver {
             this.saveSettled = true;
             this.dialogShownFor = null;
             logDebug("Successfully saved to file system");
-            this.updateStatus({ state: "ready", permission: "granted", "last-saved": tiddlyWikiDate(new Date()), error: "", "can-reload": "", "website-version": "" });
+            this.updateStatus({ state: "ready", permission: "granted", "last-saved": $tw.utils.stringifyDate(new Date()), error: "", "can-reload": "", "website-version": "" });
             callback(null);
         }, err => {
             // Not calling back leaves the wiki unsaved, without an alert.

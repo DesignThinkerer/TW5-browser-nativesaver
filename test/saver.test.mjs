@@ -17,8 +17,8 @@ async function savedOnce(text = 'v1', { url, settings, world = new World(), inde
 
 // Simulates closing the tab and opening the wiki again: same disk, same IndexedDB. `revision`
 // is the mark in the page that was opened: the file's own when it was opened from that file.
-function reopen(previous, { url, settings, revision = null, twVersion = null } = {}) {
-	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision, twVersion });
+function reopen(previous, { url, settings, revision = null } = {}) {
+	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision });
 	const wiki = createWiki(settings ?? previous.wiki.settings);
 	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };
 }
@@ -1068,39 +1068,10 @@ describe('revision mark: a page older than the remembered file', () => {
 	});
 });
 
-describe('revision mark on TiddlyWiki 5.2.1, which leaves raw markup out of saves', () => {
-	const MARK = /<meta name="tw-nativesaver-revision" content="(\d{17})">\n/;
-
-	test('the saver adds the mark itself, after the charset', async () => {
+describe('the text of a save', () => {
+	test('is written as TiddlyWiki rendered it, also when it has no revision mark', async () => {
 		const world = new World();
-		const { saver } = startSaver(createBrowser({ world, twVersion: '5.2.1' }), createWiki());
-		assert.equal((await save(saver, wikiPage('v1'))).error, null);
-		const saved = world.content('wiki.html');
-		const mark = MARK.exec(saved);
-		assert.ok(mark, 'no mark in: ' + saved);
-		assert.ok(saved.indexOf('charset=utf-8') < mark.index && mark.index < 1024);
-		assert.equal(saved.replace(mark[0], ''), wikiPage('v1'), 'nothing else changes');
-	});
-
-	test('so the demo opened again from the website does not overwrite the copy saved from it', async () => {
-		const world = new World();
-		const browser = createBrowser({ world, twVersion: '5.2.1' });
-		const first = { browser, world, wiki: createWiki() };
-		first.saver = startSaver(browser, first.wiki).saver;
-		await save(first.saver, wikiPage('demo + my notes'));
-		const copy = world.content('wiki.html');
-		const second = reopen(first, { twVersion: '5.2.1' }); // the original demo again, no mark
-		await save(second.saver, wikiPage('demo + other notes'));
-		assert.equal(status(second.wiki).state, 'conflict');
-		assert.equal(world.content('wiki.html'), copy);
-		// Opened from the saved copy, it saves normally.
-		const third = reopen(first, { twVersion: '5.2.1', revision: MARK.exec(copy)[1] });
-		assert.equal((await save(third.saver, wikiPage('demo + my notes + more'))).error, null);
-	});
-
-	test('on TiddlyWiki 5.2.2 and later, the text is written unchanged, even without a mark', async () => {
-		const world = new World();
-		const { saver } = startSaver(createBrowser({ world, twVersion: '5.2.2' }), createWiki());
+		const { saver } = startSaver(createBrowser({ world }), createWiki());
 		await save(saver, wikiPage('v1'));
 		assert.equal(world.content('wiki.html'), wikiPage('v1'));
 	});

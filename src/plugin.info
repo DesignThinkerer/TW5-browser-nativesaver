@@ -8,5 +8,5 @@
 	"plugin-type": "plugin",
 	"source": "https://github.com/DesignThinkerer/TW5-browser-nativesaver",
 	"version": "0.19.1",
-	"core-version": ">=5.2.1"
+	"core-version": ">=5.2.2"
 }

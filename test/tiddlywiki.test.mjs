@@ -57,7 +57,22 @@ const VARIANTS = [
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
 ];
 
-describe('npm run build', () => {
+// The plugin is loaded into the TiddlyWiki it is developed on, and into the oldest one it
+// supports (the tiddlywiki-oldest package, at the version plugin.info asks for).
+const CORES = [
+	{ label: 'the current TiddlyWiki', name: 'tiddlywiki' },
+	{ label: 'the oldest TiddlyWiki it supports', name: 'tiddlywiki-oldest' }
+];
+const coreVersion = name => JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
+
+describe('the oldest TiddlyWiki the plugin supports', () => {
+	test('is the one the tests load it into', () => {
+		assert.equal(info['core-version'], '>=' + coreVersion('tiddlywiki-oldest'));
+		assert.equal(info['core-version'], '>=5.2.2', 'TiddlyWiki 5.2.1 leaves the revision mark out of saves');
+	});
+});
+
+for (const core of CORES) describe('npm run build, on ' + core.label, () => {
 	let wiki;
 
 	before(() => {
@@ -76,7 +91,8 @@ describe('npm run build', () => {
 		}]));
 		const variantsFile = join(folder, 'variants.json');
 		writeFileSync(variantsFile, JSON.stringify(VARIANTS));
-		const output = execFileSync(process.execPath, [join(root, 'test', 'tw-boot-check.cjs'), folder, variantsFile], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+		const output = execFileSync(process.execPath, [join(root, 'test', 'tw-boot-check.cjs'), folder, variantsFile],
+			{ encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, TIDDLYWIKI_PACKAGE: core.name } });
 		wiki = JSON.parse(output);
 	}, { timeout: 120000 });
 
@@ -86,6 +102,7 @@ describe('npm run build', () => {
 
 	test('the plugin loads in TiddlyWiki with its saver module, and adds no widget', () => {
 		assert.ok(wiki, 'no plugin file to load');
+		assert.equal(wiki.tiddlywikiVersion, coreVersion(core.name));
 		assert.equal(wiki.pluginVersion, info.version);
 		assert.deepEqual(wiki.savers, ['$:/plugins/slaymaker1907/browser-nativesaver/saver.js']);
 		assert.deepEqual(wiki.widgets, [], 'the buttons are heard at the root widget');

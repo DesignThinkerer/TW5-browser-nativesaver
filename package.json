@@ -26,6 +26,7 @@
     "fake-indexeddb": "^6.2.8",
     "playwright-core": "^1.65.1",
     "tiddlywiki": "^5.4.1",
+    "tiddlywiki-oldest": "npm:tiddlywiki@5.2.2",
     "typescript": "^7.0.2"
   }
 }
