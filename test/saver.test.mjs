@@ -710,6 +710,75 @@ describe('reloading to keep the changes in the file', () => {
 	});
 });
 
+describe('a file or folder that is no longer there', () => {
+	const gone = name => new RegExp('"' + name.replace('.', '\\.') + '" is no longer where it was: it was moved, renamed or deleted');
+	const removeFolder = (world, folder) => {
+		for (const path of [...world.files.keys()].filter(path => path.startsWith(folder + '/'))) {
+			world.files.delete(path);
+		}
+		for (const dir of [...world.dirs].filter(dir => dir === folder || dir.startsWith(folder + '/'))) {
+			world.dirs.delete(dir);
+		}
+	};
+
+	test('on opening: the status says so, the dialog offers to choose a file, and the first save asks for one', async () => {
+		const first = await savedOnce('v1', { settings: { 'show-welcome-modal?': 'yes' } });
+		first.world.files.delete('wiki.html');
+		first.world.modals.length = 0;
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'choose');
+		assert.match(status(second.wiki).error, gone('wiki.html'));
+		assert.equal(status(second.wiki).file, '');
+		assert.deepEqual(first.world.modals, [DIALOG]);
+		const result = await save(second.saver, 'v2');
+		assert.equal(result.error, null);
+		assert.equal(first.world.pickerCalls.length, 2, 'asked for a file');
+		assert.equal(first.world.content('wiki.html'), 'v2');
+	});
+
+	test('deleted while the wiki is open: the save opens the dialog instead of an alert, then asks for a file', async () => {
+		for (const settings of [{}, { 'check-consistency?': 'no' }]) {
+			const { saver, wiki, world } = await savedOnce('v1', { settings, world: new World() });
+			world.files.delete('wiki.html');
+			const result = await save(saver, 'v2');
+			assert.equal(result.reported, false, 'no alert');
+			assert.equal(status(wiki).state, 'choose');
+			assert.match(status(wiki).error, gone('wiki.html'));
+			assert.equal(world.modals.at(-1), DIALOG);
+			// Cancelling the picker keeps asking, instead of trying the missing file again.
+			world.nextPicks = ['cancel'];
+			await save(saver, 'v3');
+			assert.equal(world.pickerCalls.length, 2);
+			assert.equal((await save(saver, 'v4')).error, null);
+			assert.equal(world.pickerCalls.length, 3);
+			assert.equal(world.content('wiki.html'), 'v4');
+		}
+	});
+
+	test('a remembered folder that is no longer there, in versioned-backup mode', async () => {
+		const first = await savedOnce('v1', { settings: { 'save-style': 'single-file-version-backup', 'show-welcome-modal?': 'yes' } });
+		removeFolder(first.world, 'folder');
+		first.world.modals.length = 0;
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'choose');
+		assert.match(status(second.wiki).error, gone('folder'));
+		assert.deepEqual(first.world.modals, [DIALOG]);
+		assert.equal((await save(second.saver, 'v2')).error, null);
+		assert.equal(first.world.content('folder/wiki.html'), 'v2'); // the picker gives a new "folder"
+	});
+
+	test('a folder deleted while the wiki is open: the dialog instead of an alert', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings: { 'save-style': 'single-file-version-backup' } });
+		removeFolder(world, 'folder');
+		const result = await save(saver, 'v2');
+		assert.equal(result.reported, false, 'no alert');
+		assert.equal(status(wiki).state, 'choose');
+		assert.match(status(wiki).error, /is no longer where it was/);
+	});
+});
+
 describe('turning the plugin off and on', () => {
 	test('takes effect without reloading: while off, saves go to the other savers', async () => {
 		const world = new World();

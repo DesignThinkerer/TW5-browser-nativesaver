@@ -19,6 +19,7 @@ const VARIANTS = [
 	{ name: 'choose', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '' } },
 	{ name: 'choose-cancelled', status: { ...base, state: 'choose', file: '', 'last-saved': '', error: 'No file was chosen, so the wiki was not saved.' } },
 	{ name: 'allow', status: { ...base, state: 'allow', permission: 'prompt' } },
+	{ name: 'choose-gone', status: { ...base, state: 'choose', file: '', remembered: 'no', error: '"demo.html" is no longer where it was: it was moved, renamed or deleted.' } },
 	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' } },
 	{ name: 'conflict-reload', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
 	{ name: 'error', status: { ...base, state: 'error', error: 'Encountered error while saving to file system: [Disk full]' } },
@@ -108,6 +109,14 @@ describe('npm run build', () => {
 		assert.match(dialog, /wiki\.html/);
 		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Choose the wiki file']);
 		assert.ok(dialogButtons.includes('Not now'));
+	});
+
+	test('dialog and settings, file no longer there: say so, with the button to choose one', () => {
+		const { settings, dialog, dialogButtons } = variant('choose-gone');
+		for (const text of [settings, dialog]) {
+			assert.match(text, /"demo\.html" is no longer where it was: it was moved, renamed or deleted\./);
+		}
+		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Choose the wiki file']);
 	});
 
 	test('settings, choose after a cancel: says the wiki was not saved', () => {
