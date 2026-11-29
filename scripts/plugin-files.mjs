@@ -120,6 +120,50 @@ export function writePluginFile(path) {
 
 export const DEFAULT_PLUGIN_FILE = fileURLToPath(new URL('dist/$__plugins_slaymaker1907_browser-nativesaver.json', ROOT));
 
+const README_URL = 'https://github.com/DesignThinkerer/TW5-browser-nativesaver#readme';
+
+// The GitHub release notes for `version`: how to install the attached file, then the changes
+// listed under "## VERSION" in README.md. README.md is wrapped at 95 columns; GitHub shows
+// line breaks in release notes, so each paragraph and list item is joined onto one line.
+export function releaseNotes(version, readme) {
+	const heading = '## ' + version;
+	const lines = readme.replace(/\r\n/g, '\n').split('\n');
+	const start = lines.findIndex(line => line.trim() === heading);
+	if (start === -1) {
+		throw new Error(`README.md has no "${heading}" section to make the release notes from`);
+	}
+	const end = lines.findIndex((line, index) => index > start && /^#{1,2} /.test(line));
+	const blocks = [];
+	for (const line of lines.slice(start + 1, end === -1 ? undefined : end)) {
+		if (line.trim() === '') {
+			blocks.push(null);
+		} else if (/^\s/.test(line) && blocks.length && blocks[blocks.length - 1] !== null) {
+			blocks[blocks.length - 1] += ' ' + line.trim();
+		} else if (!/^- /.test(line) && blocks.length && blocks[blocks.length - 1] !== null && !/^- /.test(blocks[blocks.length - 1])) {
+			blocks[blocks.length - 1] += ' ' + line.trim();
+		} else {
+			blocks.push(line.trim());
+		}
+	}
+	const changes = blocks.reduce((text, block) => block === null ? text.replace(/\n?$/, '\n\n') : text + block + '\n', '').trim();
+	if (!changes) {
+		throw new Error(`README.md's "${heading}" section is empty`);
+	}
+	const file = `browser-nativesaver-${version}.json`;
+	return `## Install
+
+Download \`${file}\` below and drag it into your wiki, then save and reload. It replaces earlier versions and keeps your settings.
+
+Works in Chrome and Edge 86+ and in Chrome on Android 132+.
+
+## Changes
+
+${changes}
+
+See the [README](${README_URL}) for details.
+`;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const [command, file] = process.argv.slice(2);
 	if (command === 'build') {
@@ -130,8 +174,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		updateExampleWiki(new URL('docs/demo.html', ROOT));
 		writePluginFile(fileURLToPath(new URL('docs/browser-nativesaver.json', ROOT)));
 		console.log('Updated docs/demo.html and docs/browser-nativesaver.json with plugin version ' + buildPlugin().fields.version);
+	} else if (command === 'release-notes' && file) {
+		process.stdout.write(releaseNotes(file, readFileSync(new URL('README.md', ROOT), 'utf8')));
 	} else {
-		console.error('Usage: node scripts/plugin-files.mjs build [FILE] | update-docs');
+		console.error('Usage: node scripts/plugin-files.mjs build [FILE] | update-docs | release-notes VERSION');
 		process.exit(1);
 	}
 }

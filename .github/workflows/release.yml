@@ -1,7 +1,8 @@
 name: Release
 
-# Push a tag named after the plugin version (for example v0.9.0) to publish a GitHub
-# release with the plugin file attached.
+# Push a tag named after the plugin version (for example v0.10.0) to publish a GitHub
+# release named after the version, with the plugin file attached as
+# browser-nativesaver-VERSION.json and notes made from that version's section of README.md.
 on:
   push:
     tags: ['v*']
@@ -31,7 +32,8 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME"
-          'dist/$__plugins_slaymaker1907_browser-nativesaver.json'
-          --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          node scripts/plugin-files.mjs release-notes "$version" > release-notes.md
+          cp 'dist/$__plugins_slaymaker1907_browser-nativesaver.json' "browser-nativesaver-$version.json"
+          gh release create "$GITHUB_REF_NAME" "browser-nativesaver-$version.json" --title "$version" --notes-file release-notes.md

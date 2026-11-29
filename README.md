@@ -151,6 +151,7 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   instead. It uses the Chrome at `CHROME_PATH` or a usual install location, and is skipped
   without one.
 - `plugin.test.mjs` checks the plugin's tiddlers and `package.json`.
+- `release.test.mjs` checks the release notes made from this README and the Release workflow.
 - `docs.test.mjs` checks the project site in `docs/`: the demo wiki and the plugin download
   match the sources, the page's metadata and links are complete, and in Chrome the page loads
   without errors, fits a 320 px screen, and its save example, download and demo link work.
@@ -170,6 +171,9 @@ After changing the plugin, run `npm run update-docs`. It replaces the plugin ins
 ## Releasing
 
 Set the version in `src/plugin.info`, `package.json` and `docs/index.html` (tests check
-that they match), run `npm run update-docs`, then push a tag named after the version, for
-example `v0.9.0`. The Release workflow runs the tests and publishes a GitHub release with the
-plugin file attached.
+that they match), describe the changes under a `## VERSION` heading in the Changes section of
+this README, and run `npm run update-docs`. Then push a tag named after the version, for
+example `v0.10.0`. The Release workflow runs the tests and publishes a GitHub release named
+after the version, with the plugin file attached as `browser-nativesaver-VERSION.json`. Its
+notes are made from the README section; `node scripts/plugin-files.mjs release-notes VERSION`
+shows them.
