@@ -22,13 +22,15 @@ which the maintainer uses, and over http(s), as the demo.
 - `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
   loads the plugin into TiddlyWiki, current and oldest supported. `browser.test.mjs` and
   `docs.test.mjs` use Chrome.
-- `docs/`: the GitHub Pages site. `index.html` is the landing page, `demo.html` a wiki on the
-  oldest supported TiddlyWiki, `browser-nativesaver.json` the download.
-- `library/`: the wiki behind the plugin library, `library.html` on the site. It is not
-  committed: the Pages workflow builds it (`npm run build-site`, into `dist/site`).
-  `library/tiddlers/single-file-library.json` is the maintainer's plugin, version 1.1.5 with
-  two changes (`core-version`, and an `assetList` of this plugin only). `src/library.tid`
-  gives wikis the library's address.
+- `docs/`: the GitHub Pages site. `index.html` is the landing page,
+  `browser-nativesaver.json` the download.
+- `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki. It is
+  also the plugin library, and is not committed: the Pages workflow builds it
+  (`npm run build-site`, into `dist/site`). `demo/tiddlers/single-file-library.json` is the
+  maintainer's plugin, version 1.1.5 with two changes (`core-version`, and an `assetList` of
+  this plugin only); it writes the library's index while the wiki is rendered, and is left out
+  of the file. `src/library.tid` gives wikis the library's address: changing it cuts off the
+  wikis that have the old one.
 - `README.md`: user docs, the Roadmap, the Changes section (source of the release notes),
   development notes. `TESTING.md`: checks to do by hand.
 
@@ -38,8 +40,8 @@ which the maintainer uses, and over http(s), as the demo.
 - One test: `npx tsc`, then `node --test --test-name-pattern="..." test/saver.test.mjs`. The
   tests load `build/`.
 - `npm run build`: writes the plugin to `dist/`.
-- `npm run update-docs`: puts the current plugin into `docs/demo.html` and
-  `docs/browser-nativesaver.json`. A test fails when they are out of date.
+- `npm run update-docs`: puts the current plugin into `docs/browser-nativesaver.json`. A test
+  fails when it is out of date.
 - `npm run build-site`: writes the site as it is deployed to `dist/site`.
 
 ## How to work

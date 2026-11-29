@@ -1,10 +1,11 @@
-// Assemble the plugin from src/ and the compiled build/, and update the copies on the
-// GitHub Pages site in docs/. Run `tsc` first (the npm scripts do).
+// Assemble the plugin from src/ and the compiled build/, update the plugin file on the GitHub
+// Pages site in docs/, and build that site with its demo wiki. Run `tsc` first (the npm
+// scripts do).
 //
 // Usage:
 //   node scripts/plugin-files.mjs build [FILE]   write the plugin file (default: dist/)
-//   node scripts/plugin-files.mjs update-docs    update docs/demo.html and docs/browser-nativesaver.json
-//   node scripts/plugin-files.mjs build-site     write the project site to dist/site: docs/ and the plugin library
+//   node scripts/plugin-files.mjs update-docs    update docs/browser-nativesaver.json
+//   node scripts/plugin-files.mjs build-site     write the project site to dist/site: docs/ and the demo wiki
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -13,7 +14,6 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = new URL('../', import.meta.url);
-const STORE = /(<script class="tiddlywiki-tiddler-store" type="application\/json">)([\s\S]*?)(<\/script>)/;
 
 const lf = text => text.replace(/\r\n/g, '\n');
 
@@ -76,46 +76,6 @@ export function buildPlugin() {
 	return { fields, tiddlers };
 }
 
-function readStore(html) {
-	const match = html.match(STORE);
-	if (!match) {
-		throw new Error('No tiddler store found in the wiki');
-	}
-	return match;
-}
-
-// The plugin embedded in a single-file wiki: its fields and its tiddlers (LF line endings).
-export function readExamplePlugin(url) {
-	const store = JSON.parse(readStore(readFileSync(url, 'utf8'))[2]);
-	const plugin = store.find(t => t.title === buildPlugin().fields.title);
-	const { text, ...fields } = plugin;
-	const tiddlers = JSON.parse(text).tiddlers;
-	for (const tiddler of Object.values(tiddlers)) {
-		if (typeof tiddler.text === 'string') {
-			tiddler.text = lf(tiddler.text);
-		}
-	}
-	return { fields, tiddlers };
-}
-
-// Replace the plugin in a single-file wiki, leaving every other tiddler untouched.
-export function updateExampleWiki(url) {
-	const html = readFileSync(url, 'utf8');
-	const [whole, open, store, close] = readStore(html);
-	const { fields, tiddlers } = buildPlugin();
-	const lines = store.split('\n');
-	const index = lines.findIndex(line => line.startsWith('{"title":' + JSON.stringify(fields.title) + ','));
-	if (index === -1) {
-		throw new Error('Plugin not found in the wiki store');
-	}
-	const old = JSON.parse(lines[index].replace(/,$/, ''));
-	const updated = { ...old, ...fields, type: 'application/json', text: JSON.stringify({ tiddlers }) };
-	// Like TiddlyWiki, escape "<" so the store can never close its <script> element.
-	const json = JSON.stringify(updated).replace(/</g, '\\u003C');
-	lines[index] = json + (lines[index].endsWith(',') ? ',' : '');
-	writeFileSync(url, html.replace(whole, () => open + lines.join('\n') + close));
-}
-
 // The plugin as a file TiddlyWiki imports by drag and drop: a JSON array with one tiddler.
 export function pluginFileText() {
 	const { fields, tiddlers } = buildPlugin();
@@ -127,30 +87,33 @@ export function writePluginFile(path) {
 	writeFileSync(path, pluginFileText());
 }
 
-// The plugin library: a single-file wiki with the plugin, rendered by TiddlyWiki with the
-// single-file-library plugin (library/), which writes at the top of the file where each plugin
-// is. A wiki that asks for the plugin then fetches only that part. `pluginText` is the plugin
-// file to offer. The file is not the same twice: the plugin's revision mark has the time.
-export function buildLibrary(file, pluginText = pluginFileText()) {
-	const wiki = mkdtempSync(join(tmpdir(), 'nativesaver-library-'));
+// The demo wiki of the site (demo/), on the oldest TiddlyWiki the plugin supports. It is also the
+// plugin library: the single-file-library plugin, loaded while TiddlyWiki renders the wiki,
+// writes at the top of the file where the plugin is, and a wiki that asks for the plugin then
+// fetches only that part. That plugin is left out of the file, so that a copy saved from the
+// demo is a plain wiki. `pluginText` is the plugin file to put in. The file is not the same
+// twice: the plugin's revision mark has the time.
+export function buildDemo(file, pluginText = pluginFileText()) {
+	const wiki = mkdtempSync(join(tmpdir(), 'nativesaver-demo-'));
 	try {
-		cpSync(new URL('library/', ROOT), wiki, { recursive: true });
+		cpSync(new URL('demo/', ROOT), wiki, { recursive: true });
 		writeFileSync(join(wiki, 'tiddlers', 'plugin.json'), pluginText);
 		// single-file-library hooks into --rendertiddler, not --render.
 		execFileSync(process.execPath, [
-			createRequire(import.meta.url).resolve('tiddlywiki/tiddlywiki.js'), wiki,
+			createRequire(import.meta.url).resolve('tiddlywiki-oldest/tiddlywiki.js'), wiki,
 			'--output', dirname(resolve(file)),
-			'--rendertiddler', '$:/core/save/all', basename(file), 'text/plain'
+			'--rendertiddler', '$:/core/save/all', basename(file), 'text/plain', '',
+			'publishFilter', '-[prefix[$:/plugins/theophile.dev/single-file-library]]'
 		], { stdio: 'pipe' });
 	} finally {
 		rmSync(wiki, { recursive: true, force: true });
 	}
 }
 
-// The project site as GitHub Pages serves it: the pages in docs/, and the plugin library.
+// The project site as GitHub Pages serves it: the pages in docs/, and the demo wiki.
 export function buildSite(folder) {
 	cpSync(new URL('docs/', ROOT), folder, { recursive: true });
-	buildLibrary(join(folder, 'library.html'));
+	buildDemo(join(folder, 'demo.html'));
 }
 
 export const DEFAULT_SITE_FOLDER = fileURLToPath(new URL('dist/site', ROOT));
@@ -208,10 +171,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		writePluginFile(path);
 		console.log('Wrote ' + path + ' (plugin version ' + buildPlugin().fields.version + ')');
 	} else if (command === 'update-docs') {
-		updateExampleWiki(new URL('docs/demo.html', ROOT));
 		writePluginFile(fileURLToPath(new URL('docs/browser-nativesaver.json', ROOT)));
-		console.log('Updated docs/demo.html and docs/browser-nativesaver.json with plugin version ' + buildPlugin().fields.version);
+		console.log('Updated docs/browser-nativesaver.json with plugin version ' + buildPlugin().fields.version);
 	} else if (command === 'build-site') {
+		if (!file) {
+			rmSync(DEFAULT_SITE_FOLDER, { recursive: true, force: true }); // nothing left from an earlier build
+		}
 		buildSite(file || DEFAULT_SITE_FOLDER);
 		console.log('Wrote the site to ' + (file || DEFAULT_SITE_FOLDER) + ' with plugin version ' + buildPlugin().fields.version);
 	} else if (command === 'release-notes' && file) {

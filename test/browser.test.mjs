@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { pluginFileText } from '../scripts/plugin-files.mjs';
+import { buildDemo, pluginFileText } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome } from './chrome.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -371,8 +371,17 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.equal(await page.evaluate(() => document.characterSet), 'UTF-8');
 	});
 
-	// The demo on the project site runs the oldest TiddlyWiki the plugin supports.
-	const demoHtml = () => readFileSync(join(root, 'docs', 'demo.html'), 'utf8');
+	// The demo on the project site runs the oldest TiddlyWiki the plugin supports. It is built
+	// once, as the site is.
+	let demo;
+	const demoHtml = () => {
+		if (!demo) {
+			const file = join(mkdtempSync(join(tmpdir(), 'nativesaver-demo-')), 'demo.html');
+			buildDemo(file);
+			demo = readFileSync(file, 'utf8');
+		}
+		return demo;
+	};
 	const demoUrl = () => url.replace('wiki.html', 'demo.html');
 
 	test('the demo (TiddlyWiki 5.2.2, the oldest supported) saves with a revision mark of its own', async () => {
@@ -395,6 +404,9 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.ok(mark, 'no revision mark in the saved demo');
 		assert.notEqual(mark[1], MARK.exec(html)[1], 'TiddlyWiki writes a new mark at each save');
 		assert.ok(saved.search(/charset=/i) < mark.index && mark.index < 1024, 'after the charset, in the first 1024 bytes');
+		// The demo is also the plugin library; the copy saved from it is not.
+		assert.ok(html.includes('id="twplib-index"'), 'the demo has the library index');
+		assert.ok(!saved.includes('id="twplib-index"') && !saved.includes('single-file-library'), 'the saved copy is a library too');
 	});
 
 	test('the demo opened again from the website warns on opening, and the copy is untouched', async t => {

@@ -81,6 +81,11 @@ Nothing planned at the moment.
 
 # Changes
 
+## 0.23.1
+
+- **The demo is the plugin library.** The project site has one wiki instead of two, so the
+  library's address changed. Wikis on 0.23.0 need this version installed by hand once.
+
 ## 0.23.0
 
 - **Updates from inside TiddlyWiki.** The plugin adds a plugin library, hosted on the project
@@ -465,19 +470,19 @@ or Android. [TESTING.md](TESTING.md) lists what to check by hand before a releas
 
 ## The project site
 
-`docs/` is the project site: `index.html` is the landing page, `demo.html` a demo wiki with the
-plugin, on the oldest TiddlyWiki it supports, and `browser-nativesaver.json` the plugin file it
-offers for download.
+`docs/` is the project site: `index.html` is the landing page and `browser-nativesaver.json`
+the plugin file it offers for download.
 
-The Pages workflow publishes it on every push to `main`, with one more file, `library.html`:
-the plugin library. `npm run build-site` writes the same site to `dist/site`. The library is
-a wiki from `library/`, rendered with the
+The Pages workflow publishes it on every push to `main`, with one more file, `demo.html`: a
+demo wiki with the plugin, on the oldest TiddlyWiki it supports. `npm run build-site` writes
+the same site to `dist/site`. The demo is built from `demo/`, and is also the plugin library:
+it is rendered with the
 [single-file-library](https://github.com/DesignThinkerer/inplace-upgrade) plugin, which notes
-at the top of the file where the plugin is, so that a wiki fetches only that part.
+at the top of the file where the plugin is, so that a wiki fetches only that part. That plugin
+is left out of the file, so a copy saved from the demo is a plain wiki.
 
-After changing the plugin, run `npm run update-docs`. It replaces the plugin inside
-`docs/demo.html`, leaving the rest of the wiki untouched, and rewrites
-`docs/browser-nativesaver.json`. A test fails if either is out of date.
+After changing the plugin, run `npm run update-docs`. It rewrites
+`docs/browser-nativesaver.json`. A test fails if it is out of date.
 
 ## Releasing
 

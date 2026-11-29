@@ -1,11 +1,13 @@
-// The GitHub Pages site in docs/: the landing page, the demo wiki and the plugin download.
+// The GitHub Pages site: the landing page and the plugin download in docs/, and the demo wiki
+// built with them.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readExamplePlugin, buildPlugin, pluginFileText } from '../scripts/plugin-files.mjs';
+import { buildSite, pluginFileText } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome } from './chrome.mjs';
 
 const docsDir = fileURLToPath(new URL('../docs/', import.meta.url));
@@ -13,17 +15,11 @@ const docs = name => join(docsDir, name);
 const info = JSON.parse(readFileSync(new URL('../src/plugin.info', import.meta.url), 'utf8'));
 const indexHtml = () => readFileSync(docs('index.html'), 'utf8');
 
-describe('docs/ files', () => {
-	test('demo.html ships the plugin built from the current sources', () => {
-		const shipped = readExamplePlugin(docs('demo.html'));
-		const built = buildPlugin();
-		assert.equal(shipped.fields.version, built.fields.version);
-		assert.deepEqual(Object.keys(shipped.tiddlers).sort(), Object.keys(built.tiddlers).sort());
-		for (const [title, tiddler] of Object.entries(built.tiddlers)) {
-			assert.deepEqual(shipped.tiddlers[title], tiddler, title + ' differs');
-		}
-	});
+// The site as it is deployed, built once: docs/ and the demo wiki.
+let siteDir;
+const site = () => siteDir || (buildSite(siteDir = mkdtempSync(join(tmpdir(), 'nativesaver-site-'))), siteDir);
 
+describe('docs/ files', () => {
 	test('browser-nativesaver.json is the current plugin file', () => {
 		assert.equal(readFileSync(docs('browser-nativesaver.json'), 'utf8'), pluginFileText());
 	});
@@ -52,8 +48,9 @@ describe('docs/ files', () => {
 			.filter(ref => !/^(?:https?:|mailto:|data:)/.test(ref))
 			.flatMap(ref => ref.split(',').map(part => part.trim().split(/\s+/)[0]));
 		assert.ok(refs.length >= 4, 'expected local links to the demo, the plugin, fonts and images');
+		assert.ok(refs.includes('demo.html'), 'no link to the demo');
 		for (const ref of refs) {
-			assert.ok(existsSync(docs(ref)), ref + ' does not exist in docs/');
+			assert.ok(existsSync(join(site(), ref)), ref + ' is not on the site');
 		}
 	});
 });
@@ -63,14 +60,15 @@ const TYPES = {
 	'.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain'
 };
 
-describe('docs/index.html in Chrome', { skip: skipWithoutChrome }, () => {
+describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 	let server, origin, browser;
 
 	before(async () => {
+		const folder = site();
 		server = createServer((req, res) => {
 			const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
-			const file = join(docsDir, path.endsWith('/') ? path + 'index.html' : path);
-			if (!file.startsWith(docsDir) || !existsSync(file)) {
+			const file = join(folder, path.endsWith('/') ? path + 'index.html' : path);
+			if (!file.startsWith(folder) || !existsSync(file)) {
 				res.writeHead(404).end();
 				return;
 			}
