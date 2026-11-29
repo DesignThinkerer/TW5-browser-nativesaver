@@ -368,10 +368,10 @@ th, td {
 				<h1 id="title">Save your TiddlyWiki to the file you opened.</h1>
 				<p class="lede">TiddlyWiki usually saves by downloading a new copy of your wiki. In Chrome and Edge, this plugin writes your changes straight back to the original file instead.</p>
 				<p class="actions">
-					<a class="button primary" href="browser-nativesaver.json" download="browser-nativesaver-0.13.4.json">Download the plugin</a>
+					<a class="button primary" href="browser-nativesaver.json" download="browser-nativesaver-0.14.0.json">Download the plugin</a>
 					<a class="button" href="demo.html">Try it in a demo wiki</a>
 				</p>
-				<p class="reassure">Version 0.13.4, for TiddlyWiki 5.2.1 and later. The demo saves to a file you choose on your computer; nothing is uploaded. That file is your copy: open it to carry on, since the demo page always starts afresh.</p>
+				<p class="reassure">Version 0.14.0, for TiddlyWiki 5.2.1 and later. The demo saves to a file you choose on your computer; nothing is uploaded. That file is your copy: open it to carry on, since the demo page always starts afresh.</p>
 			</div>
 
 			<figure class="folders" aria-label="What one save does with each saver">
@@ -422,12 +422,12 @@ th, td {
 					<dt>Protects changes made elsewhere</dt>
 					<dd>If the file has changes the page doesn't, saved from another tab or because the page is an older copy of the wiki, the plugin does not overwrite it. You choose: save to a different file and keep both, or replace it.</dd>
 					<dt>Keeps dated backups, if you want them</dt>
-					<dd>In versioned mode you choose a folder, and each save also writes a copy named after its date and time. The 20 most recent are kept.</dd>
+					<dd>In versioned mode you choose a folder, and each save also writes a copy named after its date and time. 20 are kept, spread over time: close together for recent saves, further apart for older ones.</dd>
 					<dt>Tells you when it needs you</dt>
-					<dd>No browser alert boxes: when a save needs a click or a decision, its own dialog says what happened, with the button that fixes it. The settings, in Control Panel under Saving, open with the same status, in your wiki's colours.</dd>
+					<dd>When a save needs a click or a decision, the plugin's dialog says what happened, with the button that fixes it. After an edit it says so once: only the save button opens a file picker or asks a question. The settings, in Control Panel under Saving, show the same status, in your wiki's colours.</dd>
 				</dl>
 				<figure class="shot">
-					<img src="settings.webp" width="708" height="520" loading="lazy" alt="The plugin's settings in TiddlyWiki. A green status panel reads: saving to wiki.html, remembered for your next visits, last saved 2026-11-29 09:15, with a button to choose a different file. The Saving options follow: save with this plugin, save as one file or one file plus a backup of each version, and ask before replacing a wiki file that was changed elsewhere.">
+					<img src="settings.webp" width="708" height="499" loading="lazy" alt="The plugin's settings in TiddlyWiki. A green status panel reads: saving to wiki.html, remembered between visits, last saved 2026-11-29 09:15, with a button to choose a different file. The Saving options follow: save with this plugin, save as one file or one file with backups, and ask before replacing a file changed elsewhere.">
 					<figcaption>The status and settings, in Control Panel under Saving.</figcaption>
 				</figure>
 			</div>
@@ -465,7 +465,7 @@ th, td {
 	</main>
 
 	<footer class="site-footer">
-		<p>Version 0.13.4.</p>
+		<p>Version 0.14.0.</p>
 		<p>Set in Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono, under the SIL Open Font License (<a href="fonts/OFL-atkinson-hyperlegible-next.txt">Next</a>, <a href="fonts/OFL-atkinson-hyperlegible-mono.txt">Mono</a>).</p>
 	</footer>
 </div>

@@ -61,6 +61,27 @@ describe('"Check consistency?" setting', () => {
 		assert.equal(first.world.content('wiki.html'), 'v2');
 	});
 
+	test('a file rewritten with the same content, by a sync tool for example, is not changed elsewhere', async () => {
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		world.writeFile('wiki.html', world.content('wiki.html')); // same content, new time
+		const result = await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(result.reported, true);
+		assert.equal(result.error, null);
+		assert.equal(world.content('wiki.html'), wikiPage('v2', 'r2'));
+		world.writeFile('wiki.html', wikiPage('v3', 'r3')); // saved from another tab
+		await save(saver, wikiPage('v4', 'r4'));
+		assert.equal(status(wiki).state, 'conflict', 'a save with another mark still counts');
+	});
+
+	test('...also when it is rewritten after the page was opened', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		const second = reopen(first, { revision: 'r1' }); // opened from that save
+		first.world.writeFile('wiki.html', first.world.content('wiki.html'));
+		const result = await save(second.saver, wikiPage('v2', 'r2'));
+		assert.equal(result.reported, true);
+		assert.equal(result.error, null);
+	});
+
 	test('the check compares file times and sizes without reading the whole file', async () => {
 		const { saver, world } = await savedOnce('v1');
 		await save(saver, 'v2');
@@ -183,7 +204,7 @@ describe('permission lost while the tab was in the background', () => {
 	});
 });
 
-describe('"Reset file save location"', () => {
+describe('"Forget the file"', () => {
 	test('the next save asks for a file again and does not hang', { timeout: 5000 }, async () => {
 		const { saver, world } = await savedOnce('v1', { settings: { 'allow-indexedDB?': 'yes' } });
 		saver.reset();
@@ -191,6 +212,25 @@ describe('"Reset file save location"', () => {
 		const result = await withTimeout(save(saver, 'v2'), 1000, 'save after reset');
 		assert.equal(result.error, null);
 		assert.equal(world.content('other.html'), 'v2');
+	});
+
+	test('forgets only this wiki: another wiki on the same site keeps its file', async () => {
+		const settings = { 'allow-indexedDB?': 'yes' };
+		const world = new World();
+		world.nextPicks = ['a.html', 'b.html'];
+		const a = await savedOnce('a1', { url: 'https://example.com/a.html', settings, world });
+		const b = await savedOnce('b1', { url: 'https://example.com/b.html', settings, world, indexedDB: a.browser.indexedDB });
+		assert.equal(a.world.content('b.html'), 'b1');
+		a.saver.reset();
+		await a.saver.idle();
+		const later = reopen(b, { url: 'https://example.com/b.html' });
+		const result = await save(later.saver, 'b2');
+		assert.equal(result.error, null);
+		assert.equal(a.world.pickerCalls.length, 2, 'b.html is still remembered');
+		assert.equal(a.world.content('b.html'), 'b2');
+		const after = reopen(a, { url: 'https://example.com/a.html' });
+		await save(after.saver, 'a2');
+		assert.equal(a.world.pickerCalls.length, 3, 'a.html is forgotten');
 	});
 });
 
@@ -252,20 +292,66 @@ describe('versioned backups', () => {
 		assert.deepEqual(contents, ['v1', 'v2', 'v3'], 'sorting by name sorts by save time');
 	});
 
-	test('kept backups are spread over time: the newest, then one per period, each twice as long', async () => {
-		// Periods back from now: under 1 minute, 1-2, 2-4, 4-8 minutes, ... Each keeps its oldest.
-		const ages = [0.2 * MINUTE, 0.5 * MINUTE, 1.5 * MINUTE, 3 * MINUTE, 3.5 * MINUTE, 5 * MINUTE, 7 * MINUTE, 2 * DAY, 200 * DAY];
+	// Runs `steps` with Date.now() under the test's control: `advance(ms)` moves it forward.
+	async function withClock(steps) {
+		const realNow = Date.now;
+		let time = realNow();
+		Date.now = () => time;
+		try {
+			await steps(ms => { time += ms; });
+		} finally {
+			Date.now = realNow;
+		}
+	}
+
+	// The contents of the backups, oldest first.
+	const backupContents = world => backups(world).map(name => world.content('folder/backups/wiki/' + name));
+
+	test('after a break, the last save before it stays', async () => {
+		for (const keep of ['20', '3']) {
+			await withClock(async advance => {
+				// Yesterday: 21 saves, 3 minutes apart. Today: one save.
+				const { saver, world } = await savedOnce('yesterday 1', { settings: { ...settings, 'backups-to-keep': keep } });
+				for (let i = 2; i <= 21; i++) {
+					advance(3 * MINUTE);
+					assert.equal((await save(saver, 'yesterday ' + i)).error, null);
+				}
+				advance(DAY);
+				assert.equal((await save(saver, 'today')).error, null);
+				const contents = backupContents(world);
+				assert.ok(contents.includes('yesterday 21'), `keeping ${keep}: ${contents.join(', ')}`);
+				assert.ok(contents.length <= Number(keep), `keeping ${keep}: ${contents.length} kept`);
+			});
+		}
+	});
+
+	test('during a long session, backups from about half an hour, an hour and two hours before stay', async () => {
+		await withClock(async advance => {
+			// Three hours, saving every minute.
+			const { saver, world } = await savedOnce('minute 0', { settings });
+			for (let i = 1; i <= 180; i++) {
+				advance(MINUTE);
+				assert.equal((await save(saver, 'minute ' + i)).error, null);
+			}
+			const minutesAgo = backupContents(world).map(text => 180 - Number(text.split(' ')[1]));
+			assert.ok(minutesAgo.length <= 20, minutesAgo.length + ' kept');
+			for (const target of [30, 60, 120]) {
+				assert.ok(minutesAgo.some(ago => ago >= target / 1.25 && ago <= target * 1.25),
+					`nothing from about ${target} minutes before: ${minutesAgo.join(', ')}`);
+			}
+		});
+	});
+
+	test('a small number to keep is still spread over time', async () => {
+		// A backup every hour for 10 days, keeping 5.
+		const ages = Array.from({ length: 240 }, (_, i) => (i + 1) * 60 * MINUTE);
 		const { world, names } = withBackups(ages);
-		await savedOnce('v1', { world, settings });
+		await savedOnce('v1', { world, settings: { ...settings, 'backups-to-keep': '5' } });
 		const kept = backups(world);
-		for (const age of [0.5 * MINUTE, 1.5 * MINUTE, 3.5 * MINUTE, 7 * MINUTE, 2 * DAY, 200 * DAY]) {
-			assert.ok(kept.includes(names[age]), 'kept: ' + age / MINUTE + ' minutes');
-		}
-		for (const age of [0.2 * MINUTE, 3 * MINUTE, 5 * MINUTE]) {
-			assert.ok(!kept.includes(names[age]), 'removed: ' + age / MINUTE + ' minutes');
-		}
-		assert.equal(kept.length, 7, 'the 6 above and the new one');
-		assert.equal(world.content('folder/backups/wiki/' + kept.at(-1)), 'v1', 'the newest is always kept');
+		assert.equal(kept.length, 5);
+		assert.ok(kept.includes(names[60 * MINUTE]), 'the one before the new one');
+		assert.ok(kept.includes(names[240 * 60 * MINUTE]), 'the oldest');
+		assert.ok(ages.some(age => age > DAY && age < 9 * DAY && kept.includes(names[age])), 'one from days before');
 	});
 
 	test('the number to keep caps the total, and the oldest backup always stays', async () => {
@@ -274,7 +360,14 @@ describe('versioned backups', () => {
 		await savedOnce('v1', { world, settings: { ...settings, 'backups-to-keep': '3' } });
 		const kept = backups(world);
 		assert.equal(kept.length, 3);
-		assert.ok(kept.includes(names[0.5 * MINUTE]) && kept.includes(names[300 * DAY]));
+		assert.ok(kept.includes(names[300 * DAY]));
+		assert.equal(world.content('folder/backups/wiki/' + kept.at(-1)), 'v1', 'the newest is always kept');
+	});
+
+	test('keeping 1 keeps only the newest', async () => {
+		const { world } = withBackups([MINUTE, DAY]);
+		await savedOnce('v1', { world, settings: { ...settings, 'backups-to-keep': '1' } });
+		assert.deepEqual(backupContents(world), ['v1']);
 	});
 
 	test('20 by default reach back months, and 0 keeps all', async () => {
@@ -524,33 +617,17 @@ describe('choosing the wiki file', () => {
 		assert.equal(world.pickerCalls[0].options.suggestedName, 'My Wiki.html');
 	});
 
-	test('choosing a file with another name asks first; cancelling saves and remembers nothing', async () => {
+	test('choosing a file with another name saves there without asking: the picker has already emptied it', async () => {
 		const world = new World();
+		world.writeFile('other.html', 'another wiki');
 		world.nextPicks = ['other.html'];
-		world.confirmAnswer = false;
-		const browser = createBrowser({ world, url: 'https://example.com/wiki.html' });
-		const wiki = createWiki({ 'allow-indexedDB?': 'yes' });
-		const { saver } = startSaver(browser, wiki);
-		const cancelled = await save(saver, 'v1');
-		assert.equal(world.confirms.length, 1);
-		assert.match(world.confirms[0], /wiki\.html[\s\S]*other\.html/);
-		assert.equal(cancelled.reported, false, 'no alert: the user chose to cancel');
-		assert.match(status(wiki).error, /not saved/i);
-		assert.equal(world.content('other.html'), '', 'nothing written beyond what the picker did');
-		world.confirmAnswer = true;
-		const retried = await save(saver, 'v2');
-		assert.equal(retried.error, null);
-		assert.equal(world.pickerCalls.length, 2, 'the cancelled choice was not remembered');
-	});
-
-	test('choosing the same name with different letter case does not ask', async () => {
-		const world = new World();
-		world.nextPicks = ['Wiki.HTML'];
 		const browser = createBrowser({ world, url: 'https://example.com/wiki.html' });
 		const result = await save(startSaver(browser, createWiki()).saver, 'v1');
 		assert.equal(result.error, null);
-		assert.deepEqual(world.confirms, []);
+		assert.deepEqual(world.confirms, [], 'declining could only leave the file empty');
+		assert.equal(world.content('other.html'), 'v1');
 	});
+
 });
 
 describe('status shown in the settings', () => {
@@ -587,7 +664,7 @@ describe('status shown in the settings', () => {
 		assert.equal(status(second.wiki).permission, 'prompt');
 	});
 
-	test('"Reset file save location" clears it', async () => {
+	test('"Forget the file" clears it', async () => {
 		const { saver, wiki } = await savedOnce('v1');
 		saver.reset();
 		assert.equal(status(wiki).file, '');
@@ -920,6 +997,38 @@ describe('a file or folder that is no longer there', () => {
 		assert.equal(first.world.content('folder/wiki.html'), 'v2'); // the picker gives a new "folder"
 	});
 
+	test('a remembered file found gone is forgotten: the next visit does not say it again', async () => {
+		// Found on opening...
+		const first = await savedOnce('v1');
+		first.world.files.delete('wiki.html');
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.match(status(second.wiki).error, gone('wiki.html'));
+		const third = reopen(first);
+		await third.saver.ready;
+		assert.equal(status(third.wiki).state, 'choose');
+		assert.equal(status(third.wiki).error, '');
+		assert.equal(status(third.wiki).remembered, 'no');
+		// ...or by a save.
+		const saved = await savedOnce('v1', { world: new World() });
+		saved.world.files.delete('wiki.html');
+		await save(saved.saver, 'v2');
+		assert.match(status(saved.wiki).error, gone('wiki.html'));
+		const next = reopen(saved);
+		await next.saver.ready;
+		assert.equal(status(next.wiki).error, '');
+	});
+
+	test('a remembered folder found gone is forgotten too', async () => {
+		const first = await savedOnce('v1', { settings: { 'save-style': 'single-file-version-backup' } });
+		removeFolder(first.world, 'folder');
+		await reopen(first).saver.ready;
+		const third = reopen(first);
+		await third.saver.ready;
+		assert.equal(status(third.wiki).state, 'choose');
+		assert.equal(status(third.wiki).error, '');
+	});
+
 	test('a folder deleted while the wiki is open: the dialog instead of an alert', async () => {
 		const { saver, wiki, world } = await savedOnce('v1', { settings: { 'save-style': 'single-file-version-backup' } });
 		removeFolder(world, 'folder');
@@ -972,6 +1081,108 @@ describe('needing permission again', () => {
 	});
 });
 
+describe('autosaves, made by TiddlyWiki after each edit', () => {
+	// The user closes each dialog ("Not now") before the next edit.
+	const closeDialogs = world => { world.closedModals = world.modals.length; };
+	const autosaves = async (saver, world, count = 3) => {
+		for (let i = 1; i <= count; i++) {
+			closeDialogs(world);
+			const result = await save(saver, 'edit ' + i, 'autosave');
+			assert.equal(result.reported, false, 'no alert');
+		}
+		closeDialogs(world);
+	};
+
+	test('never open the file picker: the dialog asks once, and the save button opens the picker', async () => {
+		for (const dialog of ['no', 'yes']) {
+			const world = new World();
+			const wiki = createWiki({ 'show-welcome-modal?': dialog });
+			const { saver } = startSaver(createBrowser({ world }), wiki);
+			await saver.ready;
+			await autosaves(saver, world);
+			assert.equal(world.pickerCalls.length, 0, 'startup dialog: ' + dialog);
+			assert.deepEqual(world.modals, [DIALOG], 'once, at startup or on the first edit');
+			assert.equal(status(wiki).state, 'choose');
+			assert.equal((await save(saver, 'saved')).error, null);
+			assert.equal(world.pickerCalls.length, 1);
+			assert.equal(world.content('wiki.html'), 'saved');
+		}
+	});
+
+	test('never ask Chrome for permission: the dialog offers it once', async () => {
+		// Needed on opening the wiki...
+		const first = await savedOnce('v1', { settings: { 'show-welcome-modal?': 'yes' } });
+		first.world.permission = 'prompt';
+		first.world.modals.length = 0;
+		const second = reopen(first);
+		await second.saver.ready;
+		const shown = first.world.modals.length;
+		assert.equal(shown, 1, 'shown on opening');
+		first.world.permissionRequests = 0;
+		await autosaves(second.saver, first.world);
+		assert.equal(first.world.permissionRequests, 0);
+		assert.equal(first.world.modals.length, shown, 'the startup dialog already offered it');
+		assert.equal(status(second.wiki).state, 'allow');
+		// ...or lost while the wiki is open.
+		const { saver, world } = await savedOnce('v1', { world: new World() });
+		world.permission = 'prompt';
+		world.permissionRequests = 0;
+		await autosaves(saver, world);
+		assert.equal(world.permissionRequests, 0);
+		assert.equal(world.modals.length, 1);
+		assert.equal((await save(saver, 'saved')).error, null, 'the save button asks');
+		assert.equal(world.permissionRequests, 1);
+	});
+
+	test('never ask a question: the dialog says what is needed once, and the save button asks', async () => {
+		const settings = { 'save-style': 'single-file-version-backup' };
+		// A new "Wiki file name" that is another existing file...
+		const { saver, wiki, world } = await savedOnce('v1', { settings });
+		world.writeFile('folder/other.html', 'another wiki');
+		wiki.settings['wiki-file-name'] = 'other.html';
+		await autosaves(saver, world);
+		assert.deepEqual(world.confirms, []);
+		assert.equal(world.content('folder/other.html'), 'another wiki');
+		assert.equal(world.modals.length, 1);
+		assert.equal(status(wiki).state, 'error');
+		assert.equal((await save(saver, 'saved')).error, null);
+		assert.equal(world.confirms.length, 1);
+		assert.equal(world.content('folder/other.html'), 'saved');
+		// ...or a remembered folder without the wiki file, for a wiki opened from disk.
+		const disk = 'file:///home/me/wiki.html';
+		const first = await savedOnce('v1', { url: disk, settings: { ...settings, 'allow-indexedDB?': 'yes' }, world: new World() });
+		first.world.files.delete('folder/wiki.html');
+		first.world.confirms.length = 0; // choosing the folder asked about creating the file
+		const second = reopen(first, { url: disk });
+		await second.saver.ready;
+		await autosaves(second.saver, first.world);
+		assert.deepEqual(first.world.confirms, []);
+		assert.equal(first.world.content('folder/wiki.html'), undefined);
+	});
+
+	test('show the dialog about a file changed elsewhere once; the save button shows it again', async () => {
+		const { saver, wiki, world } = await savedOnce('v1');
+		world.writeFile('wiki.html', 'edited elsewhere');
+		await autosaves(saver, world);
+		assert.equal(world.modals.length, 1);
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content('wiki.html'), 'edited elsewhere');
+		await save(saver, 'saved');
+		assert.equal(world.modals.length, 2);
+	});
+
+	test('after a successful save, a new problem shows the dialog again', async () => {
+		const { saver, world } = await savedOnce('v1');
+		world.writeFile('wiki.html', 'edited elsewhere');
+		await autosaves(saver, world, 1);
+		saver.overwrite();
+		assert.equal((await save(saver, 'replaced')).error, null);
+		world.writeFile('wiki.html', 'edited elsewhere again');
+		await autosaves(saver, world, 1);
+		assert.equal(world.modals.length, 2);
+	});
+});
+
 describe('actions from the dialog and the settings', () => {
 	test('"Allow saving" starts a save', async () => {
 		const { saver, world } = await savedOnce('v1');
@@ -989,11 +1200,25 @@ describe('actions from the dialog and the settings', () => {
 		assert.equal(first.world.pickerCalls.length, 2);
 		assert.equal(first.world.content('notes.html'), 'v2');
 		assert.equal(first.world.content('wiki.html'), 'v1');
-		assert.deepEqual(first.world.confirms, [], 'a different name was asked for, so it is not questioned');
+		assert.deepEqual(first.world.confirms, []);
 		const second = reopen(first);
 		await save(second.saver, 'v3');
 		assert.equal(first.world.content('notes.html'), 'v3');
 		assert.equal(first.world.pickerCalls.length, 2);
+	});
+
+	test('cancelling "Choose a different file" keeps saving to the current file, without a warning', async () => {
+		const { saver, wiki, world } = await savedOnce('v1');
+		saver.chooseFile();
+		world.nextPicks = ['cancel'];
+		const cancelled = await save(saver, 'v2'); // the save TiddlyWiki starts
+		assert.equal(cancelled.reported, false, 'no alert: the user chose to cancel');
+		assert.equal(status(wiki).file, 'wiki.html');
+		const next = await save(saver, 'v3');
+		assert.equal(next.reported, true);
+		assert.equal(next.error, null);
+		assert.equal(world.content('wiki.html'), 'v3');
+		assert.deepEqual(world.modals, []);
 	});
 
 	test('"Replace" saves over a file changed elsewhere, once', async () => {

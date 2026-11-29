@@ -8,9 +8,9 @@ Settings and status: the ''settings'' tab, or [[Control Panel|$:/ControlPanel]] 
 
 * The first save asks for the wiki file. Chrome needs a click for that, so when the wiki opens, a dialog offers "Choose the wiki file".
 * Later saves go straight to that file. A failed save leaves the previous version intact.
-* When a save needs you, the wiki stays unsaved and a dialog says what to do.
-* "Choose a different file" switches files. "Forget the file" makes the next save ask again.
-* If the file was moved or deleted, the plugin asks for a new one.
+* When a save needs you, the wiki stays unsaved and a dialog says what to do, once for saves after edits. Only the save button opens a picker or asks a question.
+* "Choose a different file" switches files. "Forget the file" makes the next save ask again; other wikis keep theirs.
+* If the file was moved or deleted, the plugin forgets it and asks for a new one.
 
 !! Remembering the file
 
@@ -22,11 +22,11 @@ From disk (`file://`), tick "Remember the wiki file between visits". In Chrome, 
 
 If the file has changes this page lacks, saved from another tab or because this page is an older copy (such as the demo opened again), the plugin does not overwrite it. The dialog offers "Save to a different file", which keeps both, or "Replace". To keep the file's version, open it with Ctrl+O (⌘O on a Mac), or click "Reload" when this page is that file.
 
-Each save puts a version mark at the top of the file, from the [[revision mark|$:/plugins/slaymaker1907/browser-nativesaver/revision-mark]] tiddler. Only the start of the file is read to check it.
+Each save puts a version mark at the top of the file, from the [[revision mark|$:/plugins/slaymaker1907/browser-nativesaver/revision-mark]] tiddler. Only the start of the file is read to check it. A file with this page's mark has no other changes, even if a sync tool rewrote it.
 
 !! Backups
 
-With "One file, with backups", saving asks for the folder that holds the wiki file. Each save also writes a copy to `backups/<wiki name>/` in it, such as `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The 20 kept are spread over time, the oldest always kept, reaching back about three months; 0 keeps all. Other files are never deleted.
+With "One file, with backups", saving asks for the folder that holds the wiki file. Each save also writes a copy to `backups/<wiki name>/` in it, such as `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The 20 kept are spread over time: close together for recent saves, further apart for older ones, back to the first. The last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never deleted.
 
 !! About this fork
 
