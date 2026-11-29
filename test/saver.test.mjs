@@ -1,0 +1,169 @@
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World, createBrowser, createWiki, startSaver, save, withTimeout, sha256Hex } from './harness.mjs';
+
+// Picks wiki.html with a click and saves `text` once, returning the parts for further steps.
+async function savedOnce(text = 'v1', { url, settings, world = new World(), indexedDB } = {}) {
+	const browser = createBrowser({ url, world, indexedDB });
+	const wiki = createWiki(settings);
+	const { saver } = startSaver(browser, wiki);
+	const first = await save(saver, text);
+	assert.equal(first.error, null, 'first save should succeed');
+	return { browser, wiki, saver, world: browser.world };
+}
+
+// Simulates closing the tab and opening the wiki again: same disk, same IndexedDB.
+function reopen(previous, { url, settings } = {}) {
+	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB });
+	const wiki = createWiki(settings ?? previous.wiki.settings);
+	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };
+}
+
+describe('"Check consistency?" setting', () => {
+	test('when unticked, saving never reads the file back', async () => {
+		const { saver, world } = await savedOnce('v1', { settings: { 'check-consistency?': 'no' } });
+		await save(saver, 'v2');
+		await save(saver, 'v3');
+		assert.equal(world.reads, 0);
+		assert.equal(world.content('wiki.html'), 'v3');
+	});
+
+	test('when ticked, a file changed outside this tab is not overwritten', async () => {
+		const { saver, world } = await savedOnce('v1');
+		world.writeFile('wiki.html', 'edited in another tab');
+		const result = await save(saver, 'v2');
+		assert.match(result.error, /does not match/);
+		assert.equal(world.content('wiki.html'), 'edited in another tab');
+	});
+});
+
+describe('remembering the chosen file between visits', () => {
+	test('over https, the file is remembered without ticking "Allow FS to use indexedDB?"', async () => {
+		const first = await savedOnce('v1');
+		const second = reopen(first);
+		const result = await save(second.saver, 'v2');
+		assert.equal(result.error, null);
+		assert.equal(first.world.pickerCalls.length, 1, 'should not ask for the file again');
+		assert.equal(first.world.content('wiki.html'), 'v2');
+	});
+
+	test('over file://, the file is not remembered unless allowed (all local files share one origin)', async () => {
+		const first = await savedOnce('v1', { url: 'file:///home/me/wiki.html' });
+		const second = reopen(first, { url: 'file:///home/me/wiki.html' });
+		await save(second.saver, 'v2');
+		assert.equal(first.world.pickerCalls.length, 2);
+	});
+
+	test('opening the wiki from a permalink (#SomeTiddler) still finds the remembered file', async () => {
+		const settings = { 'allow-indexedDB?': 'yes' };
+		const first = await savedOnce('v1', { settings });
+		const second = reopen(first, { url: 'https://example.com/wiki.html#SomeTiddler' });
+		const result = await save(second.saver, 'v2');
+		assert.equal(result.error, null);
+		assert.equal(first.world.pickerCalls.length, 1, 'should not ask for the file again');
+	});
+});
+
+describe('recovering from a failed save', () => {
+	test('after cancelling the file picker, the next save asks again and works', async () => {
+		const world = new World();
+		world.nextPicks = ['cancel'];
+		const browser = createBrowser({ world });
+		const { saver } = startSaver(browser, createWiki());
+		const cancelled = await save(saver, 'v1');
+		assert.notEqual(cancelled.error, null);
+		const retried = await save(saver, 'v2');
+		assert.equal(retried.error, null);
+		assert.equal(world.pickerCalls.length, 2);
+		assert.equal(world.content('wiki.html'), 'v2');
+	});
+
+	test('a failed save is reported once, without also falling back to another saver', async () => {
+		const world = new World();
+		world.nextPicks = ['cancel', 'cancel'];
+		const { saver } = startSaver(createBrowser({ world }), createWiki());
+		for (const text of ['v1', 'v2']) {
+			const result = await save(saver, text);
+			assert.notEqual(result.error, null);
+			assert.equal(result.handled, true, 'returning false after reporting an error makes TiddlyWiki also download the wiki');
+		}
+	});
+
+	test('a save with no recent click fails, and the next save after a click works', async () => {
+		const world = new World();
+		world.activation = false;
+		const { saver } = startSaver(createBrowser({ world }), createWiki());
+		const blocked = await save(saver, 'v1', 'autosave');
+		assert.notEqual(blocked.error, null);
+		world.activation = true;
+		const retried = await save(saver, 'v2');
+		assert.equal(retried.error, null);
+		assert.equal(world.content('wiki.html'), 'v2');
+		assert.match(blocked.error, /click/i, 'the message should tell the user what to do');
+	});
+
+	test('after a failed write, the previous version stays on disk and the next save works', async () => {
+		const { saver, world } = await savedOnce('v1');
+		world.failNextWrite = true;
+		const failed = await save(saver, 'v2');
+		assert.notEqual(failed.error, null);
+		assert.equal(world.content('wiki.html'), 'v1');
+		const next = await save(saver, 'v3');
+		assert.equal(next.error, null);
+		assert.equal(world.content('wiki.html'), 'v3');
+	});
+
+	test('two saves started together both succeed and the last one wins', async () => {
+		const { saver, world } = await savedOnce('v1');
+		world.writeDelayMs = 20;
+		const [a, b] = await Promise.all([save(saver, 'v2'), save(saver, 'v3')]);
+		assert.equal(a.error, null);
+		assert.equal(b.error, null);
+		assert.equal(world.content('wiki.html'), 'v3');
+	});
+});
+
+describe('permission lost while the tab was in the background', () => {
+	test('the next save after a click asks for permission again and works', async () => {
+		const { saver, world } = await savedOnce('v1');
+		await save(saver, 'v2');
+		world.permission = 'prompt'; // Chrome revoked access
+		const result = await save(saver, 'v3');
+		assert.equal(result.error, null);
+		assert.equal(world.content('wiki.html'), 'v3');
+		assert.equal(world.pickerCalls.length, 1, 'the same file should be reused');
+	});
+});
+
+describe('"Reset file save location"', () => {
+	test('the next save asks for a file again and does not hang', { timeout: 5000 }, async () => {
+		const { saver, world } = await savedOnce('v1', { settings: { 'allow-indexedDB?': 'yes' } });
+		saver.reset();
+		world.nextPicks = ['other.html'];
+		const result = await withTimeout(save(saver, 'v2'), 1000, 'save after reset');
+		assert.equal(result.error, null);
+		assert.equal(world.content('other.html'), 'v2');
+	});
+});
+
+describe('versioned backups', () => {
+	const settings = { 'save-style': 'single-file-version-backup' };
+
+	test('each backup is named after the full SHA-256 of its content', async () => {
+		const { saver, world } = await savedOnce('v1', { settings });
+		await save(saver, 'v2');
+		await save(saver, 'v3');
+		const names = world.filesUnder('folder/backups/').map(path => path.split('/').pop()).sort();
+		const expected = (await Promise.all(['v1', 'v2', 'v3'].map(sha256Hex))).map(hex => hex + '.html').sort();
+		assert.deepEqual(names, expected);
+	});
+
+	test('switching to versioned backups without reloading saves into the chosen folder', async () => {
+		const { saver, wiki, world } = await savedOnce('v1');
+		wiki.settings['save-style'] = 'single-file-version-backup';
+		const result = await save(saver, 'v2');
+		assert.equal(result.error, null);
+		assert.equal(world.content('folder/My Wiki.html'), 'v2');
+		assert.equal(world.filesUnder('folder/backups/').length, 1);
+	});
+});

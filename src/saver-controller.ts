@@ -57,7 +57,11 @@ class SaverControllerWidget extends Widget {
 		this.execute();
 
 		this.addEventListener("ns-reset-file-saver", () => {
-			Saver.getCurrentSaver().reset();
+			// There is no saver when this browser lacks the File System Access API.
+			const saver = Saver.getCurrentSaver();
+			if (saver) {
+				saver.reset();
+			}
 			return false;
 		});
 

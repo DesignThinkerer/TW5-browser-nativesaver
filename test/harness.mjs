@@ -1,0 +1,319 @@
+// A small fake browser for testing the saver outside Chrome.
+//
+// It follows the File System Access and File System specs where the saver depends on them:
+// - the pickers need a recent user interaction, reject with AbortError when cancelled,
+//   and the save picker empties the chosen file;
+// - getFile() only checks the existing permission, while createWritable() may ask again
+//   (and only shows a prompt after a recent interaction);
+// - writes go to a buffer that replaces the file on close(), so a failed write keeps the old file;
+// - file handles survive being stored in IndexedDB (fake-indexeddb, with a structuredClone shim).
+import { readFileSync } from 'node:fs';
+import { webcrypto } from 'node:crypto';
+import { IDBFactory } from 'fake-indexeddb';
+
+export const PLUGIN = '$:/plugins/slaymaker1907/browser-nativesaver';
+export const SETTINGS = PLUGIN + '/settings-data';
+
+// Real FileSystemHandle objects are serializable, so they can be put in IndexedDB.
+// fake-indexeddb uses the global structuredClone, which would strip our fakes' methods.
+const handleRegistry = new WeakSet();
+const realStructuredClone = globalThis.structuredClone;
+globalThis.structuredClone = (value, options) =>
+	handleRegistry.has(value) ? value : realStructuredClone(value, options);
+
+const domError = (name, message = name) => new DOMException(message, name);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// The user's machine: files on disk, the permission Chrome holds for them, whether the user
+// has just clicked, and what the user will pick in the next file pickers.
+export class World {
+	constructor() {
+		this.files = new Map(); // path -> { content, mtime }
+		this.dirs = new Set();
+		this.permission = 'granted'; // 'granted' | 'prompt' | 'denied'
+		this.answerToPrompt = 'granted';
+		this.activation = true; // the user has just clicked or pressed a key
+		this.nextPicks = []; // queued answers: a path, or 'cancel'
+		this.pickerCalls = [];
+		this.reads = 0;
+		this.failNextWrite = false;
+		this.writeDelayMs = 0;
+		this.clock = 0;
+	}
+
+	content(path) {
+		return this.files.get(path)?.content;
+	}
+
+	writeFile(path, content) {
+		this.files.set(path, { content, mtime: ++this.clock });
+	}
+
+	filesUnder(prefix) {
+		return [...this.files.keys()].filter(path => path.startsWith(prefix));
+	}
+}
+
+class FakeHandle {
+	constructor(world, path) {
+		this.world = world;
+		this.path = path;
+		handleRegistry.add(this);
+	}
+
+	get name() {
+		return this.path.split('/').pop();
+	}
+
+	async queryPermission() {
+		return this.world.permission;
+	}
+
+	async requestPermission() {
+		const world = this.world;
+		if (world.permission !== 'prompt') {
+			return world.permission;
+		}
+		if (!world.activation) {
+			throw domError('SecurityError', 'User activation is required to request permissions.');
+		}
+		world.permission = world.answerToPrompt;
+		return world.permission;
+	}
+
+	// "request access" in the File System standard: may prompt, but only after a recent interaction.
+	requestAccess() {
+		const world = this.world;
+		if (world.permission === 'prompt' && world.activation) {
+			world.permission = world.answerToPrompt;
+		}
+		if (world.permission !== 'granted') {
+			throw domError('NotAllowedError', 'The request is not allowed.');
+		}
+	}
+}
+
+export class FakeFileHandle extends FakeHandle {
+	kind = 'file';
+
+	async getFile() {
+		const world = this.world;
+		world.reads++;
+		// "query access" only: never prompts.
+		if (world.permission !== 'granted') {
+			throw domError('NotAllowedError', 'The request is not allowed.');
+		}
+		const file = world.files.get(this.path);
+		if (!file) {
+			throw domError('NotFoundError');
+		}
+		return {
+			name: this.name,
+			size: file.content.length,
+			lastModified: file.mtime,
+			text: async () => file.content
+		};
+	}
+
+	async createWritable() {
+		const world = this.world;
+		this.requestAccess();
+		let buffer = '';
+		let state = 'writable';
+		return {
+			write: async data => {
+				if (state !== 'writable') {
+					throw new TypeError('Stream is ' + state);
+				}
+				if (world.failNextWrite) {
+					world.failNextWrite = false;
+					state = 'errored';
+					throw domError('QuotaExceededError', 'Disk full');
+				}
+				if (world.writeDelayMs) {
+					await sleep(world.writeDelayMs);
+				}
+				buffer += String(data);
+			},
+			close: async () => {
+				if (state !== 'writable') {
+					throw new TypeError('Stream is ' + state);
+				}
+				if (world.permission !== 'granted') {
+					throw domError('NotAllowedError', 'The request is not allowed.');
+				}
+				state = 'closed';
+				world.writeFile(this.path, buffer);
+			},
+			abort: async () => {
+				state = 'aborted';
+			}
+		};
+	}
+}
+
+export class FakeDirectoryHandle extends FakeHandle {
+	kind = 'directory';
+
+	async getFileHandle(name, { create = false } = {}) {
+		this.requestAccessIf(create);
+		const path = this.path + '/' + name;
+		if (!this.world.files.has(path)) {
+			if (!create) {
+				throw domError('NotFoundError');
+			}
+			this.world.writeFile(path, '');
+		}
+		return new FakeFileHandle(this.world, path);
+	}
+
+	async getDirectoryHandle(name, { create = false } = {}) {
+		this.requestAccessIf(create);
+		const path = this.path + '/' + name;
+		if (!this.world.dirs.has(path)) {
+			if (!create) {
+				throw domError('NotFoundError');
+			}
+			this.world.dirs.add(path);
+		}
+		return new FakeDirectoryHandle(this.world, path);
+	}
+
+	requestAccessIf(create) {
+		if (create) {
+			this.requestAccess();
+		} else if (this.world.permission !== 'granted') {
+			throw domError('NotAllowedError', 'The request is not allowed.');
+		}
+	}
+}
+
+// One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
+export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory() } = {}) {
+	const pick = async (kind, options) => {
+		world.pickerCalls.push({ kind, options });
+		if (!world.activation) {
+			throw domError('SecurityError', 'Must be handling a user gesture to show a file picker.');
+		}
+		const answer = world.nextPicks.length ? world.nextPicks.shift() : (kind === 'file' ? 'wiki.html' : 'folder');
+		if (answer === 'cancel') {
+			throw domError('AbortError', 'The user aborted a request.');
+		}
+		world.permission = 'granted';
+		if (kind === 'file') {
+			world.writeFile(answer, ''); // the save picker empties the chosen file
+			return new FakeFileHandle(world, answer);
+		}
+		world.dirs.add(answer);
+		return new FakeDirectoryHandle(world, answer);
+	};
+	const location = new URL(url);
+	const window = {
+		location: {
+			get href() { return location.href; },
+			get protocol() { return location.protocol; },
+			get origin() { return location.origin; },
+			get pathname() { return location.pathname; },
+			get hash() { return location.hash; }
+		},
+		crypto: webcrypto,
+		indexedDB,
+		isSecureContext: true,
+		setTimeout,
+		clearTimeout,
+		navigator: { userActivation: { get isActive() { return world.activation; } } },
+		showOpenFilePicker: async () => { throw new Error('not used'); },
+		showSaveFilePicker: options => pick('file', options),
+		showDirectoryPicker: options => pick('directory', options),
+		alert: message => { throw new Error('alert() called: ' + message); },
+		$tw: { modal: { display() {} } }
+	};
+	return { window, world, indexedDB };
+}
+
+// A minimal stand-in for $tw.wiki with the plugin's settings.
+export function createWiki(settings = {}) {
+	const fields = {
+		'enable-logging?': 'no',
+		'enable-saver?': 'yes',
+		'check-consistency?': 'yes',
+		'allow-indexedDB?': 'no',
+		'wiki-file-name': '',
+		'show-welcome-modal?': 'no',
+		...settings
+	};
+	return {
+		settings: fields,
+		getTiddler(title) {
+			if (title === SETTINGS) {
+				return { getFieldString: name => fields[name] ?? '' };
+			}
+			if (title === '$:/SiteTitle') {
+				return { getFieldString: () => 'My Wiki' };
+			}
+			return undefined;
+		}
+	};
+}
+
+const quietConsole = { log() {}, error() {}, warn() {}, debug() {} };
+
+// Evaluate a compiled plugin module (build/, from `tsc`) the way TiddlyWiki does,
+// with `window` as a free variable.
+export function loadModule(file, window, requireMap = {}) {
+	const code = readFileSync(new URL('../build/' + file, import.meta.url), 'utf8');
+	const module = { exports: {} };
+	const require = name => {
+		if (name in requireMap) {
+			return requireMap[name];
+		}
+		throw new Error('Unexpected require: ' + name);
+	};
+	new Function('module', 'exports', 'require', 'window', 'console', 'alert', code)(
+		module, module.exports, require, window, quietConsole, window.alert);
+	return module.exports;
+}
+
+// Load saver.js and create the saver the way TiddlyWiki's saver handler does.
+export function startSaver(browser, wiki) {
+	const saverModule = loadModule('saver.js', browser.window);
+	if (!saverModule.canSave({ wiki })) {
+		return { saverModule, saver: null };
+	}
+	return { saverModule, saver: saverModule.create(wiki) };
+}
+
+// Call saver.save() like TiddlyWiki does. Resolves with:
+//   handled: what save() returned (false makes TiddlyWiki try the next saver)
+//   error:   what the callback reported (null on success)
+export function save(saver, text, method = 'save') {
+	return new Promise(resolve => {
+		let handled;
+		let called = false;
+		let error = null;
+		const finish = () => setTimeout(() => resolve({ handled, error: error && String(error) }), 0);
+		handled = saver.save(text, method, err => {
+			called = true;
+			error = err || null;
+			if (handled !== undefined) {
+				finish();
+			}
+		});
+		if (called || !handled) {
+			finish();
+		}
+	});
+}
+
+export function withTimeout(promise, ms, what) {
+	let timer;
+	const timeout = new Promise((_, reject) => {
+		timer = setTimeout(() => reject(new Error(what + ' did not finish within ' + ms + ' ms')), ms);
+	});
+	return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+export async function sha256Hex(text) {
+	const digest = await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+	return Buffer.from(digest).toString('hex');
+}
