@@ -58,13 +58,23 @@ It is recommended to back up the location where you store your wiki regularly. W
 file, plus a backup of each version", you choose the folder that holds the wiki file (for a
 wiki opened from disk, the folder it was opened from), and each save also
 writes a copy to `{folder}/backups/{wiki name}/` (for `notes.html`, `backups/notes/`), named
-after the date and time of the save (UTC). 20 are kept, spread over time: the newest, then the
+after the wiki and the date and time of the save, in UTC
+(`notes.2026-11-29T10-15-00-000Z.html`), so a copy moved elsewhere still says which wiki it
+belongs to. 20 are kept, spread over time: the newest, then the
 oldest one in each period going back, each period twice as long as the one before (under a
 minute, 1 to 2 minutes, 2 to 4 minutes, and so on). The oldest backup always stays, and 20
 reach back about three months. You can change the number in the settings (0 keeps all). Only
 backups named this way are ever deleted.
 
 # Changes
+
+## 0.13.0
+
+- **Backup names start with the wiki's name**, such as
+  `notes.2026-11-29T10-15-00-000Z.html`, so a backup moved out of its folder still says which
+  wiki it belongs to.
+- Upgrading: on the first save, backups named after the time only are renamed, and moved from
+  `backups/notes.html/` when they are still there. Backups of other wikis are left alone.
 
 ## 0.12.0
 

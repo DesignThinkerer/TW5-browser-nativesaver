@@ -199,17 +199,22 @@ describe('versioned backups', () => {
 	const keepAll = { ...settings, 'backups-to-keep': '0' };
 
 	const backups = (world, folder = 'folder/backups/wiki/') => world.filesUnder(folder).map(path => path.split('/').pop()).sort();
-	const DATED = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
+	const DATED = /^wiki\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
+	const TIME_ONLY = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
 	const MINUTE = 60 * 1000;
 	const DAY = 24 * 60 * MINUTE;
-	// The name of a backup made `age` ms ago, as the plugin names them.
-	const backupAt = age => new Date(Date.now() - age).toISOString().replace(/:/g, '-').replace('.', '-') + '.html';
+	// The time of a backup made `age` ms ago, as the plugin writes it in names.
+	const stamp = age => new Date(Date.now() - age).toISOString().replace(/:/g, '-').replace('.', '-');
+	// The name of a backup made `age` ms ago, as the plugin names them now...
+	const backupAt = age => 'wiki.' + stamp(age) + '.html';
+	// ...and as 0.9 to 0.12 named them, with the time only.
+	const timeOnlyAt = age => stamp(age) + '.html';
 	// A folder with the wiki file and backups made at these ages.
-	const withBackups = (ages, folder = 'folder/backups/wiki') => {
+	const withBackups = (ages, folder = 'folder/backups/wiki', nameAt = backupAt) => {
 		const world = new World();
 		world.dirs.add('folder').add('folder/backups').add(folder);
 		world.writeFile('folder/wiki.html', 'before');
-		const names = Object.fromEntries(ages.map(age => [age, backupAt(age)]));
+		const names = Object.fromEntries(ages.map(age => [age, nameAt(age)]));
 		for (const [age, name] of Object.entries(names)) {
 			world.writeFile(folder + '/' + name, 'age ' + age);
 		}
@@ -226,12 +231,14 @@ describe('versioned backups', () => {
 		world.dirs.add('folder');
 		world.writeFile('folder/wiki.htm', 'another wiki');
 		await savedOnce('v1', { world, settings });
-		assert.equal(backups(world, 'folder/backups/wiki.html/').length, 1);
+		const names = backups(world, 'folder/backups/wiki.html/');
+		assert.equal(names.length, 1);
+		assert.match(names[0], /^wiki\.html\.\d{4}-/, 'named after the folder, extension included');
 		assert.equal(world.dirs.has('folder/backups/wiki'), false);
 	});
 
-	test('each backup is named after the UTC date and time of the save, in order', async () => {
-		const before = new Date().toISOString().replace(/:/g, '-').replace('.', '-');
+	test('each backup is named after its wiki and the UTC date and time of the save, in order', async () => {
+		const before = 'wiki.' + stamp(0);
 		const { saver, world } = await savedOnce('v1', { settings: keepAll });
 		await save(saver, 'v2');
 		await save(saver, 'v3');
@@ -278,32 +285,46 @@ describe('versioned backups', () => {
 		const kept = backups(byDefault.world);
 		assert.ok(kept.length <= 20, kept.length + ' kept');
 		assert.ok(kept.includes(byDefault.names[ages.at(-1)]), 'the oldest, 120 days ago, is kept');
-		const days = kept.map(name => (Date.now() - Date.parse(name.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d\d\d)Z\.html$/, 'T$1:$2:$3.$4Z'))) / DAY);
+		const days = kept.map(name => (Date.now() - Date.parse(name.replace(/^wiki\./, '').replace(/T(\d\d)-(\d\d)-(\d\d)-(\d\d\d)Z\.html$/, 'T$1:$2:$3.$4Z'))) / DAY);
 		assert.ok(days.some(age => age > 7 && age < 60), 'something from weeks ago: ' + days.map(Math.round));
 		const all = withBackups(ages);
 		await savedOnce('v1', { world: all.world, settings: keepAll });
 		assert.equal(backups(all.world).length, 481);
 	});
 
-	test('backups from before 0.12, in backups/wiki.html/, are moved into backups/wiki/', async () => {
-		const { world, names } = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki.html');
+	test('backups from before 0.12, in backups/wiki.html/, are moved into backups/wiki/ and named after the wiki', async () => {
+		const { world, names } = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki.html', timeOnlyAt);
 		await savedOnce('v1', { world, settings: keepAll });
 		const moved = backups(world);
-		assert.ok(moved.includes(names[MINUTE]) && moved.includes(names[2 * DAY]), moved);
-		assert.equal(world.content('folder/backups/wiki/' + names[2 * DAY]), 'age ' + 2 * DAY);
+		assert.ok(moved.includes('wiki.' + names[MINUTE]) && moved.includes('wiki.' + names[2 * DAY]), moved);
+		assert.equal(world.content('folder/backups/wiki/wiki.' + names[2 * DAY]), 'age ' + 2 * DAY);
 		assert.equal(world.dirs.has('folder/backups/wiki.html'), false, 'the empty old folder is removed');
 	});
 
-	test('other files in a backup folder are never deleted or moved', async () => {
-		const { world } = withBackups([MINUTE], 'folder/backups/wiki.html');
+	test('backups from 0.12, named after the time only, are renamed after the wiki', async () => {
+		const { world, names } = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki', timeOnlyAt);
+		await savedOnce('v1', { world, settings: keepAll });
+		const after = backups(world);
+		assert.deepEqual(after.filter(name => TIME_ONLY.test(name)), [], 'none left with the time only');
+		assert.ok(after.includes('wiki.' + names[MINUTE]) && after.includes('wiki.' + names[2 * DAY]), after);
+		assert.equal(world.content('folder/backups/wiki/wiki.' + names[MINUTE]), 'age ' + MINUTE);
+		assert.equal(after.length, 3, 'the two renamed and the new one');
+	});
+
+	test('other files in a backup folder, backups of another wiki included, are never deleted, moved or renamed', async () => {
+		const { world } = withBackups([MINUTE], 'folder/backups/wiki.html', timeOnlyAt);
 		world.writeFile('folder/backups/wiki.html/0f3a9c.html', 'a 0.8.0 backup');
 		world.writeFile('folder/backups/wiki.html/notes.txt', 'my notes');
+		world.dirs.add('folder/backups/wiki');
+		const otherWiki = 'notes.' + stamp(DAY) + '.html';
+		world.writeFile('folder/backups/wiki/' + otherWiki, 'a backup of notes.html');
 		const { saver } = await savedOnce('v1', { world, settings: { ...settings, 'backups-to-keep': '1' } });
 		await save(saver, 'v2');
 		assert.equal(world.content('folder/backups/wiki.html/0f3a9c.html'), 'a 0.8.0 backup');
 		assert.equal(world.content('folder/backups/wiki.html/notes.txt'), 'my notes');
+		assert.equal(world.content('folder/backups/wiki/' + otherWiki), 'a backup of notes.html');
 		assert.deepEqual(backups(world).filter(name => DATED.test(name)).length, 1);
-		assert.deepEqual(backups(world, 'folder/backups/wiki.html/').filter(name => DATED.test(name)), [], 'its dated backups moved');
+		assert.deepEqual(backups(world, 'folder/backups/wiki.html/').filter(name => TIME_ONLY.test(name)), [], 'its dated backups moved');
 	});
 
 	test('saves into the file the page was opened from, not one named after the wiki title', async () => {
@@ -314,7 +335,7 @@ describe('versioned backups', () => {
 		assert.equal(world.content('folder/demo2.html'), 'v1');
 		assert.equal(world.content('folder/My Wiki.html'), undefined);
 		assert.equal(status(wiki).file, 'folder/demo2.html');
-		assert.equal(world.filesUnder('folder/backups/demo2/').length, 1);
+		assert.deepEqual(world.filesUnder('folder/backups/demo2/').map(path => path.split('/').pop().split('.')[0]), ['demo2']);
 		assert.deepEqual(world.confirms, [], 'the folder has the file: nothing to ask');
 	});
 
