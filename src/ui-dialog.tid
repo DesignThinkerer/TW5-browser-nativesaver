@@ -59,7 +59,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 <p>Every save goes to <code><$text text=<<file>>/></code>.</p>
 </$list>
 <$list filter="[<state>match[unsupported]] [<state>match[off]] [<state>match[copy]]" variable="ignore">
-<p>TiddlyWiki uses its other savers.</p>
+<p>~TiddlyWiki uses its other savers.</p>
 </$list>
 <$list filter="[<state>match[choose]] [<state>match[allow]]" variable="ignore">
 <div class="tc-nativesaver-note">

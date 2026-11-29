@@ -61,8 +61,10 @@ which the maintainer uses, and over http(s), as the demo.
   core macros) instead of duplicating it. Check that it exists in the oldest supported version.
 - Keep all text short: interface, readme, release notes. The plugin description is one line.
 - Write the interface as TiddlyWiki writes its own: short sentences with one idea each, the
-  active voice, full words ("cannot", "does not"), "e.g.", "select" for a choice in Chrome, and
-  the names of buttons in double quotes. A button's label is not repeated in the text beside it.
+  active voice, full words ("cannot", "does not"), "e.g.", "select" for a choice in Chrome,
+  "enable" and "disable", "filename", and the names of buttons in double quotes. A note of one
+  sentence has no full stop. A button's label is not repeated in the text beside it.
+- In wikitext, write `~TiddlyWiki`: without the tilde it is a link where CamelCase words link.
 - The plugin description and readme name the Claude model the fork was made with. Change
   that only when the maintainer says so.
 

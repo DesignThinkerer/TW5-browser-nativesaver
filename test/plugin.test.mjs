@@ -109,7 +109,7 @@ describe('plugin documentation and settings text', () => {
 			assert.ok(readme.includes(label), 'the readme does not explain: ' + label);
 		}
 		for (const text of docs) {
-			for (const gone of ['Reset file save location', 'Single file with versioned backups', 'welcome dialog']) {
+			for (const gone of ['Reset file save location', 'Single file with versioned backups', 'welcome dialog', 'One file, with backups', 'Wiki file name']) {
 				// README.md's change log names them when saying what replaced them.
 				const current = text.split(/^# Changes/m)[0];
 				assert.ok(!current.includes(gone), 'still names: ' + gone);
@@ -138,12 +138,13 @@ describe('plugin documentation and settings text', () => {
 		assert.equal(inDialog[1], label[1]);
 	});
 
-	test('the dialog turns backups on and off with the values of the settings page', () => {
-		const values = [...settingsText().matchAll(/field="save-style" value="([^"]*)"/g)].map(match => match[1]);
-		assert.deepEqual(values, ['single-file', 'single-file-version-backup']);
-		const box = readTid(src('ui-dialog.tid')).text.match(/field="save-style" checked="([^"]*)" unchecked="([^"]*)" default="([^"]*)"/);
-		assert.ok(box, 'checkbox not found in the dialog');
-		assert.deepEqual(box.slice(1), ['single-file-version-backup', 'single-file', 'single-file']);
+	test('the settings and the dialog turn backups on and off with the same checkbox', () => {
+		const box = name => readTid(src(name)).text.match(/field="save-style" checked="([^"]*)" unchecked="([^"]*)" default="([^"]*)">([^<]*)<\/\$checkbox>/);
+		const [settings, dialog] = [box('ui-settings.tid'), box('ui-dialog.tid')];
+		assert.ok(settings, 'checkbox not found in the settings');
+		assert.ok(dialog, 'checkbox not found in the dialog');
+		assert.deepEqual(settings.slice(1), ['single-file-version-backup', 'single-file', 'single-file', ' Keep backups']);
+		assert.deepEqual(dialog.slice(1), settings.slice(1));
 	});
 
 	test('warns that versioned backups give access to the whole folder', () => {

@@ -54,7 +54,7 @@ plugins", then "HTML Native File System Saver". It needs a connection to the pro
 Over http(s), the file is remembered between visits. Chrome may ask for permission again;
 "Allow on every visit" stops it asking.
 
-From disk (`file://`), tick "Remember the wiki file between visits", in the dialog that asks
+From disk (`file://`), enable "Remember the wiki file between visits", in the dialog that asks
 for the file or in the settings. Otherwise each visit asks for the file again. This has a risk: Chromium
 browsers treat every page opened from disk as the same origin, so an untrusted HTML file you
 open from disk could then write to your wiki (with backups, to its whole folder). Serving the
@@ -63,8 +63,8 @@ avoids it.
 
 ## Backups
 
-With "One file, with backups" in the settings, or "Keep backups" in the dialog that asks for
-the file, saving asks for the folder that holds the wiki file, and each save also writes a
+With "Keep backups", in the settings or in the dialog that asks for the file, saving asks
+for the folder that holds the wiki file, and each save also writes a
 copy to `backups/{wiki name}/` in it, such as
 `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). 20 are kept, spread over time:
 close together for recent saves, further apart for older ones, back to the first. When there
@@ -84,6 +84,17 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 Nothing planned at the moment.
 
 # Changes
+
+## 0.25.2
+
+- **The words follow TiddlyWiki's own**: "disabled" for "turned off", "Wiki filename",
+  "Remembered File", questions that begin "Do you wish to", and no full stop after a note of
+  one sentence. Three messages no longer begin with "Not saved:" where the dialog or the
+  status already says so.
+- **"TiddlyWiki" is no longer a link** in the dialog, the settings and the readme, where
+  CamelCase words link (the default before TiddlyWiki 5.3).
+- **The settings have the dialog's "Keep backups" box**, in place of the two "Save as"
+  choices.
 
 ## 0.25.1
 

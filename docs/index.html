@@ -368,10 +368,10 @@ th, td {
 				<h1 id="title">Save your TiddlyWiki to the file you opened.</h1>
 				<p class="lede">TiddlyWiki usually saves by downloading a new copy of your wiki. In Chrome and Edge, this plugin writes your changes straight back to the original file instead.</p>
 				<p class="actions">
-					<a class="button primary" href="browser-nativesaver.json" download="browser-nativesaver-0.25.1.json">Download the plugin</a>
+					<a class="button primary" href="browser-nativesaver.json" download="browser-nativesaver-0.25.2.json">Download the plugin</a>
 					<a class="button" href="demo.html">Try it in a demo wiki</a>
 				</p>
-				<p class="reassure">Version 0.25.1, for TiddlyWiki 5.2.2 and later. The demo saves to a file you choose on your computer; nothing is uploaded. That file is your copy: open it to carry on, since the demo page always starts afresh.</p>
+				<p class="reassure">Version 0.25.2, for TiddlyWiki 5.2.2 and later. The demo saves to a file you choose on your computer; nothing is uploaded. That file is your copy: open it to carry on, since the demo page always starts afresh.</p>
 			</div>
 
 			<figure class="folders" aria-label="What one save does with each saver">
@@ -452,7 +452,7 @@ th, td {
 			<div class="prose">
 				<h2 id="from-disk">Opening your wiki from disk</h2>
 				<p>If you open the wiki as a file, with an address starting with <code>file://</code>, the plugin works the same way, but by default it does not remember the file: after you close the tab, the first save asks for it again. The picker suggests your wiki's file name, so this takes a moment.</p>
-				<p>You can tick "Remember the wiki file between visits" in its settings. Chrome lets every page opened from your disk share what the plugin remembers, though, so any HTML file you open from disk could then write to your wiki. To have the file remembered without that risk, serve the wiki's folder from a local web server, for example with <code>python3 -m http.server --bind 127.0.0.1</code>, and open the wiki from there.</p>
+				<p>You can enable "Remember the wiki file between visits" in its settings. Chrome lets every page opened from your disk share what the plugin remembers, though, so any HTML file you open from disk could then write to your wiki. To have the file remembered without that risk, serve the wiki's folder from a local web server, for example with <code>python3 -m http.server --bind 127.0.0.1</code>, and open the wiki from there.</p>
 			</div>
 		</section>
 
@@ -466,7 +466,7 @@ th, td {
 	</main>
 
 	<footer class="site-footer">
-		<p>Version 0.25.1.</p>
+		<p>Version 0.25.2.</p>
 		<p>Set in Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono, under the SIL Open Font License (<a href="fonts/OFL-atkinson-hyperlegible-next.txt">Next</a>, <a href="fonts/OFL-atkinson-hyperlegible-mono.txt">Mono</a>).</p>
 	</footer>
 </div>

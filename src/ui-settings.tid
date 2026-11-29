@@ -17,27 +17,23 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <$checkbox tiddler=<<nativeSaverSettings>> field="enable-saver?" checked="yes" unchecked="no" default="yes"> Save with this plugin</$checkbox>
 
 <$list filter="[<state>!match[off]]" variable="ignore">
-<fieldset class="tc-nativesaver-choice">
-<legend>Save as</legend>
-<$radio tiddler=<<nativeSaverSettings>> field="save-style" value="single-file" default="single-file"> One file</$radio>
-<$radio tiddler=<<nativeSaverSettings>> field="save-style" value="single-file-version-backup" default="single-file"> One file, with backups</$radio>
-</fieldset>
+<$checkbox tiddler=<<nativeSaverSettings>> field="save-style" checked="single-file-version-backup" unchecked="single-file" default="single-file"> Keep backups</$checkbox>
 
 <$list filter="[<folder>match[yes]]" variable="ignore">
 <div class="tc-nativesaver-note">Saving asks for the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>. Backups go into a `backups` folder inside it, and Chrome gets access to the whole folder.</div>
 
-<label class="tc-nativesaver-field"><span>Wiki file name</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[suggested-name]] }}}/></label>
+<label class="tc-nativesaver-field"><span>Wiki filename</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[suggested-name]] }}}/></label>
 
-<div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""Empty: named after the wiki's title, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.""">Empty: this page's file name, <code><$text text=<<pagefile>>/></code>.</$list> A new name applies from the next save.</div>
+<div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""Empty: named after the wiki's title, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.""">Empty: this page's filename, <code><$text text=<<pagefile>>/></code>.</$list> A new name applies from the next save.</div>
 
 <label class="tc-nativesaver-field"><span>Backups to keep</span><$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/></label>
 
 <div class="tc-nativesaver-note">Spread over time: close together for recent saves, further apart for older ones, back to the first. 0 keeps all.</div>
 
-<$list filter="[<status>get[backup-folder]]" variable="where" emptyMessage="""<div class="tc-nativesaver-note">Backups are listed here once the folder is chosen and Chrome allows access.</div>""">
+<$list filter="[<status>get[backup-folder]]" variable="where" emptyMessage="""<div class="tc-nativesaver-note">Backups are listed here once the folder is chosen and Chrome allows access</div>""">
 <div class="tc-nativesaver-note">This wiki's backups, in the folder you chose. Each opens in a new tab.</div>
 <$macrocall $name="tree" prefix="$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/"/>
-<$list filter="[<status>get[backups-more]]" variable="more"><div class="tc-nativesaver-note">And <$text text=<<more>>/> older ones in the folder.</div></$list>
+<$list filter="[<status>get[backups-more]]" variable="more"><div class="tc-nativesaver-note">And <$text text=<<more>>/> older ones in the folder</div></$list>
 </$list>
 </$list>
 
@@ -45,18 +41,18 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <div class="tc-nativesaver-note">For example by another tab. Without this, the last save wins.</div>
 
-<h3 class="tc-nativesaver-heading">Remembering the file</h3>
+<h3 class="tc-nativesaver-heading">Remembered File</h3>
 
-<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">Over http(s), the file is always remembered, for this site only.</div>""">
+<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">Over http(s), the file is always remembered, for this site only</div>""">
 <$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>
 
-<div class="tc-nativesaver-note">All pages opened from disk (`file://`) share this memory: with it ticked, any HTML file you open from disk could write to your wiki, or with backups, to its whole folder. Leave it off if you open HTML files you don't trust.</div>
+<div class="tc-nativesaver-note">All pages opened from disk (`file://`) share this memory: with it enabled, any HTML file you open from disk could write to your wiki, or with backups, to its whole folder. Leave it disabled if you open HTML files you do not trust.</div>
 </$list>
 
 <$list filter="[<file>!is[blank]]" variable="ignore">
 <div class="tc-nativesaver-actions">
 <<action "ns-forget-file" "Forget the file">>
-<span class="tc-nativesaver-note">The next save asks again.</span>
+<span class="tc-nativesaver-note">The next save asks again</span>
 </div>
 </$list>
 </$list>
@@ -65,12 +61,12 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <h3 class="tc-nativesaver-heading">Help</h3>
 
 <$list filter="[<state>!match[unsupported]!match[copy]]" variable="ignore">
-<$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> Show a dialog when the wiki opens and saving needs a click</$checkbox>
+<$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> Show the dialog when the wiki opens</$checkbox>
 </$list>
 
 <$checkbox tiddler=<<nativeSaverSettings>> field="enable-logging?" checked="yes" unchecked="no" default="no"> Log to the browser console</$checkbox>
 
-<div class="tc-nativesaver-note">Details in the [[readme|$:/plugins/slaymaker1907/browser-nativesaver]].</div>
+<div class="tc-nativesaver-note">Details in the [[readme|$:/plugins/slaymaker1907/browser-nativesaver]]</div>
 </$vars>
 </$vars>
 </$set>
