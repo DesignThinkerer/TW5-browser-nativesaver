@@ -30,6 +30,10 @@ $tw.boot.boot(() => {
 		readme: render(P + '/readme'),
 		variants: {}
 	};
+	// The plugin page's settings tab, rendered with TiddlyWiki's own tab template.
+	const tabHtml = $tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki',
+		'<$tiddler tiddler="' + P + '">\n\n<$vars currentTab="settings">\n\n<$transclude tiddler="$:/core/ui/PluginInfo" mode="block"/>\n\n</$vars>\n\n</$tiddler>\n');
+	result.settingsTab = { html: tabHtml, undefinedWidget: /Undefined widget/.test(tabHtml) };
 	const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 	const buttons = html => [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(match => text(match[1]));
 	const renderField = (title, field) => {

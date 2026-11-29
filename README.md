@@ -30,8 +30,8 @@ replaces the old one and keeps your settings. Save once and reload after install
 - When a save needs you (to choose the file, to allow saving again, or because the file was
   changed elsewhere), the wiki stays unsaved and the plugin's dialog says what to do, with the
   button for it. There are no browser alert boxes for these.
-- Settings and status are in Control Panel, Saving, HTML Native File System Saver. The panel at
-  the top shows where the wiki is saved, whether the file is remembered, and the button that
+- Settings and status are in the plugin's settings tab, and in Control Panel, Saving, HTML
+  Native File System Saver. The panel at the top shows where the wiki is saved, whether the file is remembered, and the button that
   fixes whatever needs you. "Choose a different file" and "Forget the file" are there too.
 - Leave "Ask before replacing a wiki file that was changed elsewhere" on: if the same wiki was
   saved from another tab, the dialog lets you save to a different file or replace it, instead
@@ -59,6 +59,11 @@ save (UTC). The 20 most recent are kept; you can change the number in the settin
 all). Only backups named this way are ever deleted.
 
 # Changes
+
+## 0.10.1
+
+- **A settings tab on the plugin page**, next to readme and license, with the same status and
+  settings as in Control Panel, Saving.
 
 ## 0.10.0
 
