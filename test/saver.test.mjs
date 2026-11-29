@@ -176,3 +176,17 @@ describe('versioned backups', () => {
 		assert.equal(world.filesUnder('folder/backups/').length, 1);
 	});
 });
+
+describe('browser support', () => {
+	test('the saver is offered when the browser has the save file picker', () => {
+		const browser = createBrowser();
+		delete browser.window.showOpenFilePicker;
+		assert.notEqual(startSaver(browser, createWiki()).saver, null);
+	});
+
+	test('the saver is not offered without the save file picker', () => {
+		const browser = createBrowser();
+		delete browser.window.showSaveFilePicker;
+		assert.equal(startSaver(browser, createWiki()).saver, null);
+	});
+});

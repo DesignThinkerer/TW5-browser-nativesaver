@@ -10,8 +10,7 @@ support the necessary APIs.
 "use strict";
 enum SaverCapability {
     Save = "save",
-    AutoSave = "autosave",
-    Download = "download"
+    AutoSave = "autosave"
 }
 
 enum SaverStyle {
@@ -60,7 +59,6 @@ interface TWModalManager {
 interface TWWiki {
     getTiddler(name: string): Tiddler|undefined;
     addTiddler(tiddler: any): void;
-    modal: TWModalManager;
 }
 
 interface SaverHandler {
@@ -72,7 +70,6 @@ declare const module: {exports: any};
 const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";
 const BASE_TIDDLER_PATH = `$:/plugins/${PLUGIN_NAME}`;
 const PLUGIN_SETTINGS_DATA = `${BASE_TIDDLER_PATH}/settings-data`
-const PLUGIN_SETTINGS_TIDDLER = `${BASE_TIDDLER_PATH}/settings`
 const ENABLE_LOGGING_FIELD = "enable-logging?";
 const ENABLE_SAVER_FIELD = "enable-saver?";
 const CHECK_CONSISTENCY_FIELD = "check-consistency?";
@@ -187,7 +184,6 @@ const DB_HANDLE_OBJECT_STORE_NAME = "FileHandles";
 const CURRENT_FILE_HANDLE_NAME = "CURRENT_FILE_HANDLE";
 const IDB_READWRITE = "readwrite";
 const IDB_READONLY = "readonly";
-const IDB_RELAXED = "relaxed";
 const tryCreateHandleStore = async (wiki: TWWiki) => {
     if (!window.indexedDB) {
         const message = "Cannot save file handle across browser sessions because your browser does not support IndexedDB.";
@@ -591,7 +587,7 @@ class FileSystemSaver implements TWSaver {
 const canSave = (handler: SaverHandler) => {
     try {
         setupLogging(handler.wiki);
-        return isEnabled(handler.wiki) && (!!window.showOpenFilePicker) && window.isSecureContext;
+        return isEnabled(handler.wiki) && typeof window.showSaveFilePicker === "function" && window.isSecureContext;
     } catch(err) {
         logDebug(err);
         return false;
