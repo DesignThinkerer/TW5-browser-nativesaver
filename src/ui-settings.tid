@@ -22,11 +22,11 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 </fieldset>
 
 <$list filter="[<folder>match[yes]]" variable="ignore">
-<div class="tc-nativesaver-note">You choose a folder instead of a file. Chrome gets access to the whole folder: the wiki file, and the `backups` folder next to it.</div>
+<div class="tc-nativesaver-note">You choose the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>. A backup of each version goes into a `backups` folder that the plugin creates inside it. Chrome gets access to the whole folder.</div>
 
 <label class="tc-nativesaver-field"><span>Wiki file name</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[suggested-name]] }}}/></label>
 
-<div class="tc-nativesaver-note">Leave it empty to use the name TiddlyWiki gives to downloads.</div>
+<div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""Leave it empty to use the name TiddlyWiki gives to downloads, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.""">Leave it empty to use this page's own file name, <code><$text text=<<pagefile>>/></code>.</$list></div>
 
 <label class="tc-nativesaver-field"><span>Backups to keep</span><$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/></label>
 

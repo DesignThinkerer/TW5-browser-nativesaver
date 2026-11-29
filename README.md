@@ -55,12 +55,29 @@ from a local web server (for example `python3 -m http.server --bind 127.0.0.1`) 
 ## Backups
 
 It is recommended to back up the location where you store your wiki regularly. With "One
-file, plus a backup of each version", you choose a folder instead of a file, and each save also
+file, plus a backup of each version", you choose the folder that holds the wiki file (for a
+wiki opened from disk, the folder it was opened from), and each save also
 writes a copy to `{folder}/backups/{wiki file name}/`, named after the date and time of the
 save (UTC). The 20 most recent are kept; you can change the number in the settings (0 keeps
 all). Only backups named this way are ever deleted.
 
 # Changes
+
+## 0.11.3
+
+- **Versioned backups save into the file the wiki was opened from.** With "One file, plus a
+  backup of each version", the wiki was saved in the chosen folder under the name TiddlyWiki
+  gives downloads (the wiki's title), not the page's own file, although the dialog said
+  otherwise. Reloading then showed none of the changes. The "Wiki file name" setting still
+  decides when set.
+- **Choosing the right folder is easier.** The folder picker opens in the folder of the file
+  used so far, and for a wiki opened from disk the dialog and settings name the folder that
+  holds it. The `backups` folder is created inside it; you don't choose it.
+- **A folder without the wiki file is questioned.** For a wiki opened from disk, or a
+  remembered folder that no longer has the file, the plugin asks before creating a new one.
+- Upgrading: if you used versioned backups with a wiki whose file name differs from its title,
+  the next save asks before creating the page's file in the folder. To keep saving to the old
+  file, set "Wiki file name" to its name.
 
 ## 0.11.2
 

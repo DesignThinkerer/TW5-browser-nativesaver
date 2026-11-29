@@ -31,7 +31,7 @@ To tell versions of the file apart, every save includes a mark at the top of the
 
 !! Versioned backups
 
-With "One file, plus a backup of each version", you choose a folder instead of a file. Each save also writes a copy to `backups/<wiki file>/` in that folder, named after the date and time of the save (UTC). The 20 most recent are kept; you can change the number in the settings (0 keeps all). Only backups named this way are ever deleted.
+With "One file, plus a backup of each version", you choose the folder that holds the wiki file, instead of the file itself: for a wiki opened from disk, the folder it was opened from, which the dialog names. The wiki keeps being saved to its own file there, or to the name set in "Wiki file name"; if the folder does not have that file, the plugin asks before creating it. Each save also writes a copy to `backups/<wiki file>/` inside that folder, which the plugin creates, named after the date and time of the save (UTC). The 20 most recent are kept; you can change the number in the settings (0 keeps all). Only backups named this way are ever deleted.
 
 !! Turning it off
 

@@ -10,7 +10,11 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 <$nativesavercontroller>
 <$list filter="[<state>match[choose]]" variable="ignore">
 <$list filter="[<folder>match[yes]]" variable="ignore" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="<p>Choose a file to save this wiki to, for example <code><$text text=<<suggested>>/></code>. Every save after that goes to it.</p>"><p>To keep saving to the file you opened, choose <code><$text text=<<suggested>>/></code> in its folder. Every save after that goes to it.</p></$list>""">
-<p>Choose the folder to save this wiki in. It is saved there as <code><$text text={{{ [<nativeSaverSettings>get[wiki-file-name]] ~[<suggested>] }}}/></code>, with a backup of each version in a <code>backups</code> folder next to it.</p>
+<$vars wikifile={{{ [<nativeSaverSettings>get[wiki-file-name]trim[]] ~[<suggested>] }}}>
+<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<p>Choose the folder to save this wiki in. It is saved there as <code><$text text=<<wikifile>>/></code>, and a backup of each version goes into a <code>backups</code> folder that the plugin creates inside it.</p>""">
+<p>Choose the folder that holds <code><$text text=<<wikifile>>/></code>: <code><$text text={{{ [<status>get[page-folder]] }}}/></code>. The wiki keeps being saved there, and a backup of each version goes into a <code>backups</code> folder that the plugin creates inside it.</p>
+</$list>
+</$vars>
 </$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose the wiki ]] }}} class="tc-btn-big-green"/>
