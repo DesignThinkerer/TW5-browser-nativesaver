@@ -41,6 +41,8 @@ Save as: <$select tiddler=<<nativeSaverSettings>> field="save-style" default="si
 You choose a folder instead of a file, and Chrome is given access to the whole folder: the wiki file and the `backups` folder next to it.
 
 Wiki file name (same as download saver if empty): <$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" />
+
+Backups to keep (0 keeps all): <$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/>
 </$reveal>
 
 <$button>

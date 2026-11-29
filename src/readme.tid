@@ -22,7 +22,7 @@ Before saving, the plugin checks that the file was not changed since this tab la
 
 !! Versioned backups
 
-With "Single file with versioned backups", you choose a folder instead of a file. Each save also writes a copy to `backups/<wiki file>/` in that folder.
+With "Single file with versioned backups", you choose a folder instead of a file. Each save also writes a copy to `backups/<wiki file>/` in that folder, named after the date and time of the save (UTC). The 20 most recent are kept; you can change the number in the settings (0 keeps all). Only backups named this way are ever deleted.
 
 !! Reset
 

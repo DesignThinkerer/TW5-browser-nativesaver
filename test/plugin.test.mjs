@@ -41,6 +41,14 @@ describe('plugin documentation and settings text', () => {
 		assert.match(readTid(src('settings.tid')).text, /whole folder/i);
 	});
 
+	test('offers the number of backups to keep, matching the shipped default', () => {
+		const shipped = readTid(src('settings-data.tid')).fields['backups-to-keep'];
+		assert.equal(shipped, '20');
+		const input = readTid(src('settings.tid')).text.match(/<\$edit-text [^\n]*field="backups-to-keep"[^\n]*/);
+		assert.ok(input, 'no input for backups-to-keep');
+		assert.match(input[0], /default="20"/);
+	});
+
 	test('shows the saver status', () => {
 		assert.match(readTid(src('settings.tid')).text, /\$:\/temp\/plugins\/slaymaker1907\/browser-nativesaver\/status/);
 	});

@@ -83,6 +83,23 @@ const WELCOME_PAGE = "$:/plugins/slaymaker1907/browser-nativesaver/welcome";
 // Not saved with the wiki ($:/temp/); the settings page shows it.
 const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
 const BACKUP_FOLDER_NAME = "backups";
+const BACKUPS_TO_KEEP_FIELD = "backups-to-keep";
+const DEFAULT_BACKUPS_TO_KEEP = 20;
+// Backups this plugin names after the save time, e.g. 2026-11-29T10-15-00-000Z.html. Only
+// these are ever deleted.
+const DATED_BACKUP = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
+
+// How many dated backups to keep; 0 keeps all.
+function backupsToKeep(wiki: TWWiki): number {
+    const value = wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(BACKUPS_TO_KEEP_FIELD).trim();
+    const count = Number(value);
+    return value !== "" && Number.isInteger(count) && count >= 0 ? count : DEFAULT_BACKUPS_TO_KEEP;
+}
+
+// The backup file name for a save at `time`, in UTC, sortable, and valid on every system.
+function backupName(time: number): string {
+    return new Date(time).toISOString().replace(/:/g, "-").replace(".", "-") + ".html";
+}
 
 let logDebug = console.log;
 
@@ -543,6 +560,8 @@ class FileSystemSaver implements TWSaver {
     private pageOpenedAt: number;
     private lastWritten: FileStamp | null = null;
     private hasWritten = false;
+    // Time used for the last backup name; names only ever increase within a session.
+    private lastBackupTime = 0;
     // Saves run one after another, never interleaved.
     private queue: Promise<void> = Promise.resolve();
     private status: SaverStatus = { ...EMPTY_STATUS };
@@ -669,10 +688,37 @@ class FileSystemSaver implements TWSaver {
     async saveBackup(location: SaveLocation, text: string) {
         const backupDir = await location.dirHandle!.getDirectoryHandle(BACKUP_FOLDER_NAME, { create: true });
         const wikiBackupDir = await backupDir.getDirectoryHandle(location.fileHandle.name, { create: true });
-        const backupFileName = `${await hashToString(text)}.html`;
+        // Strictly increasing, so two saves in the same millisecond keep separate backups.
+        this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
+        const backupFileName = backupName(this.lastBackupTime);
         logDebug("Backing up wiki file to %o", backupFileName);
         const backupFile = await wikiBackupDir.getFileHandle(backupFileName, { create: true });
         await writeFile(backupFile, text);
+
+        try {
+            await this.pruneBackups(wikiBackupDir);
+        } catch (err) {
+            logDebug("Could not remove old backups: %o", err);
+        }
+    }
+
+    // Deletes the oldest dated backups beyond the number to keep. Other files are left alone.
+    async pruneBackups(wikiBackupDir: FileSystemDirectoryHandle) {
+        const keep = backupsToKeep(this.wiki);
+        if (keep === 0) {
+            return;
+        }
+        const names: string[] = [];
+        for await (const [name, handle] of wikiBackupDir.entries()) {
+            if (handle.kind === "file" && DATED_BACKUP.test(name)) {
+                names.push(name);
+            }
+        }
+        names.sort();
+        for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+            logDebug("Removing old backup %o", name);
+            await wikiBackupDir.removeEntry(name);
+        }
     }
 
     async saveToDisk(text: string) {

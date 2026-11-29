@@ -192,6 +192,43 @@ export class FakeDirectoryHandle extends FakeHandle {
 		return new FakeDirectoryHandle(this.world, path);
 	}
 
+	// Lists direct children, like the real handle's async iterator.
+	async *entries() {
+		this.requestAccessIf(false);
+		const prefix = this.path + '/';
+		const childName = path => path.startsWith(prefix) && !path.slice(prefix.length).includes('/') ? path.slice(prefix.length) : null;
+		for (const dir of this.world.dirs) {
+			const name = childName(dir);
+			if (name) {
+				yield [name, new FakeDirectoryHandle(this.world, dir)];
+			}
+		}
+		for (const file of this.world.files.keys()) {
+			const name = childName(file);
+			if (name) {
+				yield [name, new FakeFileHandle(this.world, file)];
+			}
+		}
+	}
+
+	async *values() {
+		for await (const [, handle] of this.entries()) {
+			yield handle;
+		}
+	}
+
+	[Symbol.asyncIterator]() {
+		return this.entries();
+	}
+
+	async removeEntry(name) {
+		this.requestAccess();
+		const path = this.path + '/' + name;
+		if (!this.world.files.delete(path)) {
+			throw domError('NotFoundError');
+		}
+	}
+
 	requestAccessIf(create) {
 		if (create) {
 			this.requestAccess();
