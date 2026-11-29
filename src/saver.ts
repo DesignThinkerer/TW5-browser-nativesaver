@@ -102,6 +102,53 @@ function backupName(time: number): string {
     return new Date(time).toISOString().replace(/:/g, "-").replace(".", "-") + ".html";
 }
 
+// The time of a dated backup, from its name.
+function backupTime(name: string): number {
+    return Date.parse(name.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d\d\d)Z\.html$/, "T$1:$2:$3.$4Z"));
+}
+
+// The dated backups to delete so that `keep` stay, spread over time: the newest, then the oldest
+// backup in each period going back from `now`: under 1 minute, 1-2 minutes, 2-4, 4-8 and so on,
+// each twice as long as the one before. The last period has no end, so the oldest backup always
+// stays. With 20, they reach back about three months. 0 keeps all.
+function backupsToRemove(names: string[], keep: number, now: number): string[] {
+    if (keep === 0 || names.length <= 1) {
+        return [];
+    }
+    const newestFirst = names.map(name => ({ name, time: backupTime(name) })).sort((a, b) => b.time - a.time);
+    const kept = new Set([newestFirst[0].name]);
+    const periods = keep - 1;
+    const oldestIn = new Map<number, string>();
+    if (periods > 0) {
+        for (const { name, time } of newestFirst.slice(1)) {
+            const minutes = Math.max(0, (now - time) / 60000);
+            const period = minutes < 1 ? 0 : Math.min(periods - 1, Math.floor(Math.log2(minutes)) + 1);
+            oldestIn.set(period, name); // older ones come later, so the last one set is the oldest
+        }
+    }
+    for (const name of oldestIn.values()) {
+        kept.add(name);
+    }
+    return names.filter(name => !kept.has(name));
+}
+
+// The folder in backups/ for the wiki file `fileName`: its name without .html, unless another
+// wiki in the same folder has that name too (notes.html and notes.htm), then the full name.
+async function backupFolderName(dir: FileSystemDirectoryHandle, fileName: string): Promise<string> {
+    const stemOf = (name: string) => name.replace(/\.html?$/i, "");
+    const stem = stemOf(fileName);
+    if (stem === fileName || stem === "") {
+        return fileName;
+    }
+    for await (const [name, handle] of dir.entries()) {
+        if (handle.kind === "file" && name.toLowerCase() !== fileName.toLowerCase()
+            && /\.html?$/i.test(name) && stemOf(name).toLowerCase() === stem.toLowerCase()) {
+            return fileName;
+        }
+    }
+    return stem;
+}
+
 let logDebug = console.log;
 
 const setupLogging = (wiki: TWWiki) => {
@@ -602,6 +649,10 @@ interface SaveLocation {
     permissionHandle: FileSystemHandle;
     // True when the user just chose it in a picker, false when it was remembered.
     picked: boolean;
+    // In versioned-backup mode: the folder in backups/, once known, and whether backups from
+    // before 0.12 were moved into it in this session.
+    backupFolder?: string;
+    backupsMoved?: boolean;
     // Whether it is stored for the next visits.
     remembered: boolean;
 }
@@ -1015,7 +1066,20 @@ class FileSystemSaver implements TWSaver {
 
     async saveBackup(location: SaveLocation, text: string) {
         const backupDir = await location.dirHandle!.getDirectoryHandle(BACKUP_FOLDER_NAME, { create: true });
-        const wikiBackupDir = await backupDir.getDirectoryHandle(location.fileHandle.name, { create: true });
+        if (!location.backupFolder) {
+            location.backupFolder = await backupFolderName(location.dirHandle!, location.fileHandle.name);
+        }
+        const wikiBackupDir = await backupDir.getDirectoryHandle(location.backupFolder, { create: true });
+        if (!location.backupsMoved) {
+            location.backupsMoved = true;
+            if (location.backupFolder !== location.fileHandle.name) {
+                try {
+                    await this.moveOldBackups(backupDir, location.fileHandle.name, wikiBackupDir);
+                } catch (err) {
+                    logDebug("Could not move the backups from before 0.12: %o", err);
+                }
+            }
+        }
         // Strictly increasing, so two saves in the same millisecond keep separate backups.
         this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
         const backupFileName = backupName(this.lastBackupTime);
@@ -1030,7 +1094,8 @@ class FileSystemSaver implements TWSaver {
         }
     }
 
-    // Deletes the oldest dated backups beyond the number to keep. Other files are left alone.
+    // Deletes dated backups so that the number to keep stay, spread over time. Other files are
+    // left alone.
     async pruneBackups(wikiBackupDir: FileSystemDirectoryHandle) {
         const keep = backupsToKeep(this.wiki);
         if (keep === 0) {
@@ -1042,10 +1107,38 @@ class FileSystemSaver implements TWSaver {
                 names.push(name);
             }
         }
-        names.sort();
-        for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+        for (const name of backupsToRemove(names, keep, Date.now())) {
             logDebug("Removing old backup %o", name);
             await wikiBackupDir.removeEntry(name);
+        }
+    }
+
+    // Up to 0.11, backups went into backups/<wiki file name>/, extension included. Moves the
+    // dated ones into the new folder, then removes the old folder if nothing else is in it.
+    private async moveOldBackups(backupDir: FileSystemDirectoryHandle, oldName: string, newDir: FileSystemDirectoryHandle) {
+        let oldDir: FileSystemDirectoryHandle;
+        try {
+            oldDir = await backupDir.getDirectoryHandle(oldName);
+        } catch (err) {
+            return; // no backups from before 0.12
+        }
+        const dated: [string, FileSystemFileHandle][] = [];
+        for await (const [name, handle] of oldDir.entries()) {
+            if (handle.kind === "file" && DATED_BACKUP.test(name)) {
+                dated.push([name, handle as FileSystemFileHandle]);
+            }
+        }
+        for (const [name, handle] of dated) {
+            if (!(await hasFile(newDir, name))) {
+                await writeFile(await newDir.getFileHandle(name, { create: true }), await (await handle.getFile()).text());
+            }
+            await oldDir.removeEntry(name);
+        }
+        logDebug("Moved %o backups from %o", dated.length, oldName);
+        try {
+            await backupDir.removeEntry(oldName);
+        } catch (err) {
+            logDebug("Kept %o: other files are in it", oldName);
         }
     }
 

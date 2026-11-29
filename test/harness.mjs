@@ -238,12 +238,23 @@ export class FakeDirectoryHandle extends FakeHandle {
 		return this.entries();
 	}
 
+	// Removes a file, or an empty folder (a folder with anything in it is refused, as in Chrome
+	// without { recursive: true }).
 	async removeEntry(name) {
 		this.requestAccess();
+		this.mustExist();
 		const path = this.path + '/' + name;
-		if (!this.world.files.delete(path)) {
+		if (this.world.files.delete(path)) {
+			return;
+		}
+		if (!this.world.dirs.has(path)) {
 			throw domError('NotFoundError');
 		}
+		const inside = [...this.world.files.keys(), ...this.world.dirs].some(child => child.startsWith(path + '/'));
+		if (inside) {
+			throw domError('InvalidModificationError', 'The directory is not empty.');
+		}
+		this.world.dirs.delete(path);
 	}
 
 	// A folder that was moved or deleted: "not found", as in Chrome.
