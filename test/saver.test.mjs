@@ -336,6 +336,59 @@ describe('versioned backups', () => {
 		assert.equal(await world.blobs.get(list[0].url).text(), 'v1');
 	});
 
+	test('for a wiki that a web server serves from the chosen folder, a backup is linked by its place too', async () => {
+		const world = new World();
+		world.served = 'folder'; // such as python3 -m http.server in the wiki's folder
+		const { saver, wiki } = await savedOnce('v1', { url: 'http://localhost:8000/wiki.html', world, settings });
+		// The first save has nothing to compare yet: the wiki file in the folder is new.
+		assert.deepEqual(world.fetches, []);
+		await save(saver, 'v2');
+		// The server answers for this page with the size and time of the file in the folder: it serves that folder.
+		assert.deepEqual(world.fetches, [{ url: 'http://localhost:8000/wiki.html', method: 'HEAD' }]);
+		const list = listed(wiki);
+		assert.equal(list.length, 2);
+		for (const backup of list) {
+			assert.equal(backup.url, 'backups/wiki/' + backup.name, 'also the backup listed before the server was asked');
+		}
+		assert.equal(world.blobs.size, 0);
+		await save(saver, 'v3');
+		assert.equal(world.fetches.length, 1, 'asked once');
+		assert.ok(listed(wiki).every(backup => backup.url === 'backups/wiki/' + backup.name));
+	});
+
+	test('...and right away when the wiki opens with the folder remembered', async () => {
+		const world = new World();
+		world.served = 'folder';
+		const first = await savedOnce('v1', { url: 'http://localhost:8000/wiki.html#Some%20tiddler', world, settings });
+		world.fetches.length = 0;
+		const second = reopen(first, { url: 'http://localhost:8000/wiki.html#Some%20tiddler' });
+		await second.saver.ready;
+		assert.deepEqual(world.fetches, [{ url: 'http://localhost:8000/wiki.html', method: 'HEAD' }], 'without the #fragment');
+		assert.deepEqual(listed(second.wiki).map(backup => backup.url), listed(second.wiki).map(backup => 'backups/wiki/' + backup.name));
+		assert.equal(listed(second.wiki).length, 1);
+	});
+
+	test('a website that has its own copy of the wiki is asked twice at most, and backups are read from the folder', async () => {
+		const world = new World();
+		const { saver, wiki } = await savedOnce('v1', { url: 'https://example.com/wiki.html', world, settings });
+		for (const text of ['v2', 'v3', 'v4', 'v5']) {
+			await save(saver, text);
+		}
+		assert.equal(world.fetches.length, 2);
+		assert.ok(world.fetches.every(request => request.method === 'HEAD' && request.url === 'https://example.com/wiki.html'), 'only this page, and only its headers');
+		assert.ok(listed(wiki).every(backup => backup.url.startsWith('blob:')));
+		assert.equal(world.blobs.size, 5);
+	});
+
+	test('a server that cannot be reached does not fail the save or the list', async () => {
+		const world = new World();
+		world.offline = true;
+		const { saver, wiki } = await savedOnce('v1', { url: 'http://localhost:8000/wiki.html', world, settings });
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(listed(wiki).length, 2);
+		assert.ok(listed(wiki).every(backup => backup.url.startsWith('blob:')));
+	});
+
 	test('in the tree, the folders down to the backups start open, and one the user closed stays closed', async () => {
 		// TiddlyWiki's tree keeps each folder's state in $:/state/tree/<path>: "show" is open.
 		const STATE = '$:/state/tree/' + LISTED;

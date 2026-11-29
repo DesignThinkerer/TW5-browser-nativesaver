@@ -28,7 +28,7 @@ Each save puts a version mark at the top of the file, from the [[revision mark|$
 
 With "One file, with backups", saving asks for the folder that holds the wiki file. Each save also writes a copy to `backups/<wiki name>/` in it, such as `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The 20 kept are spread over time: close together for recent saves, further apart for older ones, back to the first. The last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never deleted.
 
-The settings show the backups as a tree of folders and files, like the Explorer in the sidebar. Clicking a file opens it in a new tab, as a copy to look at: there the plugin does not save, and saving downloads the copy. For a wiki opened from disk, the tab is the backup file itself, and its address shows where it is.
+The settings show the backups as a tree of folders and files, like the Explorer in the sidebar. Clicking a file opens it in a new tab, as a copy to look at: there the plugin does not save, and saving downloads the copy. For a wiki opened from disk, or served from its folder by a web server, the tab is the backup file itself, and its address shows where it is.
 
 !! About this fork
 

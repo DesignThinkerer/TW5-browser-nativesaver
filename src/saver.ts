@@ -91,6 +91,8 @@ const DEFAULT_BACKUPS_TO_KEEP = 20;
 // of its save, its size, and an address that opens it. At most this many, the newest.
 const BACKUP_LIST_PREFIX = "$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/";
 const MAX_LISTED_BACKUPS = 100;
+// How many times the page's web server is asked whether it serves the chosen folder, at most.
+const MAX_SERVED_CHECKS = 2;
 // The settings show them with TiddlyWiki's tree macro, as the sidebar's Explorer shows tiddlers,
 // so each is titled by its path from the chosen folder: <prefix>notes/backups/wiki/<file name>.
 // The macro keeps a folder closed until the tiddler <this prefix><path of the folder> says "show".
@@ -444,17 +446,21 @@ async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TWWiki, i
     }
 }
 
-// Where the backups in `backupFolder` are from this page, as a relative address, or null when
-// that cannot be told. It can for a wiki opened from disk whose own file is in `dir`, the chosen
-// folder: the folder is then the page's. A backup then opens as the file it is, and the tab's
-// address shows where it is. A wiki from a website has no such address: there a backup is read
-// from the folder instead.
-async function backupsAddress(dir: FileSystemDirectoryHandle, backupFolder: string): Promise<string | null> {
-    const pageFile = pageFileName();
-    if (!isServedFromFS() || !pageFile || !(await hasFile(dir, pageFile))) {
-        return null;
+// Whether the web server that sent this page serves `wikiFile`, the wiki file in the chosen
+// folder, as a local server run in that folder does. Its answer for this page's address then
+// has that file's size and time, which the answer of a website with a copy of its own does not.
+// Only this page's headers are asked for, so the server learns nothing new.
+async function pageIsServedFrom(wikiFile: File): Promise<boolean> {
+    try {
+        const response = await window.fetch(window.location.href.split("#")[0], { method: "HEAD", cache: "no-store" });
+        const size = response.headers.get("content-length");
+        // HTTP gives the time to the second.
+        const modified = Date.parse(response.headers.get("last-modified") || "");
+        return response.ok && size !== null && Number(size) === wikiFile.size && Math.abs(modified - wikiFile.lastModified) < 2000;
+    } catch (err) {
+        logDebug("Could not ask the server about this page: %o", err);
+        return false;
     }
-    return `${BACKUP_FOLDER_NAME}/${encodeURIComponent(backupFolder)}/`;
 }
 
 // Whether this page is a backup opened in a tab: read from the folder, at a blob: address, or
@@ -1072,10 +1078,15 @@ class FileSystemSaver implements TWSaver {
     private saveSettled = false;
     // The situation the dialog was last shown for, until a save succeeds.
     private dialogShownFor: string | null = null;
-    // The backups listed in the settings: for the tiddler of each, the address that opens it, to
-    // release when it leaves the list. `listRun` tells a listing under way that it is outdated.
-    private listedBackups = new Map<string, string>();
+    // The backups listed in the settings: for the tiddler of each, its size and the address that
+    // opens it, to release when it leaves the list. `listRun` tells a listing under way that it
+    // is outdated.
+    private listedBackups = new Map<string, { url: string, size: string }>();
     private listRun = 0;
+    // For a wiki from a web server: whether the server serves the chosen folder, so that backups
+    // have an address of their own, and how many times it was asked.
+    private folderServed = false;
+    private servedChecks = 0;
 
     constructor(private wiki: TWWiki) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
@@ -1430,9 +1441,10 @@ class FileSystemSaver implements TWSaver {
     // On opening the wiki: lists the backups in the remembered folder, creating nothing there.
     private async listRememberedBackups(dir: FileSystemDirectoryHandle) {
         try {
-            const folder = await backupFolderName(dir, await folderWikiFileName(this.wiki));
+            const wikiFileName = await folderWikiFileName(this.wiki);
+            const folder = await backupFolderName(dir, wikiFileName);
             const backups = await (await dir.getDirectoryHandle(BACKUP_FOLDER_NAME)).getDirectoryHandle(folder);
-            await this.listBackups(dir, backups, folder);
+            await this.listBackups(dir, backups, folder, wikiFileName);
         } catch (err) {
             logDebug("No backups to list yet: %o", err);
         }
@@ -1440,12 +1452,12 @@ class FileSystemSaver implements TWSaver {
 
     // Lists the wiki's backups for the settings: the newest, each with the time of its save, its
     // size and an address that opens it in a tab. A backup never changes, so those already listed
-    // are not read again. `top` is the chosen folder, `dir` the folder of the wiki's backups in
-    // it, backups/<prefix>.
-    private async listBackups(top: FileSystemDirectoryHandle, dir: FileSystemDirectoryHandle, prefix: string) {
+    // are not read again. `top` is the chosen folder, with the wiki file `wikiFileName`, and
+    // `dir` the folder of the wiki's backups in it, backups/<prefix>.
+    private async listBackups(top: FileSystemDirectoryHandle, dir: FileSystemDirectoryHandle, prefix: string, wikiFileName: string) {
         const run = ++this.listRun;
         const folder = `${top.name}/${BACKUP_FOLDER_NAME}/${prefix}`;
-        const address = await backupsAddress(top, prefix);
+        const address = await this.backupsAddress(top, prefix, wikiFileName);
         const all = (await datedBackups(dir, prefix)).sort((a, b) => backupTime(b) - backupTime(a));
         const names = all.slice(0, MAX_LISTED_BACKUPS);
         const titleOf = (name: string) => `${BACKUP_LIST_PREFIX}${folder}/${name}`;
@@ -1460,17 +1472,61 @@ class FileSystemSaver implements TWSaver {
             return; // a later listing, or another folder, came meanwhile
         }
         this.unlistBackups(title => !shown.has(title));
-        for (const [name, file] of files) {
-            // The backup's own address when it has one. Otherwise one made from the file, which
-            // lasts as long as this page, so that a tab opened from it can be reloaded.
-            const url = address !== null ? address + encodeURIComponent(name) : window.URL.createObjectURL(file);
-            this.listedBackups.set(titleOf(name), url);
-            this.wiki.addTiddler({
-                title: titleOf(name), name, saved: tiddlyWikiDate(new Date(backupTime(name))), size: formatSize(file.size), url
-            });
+        for (const name of names) {
+            const title = titleOf(name);
+            const listed = this.listedBackups.get(title);
+            const file = files.get(name);
+            const size = listed ? listed.size : formatSize(file!.size);
+            // The backup's own address when it has one, also for a backup listed before that was
+            // known. Otherwise one made from the file, which lasts as long as this page, so that
+            // a tab opened from it can be reloaded.
+            let url = listed ? listed.url : "";
+            if (address !== null) {
+                if (url.startsWith("blob:")) {
+                    window.URL.revokeObjectURL(url);
+                }
+                url = address + encodeURIComponent(name);
+            } else if (!url) {
+                url = window.URL.createObjectURL(file!);
+            }
+            if (!listed || listed.url !== url) {
+                this.listedBackups.set(title, { url, size });
+                this.wiki.addTiddler({ title, name, saved: tiddlyWikiDate(new Date(backupTime(name))), size, url });
+            }
         }
         this.openTreeFolders(folder);
         this.updateStatus({ "backup-folder": folder, "backups-more": all.length > names.length ? String(all.length - names.length) : "" });
+    }
+
+    // Where the wiki's backups are from this page, as a relative address, or null. They have one
+    // when the page is the wiki file `wikiFileName` in `top`, the chosen folder, since the folder
+    // is then the page's own:
+    // - for a wiki opened from disk, when the page's file name is in the folder;
+    // - for a wiki from a web server, when the server serves the folder.
+    // A backup then opens as the file it is, and the tab shows where it is. A wiki from a website
+    // has no such address: there a backup is read from the folder instead.
+    private async backupsAddress(top: FileSystemDirectoryHandle, prefix: string, wikiFileName: string): Promise<string | null> {
+        const address = `${BACKUP_FOLDER_NAME}/${encodeURIComponent(prefix)}/`;
+        if (isServedFromFS()) {
+            const pageFile = pageFileName();
+            return pageFile && await hasFile(top, pageFile) ? address : null;
+        }
+        if (!/^https?:$/.test(window.location.protocol)) {
+            return null;
+        }
+        if (!this.folderServed && this.servedChecks < MAX_SERVED_CHECKS) {
+            try {
+                const wikiFile = await (await top.getFileHandle(wikiFileName)).getFile();
+                // A file just created has nothing to compare yet.
+                if (wikiFile.size > 0) {
+                    this.servedChecks++;
+                    this.folderServed = await pageIsServedFrom(wikiFile);
+                }
+            } catch (err) {
+                logDebug("Could not read the wiki file to compare: %o", err);
+            }
+        }
+        return this.folderServed ? address : null;
     }
 
     // In the tree, opens the folders from the chosen one down to the backups, so that the files
@@ -1488,7 +1544,7 @@ class FileSystemSaver implements TWSaver {
     // Takes off the list the backups, by tiddler title, that `leaving` selects, and releases
     // their addresses.
     private unlistBackups(leaving: (title: string) => boolean) {
-        for (const [title, url] of [...this.listedBackups]) {
+        for (const [title, { url }] of [...this.listedBackups]) {
             if (leaving(title)) {
                 if (url.startsWith("blob:")) {
                     window.URL.revokeObjectURL(url);
@@ -1503,6 +1559,8 @@ class FileSystemSaver implements TWSaver {
     private clearBackupList() {
         this.listRun++;
         this.unlistBackups(() => true);
+        this.folderServed = false;
+        this.servedChecks = 0;
         this.updateStatus({ "backup-folder": "", "backups-more": "" });
     }
 
@@ -1564,7 +1622,7 @@ class FileSystemSaver implements TWSaver {
             logDebug("Could not remove old backups: %o", err);
         }
         try {
-            await this.listBackups(location.dirHandle!, wikiBackupDir, location.backupFolder);
+            await this.listBackups(location.dirHandle!, wikiBackupDir, location.backupFolder, location.fileHandle.name);
         } catch (err) {
             logDebug("Could not list the backups: %o", err);
         }

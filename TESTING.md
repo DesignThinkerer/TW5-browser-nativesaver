@@ -40,9 +40,10 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
     after it.
 14. The settings show the backups as a tree: folders that open and close, then the files, oldest
     first. Click a file: it opens in a new tab, its settings say it is a copy, and saving there
-    downloads it. For a wiki opened from disk, the tab's address is the backup file. For one
-    served over http, leave the wiki's tab in the background until Chrome asks for permission
-    again, then click a backup: it still opens.
+    downloads it. For a wiki opened from disk, or served from its folder as in steps 1 to 7, the
+    tab's address is the backup file, from the second save on for a new folder. For the demo on
+    the project site, the address starts with `blob:`; leave the wiki's tab in the background
+    until Chrome asks for permission again, then click a backup: it still opens.
 
 ## A wiki that is slow to render
 
