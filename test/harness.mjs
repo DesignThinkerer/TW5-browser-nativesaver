@@ -46,6 +46,8 @@ export class World {
 		this.modals = []; // tiddlers shown with $tw.modal.display()
 		this.closedModals = 0; // how many of them the user has closed
 		this.events = []; // messages sent to $tw.rootWidget, e.g. tm-save-wiki
+		this.blobs = new Map(); // addresses made with URL.createObjectURL() -> the file, until revoked
+		this.blobCount = 0;
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
@@ -309,6 +311,14 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		performance: { timeOrigin: openedAt },
 		indexedDB,
 		isSecureContext: true,
+		URL: {
+			createObjectURL: file => {
+				const address = 'blob:' + location.origin + '/' + (++world.blobCount);
+				world.blobs.set(address, file);
+				return address;
+			},
+			revokeObjectURL: address => { world.blobs.delete(address); }
+		},
 		setTimeout,
 		clearTimeout,
 		navigator: { userActivation: { get isActive() { return world.activation; } } },
@@ -370,6 +380,9 @@ export function createWiki(settings = {}) {
 		},
 		addTiddler(tiddlerFields) {
 			tiddlers.set(tiddlerFields.title, { ...tiddlerFields });
+		},
+		deleteTiddler(title) {
+			tiddlers.delete(title);
 		}
 	};
 }

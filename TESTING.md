@@ -38,16 +38,19 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
     "Backups to keep".
 13. Change "Wiki file name": the next save writes the new file, and backups go to a folder named
     after it.
+14. The settings list the backups, newest first. Click one: it opens in a new tab, its settings
+    say it is a copy, and saving there downloads it. Leave the wiki's tab in the background until
+    Chrome asks for permission again, then click a backup: it still opens.
 
 ## A wiki that is slow to render
 
-14. Set a password (Tools, "set password") on a wiki of 30 MB or more, so that rendering takes
+15. Set a password (Tools, "set password") on a wiki of 30 MB or more, so that rendering takes
     over 5 seconds. "Choose the wiki file" in the dialog still opens the picker, and the save
     completes.
 
 ## Other browsers
 
-15. Edge on a computer: steps 1 to 5.
-16. Chrome on Android: steps 1 to 4.
-17. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
+16. Edge on a computer: steps 1 to 5.
+17. Chrome on Android: steps 1 to 4.
+18. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
     wiki as TiddlyWiki does without the plugin.

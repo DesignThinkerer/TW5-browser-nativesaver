@@ -61,7 +61,26 @@ are too many, the backup whose neighbours are closest together for their age goe
 the last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
 deleted.
 
+The settings list the backups, newest first, with the time and size of each. Clicking one
+opens it in a new tab, read straight from the folder. That tab is a copy to look at: in it the
+plugin does not save, and saving downloads the copy as TiddlyWiki does on its own.
+
 # Changes
+
+## 0.16.0
+
+- **The settings list the backups.** With "One file, with backups", the settings show the
+  wiki's backups, newest first, with the time and size of each and the folder they are in,
+  such as `notes/backups/wiki`. The list is read from the folder when the wiki opens, once
+  Chrome allows access, and at each save. It shows the 100 newest at most, and says how many
+  older ones there are.
+- **A backup opens in a new tab.** Clicking one opens it as it was saved, read straight from
+  the folder. That tab is a copy to look at: in it the plugin stands down and says so, and
+  saving downloads the copy as TiddlyWiki does on its own. Backups made by earlier versions
+  carry their own copy of the plugin, which offers to choose a file instead.
+
+A web page cannot open the file manager or learn a folder's full path, so the list gives the
+path from the folder you chose.
 
 ## 0.15.1
 

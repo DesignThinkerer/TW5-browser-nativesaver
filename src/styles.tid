@@ -32,7 +32,8 @@ tags: $:/tags/Stylesheet
 }
 
 .tc-nativesaver-status-off,
-.tc-nativesaver-status-unsupported {
+.tc-nativesaver-status-unsupported,
+.tc-nativesaver-status-copy {
 	--tc-nativesaver-accent: <<colour very-muted-foreground>>;
 }
 
@@ -101,6 +102,24 @@ tags: $:/tags/Stylesheet
 
 .tc-nativesaver-heading {
 	margin: 1.75em 0 0.5em;
+}
+
+/* The backups: one per line, scrolling when there are many. */
+.tc-nativesaver-backup-list {
+	list-style: none;
+	margin: 0 0 0.75em;
+	padding: 0 0.5em 0 0;
+	max-height: 15em;
+	overflow-y: auto;
+	line-height: 1.7;
+	font-variant-numeric: tabular-nums;
+}
+
+.tc-nativesaver-backup-list span {
+	margin-left: 0.75em;
+	font-size: 0.9em;
+	color: <<colour foreground>>;
+	color: color-mix(in oklab, <<colour foreground>> 78%, <<colour tiddler-background>>);
 }
 
 .tc-nativesaver label {

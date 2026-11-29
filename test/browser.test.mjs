@@ -84,6 +84,11 @@ const PICKER_STUB = `
 		const root = await navigator.storage.getDirectory();
 		return root.getFileHandle(name, { create: true });
 	};
+	// The folder picker gives a folder of the private file system, "notes".
+	window.showDirectoryPicker = async () => {
+		const root = await navigator.storage.getDirectory();
+		return root.getDirectoryHandle('notes', { create: true });
+	};
 `;
 
 describe('in Chrome', { skip: skipWithoutChrome }, () => {
@@ -422,6 +427,43 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await dialogClosed();
 		assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'save changes');
 		assert.equal(await readSavedFile(), 'changed in another tab');
+	});
+
+	test('with backups, the settings list them, and a backup opens in a new tab as it was saved', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await clickInDialog('Not now');
+		await dialogClosed();
+		await page.evaluate(settings => {
+			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(settings), { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0' }));
+		}, P + '/settings-data');
+		const listed = () => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]]').length);
+		await startSave('first version');
+		await waitFor(async () => (await listed()) === 1, 'the first backup to be listed');
+		await startSave('second version');
+		await waitFor(async () => (await listed()) === 2, 'the second backup to be listed');
+		await page.evaluate(() => {
+			$tw.wiki.addTiddler({ title: 'Saver settings test', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}' });
+			new $tw.Story().navigateTiddler('Saver settings test');
+		});
+		await page.waitForSelector('.tc-nativesaver-backup-list a', { state: 'visible' });
+		assert.match(await page.textContent('.tc-nativesaver'), /In notes\/backups\/wiki, newest first\./);
+		const links = await page.$$('.tc-nativesaver-backup-list a');
+		assert.equal(links.length, 2);
+		// Newest first: the second link is the first save.
+		for (const [link, text] of [[links[1], 'first version'], [links[0], 'second version']]) {
+			const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+			await tab.waitForFunction(() => window.$tw && $tw.wiki && $tw.rootWidget);
+			assert.match(tab.url(), /^blob:/);
+			assert.equal(await tab.evaluate(() => $tw.wiki.getTiddlerText('Browser test')), text);
+			// A copy to look at: its own plugin stands down, without a dialog.
+			await tab.waitForTimeout(300);
+			assert.equal(await tab.evaluate(() => $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.state), 'copy');
+			assert.equal(await tab.evaluate(() => document.querySelectorAll('.tc-modal-wrapper').length), 0);
+			await tab.close();
+		}
+		assert.deepEqual(browserDialogs, []);
 	});
 
 	test('the settings tab on the plugin page works like the settings in the Control Panel', async () => {
