@@ -54,6 +54,13 @@ files are never deleted.
 
 # Changes
 
+## 0.13.4
+
+- **A new wiki file no longer stops the save as "changed elsewhere".** When a remembered
+  folder did not have the wiki file and you agreed to create it, the plugin created it empty,
+  then compared it with the page and stopped, leaving the file empty. An empty file has nothing
+  to lose, so it is never treated as changed elsewhere, on opening or when saving.
+
 ## 0.13.3
 
 - **Shorter text throughout.** The plugin description fits on one line, and the readme,

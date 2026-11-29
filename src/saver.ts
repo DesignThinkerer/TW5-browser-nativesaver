@@ -921,6 +921,11 @@ class FileSystemSaver implements TWSaver {
     // in the picker is not checked: the user picked it to be overwritten.
     async checkConsistency(location: SaveLocation) {
         const file = await location.fileHandle.getFile();
+        // An empty file, such as one created for this save, has no changes to lose.
+        if (file.size === 0) {
+            logDebug("The wiki file is empty, so saving is safe");
+            return;
+        }
         if (this.lastWritten) {
             if (file.lastModified !== this.lastWritten.lastModified || file.size !== this.lastWritten.size) {
                 logDebug("Expected file stamp %o but found %o", this.lastWritten, { lastModified: file.lastModified, size: file.size });
@@ -1115,7 +1120,9 @@ class FileSystemSaver implements TWSaver {
             const fileHandle = style === SaverStyle.SingleFile
                 ? handle as FileSystemFileHandle
                 : await (handle as FileSystemDirectoryHandle).getFileHandle(await folderWikiFileName(this.wiki));
-            const message = revisionConflict(fileHandle.name, await fileRevision(await fileHandle.getFile()), this.revision);
+            const file = await fileHandle.getFile();
+            // An empty file has no changes to lose.
+            const message = file.size === 0 ? null : revisionConflict(fileHandle.name, await fileRevision(file), this.revision);
             return message ? { message, name: fileHandle.name } : null;
         } catch (err) {
             logDebug("Could not check the remembered file's revision: %o", err);
