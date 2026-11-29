@@ -59,6 +59,7 @@ interface TWModalManager {
 interface TWWiki {
     getTiddler(name: string): Tiddler|undefined;
     addTiddler(tiddler: any): void;
+    deleteTiddler(title: string): void;
 }
 
 interface SaverHandler {
@@ -86,6 +87,10 @@ const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status
 const BACKUP_FOLDER_NAME = "backups";
 const BACKUPS_TO_KEEP_FIELD = "backups-to-keep";
 const DEFAULT_BACKUPS_TO_KEEP = 20;
+// The settings list the wiki's backups, each a tiddler under this prefix: its file name, the time
+// of its save, its size, and an address that opens it. At most this many, the newest.
+const BACKUP_LIST_PREFIX = "$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/";
+const MAX_LISTED_BACKUPS = 100;
 const MINUTE_MS = 60 * 1000;
 // Backups are named after their wiki and the save time, in UTC:
 // notes.2026-11-29T10-15-00-000Z.html. Only these, and those named after the time only as 0.9 to
@@ -115,6 +120,28 @@ function backupName(time: number, prefix: string): string {
 function backupTime(name: string): number {
     const match = /(\d{4}-\d{2}-\d{2})T(\d\d)-(\d\d)-(\d\d)-(\d\d\d)Z\.html$/.exec(name);
     return match ? Date.parse(`${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z`) : NaN;
+}
+
+// The dated backups in `dir`, the backup folder of the wiki named `prefix`.
+async function datedBackups(dir: FileSystemDirectoryHandle, prefix: string): Promise<string[]> {
+    const names: string[] = [];
+    for await (const [name, handle] of dir.entries()) {
+        if (handle.kind === "file" && (isOwnBackup(name, prefix) || TIME_ONLY_BACKUP.test(name))) {
+            names.push(name);
+        }
+    }
+    return names;
+}
+
+// A file size as file managers show it.
+function formatSize(bytes: number): string {
+    if (bytes < 1e3) {
+        return `${bytes} bytes`;
+    }
+    if (bytes < 1e6) {
+        return `${Math.round(bytes / 1e3)} kB`;
+    }
+    return bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
 }
 
 // The dated backups to delete so that `keep` stay, spread over time. 0 keeps all.
@@ -765,7 +792,7 @@ interface SaveLocation {
 // - conflict: the file was changed elsewhere; error: the last save failed;
 // - unsupported: this browser cannot save files.
 // Whether the plugin is turned off is read from its settings instead.
-type SaverState = "" | "ready" | "choose" | "allow" | "conflict" | "error" | "unsupported";
+type SaverState = "" | "ready" | "choose" | "allow" | "conflict" | "error" | "unsupported" | "copy";
 
 interface SaverStatus {
     state: SaverState;
@@ -782,10 +809,14 @@ interface SaverStatus {
     "page-folder": string;
     // For a conflict: "yes" when reloading this page opens the file (opened from it on disk).
     "can-reload": "" | "yes" | "no";
+    // Where the listed backups are, as "folder/backups/wiki", or "" while none are listed, and
+    // how many older ones the list leaves out, or "".
+    "backup-folder": string;
+    "backups-more": string;
 }
 
 const EMPTY_STATUS: SaverStatus = {
-    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": ""
+    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "backup-folder": "", "backups-more": ""
 };
 
 function writeStatus(wiki: TWWiki, status: SaverStatus) {
@@ -1010,6 +1041,10 @@ class FileSystemSaver implements TWSaver {
     private saveSettled = false;
     // The situation the dialog was last shown for, until a save succeeds.
     private dialogShownFor: string | null = null;
+    // The backups listed in the settings: for each file name, the address that opens it, to
+    // release when it leaves the list. `listRun` tells a listing under way that it is outdated.
+    private listedBackups = new Map<string, string>();
+    private listRun = 0;
 
     constructor(private wiki: TWWiki) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
@@ -1026,6 +1061,7 @@ class FileSystemSaver implements TWSaver {
         if (startIn) {
             logDebug("Save style changed to %o, choosing a new location.", style);
             this.location = null;
+            this.clearBackupList();
         }
         if (this.location) {
             return this.location;
@@ -1058,6 +1094,11 @@ class FileSystemSaver implements TWSaver {
 
     // Saves go to `location` from now on.
     private useLocation(location: SaveLocation) {
+        // A remembered location keeps the list made when the wiki opened; one just chosen may be
+        // another folder.
+        if (!location.unverified) {
+            this.clearBackupList();
+        }
         this.location = location;
         this.askForLocation = false;
         this.updateStatus({ file: locationName(location), remembered: location.remembered ? "yes" : "no" });
@@ -1099,6 +1140,7 @@ class FileSystemSaver implements TWSaver {
     // so that the next visit doesn't say so again.
     private async forgetGone() {
         this.askForLocation = true;
+        this.clearBackupList();
         await forgetRememberedHandle();
     }
 
@@ -1299,6 +1341,8 @@ class FileSystemSaver implements TWSaver {
         // Let TiddlyWiki finish starting up (the modal manager comes later).
         await new Promise(resolve => window.setTimeout(resolve, 0));
         let state: SaverState = "choose";
+        // The remembered folder, when its backups can be listed right away.
+        let backupsIn: FileSystemDirectoryHandle | null = null;
         try {
             const where: Partial<SaverStatus> = {
                 "opened-from": isServedFromFS() ? "disk" : "web",
@@ -1318,6 +1362,9 @@ class FileSystemSaver implements TWSaver {
                 // page doesn't. Once a save is under way in this page, its own checks decide.
                 const checkNow = state === "ready" && !this.location && !this.saveSettled;
                 const gone = checkNow && !(await this.stillThere(handle, style));
+                if (checkNow && !gone && style === SaverStyle.SingleFileVersionBackup) {
+                    backupsIn = handle as FileSystemDirectoryHandle;
+                }
                 const conflict = checkNow && !gone && this.shouldCheckConsistency() ? await this.openingConflict(handle, style) : null;
                 if (conflict) {
                     state = "conflict";
@@ -1344,6 +1391,66 @@ class FileSystemSaver implements TWSaver {
         if (showDialog && isEnabled(this.wiki) && state !== "ready" && !this.saveSettled) {
             this.showDialog();
         }
+        if (backupsIn && isEnabled(this.wiki)) {
+            await this.listRememberedBackups(backupsIn);
+        }
+    }
+
+    // On opening the wiki: lists the backups in the remembered folder, creating nothing there.
+    private async listRememberedBackups(dir: FileSystemDirectoryHandle) {
+        try {
+            const folder = await backupFolderName(dir, await folderWikiFileName(this.wiki));
+            const backups = await (await dir.getDirectoryHandle(BACKUP_FOLDER_NAME)).getDirectoryHandle(folder);
+            await this.listBackups(backups, folder, `${dir.name}/${BACKUP_FOLDER_NAME}/${folder}`);
+        } catch (err) {
+            logDebug("No backups to list yet: %o", err);
+        }
+    }
+
+    // Lists the wiki's backups for the settings: the newest, each with the time of its save, its
+    // size and an address that opens it in a tab. A backup never changes, so those already listed
+    // are not read again. `folder` says where they are, as "folder/backups/wiki".
+    private async listBackups(dir: FileSystemDirectoryHandle, prefix: string, folder: string) {
+        const run = ++this.listRun;
+        const names = (await datedBackups(dir, prefix)).sort((a, b) => backupTime(b) - backupTime(a));
+        const shown = new Set(names.slice(0, MAX_LISTED_BACKUPS));
+        const files = new Map<string, File>();
+        for (const name of shown) {
+            if (!this.listedBackups.has(name)) {
+                files.set(name, await (await dir.getFileHandle(name)).getFile());
+            }
+        }
+        if (run !== this.listRun) {
+            return; // a later listing, or another folder, came meanwhile
+        }
+        this.unlistBackups(name => !shown.has(name));
+        for (const [name, file] of files) {
+            // The address lasts as long as this page, so a tab opened from it can be reloaded.
+            const url = window.URL.createObjectURL(file);
+            this.listedBackups.set(name, url);
+            this.wiki.addTiddler({
+                title: BACKUP_LIST_PREFIX + name, name, saved: tiddlyWikiDate(new Date(backupTime(name))), size: formatSize(file.size), url
+            });
+        }
+        this.updateStatus({ "backup-folder": folder, "backups-more": names.length > shown.size ? String(names.length - shown.size) : "" });
+    }
+
+    // Takes off the list the backups that `leaving` selects, and releases their addresses.
+    private unlistBackups(leaving: (name: string) => boolean) {
+        for (const [name, url] of [...this.listedBackups]) {
+            if (leaving(name)) {
+                window.URL.revokeObjectURL(url);
+                this.wiki.deleteTiddler(BACKUP_LIST_PREFIX + name);
+                this.listedBackups.delete(name);
+            }
+        }
+    }
+
+    // Empties the list: the folder is forgotten, gone, or about to change.
+    private clearBackupList() {
+        this.listRun++;
+        this.unlistBackups(() => true);
+        this.updateStatus({ "backup-folder": "", "backups-more": "" });
     }
 
     // On opening the wiki: whether the remembered file, or folder, still exists. Any other failure
@@ -1403,6 +1510,11 @@ class FileSystemSaver implements TWSaver {
         } catch (err) {
             logDebug("Could not remove old backups: %o", err);
         }
+        try {
+            await this.listBackups(wikiBackupDir, location.backupFolder, `${location.dirHandle!.name}/${BACKUP_FOLDER_NAME}/${location.backupFolder}`);
+        } catch (err) {
+            logDebug("Could not list the backups: %o", err);
+        }
     }
 
     // Deletes dated backups so that the number to keep stay, spread over time. Other files are
@@ -1412,12 +1524,7 @@ class FileSystemSaver implements TWSaver {
         if (keep === 0) {
             return;
         }
-        const names: string[] = [];
-        for await (const [name, handle] of wikiBackupDir.entries()) {
-            if (handle.kind === "file" && (isOwnBackup(name, prefix) || TIME_ONLY_BACKUP.test(name))) {
-                names.push(name);
-            }
-        }
+        const names = await datedBackups(wikiBackupDir, prefix);
         for (const name of backupsToRemove(names, keep, Date.now())) {
             logDebug("Removing old backup %o", name);
             await wikiBackupDir.removeEntry(name);
@@ -1557,6 +1664,7 @@ class FileSystemSaver implements TWSaver {
         this.queue = this.queue.then(forgetRememberedHandle);
         this.location = null;
         this.askForLocation = true;
+        this.clearBackupList();
         this.updateStatus({
             ...EMPTY_STATUS,
             state: "choose",
@@ -1575,6 +1683,12 @@ class FileSystemSaver implements TWSaver {
 const canSave = (handler: SaverHandler) => {
     try {
         setupLogging(handler.wiki);
+        // A backup opened in a tab from the list in the settings is a copy to look at: saving it
+        // is left to TiddlyWiki's other savers, which download it.
+        if (window.location.protocol === "blob:") {
+            writeStatus(handler.wiki, { ...EMPTY_STATUS, state: "copy" });
+            return false;
+        }
         const supported = typeof window.showSaveFilePicker === "function" && window.isSecureContext;
         if (!supported) {
             writeStatus(handler.wiki, { ...EMPTY_STATUS, state: "unsupported" });

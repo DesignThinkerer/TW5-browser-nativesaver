@@ -13,6 +13,11 @@ const info = JSON.parse(readFileSync(join(root, 'src', 'plugin.info'), 'utf8'));
 
 // Statuses the saver writes, to render the settings page and the dialog with.
 const base = { file: 'wiki.html', remembered: 'yes', permission: 'granted', 'last-saved': '20261129101500000', error: '', 'opened-from': 'web', 'suggested-name': 'wiki.html' };
+const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
+const listedBackup = (time, saved, size, number) => {
+	const name = 'wiki.' + time + '.html';
+	return { title: LISTED + name, name, saved, size, url: 'blob:https://example.com/' + number };
+};
 const VARIANTS = [
 	{ name: 'ready', status: { ...base, state: 'ready' } },
 	{ name: 'ready-disk', status: { ...base, state: 'ready', remembered: 'no', 'opened-from': 'disk' } },
@@ -27,7 +32,17 @@ const VARIANTS = [
 	{ name: 'error', status: { ...base, state: 'error', error: 'Disk full' } },
 	{ name: 'choose-folder-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'demo2.html', 'page-file': 'demo2.html', 'page-folder': '/home/me/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'choose-folder-web', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '' }, settings: { 'save-style': 'single-file-version-backup' } },
+	{
+		name: 'backups-listed',
+		status: { ...base, state: 'ready', file: 'folder/wiki.html', 'backup-folder': 'folder/backups/wiki', 'backups-more': '31' },
+		settings: { 'save-style': 'single-file-version-backup' },
+		tiddlers: [
+			listedBackup('2026-11-28T09-00-00-000Z', '20261128090000000', '2.3 MB', 2),
+			listedBackup('2026-11-29T10-15-00-000Z', '20261129101500000', '2.4 MB', 1)
+		]
+	},
 	{ name: 'unsupported', status: { state: 'unsupported' } },
+	{ name: 'copy', status: { state: 'copy' } },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
 ];
 
@@ -196,6 +211,32 @@ describe('npm run build', () => {
 		assert.match(settings, /Empty: named after the wiki's title, wiki\.html ?\./);
 	});
 
+	test('with backups: the settings list them, newest first, each a link that opens it in a new tab', () => {
+		const { settings, settingsLinks, settingsHtml } = variant('backups-listed');
+		assert.match(settings, /In folder\/backups\/wiki ?, newest first\. Each opens in a new tab\./);
+		const backups = settingsLinks.filter(link => link.href.startsWith('blob:'));
+		assert.deepEqual(backups.map(link => link.href), ['blob:https://example.com/1', 'blob:https://example.com/2']);
+		assert.match(backups[0].text, /^2026-11-29 \d\d:15:00$/);
+		assert.match(backups[1].text, /^2026-11-28 \d\d:00:00$/);
+		for (const link of backups) {
+			assert.equal(link.target, '_blank');
+			assert.equal(link.rel, 'noopener noreferrer');
+		}
+		assert.match(settings, /:15:00 2\.4 MB/);
+		assert.match(settings, /And 31 older ones in the folder\./);
+		const list = /<ul class="tc-nativesaver-backup-list">[\s\S]*?<\/ul>/.exec(settingsHtml);
+		assert.ok(list, 'no list');
+		assert.doesNotMatch(list[0], /<p>/, 'a paragraph in the list');
+		assert.equal((list[0].match(/<li>/g) || []).length, 2);
+	});
+
+	test('with backups, before any is listed: say when they will be; with one file: no list', () => {
+		assert.match(variant('choose-folder-web').settings, /Backups are listed here once the folder is chosen and Chrome allows access\./);
+		for (const name of ['ready', 'choose']) {
+			assert.doesNotMatch(variant(name).settings, /newest first|listed here/);
+		}
+	});
+
 	test('settings, error: the error and a way to try again', () => {
 		const { settings, settingsButtons } = variant('error');
 		assert.match(settings, /The last save failed: Disk full/);
@@ -205,7 +246,10 @@ describe('npm run build', () => {
 	test('settings, unsupported browser and plugin turned off: explained, without file actions', () => {
 		assert.match(variant('unsupported').settings, /This browser can't save to files directly/);
 		assert.match(variant('off').settings, /Turned off: TiddlyWiki uses its other savers/);
-		for (const name of ['unsupported', 'off']) {
+		assert.match(variant('copy').settings, /A copy of the wiki, opened from a backup/);
+		assert.match(variant('copy').settings, /The plugin does not save it: saving downloads it, as TiddlyWiki does on its own\./);
+		assert.doesNotMatch(variant('copy').settings, /Save with this plugin/, 'no settings to offer in a copy');
+		for (const name of ['unsupported', 'off', 'copy']) {
 			const { settingsButtons } = variant(name);
 			for (const label of ['Choose the wiki file', 'Choose a different file', 'Forget the file']) {
 				assert.ok(!settingsButtons.includes(label), name + ': ' + label);

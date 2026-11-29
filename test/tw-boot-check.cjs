@@ -1,8 +1,9 @@
 // Boot a real TiddlyWiki (from the tiddlywiki npm package) on a wiki folder and print, as
 // JSON, what it made of the plugin. Run in its own process: TiddlyWiki sets globals.
 // Usage: node test/tw-boot-check.cjs WIKI_FOLDER [VARIANTS_JSON]
-// VARIANTS_JSON lists {name, status} objects: for each, the status tiddler is set to `status`
-// and the settings page and the dialog are rendered again, as text.
+// VARIANTS_JSON lists {name, status, settings, tiddlers} objects: for each, the status tiddler is
+// set to `status`, the settings and extra tiddlers are added, and the settings page and the dialog
+// are rendered again, as text.
 const wikiFolder = process.argv[2];
 const variantsFile = process.argv[3];
 const $tw = require('tiddlywiki').TiddlyWiki();
@@ -56,9 +57,18 @@ $tw.boot.boot(() => {
 	}
 	const variants = variantsFile ? JSON.parse(require('fs').readFileSync(variantsFile, 'utf8')) : [];
 	const defaultSettings = $tw.wiki.getTiddler(P + '/settings-data');
-	for (const { name, status, settings } of variants) {
+	const links = html => [...html.matchAll(/<a ([^>]*)>([\s\S]*?)<\/a>/g)].map(match => ({
+		href: (/href="([^"]*)"/.exec(match[1]) || [])[1] || '',
+		target: (/target="([^"]*)"/.exec(match[1]) || [])[1] || '',
+		rel: (/rel="([^"]*)"/.exec(match[1]) || [])[1] || '',
+		text: text(match[2])
+	}));
+	for (const { name, status, settings, tiddlers } of variants) {
 		$tw.wiki.addTiddler(new $tw.Tiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/status' }, status));
 		$tw.wiki.addTiddler(new $tw.Tiddler(defaultSettings, settings || {}));
+		for (const fields of tiddlers || []) {
+			$tw.wiki.addTiddler(new $tw.Tiddler(fields));
+		}
 		const settingsHtml = $tw.wiki.renderTiddler('text/html', P + '/settings');
 		const dialogHtml = $tw.wiki.renderTiddler('text/html', P + '/dialog');
 		const titleHtml = renderField(P + '/dialog', 'subtitle');
@@ -66,6 +76,8 @@ $tw.boot.boot(() => {
 		result.variants[name] = {
 			settings: text(settingsHtml),
 			settingsButtons: buttons(settingsHtml),
+			settingsLinks: links(settingsHtml),
+			settingsHtml,
 			settingsUndefinedWidget: /Undefined widget/.test(settingsHtml),
 			dialogTitle: text(titleHtml),
 			dialog: text(dialogHtml),
@@ -73,6 +85,9 @@ $tw.boot.boot(() => {
 			dialogFooter: text(footerHtml),
 			dialogUndefinedWidget: /Undefined widget/.test(dialogHtml + titleHtml + footerHtml)
 		};
+		for (const fields of tiddlers || []) {
+			$tw.wiki.deleteTiddler(fields.title);
+		}
 	}
 	process.stdout.write(JSON.stringify(result));
 });

@@ -292,6 +292,97 @@ describe('versioned backups', () => {
 		assert.deepEqual(contents, ['v1', 'v2', 'v3'], 'sorting by name sorts by save time');
 	});
 
+	// The backups the saver lists for the settings, newest first.
+	const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
+	const listed = wiki => [...wiki.tiddlers.values()].filter(tiddler => tiddler.title.startsWith(LISTED))
+		.sort((a, b) => (a.saved < b.saved ? 1 : -1));
+
+	test('the backups are listed for the settings: time of the save, size, and an address to open them by', async () => {
+		const { saver, wiki, world } = await savedOnce('first', { settings: keepAll });
+		await save(saver, 'x'.repeat(51200));
+		await save(saver, 'y'.repeat(2400000));
+		const list = listed(wiki);
+		assert.deepEqual(list.map(backup => backup.name).sort(), backups(world));
+		for (const backup of list) {
+			assert.equal(backup.title, LISTED + backup.name);
+			const time = backup.saved.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d{3})$/, '$1-$2-$3T$4-$5-$6-$7Z');
+			assert.equal(backup.name, 'wiki.' + time + '.html', 'the time in the name, as a TiddlyWiki date: ' + backup.saved);
+		}
+		assert.deepEqual(list.map(backup => backup.size), ['2.4 MB', '51 kB', '5 bytes']);
+		const opened = await Promise.all(list.map(backup => world.blobs.get(backup.url).text()));
+		assert.deepEqual(opened.map(text => text.slice(0, 5)), ['yyyyy', 'xxxxx', 'first'], 'each address opens its backup');
+		assert.equal(status(wiki)['backup-folder'], 'folder/backups/wiki');
+		assert.equal(status(wiki)['backups-more'], '');
+	});
+
+	test('a backup removed to keep the number leaves the list, and its address is released', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'backups-to-keep': '2' } });
+		await save(saver, 'v2');
+		await save(saver, 'v3');
+		assert.deepEqual(listed(wiki).map(backup => backup.name).sort(), backups(world));
+		assert.equal(listed(wiki).length, 2);
+		assert.equal(world.blobs.size, 2);
+	});
+
+	test('they are listed when the wiki opens, once Chrome allows access, and the first save keeps the list', async () => {
+		const first = await savedOnce('v1', { settings });
+		await save(first.saver, 'v2');
+		const second = reopen(first);
+		await second.saver.ready;
+		const onOpening = listed(second.wiki);
+		assert.equal(onOpening.length, 2);
+		assert.equal(status(second.wiki)['backup-folder'], 'folder/backups/wiki');
+		await save(second.saver, 'v3');
+		const after = listed(second.wiki);
+		assert.equal(after.length, 3);
+		assert.deepEqual(after.slice(1).map(backup => backup.url), onOpening.map(backup => backup.url), 'not read again');
+		// Without access yet, nothing can be listed.
+		first.world.permission = 'prompt';
+		const third = reopen(first);
+		await third.saver.ready;
+		assert.deepEqual(listed(third.wiki), []);
+	});
+
+	test('at most the 100 newest are listed, and the status says how many more there are', async () => {
+		const ages = Array.from({ length: 130 }, (_, i) => (i + 1) * 60 * MINUTE);
+		const { world, names } = withBackups(ages);
+		const { wiki } = await savedOnce('v1', { world, settings: keepAll });
+		const list = listed(wiki);
+		assert.equal(list.length, 100);
+		assert.equal(await world.blobs.get(list[0].url).text(), 'v1', 'the newest first');
+		assert.equal(list[99].name, names[99 * 60 * MINUTE]);
+		assert.equal(status(wiki)['backups-more'], '31');
+	});
+
+	test('"Forget the file" and choosing another folder clear the list; the next save lists the new folder', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings });
+		world.nextPicks = ['other'];
+		await saver.chooseFile();
+		assert.deepEqual(listed(wiki), []);
+		assert.equal(world.blobs.size, 0);
+		await save(saver, 'v2');
+		assert.equal(listed(wiki).length, 1);
+		assert.equal(status(wiki)['backup-folder'], 'other/backups/wiki');
+		saver.reset();
+		assert.deepEqual(listed(wiki), []);
+		assert.equal(status(wiki)['backup-folder'], '');
+	});
+
+	test('a list that cannot be made does not fail the save', async () => {
+		const { saver, wiki, world, browser } = await savedOnce('v1', { settings });
+		browser.window.URL.createObjectURL = () => { throw new Error('no addresses today'); };
+		const result = await save(saver, 'v2');
+		assert.equal(result.error, null);
+		assert.equal(world.content('folder/wiki.html'), 'v2');
+		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('with one file, nothing is listed', async () => {
+		const { wiki, world } = await savedOnce('v1');
+		assert.deepEqual(listed(wiki), []);
+		assert.equal(world.blobs.size, 0);
+	});
+
 	// Runs `steps` with Date.now() under the test's control: `advance(ms)` moves it forward.
 	async function withClock(steps) {
 		const realNow = Date.now;
@@ -619,6 +710,15 @@ describe('browser support', () => {
 		const browser = createBrowser();
 		delete browser.window.showSaveFilePicker;
 		assert.equal(startSaver(browser, createWiki()).saver, null);
+	});
+
+	test('a backup opened in a tab is a copy to look at: the saver stands down, and the status says so', () => {
+		const world = new World();
+		const wiki = createWiki({ 'show-welcome-modal?': 'yes' });
+		const browser = createBrowser({ url: 'blob:https://example.com/0b2d3c1e-7a51-4c62-9a3e-5d1f0c9b8a77', world });
+		assert.equal(startSaver(browser, wiki).saver, null, 'TiddlyWiki uses its other savers');
+		assert.equal(status(wiki).state, 'copy');
+		assert.deepEqual(world.modals, []);
 	});
 });
 

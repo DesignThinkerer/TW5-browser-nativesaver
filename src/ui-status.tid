@@ -12,7 +12,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <$list filter="[<state>match[choose]]" variable="ignore"><<icon file>></$list>
 <$list filter="[<state>match[allow]]" variable="ignore"><<icon locked-padlock>></$list>
 <$list filter="[<state>match[conflict]] [<state>match[error]]" variable="ignore"><<icon warning>></$list>
-<$list filter="[<state>match[off]] [<state>match[unsupported]]" variable="ignore"><<icon info-button>></$list>
+<$list filter="[<state>match[off]] [<state>match[unsupported]] [<state>match[copy]]" variable="ignore"><<icon info-button>></$list>
 <div class="tc-nativesaver-status-body">
 <div class="tc-nativesaver-headline" role="status">
 <$list filter="[<state>match[ready]]" variable="ignore">Saving to <code><$text text=<<file>>/></code></$list>
@@ -21,6 +21,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <$list filter="[<state>match[conflict]]" variable="ignore">The wiki file was changed elsewhere</$list>
 <$list filter="[<state>match[error]]" variable="ignore">The last save failed: <$text text={{{ [<status>get[error]] }}}/></$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">This browser can't save to files directly</$list>
+<$list filter="[<state>match[copy]]" variable="ignore">A copy of the wiki, opened from a backup</$list>
 <$list filter="[<state>match[off]]" variable="ignore">Turned off: TiddlyWiki uses its other savers</$list>
 </div>
 <$list filter="[<state>match[ready]]" variable="ignore">
@@ -61,6 +62,9 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">
 <div>TiddlyWiki uses its other savers. To save to the file, open the wiki in Chrome or Edge.</div>
+</$list>
+<$list filter="[<state>match[copy]]" variable="ignore">
+<div>The plugin does not save it: saving downloads it, as TiddlyWiki does on its own. To go back to this version, replace the wiki file with the backup file.</div>
 </$list>
 </div>
 </div>
