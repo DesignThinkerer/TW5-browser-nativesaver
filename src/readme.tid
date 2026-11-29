@@ -38,4 +38,8 @@ With "One file, plus a backup of each version", you choose the folder that holds
 
 Untick "Save with this plugin": TiddlyWiki then saves with its other savers, such as downloading the wiki. This takes effect at once, and so does ticking it again.
 
+!! About this fork
+
+This fork was developed with Claude Opus 5.5, Anthropic's AI model, which wrote its code, tests and documentation, guided and tested by its maintainer. The original plugin is by Dyllon Gagnier.
+
 Source, issues and changes: https://github.com/DesignThinkerer/TW5-browser-nativesaver
