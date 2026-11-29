@@ -7,7 +7,6 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <!-- The backups are shown with TiddlyWiki's tree macro. It calls this for each file: here the link opens the backup, where the core's opens a tiddler. --><a class="tc-tiddlylink-external" href={{{ [<__full-title__>get[url]] }}} target="_blank" rel="noopener noreferrer" title={{{ [<__full-title__>get[saved]format:date[YYYY-0MM-0DD 0hh:0mm:0ss]addprefix[Saved ]] }}}><$text text=<<__chunk__>>/></a> <span class="tc-nativesaver-backup-size"><$text text={{{ [<__full-title__>get[size]] }}}/></span>
 \end
 <$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
-<$nativesavercontroller>
 <$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
 <$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} folder={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
 {{$:/plugins/slaymaker1907/browser-nativesaver/ui/status}}
@@ -74,5 +73,4 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <div class="tc-nativesaver-note">Details in the [[readme|$:/plugins/slaymaker1907/browser-nativesaver]].</div>
 </$vars>
 </$vars>
-</$nativesavercontroller>
 </$set>

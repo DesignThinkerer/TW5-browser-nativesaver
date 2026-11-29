@@ -10,6 +10,10 @@
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
+import tiddlywiki from 'tiddlywiki';
+
+// TiddlyWiki's own helpers, as the plugin calls them. Nothing is booted.
+const coreUtils = tiddlywiki.TiddlyWiki().utils;
 
 export const PLUGIN = '$:/plugins/slaymaker1907/browser-nativesaver';
 export const SETTINGS = PLUGIN + '/settings-data';
@@ -286,8 +290,7 @@ export class FakeDirectoryHandle extends FakeHandle {
 
 // One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
 // `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any.
-// `twVersion`, when given, is the TiddlyWiki version the page runs ($tw.version).
-export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null, twVersion = null } = {}) {
+export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null } = {}) {
 	const pick = async (kind, options) => {
 		world.pickerCalls.push({ kind, options });
 		if (!world.activation) {
@@ -367,8 +370,16 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		},
 		$tw: {
 			modal: { display: title => world.modals.push(title) },
-			rootWidget: { dispatchEvent: event => world.events.push(event.type) },
-			...(twVersion ? { version: twVersion, utils: { compareVersions } } : {})
+			// As a TiddlyWiki widget does: a message goes to the listener for its type, if any.
+			rootWidget: {
+				listeners: {},
+				addEventListener(type, listener) { this.listeners[type] = listener; },
+				dispatchEvent(event) {
+					world.events.push(event.type);
+					return this.listeners[event.type] ? this.listeners[event.type](event) : true;
+				}
+			},
+			utils: { stringifyDate: coreUtils.stringifyDate, getAnimationDuration: () => 400 }
 		},
 		// Just enough DOM to tell whether the plugin's dialog is open, and the page's revision mark.
 		document: {
@@ -435,8 +446,8 @@ export function loadModule(file, window, requireMap = {}) {
 		}
 		throw new Error('Unexpected require: ' + name);
 	};
-	new Function('module', 'exports', 'require', 'window', 'console', 'alert', 'AbortSignal', code)(
-		module, module.exports, require, window, quietConsole, window.alert, window.AbortSignal ?? AbortSignal);
+	new Function('module', 'exports', 'require', 'window', 'console', 'alert', 'AbortSignal', '$tw', code)(
+		module, module.exports, require, window, quietConsole, window.alert, window.AbortSignal ?? AbortSignal, window.$tw);
 	return module.exports;
 }
 
@@ -488,17 +499,6 @@ export function withTimeout(promise, ms, what) {
 export async function sha256Hex(text) {
 	const digest = await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 	return Buffer.from(digest).toString('hex');
-}
-
-// Like $tw.utils.compareVersions for plain x.y.z versions: -1, 0 or 1.
-function compareVersions(a, b) {
-	const [x, y] = [a, b].map(version => version.split('.').map(Number));
-	for (let i = 0; i < 3; i++) {
-		if (x[i] !== y[i]) {
-			return x[i] < y[i] ? -1 : 1;
-		}
-	}
-	return 0;
 }
 
 // A small single-file wiki page, as TiddlyWiki renders it: the charset first in <head>, then

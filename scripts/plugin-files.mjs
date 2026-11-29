@@ -29,18 +29,23 @@ export function readTid(url) {
 	return { fields, text };
 }
 
-// Parse the /*\ ... \*/ header of a JavaScript tiddler; the whole file is its text.
-function readJsTiddler(url) {
-	const text = lf(readFileSync(url, 'utf8'));
-	const header = text.match(/^\/\*\\\n([\s\S]*?)\n\n/);
+// A JavaScript module of the plugin. Its fields come from the /*\ ... \*/ header of its
+// TypeScript source. Its text is that header, then the compiled code, which tsc writes without
+// comments: they stay in the source rather than in every saved wiki.
+function readJsTiddler(name) {
+	const source = lf(readFileSync(new URL('src/' + name + '.ts', ROOT), 'utf8'));
+	const header = source.match(/^\/\*\\\n([\s\S]*?)\n\n[\s\S]*?\n\\\*\/\n/);
+	if (!header) {
+		throw new Error('src/' + name + '.ts has no /*\\ ... \\*/ header');
+	}
 	const fields = {};
-	for (const line of (header ? header[1] : '').split('\n')) {
+	for (const line of header[1].split('\n')) {
 		const colon = line.indexOf(':');
 		if (colon > 0) {
 			fields[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
 		}
 	}
-	return { ...fields, text };
+	return { ...fields, text: header[0] + lf(readFileSync(new URL('build/' + name + '.js', ROOT), 'utf8')) };
 }
 
 // TiddlyWiki stores list fields as space-separated titles, [[bracketed]] when they contain spaces.
@@ -61,7 +66,7 @@ export function buildPlugin() {
 		tiddlers[tidFields.title] = text === '' ? tidFields : { ...tidFields, text };
 	}
 	for (const file of readdirSync(new URL('build/', ROOT)).filter(f => f.endsWith('.js'))) {
-		const tiddler = readJsTiddler(new URL('build/' + file, ROOT));
+		const tiddler = readJsTiddler(file.replace(/\.js$/, ''));
 		tiddlers[tiddler.title] = tiddler;
 	}
 	return { fields, tiddlers };

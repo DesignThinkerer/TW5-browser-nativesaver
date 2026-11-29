@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PLUGIN, createBrowser, loadModule } from './harness.mjs';
+import { PLUGIN } from './harness.mjs';
 import { readTid, buildPlugin } from '../scripts/plugin-files.mjs';
 
 const src = name => new URL('../src/' + name, import.meta.url);
@@ -18,6 +18,30 @@ describe('plugin sources', () => {
 		const checkbox = settingsText().match(/field="check-consistency\?"[^>]*default="(\w+)"/);
 		assert.ok(checkbox, 'checkbox not found');
 		assert.equal(checkbox[1], shipped);
+	});
+});
+
+describe('the JavaScript the plugin ships', () => {
+	const module = () => buildPlugin().tiddlers[PLUGIN + '/saver.js'];
+
+	test('is the only module, with the fields TiddlyWiki loads it by', () => {
+		const modules = Object.values(buildPlugin().tiddlers).filter(tiddler => tiddler.type === 'application/javascript');
+		assert.deepEqual(modules.map(tiddler => tiddler.title), [PLUGIN + '/saver.js']);
+		assert.equal(module()['module-type'], 'saver');
+	});
+
+	test('keeps its header, which says what it is and where the commented source is', () => {
+		const header = /^\/\*\\\n([\s\S]*?)\n\\\*\/\n/.exec(module().text);
+		assert.ok(header, 'no /*\\ ... \\*/ header at the top');
+		assert.match(header[1], /^title: \$:\/plugins\/slaymaker1907\/browser-nativesaver\/saver\.js$/m);
+		assert.match(header[1], /https:\/\/github\.com\/DesignThinkerer\/TW5-browser-nativesaver/);
+	});
+
+	test('carries no other comments: they stay in the source, not in every saved wiki', () => {
+		const { text } = module();
+		const code = text.slice(text.indexOf('\\*/') + 3);
+		const comments = code.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));
+		assert.deepEqual(comments.slice(0, 3), [], comments.length + ' comment lines');
 	});
 });
 
@@ -88,79 +112,6 @@ describe('Reload button', () => {
 		for (const name of ['ui-dialog.tid', 'ui-status.tid']) {
 			assert.match(readTid(src(name)).text, /<\$button message="tm-browser-refresh">Reload<\/\$button>/, name);
 		}
-	});
-});
-
-describe('settings page controller', () => {
-	test('"Reset file save location" does not throw when the saver is not active in this browser', () => {
-		class Widget {
-			initialise() {}
-			computeAttributes() { return {}; }
-			makeChildWidgets() {}
-			renderChildren() {}
-			addEventListener(type, handler) { (this.listeners ||= {})[type] = handler; }
-		}
-		const { window } = createBrowser();
-		const exports = loadModule('saver-controller.js', window, {
-			'$:/core/modules/widgets/widget.js': { widget: Widget },
-			[PLUGIN + '/saver.js']: { getCurrentSaver: () => null }
-		});
-		const widget = new exports.nativesavercontroller({}, {});
-		widget.render({}, null);
-		assert.doesNotThrow(() => widget.listeners['ns-reset-file-saver']({}));
-	});
-
-	test('the buttons in the settings and the dialog reach the saver', () => {
-		class Widget {
-			initialise() {}
-			computeAttributes() { return {}; }
-			makeChildWidgets() {}
-			renderChildren() {}
-			addEventListener(type, handler) { (this.listeners ||= {})[type] = handler; }
-		}
-		const calls = [];
-		const saver = {};
-		for (const method of ['reset', 'chooseFile', 'allowAccess', 'overwrite']) {
-			saver[method] = () => calls.push(method);
-		}
-		const { window } = createBrowser();
-		const exports = loadModule('saver-controller.js', window, {
-			'$:/core/modules/widgets/widget.js': { widget: Widget },
-			[PLUGIN + '/saver.js']: { getCurrentSaver: () => saver }
-		});
-		const widget = new exports.nativesavercontroller({}, {});
-		widget.render({}, null);
-		for (const message of ['ns-forget-file', 'ns-choose-file', 'ns-allow-access', 'ns-overwrite', 'ns-reset-file-saver']) {
-			assert.equal(widget.listeners[message]({}), false, message + ' should stop here');
-		}
-		assert.deepEqual(calls, ['reset', 'chooseFile', 'allowAccess', 'overwrite', 'reset']);
-	});
-
-	test('an action that fails later, once the picker has closed, does not leave an unhandled rejection', async () => {
-		class Widget {
-			initialise() {}
-			computeAttributes() { return {}; }
-			makeChildWidgets() {}
-			renderChildren() {}
-			addEventListener(type, handler) { (this.listeners ||= {})[type] = handler; }
-		}
-		const unhandled = [];
-		const onUnhandled = reason => unhandled.push(reason);
-		process.on('unhandledRejection', onUnhandled);
-		try {
-			const { window } = createBrowser();
-			const exports = loadModule('saver-controller.js', window, {
-				'$:/core/modules/widgets/widget.js': { widget: Widget },
-				[PLUGIN + '/saver.js']: { getCurrentSaver: () => ({ chooseFile: async () => { throw new Error('render failed'); } }) }
-			});
-			const widget = new exports.nativesavercontroller({}, {});
-			widget.render({}, null);
-			assert.equal(widget.listeners['ns-choose-file']({}), false);
-			await new Promise(resolve => setTimeout(resolve, 20));
-		} finally {
-			process.off('unhandledRejection', onUnhandled);
-		}
-		assert.deepEqual(unhandled, []);
 	});
 });
 

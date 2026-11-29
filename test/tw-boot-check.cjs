@@ -1,12 +1,13 @@
-// Boot a real TiddlyWiki (from the tiddlywiki npm package) on a wiki folder and print, as
-// JSON, what it made of the plugin. Run in its own process: TiddlyWiki sets globals.
+// Boot a real TiddlyWiki (from the tiddlywiki npm package, or the one named by
+// TIDDLYWIKI_PACKAGE) on a wiki folder and print, as JSON, what it made of the plugin. Run in its
+// own process: TiddlyWiki sets globals.
 // Usage: node test/tw-boot-check.cjs WIKI_FOLDER [VARIANTS_JSON]
 // VARIANTS_JSON lists {name, status, settings, tiddlers} objects: for each, the status tiddler is
 // set to `status`, the settings and extra tiddlers are added, and the settings page and the dialog
 // are rendered again, as text.
 const wikiFolder = process.argv[2];
 const variantsFile = process.argv[3];
-const $tw = require('tiddlywiki').TiddlyWiki();
+const $tw = require(process.env.TIDDLYWIKI_PACKAGE || 'tiddlywiki').TiddlyWiki();
 $tw.boot.argv = [wikiFolder];
 $tw.boot.boot(() => {
 	const P = '$:/plugins/slaymaker1907/browser-nativesaver';
@@ -24,7 +25,6 @@ $tw.boot.boot(() => {
 		widgets: fromPlugin('widget'),
 		syncadaptors: fromPlugin('syncadaptor'),
 		saverExports: Object.keys($tw.modules.execute(P + '/saver.js')),
-		widgetExports: Object.keys($tw.modules.execute(P + '/saver-controller.js')),
 		shadowTiddlers: $tw.wiki.allShadowTitles().filter(title => title.startsWith(P + '/')).sort(),
 		settings: render(P + '/settings'),
 		dialog: render(P + '/dialog'),

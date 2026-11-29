@@ -3,8 +3,9 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/saver.js
 type: application/javascript
 module-type: saver
 
-Main module for saving to a file from a browser. Only Chromium based browsers currently
-support the necessary APIs.
+Saves the wiki to a file on disk with the File System Access API, which Chromium browsers have.
+Compiled from TypeScript, without its comments. The source is at
+https://github.com/DesignThinkerer/TW5-browser-nativesaver
 
 \*/
 "use strict";
@@ -18,22 +19,6 @@ enum SaverStyle {
     SingleFile = "single-file"
 }
 
-function constructEnumPredicate<RuntimeT extends string, EnumClass extends {[key: string]: RuntimeT}>(enumClass: EnumClass): (maybeEnum: string) => maybeEnum is EnumClass[keyof EnumClass] {
-    const reverseMapping: {[key: string]: boolean} = {};
-
-    for (const enumVal in enumClass) {
-        const enumStr = enumClass[enumVal];
-        reverseMapping[enumStr] = true;
-    }
-
-    function result(maybeEnum: any): maybeEnum is EnumClass[keyof EnumClass] {
-        return !!reverseMapping[maybeEnum];
-    }
-
-    return result;
-}
-
-const isSaverStyle = constructEnumPredicate(SaverStyle);
 interface SaverInfo {
     name: string;
     priority: number;
@@ -52,10 +37,6 @@ interface Tiddler {
     getFieldString(field: string): string;
 }
 
-interface TWModalManager {
-    display(tiddlerTitle: string): void;
-}
-
 interface TWWiki {
     getTiddler(name: string): Tiddler|undefined;
     addTiddler(tiddler: any): void;
@@ -67,6 +48,8 @@ interface SaverHandler {
 }
 
 declare const module: {exports: any};
+// TiddlyWiki gives every module its $tw object.
+declare const $tw: any;
 
 const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";
 const BASE_TIDDLER_PATH = `$:/plugins/${PLUGIN_NAME}`;
@@ -101,19 +84,23 @@ const SERVER_ANSWER_MS = 3000;
 const TREE_STATE_PREFIX = "$:/state/tree/";
 const MINUTE_MS = 60 * 1000;
 // Backups are named after their wiki and the save time, in UTC:
-// notes.2026-11-29T10-15-00-000Z.html. Only these, and those named after the time only as 0.9 to
-// 0.12 did, are ever deleted.
+// notes.2026-11-29T10-15-00-000Z.html. Only these are ever listed or deleted.
 const BACKUP_TIME = "\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z";
-const TIME_ONLY_BACKUP = new RegExp(`^${BACKUP_TIME}\\.html$`);
+const BACKUP_TIME_AND_EXTENSION = new RegExp(`^${BACKUP_TIME}\\.html$`);
 
 // Whether `name` is one of this wiki's backups: `prefix` (the wiki's name), a dot, and the time.
 function isOwnBackup(name: string, prefix: string): boolean {
-    return name.startsWith(prefix + ".") && TIME_ONLY_BACKUP.test(name.slice(prefix.length + 1));
+    return name.startsWith(prefix + ".") && BACKUP_TIME_AND_EXTENSION.test(name.slice(prefix.length + 1));
+}
+
+// A field of the plugin's settings tiddler; "" when it is not set.
+function setting(wiki: TWWiki, field: string): string {
+    return wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(field);
 }
 
 // How many dated backups to keep; 0 keeps all.
 function backupsToKeep(wiki: TWWiki): number {
-    const value = wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(BACKUPS_TO_KEEP_FIELD).trim();
+    const value = setting(wiki, BACKUPS_TO_KEEP_FIELD).trim();
     const count = Number(value);
     return value !== "" && Number.isInteger(count) && count >= 0 ? count : DEFAULT_BACKUPS_TO_KEEP;
 }
@@ -134,7 +121,7 @@ function backupTime(name: string): number {
 async function datedBackups(dir: FileSystemDirectoryHandle, prefix: string): Promise<string[]> {
     const names: string[] = [];
     for await (const [name, handle] of dir.entries()) {
-        if (handle.kind === "file" && (isOwnBackup(name, prefix) || TIME_ONLY_BACKUP.test(name))) {
+        if (handle.kind === "file" && isOwnBackup(name, prefix)) {
             names.push(name);
         }
     }
@@ -183,27 +170,6 @@ function backupsToRemove(names: string[], keep: number, now: number): string[] {
     return names.filter(name => !stay.has(name));
 }
 
-// Moves the backups in `from` that are named after the time only into `to`, each named after the
-// wiki: copied first, then removed, so an interruption loses nothing. Other files stay.
-async function renameTimeOnlyBackups(from: FileSystemDirectoryHandle, to: FileSystemDirectoryHandle, prefix: string) {
-    const timeOnly: [string, FileSystemFileHandle][] = [];
-    for await (const [name, handle] of from.entries()) {
-        if (handle.kind === "file" && TIME_ONLY_BACKUP.test(name)) {
-            timeOnly.push([name, handle as FileSystemFileHandle]);
-        }
-    }
-    for (const [name, handle] of timeOnly) {
-        const newName = `${prefix}.${name}`;
-        if (!(await hasFile(to, newName))) {
-            await writeFile(await to.getFileHandle(newName, { create: true }), await (await handle.getFile()).text());
-        }
-        await from.removeEntry(name);
-    }
-    if (timeOnly.length) {
-        logDebug("Renamed %o backups after %o", timeOnly.length, prefix);
-    }
-}
-
 // The folder in backups/ for the wiki file `fileName`: its name without .html, unless another
 // wiki in the same folder has that name too (notes.html and notes.htm), then the full name.
 async function backupFolderName(dir: FileSystemDirectoryHandle, fileName: string): Promise<string> {
@@ -221,99 +187,40 @@ async function backupFolderName(dir: FileSystemDirectoryHandle, fileName: string
     return stem;
 }
 
-let logDebug = console.log;
+// Debug messages go to the console while "enable-logging?" is on; the setting is read again at
+// each save.
+let logDebug: (...data: unknown[]) => void = () => {};
 
 const setupLogging = (wiki: TWWiki) => {
-    try {
-        const tiddler = wiki.getTiddler(PLUGIN_SETTINGS_DATA);
-        if (!tiddler) {
-            return;
-        }
-
-        const fieldValue = tiddler.getFieldString(ENABLE_LOGGING_FIELD);
-        if (fieldValue === YES) {
-            logDebug = console.log;
-        } else {
-            logDebug = () => {};
-        }
-    } catch (err) {
-        console.error("Could not initialize logging due to error: %o", err);
-    }
+    logDebug = setting(wiki, ENABLE_LOGGING_FIELD) === YES ? console.log : () => {};
 };
 
-const isEnabled = (wiki: TWWiki) => {
-    return wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(ENABLE_SAVER_FIELD) === YES;
-};
+const isEnabled = (wiki: TWWiki) => setting(wiki, ENABLE_SAVER_FIELD) === YES;
 
+// "One file", unless the setting says "One file, with backups".
 function getSaverStyle(wiki: TWWiki): SaverStyle {
-    try {
-        const maybeSaverStyle = wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(SAVER_STYLE_FIELD);
-        if (isSaverStyle(maybeSaverStyle)) {
-            return maybeSaverStyle;
-        } else {
-            logDebug("Input saver style [%s] is not recognized, using default of SingleFile.", maybeSaverStyle);
-            return SaverStyle.SingleFile;
-        }
-    } catch(err) {
-        console.error("Error checking if versioning is enabled, using single file style.");
-        console.error(err);
-        return SaverStyle.SingleFile;
-    }
-};
-
-const isServedFromFS = () => {
-    try {
-        const protocol = window.location.protocol;
-        logDebug("TiddlyWiki location protocol is [%o]", protocol);
-        return protocol === "file:";
-    } catch (err) {
-        logDebug("Error occurred trying to determine protocol for TiddlyWiki: %o", err);
-        logDebug("Assuming that it is file:/ to maximimize security");
-        return true;
-    }
-};
-
-function canUseIndexedDB(wiki: TWWiki): boolean {
-    return !isServedFromFS() || wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(ALLOW_INDEXED_DB_FIELD) === YES;
+    return setting(wiki, SAVER_STYLE_FIELD) === SaverStyle.SingleFileVersionBackup ? SaverStyle.SingleFileVersionBackup : SaverStyle.SingleFile;
 }
 
-/**
- * Converts an IDBRequest to an equivalent Promise.
- */
+const isServedFromFS = () => window.location.protocol === "file:";
+
+function canUseIndexedDB(wiki: TWWiki): boolean {
+    return !isServedFromFS() || setting(wiki, ALLOW_INDEXED_DB_FIELD) === YES;
+}
+
+// The result of an IndexedDB request.
 function idbRequestToPromise<T>(request: IDBRequest<T>): Promise<T> {
     return new Promise((resolve, reject) => {
-        request.onsuccess = () => {
-            try {
-                resolve(request.result);
-            } catch (err) {
-                // This is possible only on incorrect API usage, but just want to be safe to avoid
-                // infinite loops.
-                reject(err);
-            }
-        };
-
-        request.onerror = () => {
-            reject(request.error);
-        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
     });
 }
 
-/**
- * Return a Promise which will resolve when the transaction succeeds or
- * reject when it fails or aborts.
- */
+// Settles when the transaction is committed, or fails or is aborted.
 const getTransactionCommitPromise = (transaction: IDBTransaction) => {
     return new Promise<void>((resolve, reject) => {
-        let errorSeen = false;
         transaction.oncomplete = () => resolve();
-        const errorHandler = () => {
-            if (!errorSeen) {
-                errorSeen = true;
-                reject(transaction.error || "Transaction aborted/failed");
-            }
-        };
-        transaction.onerror = errorHandler;
-        transaction.onabort = errorHandler;
+        transaction.onerror = transaction.onabort = () => reject(transaction.error || "Transaction aborted/failed");
     });
 };
 
@@ -343,28 +250,16 @@ const tryCreateHandleStore = async (wiki: TWWiki) => {
 const openHandleStore = async () => {
     const dbOpenRequest = window.indexedDB.open(DB_NAME, DB_VERSION);
 
-    dbOpenRequest.onupgradeneeded = event => {
-        logDebug("Initializing file handle DB since received event %o", event);
-        const db = dbOpenRequest.result;
-
-        // Don't specify keyPath or autoIncrement so that keys are stored separately from values which lets
-        // us store any kind of value.
-        const store = db.createObjectStore(DB_HANDLE_OBJECT_STORE_NAME);
-
-        logDebug("Successfully created store %o/%o", DB_NAME, DB_HANDLE_OBJECT_STORE_NAME);
-        return store;
+    dbOpenRequest.onupgradeneeded = () => {
+        // No keyPath or autoIncrement: keys are stored apart from values, which can then be of
+        // any kind.
+        dbOpenRequest.result.createObjectStore(DB_HANDLE_OBJECT_STORE_NAME);
     };
 
-    try {
-        const db = await idbRequestToPromise(dbOpenRequest);
-        // Never block a version change, or the deletion of the database, while holding a connection.
-        db.onversionchange = () => db.close();
-        logDebug("Successfully opened database for storing file handles %o.", db)
-        return db;
-    } catch (err) {
-        logDebug("Could not open database for storing file handles: %o", err);
-        throw err;
-    }
+    const db = await idbRequestToPromise(dbOpenRequest);
+    // Never block a version change, or the deletion of the database, while holding a connection.
+    db.onversionchange = () => db.close();
+    return db;
 };
 
 // The file name the wiki was opened from, if its address ends with one.
@@ -417,8 +312,7 @@ const requestDirectoryHandle = async (wiki: TWWiki, startIn?: FileSystemHandle) 
 // The wiki file in the folder, in versioned-backup mode: the "Wiki file name" setting, else the
 // file this page was opened from, else the name TiddlyWiki gives downloads.
 async function folderWikiFileName(wiki: TWWiki): Promise<string> {
-    const explicitName = wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(WIKI_FILENAME_FIELD).trim();
-    return explicitName || pageFileName() || await getWikiFileName(wiki);
+    return setting(wiki, WIKI_FILENAME_FIELD).trim() || pageFileName() || await getWikiFileName(wiki);
 }
 
 async function hasFile(dir: FileSystemDirectoryHandle, name: string): Promise<boolean> {
@@ -678,22 +572,11 @@ const getDirectoryHandle = async (wiki: TWWiki, skipRemembered = false, startIn?
     }, skipRemembered, interactive);
 }
 
-// Returns a string hash in hex for easy comparison and printing.
-async function hashToString(data: string | BufferSource): Promise<string> {
-    let buffer: BufferSource;
-    if (typeof data === "string") {
-        const encoder = new TextEncoder();
-        buffer = encoder.encode(data);
-    } else {
-        buffer = data;
-    }
-
-    // Adapted from example at https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/digest
-    const hashBytes = await window.crypto.subtle.digest("SHA-256", buffer);
-    const hashArray = Array.from(new Uint8Array(hashBytes));
-
+// The SHA-256 hash of `text`, in hex.
+async function hashToString(text: string): Promise<string> {
+    const hashBytes = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
     // Two hex digits per byte, or different hashes can produce the same string.
-    return hashArray.map(byte => byte.toString(16).padStart(2, "0")).join("");
+    return Array.from(new Uint8Array(hashBytes), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 // A file name made from the wiki's title. What file systems refuse in a name is replaced, as
@@ -706,7 +589,7 @@ function fileNameFromTitle(title: string): string {
 // The wiki's file name when the page's address has none: the "Wiki file name" setting, else the
 // name set for TiddlyWiki's save button, else one made from the wiki's title.
 async function getWikiFileName(wiki: TWWiki): Promise<string> {
-    const explicitName = wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(WIKI_FILENAME_FIELD).trim();
+    const explicitName = setting(wiki, WIKI_FILENAME_FIELD).trim();
     if (explicitName) {
         return explicitName;
     }
@@ -830,10 +713,8 @@ interface SaveLocation {
     // In versioned-backup mode: the files in the folder this page has written, which it may go
     // back to without asking.
     writtenFiles: Set<string>;
-    // In versioned-backup mode: the folder in backups/ (also the start of backup names), once
-    // known, and whether older backups were moved or renamed in this session.
+    // In versioned-backup mode: the folder in backups/ (also the start of backup names), once known.
     backupFolder?: string;
-    backupsMoved?: boolean;
     // Whether it is stored for the next visits.
     remembered: boolean;
 }
@@ -882,13 +763,6 @@ function writeStatus(wiki: TWWiki, status: SaverStatus) {
     }
 }
 
-// A date in TiddlyWiki's format: YYYYMMDDHHMMSSmmm, in UTC.
-function tiddlyWikiDate(date: Date): string {
-    const pad = (value: number, width = 2) => String(value).padStart(width, "0");
-    return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}`
-        + `${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}${pad(date.getUTCMilliseconds(), 3)}`;
-}
-
 function locationName(location: SaveLocation): string {
     return location.dirHandle ? `${location.dirHandle.name}/${location.fileHandle.name}` : location.fileHandle.name;
 }
@@ -905,8 +779,8 @@ const CLOCK_TOLERANCE_MS = 2000;
 // Every save of the wiki carries a revision mark at the top of its <head>:
 //     <meta name="tw-nativesaver-revision" content="20261129101500000">
 // TiddlyWiki writes it, from the plugin's revision-mark tiddler (tagged
-// $:/tags/RawMarkupWikified/TopHead), with the time of the save; the saver only reads it, except
-// on TiddlyWiki 5.2.1, which leaves that tiddler out (see coreLeavesOutRawMarkup). A page
+// $:/tags/RawMarkupWikified/TopHead), with the time of the save; the saver only reads it.
+// TiddlyWiki 5.2.1 left that tiddler out of saves, which is why the plugin needs 5.2.2. A page
 // opened from that file carries the same mark. Before the first save to a remembered file, the
 // mark at the start of the file is compared with the page's own: if they differ, the file has
 // changes that this page doesn't have (saved from another tab, or the page is an older copy,
@@ -949,37 +823,6 @@ function revisionConflict(name: string, saved: string | null, page: string | nul
 // best guess; if it is wrong, the conflict simply shows again when the page opens.
 function reloadOpensFile(name: string): boolean {
     return isServedFromFS() && (pageFileName() || "").toLowerCase() === name.toLowerCase();
-}
-
-// TiddlyWiki 5.2.1 leaves raw markup tiddlers out of saves (its save template misses an
-// enlist[], fixed in 5.2.2), so the revision-mark tiddler is not written there.
-function coreLeavesOutRawMarkup(): boolean {
-    const tw = (window as any).$tw;
-    return !!(tw && tw.version && tw.utils && tw.utils.compareVersions && tw.utils.compareVersions(tw.version, "5.2.2") < 0);
-}
-
-// The time now, as the revision-mark tiddler writes it: [UTC]YYYY0MM0DD0hh0mm0ss0XXX.
-function revisionNow(): string {
-    const now = new Date();
-    const pad = (value: number, width = 2) => String(value).padStart(width, "0");
-    return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}`
-        + `${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}${pad(now.getUTCMilliseconds(), 3)}`;
-}
-
-// `text` with a revision mark where the revision-mark tiddler would have put it: at the top of
-// <head>, after the charset declaration. Text without <head> is left as it is.
-function withRevision(text: string, revision: string): string {
-    const start = text.slice(0, 4096);
-    const head = /<head(\s[^>]*)?>\r?\n/i.exec(start);
-    if (!head) {
-        return text;
-    }
-    let at = head.index + head[0].length;
-    const charset = /<meta[^>]*charset[^>]*>\r?\n/i.exec(start.slice(at));
-    if (charset && at + charset.index + charset[0].length <= 1024) {
-        at += charset.index + charset[0].length;
-    }
-    return text.slice(0, at) + `<meta name="${REVISION_META}" content="${revision}">\n` + text.slice(at);
 }
 
 // TiddlyWiki's modal is a plain overlay. This gives the plugin's dialog, just opened, what a native
@@ -1209,7 +1052,7 @@ class FileSystemSaver implements TWSaver {
 
     shouldCheckConsistency() {
         // On unless explicitly turned off, matching the checkbox default.
-        return this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(CHECK_CONSISTENCY_FIELD) !== "no";
+        return setting(this.wiki, CHECK_CONSISTENCY_FIELD) !== "no";
     }
 
     // Refuses to save over a file that someone else changed: since this tab's last write, or,
@@ -1302,7 +1145,7 @@ class FileSystemSaver implements TWSaver {
         const fileHandle = await dir.getFileHandle(name, { create: true });
         // Named by the user, so not checked against this page, or against what it last wrote to
         // the previous file.
-        this.location = { ...location, fileHandle, unverified: false, stamp: null, backupFolder: undefined, backupsMoved: false };
+        this.location = { ...location, fileHandle, unverified: false, stamp: null, backupFolder: undefined };
         this.updateStatus({ file: locationName(this.location) });
         return this.location;
     }
@@ -1320,25 +1163,20 @@ class FileSystemSaver implements TWSaver {
     // Opens the dialog, unless it is already open. A dialog closed by a click stays on screen
     // while it animates away: if a save fails meanwhile, try again once it has gone.
     private showDialog(retry = true) {
-        const tw = (window as any).$tw;
-        if (!tw || !tw.modal) {
-            return;
-        }
         this.dialogShownFor = this.situation();
         if (window.document && window.document.querySelector(".tc-nativesaver-dialog")) {
             if (retry) {
                 const state = this.status.state;
-                const duration = tw.utils && tw.utils.getAnimationDuration ? tw.utils.getAnimationDuration() : 400;
                 window.setTimeout(() => {
                     if (this.status.state === state) {
                         this.showDialog(false);
                     }
-                }, duration + 50);
+                }, $tw.utils.getAnimationDuration() + 50);
             }
             return;
         }
         logDebug("Showing the dialog for state %o", this.status.state);
-        (tw.modal as TWModalManager).display(DIALOG_PAGE);
+        $tw.modal.display(DIALOG_PAGE);
         try {
             makeDialogAccessible();
         } catch (err) {
@@ -1348,9 +1186,24 @@ class FileSystemSaver implements TWSaver {
 
     // Starts a save, as the save button does.
     private saveNow() {
-        const tw = (window as any).$tw;
-        if (tw && tw.rootWidget) {
-            tw.rootWidget.dispatchEvent({ type: "tm-save-wiki" });
+        $tw.rootWidget.dispatchEvent({ type: "tm-save-wiki" });
+    }
+
+    // The buttons in the settings and the dialog send these messages. Like TiddlyWiki's own,
+    // they are heard at the root widget, which every message reaches, from the page or a modal.
+    private listenToButtons() {
+        const actions: {[message: string]: () => unknown} = {
+            "ns-choose-file": () => this.chooseFile(),
+            "ns-allow-access": () => this.allowAccess(),
+            "ns-overwrite": () => this.overwrite(),
+            "ns-forget-file": () => this.reset()
+        };
+        for (const [message, action] of Object.entries(actions)) {
+            $tw.rootWidget.addEventListener(message, () => {
+                // Choosing a file and allowing access wait for the user's answer.
+                Promise.resolve(action()).catch(err => console.error("browser-nativesaver:", err));
+                return false;
+            });
         }
     }
 
@@ -1425,8 +1278,9 @@ class FileSystemSaver implements TWSaver {
     // On opening the wiki: show whether a file is remembered and whether Chrome will ask for
     // permission, and show the dialog only when the first save will need a click.
     async startup() {
-        // Let TiddlyWiki finish starting up (the modal manager comes later).
+        // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
+        this.listenToButtons();
         let state: SaverState = "choose";
         // The remembered folder, when its backups can be listed right away.
         let backupsIn: FileSystemDirectoryHandle | null = null;
@@ -1474,7 +1328,7 @@ class FileSystemSaver implements TWSaver {
             logDebug("Could not check the remembered file: %o", err);
         }
 
-        const showDialog = this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(SHOW_WELCOME_MODAL_FIELD) === YES;
+        const showDialog = setting(this.wiki, SHOW_WELCOME_MODAL_FIELD) === YES;
         if (showDialog && isEnabled(this.wiki) && state !== "ready" && !this.saveSettled) {
             this.showDialog();
         }
@@ -1536,7 +1390,7 @@ class FileSystemSaver implements TWSaver {
             }
             if (!listed || listed.url !== url) {
                 this.listedBackups.set(title, { url, size });
-                this.wiki.addTiddler({ title, name, saved: tiddlyWikiDate(new Date(backupTime(name))), size, url });
+                this.wiki.addTiddler({ title, name, saved: $tw.utils.stringifyDate(new Date(backupTime(name))), size, url });
             }
         }
         this.openTreeFolders(folder);
@@ -1646,14 +1500,6 @@ class FileSystemSaver implements TWSaver {
             location.backupFolder = await backupFolderName(location.dirHandle!, location.fileHandle.name);
         }
         const wikiBackupDir = await backupDir.getDirectoryHandle(location.backupFolder, { create: true });
-        if (!location.backupsMoved) {
-            location.backupsMoved = true;
-            try {
-                await this.moveOldBackups(backupDir, location.fileHandle.name, wikiBackupDir, location.backupFolder);
-            } catch (err) {
-                logDebug("Could not move or rename older backups: %o", err);
-            }
-        }
         // Strictly increasing, so two saves in the same millisecond keep separate backups.
         this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
         const backupFileName = backupName(this.lastBackupTime, location.backupFolder);
@@ -1687,29 +1533,6 @@ class FileSystemSaver implements TWSaver {
         }
     }
 
-    // Older backups, named after the time only: up to 0.11 in backups/<wiki file name>/,
-    // extension included, and in 0.12 in the new folder. Moves them into the new folder with names
-    // that start with the wiki's name, then removes the old folder if nothing else is in it.
-    private async moveOldBackups(backupDir: FileSystemDirectoryHandle, oldName: string, newDir: FileSystemDirectoryHandle, prefix: string) {
-        if (oldName !== prefix) {
-            let oldDir: FileSystemDirectoryHandle | null = null;
-            try {
-                oldDir = await backupDir.getDirectoryHandle(oldName);
-            } catch (err) {
-                // no backups from before 0.12
-            }
-            if (oldDir) {
-                await renameTimeOnlyBackups(oldDir, newDir, prefix);
-                try {
-                    await backupDir.removeEntry(oldName);
-                } catch (err) {
-                    logDebug("Kept %o: other files are in it", oldName);
-                }
-            }
-        }
-        await renameTimeOnlyBackups(newDir, newDir, prefix);
-    }
-
     // `interactive` is false for autosaves: they never open a picker, a permission prompt or a
     // question, so that declining one doesn't bring it back after every edit.
     async saveToDisk(text: string, interactive = true) {
@@ -1738,18 +1561,15 @@ class FileSystemSaver implements TWSaver {
             await this.checkConsistency(location);
         }
 
-        // Where TiddlyWiki could not write the revision mark, the saver adds it.
-        const content = textRevision(text) === null && coreLeavesOutRawMarkup() ? withRevision(text, revisionNow()) : text;
-
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            await this.saveBackup(location, content);
+            await this.saveBackup(location, text);
         }
 
-        await writeFile(location.fileHandle, content);
+        await writeFile(location.fileHandle, text);
         // Only remember what the file looks like once the new content is actually on disk.
         location.writtenFiles.add(location.fileHandle.name);
         location.unverified = false;
-        this.revision = textRevision(content);
+        this.revision = textRevision(text);
         if (checkConsistency) {
             const written = await location.fileHandle.getFile();
             location.stamp = { lastModified: written.lastModified, size: written.size };
@@ -1775,7 +1595,7 @@ class FileSystemSaver implements TWSaver {
             this.saveSettled = true;
             this.dialogShownFor = null;
             logDebug("Successfully saved to file system");
-            this.updateStatus({ state: "ready", permission: "granted", "last-saved": tiddlyWikiDate(new Date()), error: "", "can-reload": "", "website-version": "" });
+            this.updateStatus({ state: "ready", permission: "granted", "last-saved": $tw.utils.stringifyDate(new Date()), error: "", "can-reload": "", "website-version": "" });
             callback(null);
         }, err => {
             // Not calling back leaves the wiki unsaved, without an alert.
@@ -1860,18 +1680,13 @@ const canSave = (handler: SaverHandler) => {
     }
 };
 
-let currentSaver: FileSystemSaver | null = null;
-
-// Also has access to wiki if necessary
 const create = (wiki: TWWiki) => {
     const result = new FileSystemSaver(wiki);
-    currentSaver = result;
     result.ready = result.startup();
     return result;
 };
 
 module.exports = {
     canSave,
-    create,
-    getCurrentSaver: () => currentSaver
+    create
 };

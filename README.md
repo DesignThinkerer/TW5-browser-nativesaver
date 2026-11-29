@@ -7,8 +7,9 @@ since February 2022.
 
 This fork was made with Claude Fable 5.2, guided and tested by its maintainer.
 
-It is tested in Chrome on a computer (86+). Edge 86+ and Chrome on Android 132+ have the same
-file access and should work, but are untested. Other browsers use TiddlyWiki's other savers.
+It needs TiddlyWiki 5.2.2 or later, and is tested in Chrome on a computer (86+). Edge 86+ and
+Chrome on Android 132+ have the same file access and should work, but are untested. Other
+browsers use TiddlyWiki's other savers.
 
 Project site, with a live demo: https://designthinkerer.github.io/TW5-browser-nativesaver/
 
@@ -71,6 +72,24 @@ served from its folder by a web server, the tab is the backup file itself, and i
 shows where it is. For a wiki from a website, the backup is read from the folder.
 
 # Changes
+
+## 0.20.0
+
+Saving works as before. The plugin is smaller and leaves more to TiddlyWiki's own code.
+
+- **Needs TiddlyWiki 5.2.2 or later**, instead of 5.2.1. TiddlyWiki 5.2.1 left the plugin's
+  version mark out of saved files, so the plugin added it by hand; from 5.2.2, TiddlyWiki
+  writes it. The demo now runs on 5.2.2.
+- **A quarter smaller.** The plugin's JavaScript ships without its comments, so the plugin
+  adds 90 kB instead of 120 kB to every saved wiki and every backup. The commented source is
+  on GitHub.
+- **The `<$nativesavercontroller>` widget is gone.** The buttons' messages (`ns-choose-file`,
+  `ns-allow-access`, `ns-overwrite` and `ns-forget-file`) are heard at TiddlyWiki's root
+  widget, like `tm-save-wiki`, so a button that sends one works anywhere, without a wrapper.
+  If you changed the plugin's settings or dialog tiddlers, delete your copies. The message
+  `ns-reset-file-saver` is now `ns-forget-file`.
+- **Backups made by 0.9 to 0.12 are no longer renamed.** Those versions named backups after
+  the time only. Such files are left where they are, neither listed nor deleted.
 
 ## 0.19.1
 
@@ -376,8 +395,9 @@ Needs Node.js 22 or later. Run `npm install` first.
 
 ## Building
 
-Run `npm run build`. It compiles the TypeScript in `src/` and writes the plugin to
-`dist/$__plugins_slaymaker1907_browser-nativesaver.json`, which you can drag into a wiki.
+Run `npm run build`. It compiles the TypeScript in `src/`, without its comments, and writes
+the plugin to `dist/$__plugins_slaymaker1907_browser-nativesaver.json`, which you can drag
+into a wiki.
 
 ## Testing
 
@@ -387,8 +407,10 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   File System Access and File System specs: the pickers need a recent click, `getFile()` only
   checks permission while `createWritable()` can ask again, and writes replace the file on
   close.
-- `tiddlywiki.test.mjs` builds the plugin file and loads it into TiddlyWiki (the `tiddlywiki`
-  npm package): it registers, and its pages render with the status.
+- `tiddlywiki.test.mjs` builds the plugin file and loads it into TiddlyWiki: it registers, and
+  its pages render with the status. It does so on the current version (the `tiddlywiki` npm
+  package) and on the oldest the plugin supports (`tiddlywiki-oldest`, which must match
+  `core-version` in `src/plugin.info`).
 - `browser.test.mjs` saves a real single-file wiki in Chrome (`playwright-core`). Chrome's
   picker cannot be automated, so it returns a file from the browser's private storage
   instead. It uses the Chrome at `CHROME_PATH` or a usual install location, and is skipped
@@ -407,8 +429,8 @@ or Android. [TESTING.md](TESTING.md) lists what to check by hand before a releas
 ## The project site
 
 `docs/` is the project site, served by GitHub Pages (branch `main`, folder `/docs`):
-`index.html` is the landing page, `demo.html` a demo wiki with the plugin, and
-`browser-nativesaver.json` the plugin file it offers for download.
+`index.html` is the landing page, `demo.html` a demo wiki with the plugin, on the oldest
+TiddlyWiki it supports, and `browser-nativesaver.json` the plugin file it offers for download.
 
 After changing the plugin, run `npm run update-docs`. It replaces the plugin inside
 `docs/demo.html`, leaving the rest of the wiki untouched, and rewrites

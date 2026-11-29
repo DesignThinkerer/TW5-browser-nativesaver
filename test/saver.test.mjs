@@ -17,8 +17,8 @@ async function savedOnce(text = 'v1', { url, settings, world = new World(), inde
 
 // Simulates closing the tab and opening the wiki again: same disk, same IndexedDB. `revision`
 // is the mark in the page that was opened: the file's own when it was opened from that file.
-function reopen(previous, { url, settings, revision = null, twVersion = null } = {}) {
-	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision, twVersion });
+function reopen(previous, { url, settings, revision = null } = {}) {
+	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision });
 	const wiki = createWiki(settings ?? previous.wiki.settings);
 	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };
 }
@@ -586,23 +586,20 @@ describe('versioned backups', () => {
 		assert.equal(backups(all.world).length, 481);
 	});
 
-	test('backups from before 0.12, in backups/wiki.html/, are moved into backups/wiki/ and named after the wiki', async () => {
-		const { world, names } = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki.html', timeOnlyAt);
-		await savedOnce('v1', { world, settings: keepAll });
-		const moved = backups(world);
-		assert.ok(moved.includes('wiki.' + names[MINUTE]) && moved.includes('wiki.' + names[2 * DAY]), moved);
-		assert.equal(world.content('folder/backups/wiki/wiki.' + names[2 * DAY]), 'age ' + 2 * DAY);
-		assert.equal(world.dirs.has('folder/backups/wiki.html'), false, 'the empty old folder is removed');
-	});
-
-	test('backups from 0.12, named after the time only, are renamed after the wiki', async () => {
-		const { world, names } = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki', timeOnlyAt);
-		await savedOnce('v1', { world, settings: keepAll });
-		const after = backups(world);
-		assert.deepEqual(after.filter(name => TIME_ONLY.test(name)), [], 'none left with the time only');
-		assert.ok(after.includes('wiki.' + names[MINUTE]) && after.includes('wiki.' + names[2 * DAY]), after);
-		assert.equal(world.content('folder/backups/wiki/wiki.' + names[MINUTE]), 'age ' + MINUTE);
-		assert.equal(after.length, 3, 'the two renamed and the new one');
+	test('backups that 0.9 to 0.12 named after the time only are other files: left where they are', async () => {
+		const old = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki.html', timeOnlyAt); // up to 0.11
+		const { world } = old;
+		world.dirs.add('folder/backups/wiki');
+		const inNewFolder = timeOnlyAt(3 * DAY); // 0.12
+		world.writeFile('folder/backups/wiki/' + inNewFolder, 'age ' + 3 * DAY);
+		const { saver, wiki } = await savedOnce('v1', { world, settings: { ...settings, 'backups-to-keep': '1' } });
+		await save(saver, 'v2');
+		assert.deepEqual(backups(world, 'folder/backups/wiki.html/'), [old.names[MINUTE], old.names[2 * DAY]].sort());
+		assert.equal(world.content('folder/backups/wiki.html/' + old.names[2 * DAY]), 'age ' + 2 * DAY);
+		assert.equal(world.content('folder/backups/wiki/' + inNewFolder), 'age ' + 3 * DAY);
+		assert.equal(backups(world).filter(name => DATED.test(name)).length, 1, 'only its own backups are thinned');
+		const listed = [...wiki.tiddlers.keys()].filter(title => title.startsWith('$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/'));
+		assert.equal(listed.length, 1, 'and listed');
 	});
 
 	test('other files in a backup folder, backups of another wiki included, are never deleted, moved or renamed', async () => {
@@ -618,7 +615,7 @@ describe('versioned backups', () => {
 		assert.equal(world.content('folder/backups/wiki.html/notes.txt'), 'my notes');
 		assert.equal(world.content('folder/backups/wiki/' + otherWiki), 'a backup of notes.html');
 		assert.deepEqual(backups(world).filter(name => DATED.test(name)).length, 1);
-		assert.deepEqual(backups(world, 'folder/backups/wiki.html/').filter(name => TIME_ONLY.test(name)), [], 'its dated backups moved');
+		assert.equal(backups(world, 'folder/backups/wiki.html/').filter(name => TIME_ONLY.test(name)).length, 1, 'a backup named after the time only stays too');
 	});
 
 	test('a new "Wiki file name" takes effect at the next save, without reloading', async () => {
@@ -1068,39 +1065,10 @@ describe('revision mark: a page older than the remembered file', () => {
 	});
 });
 
-describe('revision mark on TiddlyWiki 5.2.1, which leaves raw markup out of saves', () => {
-	const MARK = /<meta name="tw-nativesaver-revision" content="(\d{17})">\n/;
-
-	test('the saver adds the mark itself, after the charset', async () => {
+describe('the text of a save', () => {
+	test('is written as TiddlyWiki rendered it, also when it has no revision mark', async () => {
 		const world = new World();
-		const { saver } = startSaver(createBrowser({ world, twVersion: '5.2.1' }), createWiki());
-		assert.equal((await save(saver, wikiPage('v1'))).error, null);
-		const saved = world.content('wiki.html');
-		const mark = MARK.exec(saved);
-		assert.ok(mark, 'no mark in: ' + saved);
-		assert.ok(saved.indexOf('charset=utf-8') < mark.index && mark.index < 1024);
-		assert.equal(saved.replace(mark[0], ''), wikiPage('v1'), 'nothing else changes');
-	});
-
-	test('so the demo opened again from the website does not overwrite the copy saved from it', async () => {
-		const world = new World();
-		const browser = createBrowser({ world, twVersion: '5.2.1' });
-		const first = { browser, world, wiki: createWiki() };
-		first.saver = startSaver(browser, first.wiki).saver;
-		await save(first.saver, wikiPage('demo + my notes'));
-		const copy = world.content('wiki.html');
-		const second = reopen(first, { twVersion: '5.2.1' }); // the original demo again, no mark
-		await save(second.saver, wikiPage('demo + other notes'));
-		assert.equal(status(second.wiki).state, 'conflict');
-		assert.equal(world.content('wiki.html'), copy);
-		// Opened from the saved copy, it saves normally.
-		const third = reopen(first, { twVersion: '5.2.1', revision: MARK.exec(copy)[1] });
-		assert.equal((await save(third.saver, wikiPage('demo + my notes + more'))).error, null);
-	});
-
-	test('on TiddlyWiki 5.2.2 and later, the text is written unchanged, even without a mark', async () => {
-		const world = new World();
-		const { saver } = startSaver(createBrowser({ world, twVersion: '5.2.2' }), createWiki());
+		const { saver } = startSaver(createBrowser({ world }), createWiki());
 		await save(saver, wikiPage('v1'));
 		assert.equal(world.content('wiki.html'), wikiPage('v1'));
 	});
@@ -1774,5 +1742,80 @@ describe('actions from the dialog and the settings', () => {
 		world.closedModals = 1;
 		await save(saver, 'v4');
 		assert.equal(world.modals.length, 2);
+	});
+});
+
+describe("the buttons' messages, heard at TiddlyWiki's root widget", () => {
+	const send = (browser, type) => browser.window.$tw.rootWidget.dispatchEvent({ type });
+	const until = async (done, what) => {
+		for (let i = 0; i < 200 && !done(); i++) {
+			await new Promise(resolve => setTimeout(resolve, 5));
+		}
+		assert.ok(done(), what);
+	};
+
+	test('the saver listens for its four messages once TiddlyWiki has started', async () => {
+		const browser = createBrowser();
+		const { saver } = startSaver(browser, createWiki());
+		await saver.ready;
+		assert.deepEqual(Object.keys(browser.window.$tw.rootWidget.listeners).sort(),
+			['ns-allow-access', 'ns-choose-file', 'ns-forget-file', 'ns-overwrite']);
+	});
+
+	test('"ns-choose-file" opens the picker on the click, then saves; the message stops there', async () => {
+		const browser = createBrowser();
+		const wiki = createWiki();
+		const { saver } = startSaver(browser, wiki);
+		await saver.ready;
+		assert.equal(send(browser, 'ns-choose-file'), false);
+		await until(() => browser.world.events.includes('tm-save-wiki'), 'the save to start');
+		assert.equal(browser.world.pickerCalls.length, 1);
+		assert.equal(status(wiki).file, 'wiki.html');
+	});
+
+	test('"ns-forget-file" forgets the file', async () => {
+		const { browser, wiki } = await savedOnce('v1');
+		assert.equal(send(browser, 'ns-forget-file'), false);
+		assert.equal(status(wiki).state, 'choose');
+		assert.equal(status(wiki).file, '');
+	});
+
+	test('"ns-overwrite" replaces a file changed elsewhere', async () => {
+		const { browser, saver, wiki, world } = await savedOnce('v1');
+		world.writeFile('wiki.html', 'edited elsewhere');
+		await save(saver, 'v2');
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(send(browser, 'ns-overwrite'), false);
+		assert.ok(world.events.includes('tm-save-wiki'));
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.content('wiki.html'), 'v2');
+	});
+
+	test('"ns-allow-access" asks Chrome for permission, then saves', async () => {
+		const first = await savedOnce('v1');
+		first.world.permission = 'prompt';
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'allow');
+		assert.equal(send(second.browser, 'ns-allow-access'), false);
+		await until(() => first.world.events.includes('tm-save-wiki'), 'the save to start');
+		assert.equal(first.world.permissionRequests, 1);
+	});
+
+	test('an action that fails later, once the picker has closed, does not leave an unhandled rejection', async () => {
+		const unhandled = [];
+		const onUnhandled = reason => unhandled.push(reason);
+		process.on('unhandledRejection', onUnhandled);
+		try {
+			const browser = createBrowser();
+			const { saver } = startSaver(browser, createWiki());
+			await saver.ready;
+			saver.chooseFile = async () => { throw new Error('render failed'); };
+			assert.equal(send(browser, 'ns-choose-file'), false);
+			await new Promise(resolve => setTimeout(resolve, 20));
+		} finally {
+			process.off('unhandledRejection', onUnhandled);
+		}
+		assert.deepEqual(unhandled, []);
 	});
 });
