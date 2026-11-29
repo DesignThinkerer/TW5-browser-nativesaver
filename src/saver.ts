@@ -290,8 +290,12 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
         if (cacheable.oldIsValid(previousHandle)) {
             logDebug("Found a previous file handle so try to avoid duplicate requests to user for file location %o", previousHandle);
             try {
-                const status = await previousHandle.requestPermission({ mode: "readwrite" });
-                logDebug("Requesting permission for RW on file returned status: %o", status);
+                // Only ask when needed: requesting needs a click and may show a prompt.
+                let status = await previousHandle.queryPermission({ mode: "readwrite" });
+                if (status !== "granted") {
+                    status = await previousHandle.requestPermission({ mode: "readwrite" });
+                }
+                logDebug("Permission for RW on the previous handle: %o", status);
                 if (status === "granted") {
                     return previousHandle;
                 }

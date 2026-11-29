@@ -36,6 +36,7 @@ export class World {
 		this.nextPicks = []; // queued answers: a path, or 'cancel'
 		this.pickerCalls = [];
 		this.reads = 0;
+		this.permissionRequests = 0;
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
 		this.clock = 0;
@@ -71,6 +72,7 @@ class FakeHandle {
 
 	async requestPermission() {
 		const world = this.world;
+		world.permissionRequests++;
 		if (world.permission !== 'prompt') {
 			return world.permission;
 		}

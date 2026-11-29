@@ -47,6 +47,15 @@ describe('remembering the chosen file between visits', () => {
 		assert.equal(first.world.content('wiki.html'), 'v2');
 	});
 
+	test('a remembered file that still has permission is reused without requesting it again', async () => {
+		const first = await savedOnce('v1');
+		const second = reopen(first);
+		first.world.permissionRequests = 0;
+		const result = await save(second.saver, 'v2');
+		assert.equal(result.error, null);
+		assert.equal(first.world.permissionRequests, 0);
+	});
+
 	test('over file://, the file is not remembered unless allowed (all local files share one origin)', async () => {
 		const first = await savedOnce('v1', { url: 'file:///home/me/wiki.html' });
 		const second = reopen(first, { url: 'file:///home/me/wiki.html' });
