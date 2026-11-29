@@ -1,12 +1,12 @@
 {
 	"title": "$:/plugins/slaymaker1907/browser-nativesaver",
 	"name": "HTML Native File System Saver",
-	"description": "TW saver which saves to the file system using the File System Access API.",
+	"description": "TW saver which saves to the file system using the File System Access API. Fork of 0.7.1 with bug fixes.",
 	"author": "Dyllon Gagnier",
 	"dependents": [],
 	"list": "",
 	"plugin-type": "plugin",
-	"source": "https://github.com/slaymaker1907/TW5-fsa-saver",
-	"version": "0.7.1",
+	"source": "https://github.com/DesignThinkerer/tw5-browser-nativesaver",
+	"version": "0.8.0",
 	"core-version": ">=5.2.1"
 }

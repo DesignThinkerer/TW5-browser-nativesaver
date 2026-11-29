@@ -228,44 +228,30 @@ const tryCreateHandleStore = async (wiki: TWWiki) => {
 };
 
 const requestFileHandle = async (startIn?: FileSystemHandle) => {
-    for (let i = 0; i < 2; i++) {
-        const result = await window.showSaveFilePicker({
-            types: [{
-                description: "HTML file",
-                accept: {
-                    "text/html": [
-                        ".html",
-                        ".htm"
-                    ]
-                }
-            }],
-            id: UNIQUE_PLUGIN_ID,
-            startIn
-        } as any);
-        logDebug("Received file handle: %o", result)
-        if (result.kind === "file") {
-            return result;
-        }
-        alert("File input must be a file, not a directory.");
-    }
-
-    return await Promise.reject("Could not get file for saving.");
+    const handle = await window.showSaveFilePicker({
+        types: [{
+            description: "HTML file",
+            accept: {
+                "text/html": [
+                    ".html",
+                    ".htm"
+                ]
+            }
+        }],
+        id: UNIQUE_PLUGIN_ID,
+        startIn
+    } as any);
+    logDebug("Received file handle: %o", handle)
+    return handle;
 }
 
 const requestDirectoryHandle = async (startIn?: FileSystemHandle) => {
-    for (let i = 0; i < 2; i++) {
-        const result = await window.showDirectoryPicker({
-            id: UNIQUE_PLUGIN_ID,
-            startIn
-        } as any);
-        logDebug("Received directory handle: %o", result)
-        if (result.kind === "directory") {
-            return result;
-        }
-        alert("File input must be a directory, not a file.");
-    }
-
-    return await Promise.reject("Could not get directory for saving.");
+    const handle = await window.showDirectoryPicker({
+        id: UNIQUE_PLUGIN_ID,
+        startIn
+    } as any);
+    logDebug("Received directory handle: %o", handle)
+    return handle;
 }
 
 const getIndexedDBKey = async () => {
