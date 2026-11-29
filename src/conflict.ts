@@ -53,7 +53,7 @@ function revisionConflict(name: string, saved: string | null, page: string | nul
         return null;
     }
     logDebug("The file has revision %o, this page %o", saved, page);
-    return `"${name}" has changes this page doesn't have, saved from another tab or copy.`;
+    return `"${name}" has changes that this page does not have.`;
 }
 
 // The check and the write that follows it run under a lock shared by the tabs of the site (Web

@@ -1216,7 +1216,7 @@ describe('revision mark: a page older than the remembered file', () => {
 			assert.equal(result.reported, false, 'no alert, and the wiki stays unsaved');
 			assert.equal(first.world.content('wiki.html'), copy);
 			assert.equal(status(second.wiki).state, 'conflict');
-			assert.match(status(second.wiki).error, /"wiki\.html" has changes this page doesn't have, saved from another tab or copy/);
+			assert.match(status(second.wiki).error, /^"wiki\.html" has changes that this page does not have\.$/);
 			assert.equal(first.world.modals.at(-1), DIALOG);
 			assert.equal(first.world.textReads, 0, 'only the start of the file is read');
 			await second.saver.overwrite();
@@ -1286,7 +1286,7 @@ describe('on opening the wiki, a remembered file with changes this page does not
 		const second = reopen(first); // the original page again, without a mark
 		await second.saver.ready;
 		assert.equal(status(second.wiki).state, 'conflict');
-		assert.match(status(second.wiki).error, /"wiki\.html" has changes this page doesn't have, saved from another tab or copy/);
+		assert.match(status(second.wiki).error, /^"wiki\.html" has changes that this page does not have\.$/);
 		assert.deepEqual(first.world.modals, [DIALOG]);
 		assert.equal(first.world.content('wiki.html'), wikiPage('v1', 'r1'));
 		assert.equal(first.world.textReads, 0, 'only the start of the file is read');

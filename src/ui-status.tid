@@ -20,7 +20,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <$list filter="[<state>match[allow]]" variable="ignore">Chrome needs permission to save to <code><$text text=<<file>>/></code></$list>
 <$list filter="[<state>match[conflict]]" variable="ignore"><$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="The wiki file was changed elsewhere">This page is the website's version</$list></$list>
 <$list filter="[<state>match[error]]" variable="ignore">The last save failed: <$text text={{{ [<status>get[error]] }}}/></$list>
-<$list filter="[<state>match[unsupported]]" variable="ignore">This browser can't save to files directly</$list>
+<$list filter="[<state>match[unsupported]]" variable="ignore">This browser cannot save to files directly</$list>
 <$list filter="[<state>match[copy]]" variable="ignore">A copy of the wiki, opened from a backup</$list>
 <$list filter="[<state>match[off]]" variable="ignore">Turned off: TiddlyWiki uses its other savers</$list>
 </div>
@@ -39,7 +39,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </$list>
 <$list filter="[<state>match[allow]]" variable="ignore">
 <$list filter="[<status>get[error]prefix[Chrome did not allow]]" variable="error"><div><$text text=<<error>>/></div></$list>
-<div>Pick "Allow on every visit" to stop Chrome asking.</div>
+<div>Select "Allow on every visit" to stop Chrome asking.</div>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
@@ -47,9 +47,9 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
 <$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="""<div><$text text={{{ [<status>get[error]] }}}/></div>
-<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="<div>Replacing it <$text text=<<keeps>>/> the file's version <$text text=<<how>>/>. To keep both in place, save to a different <$text text=<<picker>>/>. To keep the file's version, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).</div>"><div>Replacing it <$text text=<<keeps>>/> the file's version <$text text=<<how>>/>. To keep both in place, save to a different <$text text=<<picker>>/>. To keep the file's version, reload this page.</div></$list>""">
-<div>Your saved version is in <code><$text text=<<name>>/></code> on your disk. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</div>
-<div>Replacing it with this page <$text text=<<keeps>>/> your saved version <$text text=<<how>>/>. To keep both in place, save to a different <$text text=<<picker>>/>.</div>
+<div>"Replace" <$text text=<<keeps>>/> the file's version <$text text=<<how>>/>. <$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="To keep that version instead, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).">"Reload" opens that version instead.</$list></div>""">
+<div>Your saved version is in <code><$text text=<<name>>/></code>. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</div>
+<div>"Replace" <$text text=<<keeps>>/> your saved version <$text text=<<how>>/>.</div>
 </$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>

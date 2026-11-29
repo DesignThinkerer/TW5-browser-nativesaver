@@ -258,7 +258,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
 		assert.match(await page.textContent('.tc-modal-header'), /This page is the website's version/);
-		assert.match(await page.textContent('.tc-modal-body'), /Your saved version is in wiki\.html on your disk/);
+		assert.match(await page.textContent('.tc-modal-body'), /Your saved version is in wiki\.html\. To carry on from it/);
 		assert.equal(await readSavedFile(), before, 'the saved file is untouched');
 		assert.deepEqual(browserDialogs, []);
 	});
@@ -294,10 +294,10 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await pluginDialog();
 		const mainButton = () => page.textContent('.tc-modal .tc-nativesaver-actions button');
 		assert.equal((await mainButton()).trim(), 'Choose the wiki file');
-		await page.getByLabel('Keep a backup of each save').check();
+		await page.getByLabel('Keep backups').check();
 		await waitFor(async () => (await mainButton()).trim() === 'Choose the wiki folder', 'the button to ask for the folder');
-		assert.match(await page.textContent('.tc-modal-body'), /with backups in a backups folder/);
-		await page.getByLabel('Keep a backup of each save').uncheck();
+		assert.match(await page.textContent('.tc-modal-body'), /Backups go in its backups folder/);
+		await page.getByLabel('Keep backups').uncheck();
 		await waitFor(async () => (await mainButton()).trim() === 'Choose the wiki file', 'the button to ask for the file again');
 	});
 
@@ -434,7 +434,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
 		assert.match(await page.textContent('.tc-modal-header'), /This page is the website's version/);
-		assert.match(await page.textContent('.tc-modal-body'), /Your saved version is in demo\.html on your disk\. To carry on from it, open that file/);
+		assert.match(await page.textContent('.tc-modal-body'), /Your saved version is in demo\.html\. To carry on from it, open that file/);
 		assert.equal(await readSavedFile('demo.html'), before);
 		assert.deepEqual(browserDialogs, []);
 	});
