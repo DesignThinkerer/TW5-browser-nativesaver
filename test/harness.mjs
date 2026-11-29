@@ -435,20 +435,30 @@ export function createWiki(settings = {}) {
 
 const quietConsole = { log() {}, error() {}, warn() {}, debug() {} };
 
-// Evaluate a compiled plugin module (build/, from `tsc`) the way TiddlyWiki does,
-// with `window` as a free variable.
+// Evaluate a compiled plugin module (build/, from `tsc`) the way TiddlyWiki does, with `window`
+// as a free variable. The modules it requires ("./name") are loaded the same way, once each.
 export function loadModule(file, window, requireMap = {}) {
-	const code = readFileSync(new URL('../build/' + file, import.meta.url), 'utf8');
-	const module = { exports: {} };
-	const require = name => {
-		if (name in requireMap) {
-			return requireMap[name];
+	const loaded = new Map();
+	const load = name => {
+		if (!loaded.has(name)) {
+			const code = readFileSync(new URL('../build/' + name, import.meta.url), 'utf8');
+			const module = { exports: {} };
+			loaded.set(name, module);
+			const require = id => {
+				if (id in requireMap) {
+					return requireMap[id];
+				}
+				if (/^\.\/[\w-]+$/.test(id)) {
+					return load(id.slice(2) + '.js');
+				}
+				throw new Error('Unexpected require: ' + id);
+			};
+			new Function('module', 'exports', 'require', 'window', 'console', 'alert', 'AbortSignal', '$tw', code)(
+				module, module.exports, require, window, quietConsole, window.alert, window.AbortSignal ?? AbortSignal, window.$tw);
 		}
-		throw new Error('Unexpected require: ' + name);
+		return loaded.get(name).exports;
 	};
-	new Function('module', 'exports', 'require', 'window', 'console', 'alert', 'AbortSignal', '$tw', code)(
-		module, module.exports, require, window, quietConsole, window.alert, window.AbortSignal ?? AbortSignal, window.$tw);
-	return module.exports;
+	return load(file);
 }
 
 // Load saver.js and create the saver the way TiddlyWiki's saver handler does.
