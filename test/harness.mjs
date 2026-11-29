@@ -141,6 +141,10 @@ export class FakeFileHandle extends FakeHandle {
 	async createWritable() {
 		const world = this.world;
 		this.requestAccess();
+		// The handle's file must still exist (moved or deleted: "not found").
+		if (!world.files.has(this.path)) {
+			throw domError('NotFoundError', 'A requested file or directory could not be found at the time an operation was processed.');
+		}
 		let buffer = '';
 		let state = 'writable';
 		return {
@@ -180,6 +184,7 @@ export class FakeDirectoryHandle extends FakeHandle {
 
 	async getFileHandle(name, { create = false } = {}) {
 		this.requestAccessIf(create);
+		this.mustExist();
 		const path = this.path + '/' + name;
 		if (!this.world.files.has(path)) {
 			if (!create) {
@@ -192,6 +197,7 @@ export class FakeDirectoryHandle extends FakeHandle {
 
 	async getDirectoryHandle(name, { create = false } = {}) {
 		this.requestAccessIf(create);
+		this.mustExist();
 		const path = this.path + '/' + name;
 		if (!this.world.dirs.has(path)) {
 			if (!create) {
@@ -205,6 +211,7 @@ export class FakeDirectoryHandle extends FakeHandle {
 	// Lists direct children, like the real handle's async iterator.
 	async *entries() {
 		this.requestAccessIf(false);
+		this.mustExist();
 		const prefix = this.path + '/';
 		const childName = path => path.startsWith(prefix) && !path.slice(prefix.length).includes('/') ? path.slice(prefix.length) : null;
 		for (const dir of this.world.dirs) {
@@ -236,6 +243,13 @@ export class FakeDirectoryHandle extends FakeHandle {
 		const path = this.path + '/' + name;
 		if (!this.world.files.delete(path)) {
 			throw domError('NotFoundError');
+		}
+	}
+
+	// A folder that was moved or deleted: "not found", as in Chrome.
+	mustExist() {
+		if (!this.world.dirs.has(this.path)) {
+			throw domError('NotFoundError', 'A requested file or directory could not be found at the time an operation was processed.');
 		}
 	}
 

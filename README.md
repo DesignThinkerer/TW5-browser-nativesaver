@@ -63,6 +63,13 @@ all). Only backups named this way are ever deleted.
 
 # Changes
 
+## 0.11.4
+
+- **A file that was moved, renamed or deleted no longer ends in an error alert.** The plugin
+  says it is no longer where it was, when the wiki opens or at the next save, and the dialog
+  asks for a file again, without trying the missing one again. The same goes for the folder
+  in versioned-backup mode.
+
 ## 0.11.3
 
 - **Versioned backups save into the file the wiki was opened from.** With "One file, plus a

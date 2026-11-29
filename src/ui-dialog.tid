@@ -9,6 +9,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 <$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}}>
 <$nativesavercontroller>
 <$list filter="[<state>match[choose]]" variable="ignore">
+<$list filter="[<status>get[error]]" variable="error"><p><$text text=<<error>>/></p></$list>
 <$list filter="[<folder>match[yes]]" variable="ignore" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="<p>Choose a file to save this wiki to, for example <code><$text text=<<suggested>>/></code>. Every save after that goes to it.</p>"><p>To keep saving to the file you opened, choose <code><$text text=<<suggested>>/></code> in its folder. Every save after that goes to it.</p></$list>""">
 <$vars wikifile={{{ [<nativeSaverSettings>get[wiki-file-name]trim[]] ~[<suggested>] }}}>
 <$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<p>Choose the folder to save this wiki in. It is saved there as <code><$text text=<<wikifile>>/></code>, and a backup of each version goes into a <code>backups</code> folder that the plugin creates inside it.</p>""">

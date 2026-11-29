@@ -11,6 +11,7 @@ Settings and status: the ''settings'' tab next to this one, also in [[Control Pa
 * Later saves write to that file directly. Each write replaces the file only once it is complete, so a failed save leaves the previous version intact.
 * When a save needs you, the wiki stays unsaved and the plugin's dialog says what to do, with the button for it. "Not now" closes it; the settings show the same button. Cancelling the file picker just leaves the wiki unsaved.
 * "Choose a different file" in the settings saves to another file from then on. "Forget the file" makes the next save ask for it again.
+* If the file was moved, renamed or deleted, the plugin says so, when the wiki opens or at the next save, and asks for a file again.
 
 !! Remembering the file
 

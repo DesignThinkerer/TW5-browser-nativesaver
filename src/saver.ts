@@ -329,6 +329,21 @@ async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TWWiki): 
     }
 }
 
+// The message when the remembered file or folder `name` no longer exists.
+function goneMessage(name: string): string {
+    return `"${name}" is no longer where it was: it was moved, renamed or deleted.`;
+}
+
+// Whether a folder still exists: listing a moved or deleted folder fails with "not found".
+async function folderExists(dir: FileSystemDirectoryHandle): Promise<boolean> {
+    try {
+        await dir.values().next();
+        return true;
+    } catch (err) {
+        return errorName(err) !== "NotFoundError";
+    }
+}
+
 // The folder of a wiki opened from disk, as the page's address gives it, or "".
 function pageFolder(): string {
     if (!isServedFromFS()) {
@@ -754,6 +769,9 @@ class FileSystemSaver implements TWSaver {
     private overwriteNext = false;
     // Set once a save has finished, after which its outcome, not the startup check, is shown.
     private saveSettled = false;
+    // Set when the remembered file or folder no longer exists: saves ask for a new one, without
+    // trying it again, until one is chosen.
+    private rememberedGone = false;
 
     constructor(private wiki: TWWiki) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
@@ -775,7 +793,7 @@ class FileSystemSaver implements TWSaver {
         }
 
         if (!this.location) {
-            const skipRemembered = this.chooseNext;
+            const skipRemembered = this.chooseNext || this.rememberedGone;
             this.chooseNext = false;
             try {
                 if (style === SaverStyle.SingleFile) {
@@ -784,6 +802,9 @@ class FileSystemSaver implements TWSaver {
                 } else {
                     const { handle: dirHandle, picked, remembered } = await getDirectoryHandle(this.wiki, skipRemembered, startIn);
                     if (!picked) {
+                        if (!(await folderExists(dirHandle))) {
+                            throw new SaveError(goneMessage(dirHandle.name), undefined, "choose");
+                        }
                         // A remembered folder that no longer has the file: ask, as for a new pick.
                         await confirmWikiFileIn(dirHandle, this.wiki);
                     }
@@ -793,8 +814,12 @@ class FileSystemSaver implements TWSaver {
                     this.location = { style, fileHandle, dirHandle, permissionHandle: dirHandle, picked, remembered };
                 }
             } catch (err) {
-                throw locationError(err);
+                if (err instanceof SaveError && err.needs === "choose" || errorName(err) === "NotFoundError") {
+                    this.rememberedGone = true;
+                }
+                throw errorName(err) === "NotFoundError" ? new SaveError(goneMessage("The wiki file"), err, "choose") : locationError(err);
             }
+            this.rememberedGone = false;
             this.updateStatus({ file: locationName(this.location), remembered: this.location.remembered ? "yes" : "no" });
         }
 
@@ -927,13 +952,22 @@ class FileSystemSaver implements TWSaver {
                 const permission = await handle.queryPermission({ mode: "readwrite" });
                 const file = style === SaverStyle.SingleFile ? handle.name : `${handle.name}/${await folderWikiFileName(this.wiki)}`;
                 state = permission === "granted" ? "ready" : "allow";
-                // With access already allowed, tell now if the file has changes this page doesn't.
-                const conflict = state === "ready" && this.shouldCheckConsistency() ? await this.openingConflict(handle, style) : null;
+                // With access already allowed, tell now if the file is gone, or has changes this
+                // page doesn't. Once a save is under way in this page, its own checks decide.
+                const checkNow = state === "ready" && !this.location && !this.saveSettled;
+                const gone = checkNow && !(await this.stillThere(handle, style));
+                const conflict = checkNow && !gone && this.shouldCheckConsistency() ? await this.openingConflict(handle, style) : null;
                 if (conflict) {
                     state = "conflict";
                 }
-                // A save may have finished meanwhile; its outcome is more recent.
-                if (!this.saveSettled) {
+                if (gone) {
+                    state = "choose";
+                    this.rememberedGone = true;
+                    if (!this.saveSettled) {
+                        this.updateStatus({ state, file: "", remembered: "no", permission, error: goneMessage(handle.name) });
+                    }
+                } else if (!this.saveSettled) {
+                    // A save may have finished meanwhile; its outcome is more recent.
                     this.updateStatus({
                         state, file, remembered: "yes", permission,
                         ...(conflict ? { error: conflict.message, "can-reload": reloadOpensFile(conflict.name) ? "yes" : "no" } : {})
@@ -947,6 +981,20 @@ class FileSystemSaver implements TWSaver {
         const showDialog = this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(SHOW_WELCOME_MODAL_FIELD) === YES;
         if (showDialog && isEnabled(this.wiki) && state !== "ready" && !this.saveSettled) {
             this.showDialog();
+        }
+    }
+
+    // On opening the wiki: whether the remembered file, or folder, still exists. Any other failure
+    // leaves it to the first save.
+    private async stillThere(handle: FileSystemHandle, style: SaverStyle): Promise<boolean> {
+        if (style !== SaverStyle.SingleFile) {
+            return folderExists(handle as FileSystemDirectoryHandle);
+        }
+        try {
+            await (handle as FileSystemFileHandle).getFile();
+            return true;
+        } catch (err) {
+            return errorName(err) !== "NotFoundError";
         }
     }
 
@@ -1003,6 +1051,20 @@ class FileSystemSaver implements TWSaver {
 
     async saveToDisk(text: string) {
         const location = await this.getLocation();
+        try {
+            await this.writeTo(location, text);
+        } catch (err) {
+            // The file or its folder was moved or deleted: ask for a new one, without an alert.
+            if (errorName(err) === "NotFoundError") {
+                this.forgetLocation();
+                this.rememberedGone = true;
+                throw new SaveError(goneMessage(locationName(location)), err, "choose");
+            }
+            throw err;
+        }
+    }
+
+    private async writeTo(location: SaveLocation, text: string) {
         await ensurePermission(location.permissionHandle);
 
         const checkConsistency = this.shouldCheckConsistency();
