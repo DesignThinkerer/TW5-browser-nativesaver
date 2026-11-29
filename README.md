@@ -63,10 +63,24 @@ deleted.
 
 The settings show the backups as a tree, like the Explorer in TiddlyWiki's sidebar: the
 folders from the one you chose down to the backups, then the files, with their size. Clicking
-a file opens it in a new tab, read straight from the folder. That tab is a copy to look at: in
-it the plugin does not save, and saving downloads the copy as TiddlyWiki does on its own.
+a file opens it in a new tab. That tab is a copy to look at: in it the plugin does not save,
+and saving downloads the copy as TiddlyWiki does on its own. For a wiki opened from disk, the
+tab is the backup file itself, and its address shows where it is. For a wiki from a website,
+the backup is read from the folder.
 
 # Changes
+
+## 0.18.0
+
+- **For a wiki opened from disk, a backup opens as the file it is.** Its link is the backup's
+  place next to the wiki, such as `backups/notes/notes.2026-11-29T10-15-00-000Z.html`. The new
+  tab's address shows where the file is, the tab can be reloaded or bookmarked, and the link
+  can be copied. A wiki from a website has no such address, so there a backup is still read
+  from the folder, as it is when the chosen folder does not hold the file the page was opened
+  from.
+- **A backup opened from its file is a copy to look at**, like one opened from the list. In
+  `backups/<wiki name>/`, the plugin stands down, so a backup stays as it was saved. Before,
+  the plugin offered to save into the backup file.
 
 ## 0.17.0
 

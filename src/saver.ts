@@ -444,6 +444,33 @@ async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TWWiki, i
     }
 }
 
+// Where the backups in `backupFolder` are from this page, as a relative address, or null when
+// that cannot be told. It can for a wiki opened from disk whose own file is in `dir`, the chosen
+// folder: the folder is then the page's. A backup then opens as the file it is, and the tab's
+// address shows where it is. A wiki from a website has no such address: there a backup is read
+// from the folder instead.
+async function backupsAddress(dir: FileSystemDirectoryHandle, backupFolder: string): Promise<string | null> {
+    const pageFile = pageFileName();
+    if (!isServedFromFS() || !pageFile || !(await hasFile(dir, pageFile))) {
+        return null;
+    }
+    return `${BACKUP_FOLDER_NAME}/${encodeURIComponent(backupFolder)}/`;
+}
+
+// Whether this page is a backup opened in a tab: read from the folder, at a blob: address, or
+// from its own file, backups/<wiki>/<wiki>.<time>.html.
+function isBackupCopy(): boolean {
+    if (window.location.protocol === "blob:") {
+        return true;
+    }
+    try {
+        const ownFile = new RegExp(`/${BACKUP_FOLDER_NAME}/([^/]+)/\\1\\.${BACKUP_TIME}\\.html$`);
+        return ownFile.test(decodeURIComponent(window.location.pathname));
+    } catch (err) {
+        return false;
+    }
+}
+
 // The message when the remembered file or folder `name` no longer exists.
 function goneMessage(name?: string): string {
     return name ? `"${name}" was moved or deleted.` : "The wiki file was moved or deleted.";
@@ -1405,7 +1432,7 @@ class FileSystemSaver implements TWSaver {
         try {
             const folder = await backupFolderName(dir, await folderWikiFileName(this.wiki));
             const backups = await (await dir.getDirectoryHandle(BACKUP_FOLDER_NAME)).getDirectoryHandle(folder);
-            await this.listBackups(backups, folder, `${dir.name}/${BACKUP_FOLDER_NAME}/${folder}`);
+            await this.listBackups(dir, backups, folder);
         } catch (err) {
             logDebug("No backups to list yet: %o", err);
         }
@@ -1413,9 +1440,12 @@ class FileSystemSaver implements TWSaver {
 
     // Lists the wiki's backups for the settings: the newest, each with the time of its save, its
     // size and an address that opens it in a tab. A backup never changes, so those already listed
-    // are not read again. `folder` says where they are, as "folder/backups/wiki".
-    private async listBackups(dir: FileSystemDirectoryHandle, prefix: string, folder: string) {
+    // are not read again. `top` is the chosen folder, `dir` the folder of the wiki's backups in
+    // it, backups/<prefix>.
+    private async listBackups(top: FileSystemDirectoryHandle, dir: FileSystemDirectoryHandle, prefix: string) {
         const run = ++this.listRun;
+        const folder = `${top.name}/${BACKUP_FOLDER_NAME}/${prefix}`;
+        const address = await backupsAddress(top, prefix);
         const all = (await datedBackups(dir, prefix)).sort((a, b) => backupTime(b) - backupTime(a));
         const names = all.slice(0, MAX_LISTED_BACKUPS);
         const titleOf = (name: string) => `${BACKUP_LIST_PREFIX}${folder}/${name}`;
@@ -1431,8 +1461,9 @@ class FileSystemSaver implements TWSaver {
         }
         this.unlistBackups(title => !shown.has(title));
         for (const [name, file] of files) {
-            // The address lasts as long as this page, so a tab opened from it can be reloaded.
-            const url = window.URL.createObjectURL(file);
+            // The backup's own address when it has one. Otherwise one made from the file, which
+            // lasts as long as this page, so that a tab opened from it can be reloaded.
+            const url = address !== null ? address + encodeURIComponent(name) : window.URL.createObjectURL(file);
             this.listedBackups.set(titleOf(name), url);
             this.wiki.addTiddler({
                 title: titleOf(name), name, saved: tiddlyWikiDate(new Date(backupTime(name))), size: formatSize(file.size), url
@@ -1459,7 +1490,9 @@ class FileSystemSaver implements TWSaver {
     private unlistBackups(leaving: (title: string) => boolean) {
         for (const [title, url] of [...this.listedBackups]) {
             if (leaving(title)) {
-                window.URL.revokeObjectURL(url);
+                if (url.startsWith("blob:")) {
+                    window.URL.revokeObjectURL(url);
+                }
                 this.wiki.deleteTiddler(title);
                 this.listedBackups.delete(title);
             }
@@ -1531,7 +1564,7 @@ class FileSystemSaver implements TWSaver {
             logDebug("Could not remove old backups: %o", err);
         }
         try {
-            await this.listBackups(wikiBackupDir, location.backupFolder, `${location.dirHandle!.name}/${BACKUP_FOLDER_NAME}/${location.backupFolder}`);
+            await this.listBackups(location.dirHandle!, wikiBackupDir, location.backupFolder);
         } catch (err) {
             logDebug("Could not list the backups: %o", err);
         }
@@ -1703,9 +1736,9 @@ class FileSystemSaver implements TWSaver {
 const canSave = (handler: SaverHandler) => {
     try {
         setupLogging(handler.wiki);
-        // A backup opened in a tab from the list in the settings is a copy to look at: saving it
-        // is left to TiddlyWiki's other savers, which download it.
-        if (window.location.protocol === "blob:") {
+        // A backup opened in a tab is a copy to look at, and stays as it was saved: saving it is
+        // left to TiddlyWiki's other savers, which download it.
+        if (isBackupCopy()) {
             writeStatus(handler.wiki, { ...EMPTY_STATUS, state: "copy" });
             return false;
         }

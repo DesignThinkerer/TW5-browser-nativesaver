@@ -14,7 +14,7 @@ import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { skipWithoutChrome, launchChrome } from './chrome.mjs';
 
@@ -92,12 +92,12 @@ const PICKER_STUB = `
 `;
 
 describe('in Chrome', { skip: skipWithoutChrome }, () => {
-	let server, url, browser, page, restoresHandles;
+	let server, url, browser, page, restoresHandles, wikiHtml;
 	const picks = [];
 	const browserDialogs = []; // alert(), confirm() and prompt() boxes the page opened
 
 	before(async () => {
-		const html = buildWiki();
+		const html = wikiHtml = buildWiki();
 		server = createServer((req, res) => {
 			res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
 			res.end(req.url === '/probe' ? '<!doctype html><title>probe</title>' : html);
@@ -473,6 +473,42 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			await tab.close();
 		}
 		assert.deepEqual(browserDialogs, []);
+	});
+
+	test('a wiki opened from disk links to the backup files themselves, and a backup opened from its file is a copy', async () => {
+		// A wiki and one backup on a real disk, in a folder with a space in its name. Chrome's folder
+		// picker cannot be automated, so the test lists the backup as the saver would.
+		const folder = mkdtempSync(join(tmpdir(), 'nativesaver my notes '));
+		const backup = 'wiki.2026-11-29T08-18-18-664Z.html';
+		mkdirSync(join(folder, 'backups', 'wiki'), { recursive: true });
+		writeFileSync(join(folder, 'wiki.html'), wikiHtml);
+		writeFileSync(join(folder, 'backups', 'wiki', backup), wikiHtml);
+		await newPage();
+		await page.goto(pathToFileURL(join(folder, 'wiki.html')).href);
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		await pluginDialog();
+		await clickInDialog('Not now');
+		await dialogClosed();
+		await page.evaluate(({ P, backup }) => {
+			const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
+			const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(P + '/settings-data'), { 'save-style': 'single-file-version-backup' }));
+			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(STATUS), { state: 'ready', file: 'notes/wiki.html', 'backup-folder': 'notes/backups/wiki' }));
+			$tw.wiki.addTiddler({ title: LISTED + 'notes/backups/wiki/' + backup, name: backup, saved: '20261129081818664', size: '2.4 MB', url: 'backups/wiki/' + backup });
+			for (const path of ['notes/', 'notes/backups/', 'notes/backups/wiki/']) {
+				$tw.wiki.addTiddler({ title: '$:/state/tree/' + LISTED + path, text: 'show' });
+			}
+			$tw.wiki.addTiddler({ title: 'Saver settings test', text: '{{' + P + '/settings}}' });
+			new $tw.Story().navigateTiddler('Saver settings test');
+		}, { P, backup });
+		const link = await page.waitForSelector('.tc-nativesaver .tc-tree a', { state: 'visible' });
+		const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+		await tab.waitForFunction(() => window.$tw && $tw.wiki && $tw.rootWidget);
+		assert.equal(tab.url(), pathToFileURL(join(folder, 'backups', 'wiki', backup)).href, 'the tab shows where the backup is');
+		await tab.waitForTimeout(300);
+		assert.equal(await tab.evaluate(() => $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.state), 'copy');
+		assert.equal(await tab.evaluate(() => document.querySelectorAll('.tc-modal-wrapper').length), 0);
+		await tab.close();
 	});
 
 	test('the settings tab on the plugin page works like the settings in the Control Panel', async () => {

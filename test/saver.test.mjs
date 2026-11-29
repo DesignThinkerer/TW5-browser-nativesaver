@@ -315,6 +315,27 @@ describe('versioned backups', () => {
 		assert.equal(status(wiki)['backups-more'], '');
 	});
 
+	test('for a wiki opened from disk, a backup is linked by its place next to the wiki, so it opens as the file itself', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { url: 'file:///home/me/my%20notes/my%20wiki.html', settings });
+		await save(saver, 'v2');
+		const list = listed(wiki);
+		assert.equal(list.length, 2);
+		for (const backup of list) {
+			assert.equal(backup.url, 'backups/my%20wiki/' + backup.name.replace(/ /g, '%20'), 'relative to the page, with spaces encoded');
+			assert.match(backup.name, /^my wiki\./);
+		}
+		assert.equal(world.blobs.size, 0, 'no address made from the file');
+	});
+
+	test('...unless the chosen folder does not hold the file the page was opened from: then where the backups are is not known', async () => {
+		// The wiki is saved under another name, so nothing says that the folder is the page's own.
+		const { wiki, world } = await savedOnce('v1', { url: 'file:///home/me/notes/wiki.html', settings: { ...settings, 'wiki-file-name': 'other.html' } });
+		const list = listed(wiki);
+		assert.equal(list.length, 1);
+		assert.match(list[0].url, /^blob:/);
+		assert.equal(await world.blobs.get(list[0].url).text(), 'v1');
+	});
+
 	test('in the tree, the folders down to the backups start open, and one the user closed stays closed', async () => {
 		// TiddlyWiki's tree keeps each folder's state in $:/state/tree/<path>: "show" is open.
 		const STATE = '$:/state/tree/' + LISTED;
@@ -723,6 +744,25 @@ describe('browser support', () => {
 		const browser = createBrowser();
 		delete browser.window.showSaveFilePicker;
 		assert.equal(startSaver(browser, createWiki()).saver, null);
+	});
+
+	test('a backup opened from its file, in backups/<wiki>/, is a copy to look at too', () => {
+		for (const url of [
+			'file:///home/me/my%20notes/backups/my%20wiki/my%20wiki.2026-11-29T08-18-18-664Z.html',
+			'http://localhost:8000/backups/wiki/wiki.2026-11-29T08-18-18-664Z.html#Some%20tiddler'
+		]) {
+			const wiki = createWiki({ 'show-welcome-modal?': 'yes' });
+			assert.equal(startSaver(createBrowser({ url }), wiki).saver, null, url);
+			assert.equal(status(wiki).state, 'copy', url);
+		}
+		// A file with such a name elsewhere, or another file among the backups, is a wiki like any other.
+		for (const url of [
+			'file:///home/me/notes/wiki.2026-11-29T08-18-18-664Z.html',
+			'file:///home/me/notes/backups/wiki/notes.html',
+			'file:///home/me/notes/backups/other/wiki.2026-11-29T08-18-18-664Z.html'
+		]) {
+			assert.notEqual(startSaver(createBrowser({ url }), createWiki()).saver, null, url);
+		}
 	});
 
 	test('a backup opened in a tab is a copy to look at: the saver stands down, and the status says so', () => {
