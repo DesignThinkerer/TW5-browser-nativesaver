@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PLUGIN, createBrowser, loadModule } from './harness.mjs';
-import { readTid, readExamplePlugin, buildPlugin } from '../scripts/plugin-files.mjs';
+import { readTid, buildPlugin } from '../scripts/plugin-files.mjs';
 
 const src = name => new URL('../src/' + name, import.meta.url);
 
@@ -51,19 +51,6 @@ describe('plugin documentation and settings text', () => {
 
 	test('shows the saver status', () => {
 		assert.match(readTid(src('settings.tid')).text, /\$:\/temp\/plugins\/slaymaker1907\/browser-nativesaver\/status/);
-	});
-});
-
-describe('example-wiki.html', () => {
-	test('ships the plugin built from the current sources', () => {
-		const shipped = readExamplePlugin(new URL('../example-wiki.html', import.meta.url));
-		const built = buildPlugin();
-		assert.equal(shipped.fields.version, built.fields.version);
-		assert.deepEqual(Object.keys(shipped.tiddlers).sort(), Object.keys(built.tiddlers).sort(),
-			'same tiddlers (0.7.1 also shipped a stale, empty sync adaptor module)');
-		for (const [title, tiddler] of Object.entries(built.tiddlers)) {
-			assert.deepEqual(shipped.tiddlers[title], tiddler, title + ' differs');
-		}
 	});
 });
 

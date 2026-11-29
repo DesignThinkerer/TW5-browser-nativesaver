@@ -6,7 +6,7 @@
 // reusing it after a reload. Permission prompts are not covered (private files are always
 // writable).
 //
-// Uses the Chrome found at CHROME_PATH or a usual install location, and is skipped without one.
+// Uses the Chrome found by test/chrome.mjs, and is skipped without one.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -16,19 +16,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { skipWithoutChrome, launchChrome } from './chrome.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
 const P = '$:/plugins/slaymaker1907/browser-nativesaver';
 
-const chromePath = [
-	process.env.CHROME_PATH,
-	'/usr/bin/google-chrome',
-	'/usr/bin/google-chrome-stable',
-	'/usr/bin/chromium',
-	'/usr/bin/chromium-browser',
-	'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-].find(path => path && existsSync(path));
 
 // Build the plugin, then render an empty single-file wiki that contains it.
 function buildWiki() {
@@ -85,7 +78,7 @@ const PICKER_STUB = `
 	};
 `;
 
-describe('in Chrome', { skip: chromePath ? false : 'Chrome not found (set CHROME_PATH)' }, () => {
+describe('in Chrome', { skip: skipWithoutChrome }, () => {
 	let server, url, browser, page, restoresHandles;
 	const picks = [];
 
@@ -97,13 +90,8 @@ describe('in Chrome', { skip: chromePath ? false : 'Chrome not found (set CHROME
 		});
 		await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 		url = `http://127.0.0.1:${server.address().port}/wiki.html`;
-		const { chromium } = await import('playwright-core');
-		const launch = () => chromium.launch({
-			executablePath: chromePath,
-			args: process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []
-		});
-		restoresHandles = await canRestoreHandles(launch, `http://127.0.0.1:${server.address().port}`);
-		browser = await launch();
+		restoresHandles = await canRestoreHandles(launchChrome, `http://127.0.0.1:${server.address().port}`);
+		browser = await launchChrome();
 		page = await browser.newPage();
 		await page.exposeFunction('__recordPick', options => { picks.push(options); });
 		await page.addInitScript(PICKER_STUB);

@@ -8,12 +8,15 @@ not changed since February 2022 (version 0.7.1).
 It works in Chrome and Edge 86+ and in Chrome on Android 132+. Firefox and Safari don't
 have the file pickers it needs; there, TiddlyWiki falls back to its other savers.
 
+Project site, with a live demo: https://designthinkerer.github.io/TW5-browser-nativesaver/
+
 # Installing
 
-- Download the plugin file attached to a
-  [GitHub release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases)
-  and drag it into your wiki, or
-- open [example-wiki.html](./example-wiki.html) and drag the plugin from it into your wiki, or
+- Download the plugin from the [project site](https://designthinkerer.github.io/TW5-browser-nativesaver/)
+  or from a [GitHub release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases),
+  and drag the file into your wiki, or
+- open the [demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html) and
+  drag the plugin from it into your wiki, or
 - build the plugin file yourself (see Development).
 
 The plugin keeps the title `$:/plugins/slaymaker1907/browser-nativesaver`, so a new version
@@ -120,18 +123,26 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   picker cannot be automated, so it returns a file from the browser's private storage
   instead. It uses the Chrome at `CHROME_PATH` or a usual install location, and is skipped
   without one.
-- `plugin.test.mjs` checks the plugin's tiddlers, `package.json` and `example-wiki.html`.
+- `plugin.test.mjs` checks the plugin's tiddlers and `package.json`.
+- `docs.test.mjs` checks the project site in `docs/`: the demo wiki and the plugin download
+  match the sources, the page's metadata and links are complete, and in Chrome the page loads
+  without errors, fits a 320 px screen, and its save example, download and demo link work.
 
 The tests run on GitHub for every push to `main` and every pull request.
 
-## Updating example-wiki.html
+## The project site
 
-After changing the plugin, run `npm run update-example`. It replaces the plugin inside
-`example-wiki.html` and leaves the rest of the wiki untouched. A test fails if the example is
-out of date.
+`docs/` is the project site, served by GitHub Pages (branch `main`, folder `/docs`):
+`index.html` is the landing page, `demo.html` a demo wiki with the plugin, and
+`browser-nativesaver.json` the plugin file it offers for download.
+
+After changing the plugin, run `npm run update-docs`. It replaces the plugin inside
+`docs/demo.html`, leaving the rest of the wiki untouched, and rewrites
+`docs/browser-nativesaver.json`. A test fails if either is out of date.
 
 ## Releasing
 
-Set the version in `src/plugin.info` and `package.json` (a test checks they match), update
-the example, then push a tag named after the version, for example `v0.9.0`. The Release
-workflow runs the tests and publishes a GitHub release with the plugin file attached.
+Set the version in `src/plugin.info`, `package.json` and `docs/index.html` (tests check
+that they match), run `npm run update-docs`, then push a tag named after the version, for
+example `v0.9.0`. The Release workflow runs the tests and publishes a GitHub release with the
+plugin file attached.
