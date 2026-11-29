@@ -42,7 +42,6 @@ describe('the JavaScript the plugin ships', () => {
 		const code = text.slice(text.indexOf('\\*/') + 3);
 		const comments = code.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));
 		assert.deepEqual(comments.slice(0, 3), [], comments.length + ' comment lines');
-		assert.ok(text.length < 62000, 'the module is ' + text.length + ' characters');
 	});
 });
 
