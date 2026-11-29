@@ -6,7 +6,7 @@
   "scripts": {
     "test": "tsc && node --test --test-force-exit --test-timeout=60000 test/*.test.mjs",
     "build": "tsc && node scripts/plugin-files.mjs build",
-    "update-example": "tsc && node scripts/plugin-files.mjs update-example"
+    "update-docs": "tsc && node scripts/plugin-files.mjs update-docs"
   },
   "repository": {
     "type": "git",

@@ -1,9 +1,9 @@
-// Assemble the plugin from src/ and the compiled build/, and read or update the copy
-// embedded in example-wiki.html. Run `tsc` first (the npm scripts do).
+// Assemble the plugin from src/ and the compiled build/, and update the copies on the
+// GitHub Pages site in docs/. Run `tsc` first (the npm scripts do).
 //
 // Usage:
-//   node scripts/plugin-files.mjs build [FILE]     write the plugin file (default: dist/)
-//   node scripts/plugin-files.mjs update-example   replace the plugin in example-wiki.html
+//   node scripts/plugin-files.mjs build [FILE]   write the plugin file (default: dist/)
+//   node scripts/plugin-files.mjs update-docs    update docs/demo.html and docs/browser-nativesaver.json
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,7 +89,7 @@ export function readExamplePlugin(url) {
 	return { fields, tiddlers };
 }
 
-// Replace the plugin in example-wiki.html, leaving every other tiddler untouched.
+// Replace the plugin in a single-file wiki, leaving every other tiddler untouched.
 export function updateExampleWiki(url) {
 	const html = readFileSync(url, 'utf8');
 	const [whole, open, store, close] = readStore(html);
@@ -108,10 +108,14 @@ export function updateExampleWiki(url) {
 }
 
 // The plugin as a file TiddlyWiki imports by drag and drop: a JSON array with one tiddler.
-export function writePluginFile(path) {
+export function pluginFileText() {
 	const { fields, tiddlers } = buildPlugin();
+	return JSON.stringify([{ ...fields, type: 'application/json', text: JSON.stringify({ tiddlers }) }]);
+}
+
+export function writePluginFile(path) {
 	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, JSON.stringify([{ ...fields, type: 'application/json', text: JSON.stringify({ tiddlers }) }]));
+	writeFileSync(path, pluginFileText());
 }
 
 export const DEFAULT_PLUGIN_FILE = fileURLToPath(new URL('dist/$__plugins_slaymaker1907_browser-nativesaver.json', ROOT));
@@ -122,11 +126,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		const path = file || DEFAULT_PLUGIN_FILE;
 		writePluginFile(path);
 		console.log('Wrote ' + path + ' (plugin version ' + buildPlugin().fields.version + ')');
-	} else if (command === 'update-example') {
-		updateExampleWiki(new URL('example-wiki.html', ROOT));
-		console.log('Updated example-wiki.html with plugin version ' + buildPlugin().fields.version);
+	} else if (command === 'update-docs') {
+		updateExampleWiki(new URL('docs/demo.html', ROOT));
+		writePluginFile(fileURLToPath(new URL('docs/browser-nativesaver.json', ROOT)));
+		console.log('Updated docs/demo.html and docs/browser-nativesaver.json with plugin version ' + buildPlugin().fields.version);
 	} else {
-		console.error('Usage: node scripts/plugin-files.mjs build [FILE] | update-example');
+		console.error('Usage: node scripts/plugin-files.mjs build [FILE] | update-docs');
 		process.exit(1);
 	}
 }
