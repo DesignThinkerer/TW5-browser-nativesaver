@@ -1776,3 +1776,78 @@ describe('actions from the dialog and the settings', () => {
 		assert.equal(world.modals.length, 2);
 	});
 });
+
+describe("the buttons' messages, heard at TiddlyWiki's root widget", () => {
+	const send = (browser, type) => browser.window.$tw.rootWidget.dispatchEvent({ type });
+	const until = async (done, what) => {
+		for (let i = 0; i < 200 && !done(); i++) {
+			await new Promise(resolve => setTimeout(resolve, 5));
+		}
+		assert.ok(done(), what);
+	};
+
+	test('the saver listens for its four messages once TiddlyWiki has started', async () => {
+		const browser = createBrowser();
+		const { saver } = startSaver(browser, createWiki());
+		await saver.ready;
+		assert.deepEqual(Object.keys(browser.window.$tw.rootWidget.listeners).sort(),
+			['ns-allow-access', 'ns-choose-file', 'ns-forget-file', 'ns-overwrite']);
+	});
+
+	test('"ns-choose-file" opens the picker on the click, then saves; the message stops there', async () => {
+		const browser = createBrowser();
+		const wiki = createWiki();
+		const { saver } = startSaver(browser, wiki);
+		await saver.ready;
+		assert.equal(send(browser, 'ns-choose-file'), false);
+		await until(() => browser.world.events.includes('tm-save-wiki'), 'the save to start');
+		assert.equal(browser.world.pickerCalls.length, 1);
+		assert.equal(status(wiki).file, 'wiki.html');
+	});
+
+	test('"ns-forget-file" forgets the file', async () => {
+		const { browser, wiki } = await savedOnce('v1');
+		assert.equal(send(browser, 'ns-forget-file'), false);
+		assert.equal(status(wiki).state, 'choose');
+		assert.equal(status(wiki).file, '');
+	});
+
+	test('"ns-overwrite" replaces a file changed elsewhere', async () => {
+		const { browser, saver, wiki, world } = await savedOnce('v1');
+		world.writeFile('wiki.html', 'edited elsewhere');
+		await save(saver, 'v2');
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(send(browser, 'ns-overwrite'), false);
+		assert.ok(world.events.includes('tm-save-wiki'));
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.content('wiki.html'), 'v2');
+	});
+
+	test('"ns-allow-access" asks Chrome for permission, then saves', async () => {
+		const first = await savedOnce('v1');
+		first.world.permission = 'prompt';
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'allow');
+		assert.equal(send(second.browser, 'ns-allow-access'), false);
+		await until(() => first.world.events.includes('tm-save-wiki'), 'the save to start');
+		assert.equal(first.world.permissionRequests, 1);
+	});
+
+	test('an action that fails later, once the picker has closed, does not leave an unhandled rejection', async () => {
+		const unhandled = [];
+		const onUnhandled = reason => unhandled.push(reason);
+		process.on('unhandledRejection', onUnhandled);
+		try {
+			const browser = createBrowser();
+			const { saver } = startSaver(browser, createWiki());
+			await saver.ready;
+			saver.chooseFile = async () => { throw new Error('render failed'); };
+			assert.equal(send(browser, 'ns-choose-file'), false);
+			await new Promise(resolve => setTimeout(resolve, 20));
+		} finally {
+			process.off('unhandledRejection', onUnhandled);
+		}
+		assert.deepEqual(unhandled, []);
+	});
+});

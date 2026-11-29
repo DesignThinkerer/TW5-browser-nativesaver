@@ -84,14 +84,13 @@ describe('npm run build', () => {
 		assert.ok(existsSync(pluginFile), pluginFile + ' not written');
 	});
 
-	test('the plugin loads in TiddlyWiki with its saver and widget modules', () => {
+	test('the plugin loads in TiddlyWiki with its saver module, and adds no widget', () => {
 		assert.ok(wiki, 'no plugin file to load');
 		assert.equal(wiki.pluginVersion, info.version);
 		assert.deepEqual(wiki.savers, ['$:/plugins/slaymaker1907/browser-nativesaver/saver.js']);
-		assert.deepEqual(wiki.widgets, ['$:/plugins/slaymaker1907/browser-nativesaver/saver-controller.js']);
+		assert.deepEqual(wiki.widgets, [], 'the buttons are heard at the root widget');
 		assert.deepEqual(wiki.syncadaptors, []);
-		assert.deepEqual(wiki.saverExports.sort(), ['canSave', 'create', 'getCurrentSaver']);
-		assert.deepEqual(wiki.widgetExports, ['nativesavercontroller']);
+		assert.deepEqual(wiki.saverExports.sort(), ['canSave', 'create']);
 	});
 
 	test('the settings page and the dialog render', () => {

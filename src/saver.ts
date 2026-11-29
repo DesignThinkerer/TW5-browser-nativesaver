@@ -67,6 +67,8 @@ interface SaverHandler {
 }
 
 declare const module: {exports: any};
+// TiddlyWiki gives every module its $tw object.
+declare const $tw: any;
 
 const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";
 const BASE_TIDDLER_PATH = `$:/plugins/${PLUGIN_NAME}`;
@@ -1320,25 +1322,20 @@ class FileSystemSaver implements TWSaver {
     // Opens the dialog, unless it is already open. A dialog closed by a click stays on screen
     // while it animates away: if a save fails meanwhile, try again once it has gone.
     private showDialog(retry = true) {
-        const tw = (window as any).$tw;
-        if (!tw || !tw.modal) {
-            return;
-        }
         this.dialogShownFor = this.situation();
         if (window.document && window.document.querySelector(".tc-nativesaver-dialog")) {
             if (retry) {
                 const state = this.status.state;
-                const duration = tw.utils && tw.utils.getAnimationDuration ? tw.utils.getAnimationDuration() : 400;
                 window.setTimeout(() => {
                     if (this.status.state === state) {
                         this.showDialog(false);
                     }
-                }, duration + 50);
+                }, $tw.utils.getAnimationDuration() + 50);
             }
             return;
         }
         logDebug("Showing the dialog for state %o", this.status.state);
-        (tw.modal as TWModalManager).display(DIALOG_PAGE);
+        ($tw.modal as TWModalManager).display(DIALOG_PAGE);
         try {
             makeDialogAccessible();
         } catch (err) {
@@ -1348,9 +1345,24 @@ class FileSystemSaver implements TWSaver {
 
     // Starts a save, as the save button does.
     private saveNow() {
-        const tw = (window as any).$tw;
-        if (tw && tw.rootWidget) {
-            tw.rootWidget.dispatchEvent({ type: "tm-save-wiki" });
+        $tw.rootWidget.dispatchEvent({ type: "tm-save-wiki" });
+    }
+
+    // The buttons in the settings and the dialog send these messages. Like TiddlyWiki's own,
+    // they are heard at the root widget, which every message reaches, from the page or a modal.
+    private listenToButtons() {
+        const actions: {[message: string]: () => unknown} = {
+            "ns-choose-file": () => this.chooseFile(),
+            "ns-allow-access": () => this.allowAccess(),
+            "ns-overwrite": () => this.overwrite(),
+            "ns-forget-file": () => this.reset()
+        };
+        for (const [message, action] of Object.entries(actions)) {
+            $tw.rootWidget.addEventListener(message, () => {
+                // Choosing a file and allowing access wait for the user's answer.
+                Promise.resolve(action()).catch(err => console.error("browser-nativesaver:", err));
+                return false;
+            });
         }
     }
 
@@ -1425,8 +1437,9 @@ class FileSystemSaver implements TWSaver {
     // On opening the wiki: show whether a file is remembered and whether Chrome will ask for
     // permission, and show the dialog only when the first save will need a click.
     async startup() {
-        // Let TiddlyWiki finish starting up (the modal manager comes later).
+        // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
+        this.listenToButtons();
         let state: SaverState = "choose";
         // The remembered folder, when its backups can be listed right away.
         let backupsIn: FileSystemDirectoryHandle | null = null;
@@ -1860,18 +1873,13 @@ const canSave = (handler: SaverHandler) => {
     }
 };
 
-let currentSaver: FileSystemSaver | null = null;
-
-// Also has access to wiki if necessary
 const create = (wiki: TWWiki) => {
     const result = new FileSystemSaver(wiki);
-    currentSaver = result;
     result.ready = result.startup();
     return result;
 };
 
 module.exports = {
     canSave,
-    create,
-    getCurrentSaver: () => currentSaver
+    create
 };

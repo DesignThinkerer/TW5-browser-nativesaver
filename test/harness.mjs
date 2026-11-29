@@ -10,6 +10,10 @@
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
+import tiddlywiki from 'tiddlywiki';
+
+// TiddlyWiki's own helpers, as the plugin calls them. Nothing is booted.
+const coreUtils = tiddlywiki.TiddlyWiki().utils;
 
 export const PLUGIN = '$:/plugins/slaymaker1907/browser-nativesaver';
 export const SETTINGS = PLUGIN + '/settings-data';
@@ -367,7 +371,16 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		},
 		$tw: {
 			modal: { display: title => world.modals.push(title) },
-			rootWidget: { dispatchEvent: event => world.events.push(event.type) },
+			// As a TiddlyWiki widget does: a message goes to the listener for its type, if any.
+			rootWidget: {
+				listeners: {},
+				addEventListener(type, listener) { this.listeners[type] = listener; },
+				dispatchEvent(event) {
+					world.events.push(event.type);
+					return this.listeners[event.type] ? this.listeners[event.type](event) : true;
+				}
+			},
+			utils: { stringifyDate: coreUtils.stringifyDate, getAnimationDuration: () => 400 },
 			...(twVersion ? { version: twVersion, utils: { compareVersions } } : {})
 		},
 		// Just enough DOM to tell whether the plugin's dialog is open, and the page's revision mark.
@@ -435,8 +448,8 @@ export function loadModule(file, window, requireMap = {}) {
 		}
 		throw new Error('Unexpected require: ' + name);
 	};
-	new Function('module', 'exports', 'require', 'window', 'console', 'alert', 'AbortSignal', code)(
-		module, module.exports, require, window, quietConsole, window.alert, window.AbortSignal ?? AbortSignal);
+	new Function('module', 'exports', 'require', 'window', 'console', 'alert', 'AbortSignal', '$tw', code)(
+		module, module.exports, require, window, quietConsole, window.alert, window.AbortSignal ?? AbortSignal, window.$tw);
 	return module.exports;
 }
 

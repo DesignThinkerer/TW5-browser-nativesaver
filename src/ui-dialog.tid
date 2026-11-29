@@ -7,7 +7,6 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 <$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
 <$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} suggested={{{ [<status>get[suggested-name]] ~[[wiki.html]] }}} folder={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
 <$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}}>
-<$nativesavercontroller>
 <$list filter="[<state>match[choose]]" variable="ignore">
 <$list filter="[<status>get[error]]" variable="error"><p><$text text=<<error>>/></p></$list>
 <$list filter="[<folder>match[yes]]" variable="ignore" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="<p>Choose the file to save this wiki to, such as <code><$text text=<<suggested>>/></code>.</p>"><p>Choose <code><$text text=<<suggested>>/></code>, the file you opened, to keep saving to it.</p></$list>""">
@@ -58,7 +57,6 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 <$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> Show this when the wiki opens</$checkbox>
 </div>
 </$list>
-</$nativesavercontroller>
 </$vars>
 </$vars>
 </$vars>
