@@ -75,12 +75,18 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 
 - **Next: a plugin library.** The project site will host one, so that a wiki gets new versions
   from Control Panel > Plugins instead of a downloaded file.
-- **One save at a time across tabs.** Two tabs that save at the same moment can both pass the
-  check before either writes. A lock shared by the tabs closes that gap.
 - **A backup of what "Replace" overwrites.** The file's version is kept before it is replaced,
   so the choice can be undone.
 
 # Changes
+
+## 0.21.0
+
+- **Two tabs that save at the same moment no longer replace each other's changes.** Each tab
+  found the file as it expected, and the second write won without asking. The check and the
+  write now run in one tab at a time: the second tab finds the first one's changes and asks.
+  A save that waits 30 seconds for another tab fails with "another tab is still saving this
+  wiki", and can be tried again.
 
 ## 0.20.1
 

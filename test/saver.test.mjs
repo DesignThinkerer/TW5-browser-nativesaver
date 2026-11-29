@@ -23,6 +23,79 @@ function reopen(previous, { url, settings, revision = null } = {}) {
 	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };
 }
 
+describe('two tabs saving at the same moment', () => {
+	// The second tab opened the file the first one saved, and has not saved yet.
+	const twoTabs = async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		const second = reopen(first, { revision: 'r1' });
+		await second.saver.ready;
+		first.world.writeDelayMs = 20;
+		return { first, second, world: first.world };
+	};
+
+	test('the second waits for the first, and then finds its changes instead of replacing them', async () => {
+		const { first, second, world } = await twoTabs();
+		const [a, b] = await Promise.all([
+			save(first.saver, wikiPage('from the first tab', 'r2')),
+			save(second.saver, wikiPage('from the second tab', 'r3'))
+		]);
+		assert.equal(a.error, null);
+		assert.equal(world.content('wiki.html'), wikiPage('from the first tab', 'r2'));
+		assert.equal(b.reported, false, 'no alert, and the second tab stays unsaved');
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(first.wiki).state, 'ready');
+	});
+
+	test('all tabs ask for the same lock, once per save, and not while Chrome asks for permission', async () => {
+		const { first, second, world } = await twoTabs();
+		world.lockRequests.length = 0;
+		await save(first.saver, wikiPage('v2', 'r2'));
+		await save(second.saver, wikiPage('v3', 'r3'));
+		assert.equal(world.lockRequests.length, 2);
+		assert.equal(world.lockRequests[0], world.lockRequests[1]);
+		world.lockRequests.length = 0;
+		world.permission = 'prompt';
+		world.activation = false;
+		await save(first.saver, wikiPage('v4', 'r4'), 'autosave');
+		assert.equal(status(first.wiki).state, 'allow');
+		assert.deepEqual(world.lockRequests, []);
+	});
+
+	test('a save gives up when another tab keeps the lock, and works again once it is free', async () => {
+		const { first, world } = await twoTabs();
+		const release = world.holdLocks();
+		world.longestWait = 20;
+		const stuck = await save(first.saver, wikiPage('v2', 'r2'));
+		assert.match(stuck.error, /Not saved: another tab is still saving this wiki\./);
+		assert.equal(world.content('wiki.html'), wikiPage('v1', 'r1'));
+		assert.equal(status(first.wiki).state, 'error');
+		release();
+		const retried = await save(first.saver, wikiPage('v2', 'r2'));
+		assert.equal(retried.error, null);
+		assert.equal(world.content('wiki.html'), wikiPage('v2', 'r2'));
+	});
+
+	test('a failed save frees the lock for the next one', async () => {
+		const { first, second, world } = await twoTabs();
+		world.failNextWrite = true;
+		const failed = await save(first.saver, wikiPage('v2', 'r2'));
+		assert.match(failed.error, /Disk full/);
+		const next = await withTimeout(save(second.saver, wikiPage('v3', 'r3')), 2000, 'the save after a failed one');
+		assert.equal(next.error, null);
+		assert.equal(world.content('wiki.html'), wikiPage('v3', 'r3'));
+	});
+
+	test('where the browser has no locks, or refuses them, saving works as before', async () => {
+		for (const without of ['locksAvailable', 'locksRefused']) {
+			const { first, world } = await twoTabs();
+			world[without] = !world[without];
+			const result = await save(first.saver, wikiPage('v2', 'r2'));
+			assert.equal(result.error, null, without);
+			assert.equal(world.content('wiki.html'), wikiPage('v2', 'r2'), without);
+		}
+	});
+});
+
 describe('"Check consistency?" setting', () => {
 	test('when unticked, saving never reads the file back', async () => {
 		const { saver, world } = await savedOnce('v1', { settings: { 'check-consistency?': 'no' } });

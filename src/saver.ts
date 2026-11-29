@@ -17,7 +17,7 @@ import { forgetRememberedHandle, readRememberedHandle } from "./remembered";
 import { confirmWikiFileIn, getDirectoryHandle, getFileHandle, locationName, SaveLocation } from "./location";
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
 import { makeDialogAccessible } from "./accessible-dialog";
-import { ConflictCheck } from "./conflict";
+import { ConflictCheck, withSaveLock } from "./conflict";
 import { Backups, isBackupCopy } from "./backups";
 
 enum SaverCapability {
@@ -423,7 +423,11 @@ class FileSystemSaver implements TWSaver {
 
     private async writeTo(location: SaveLocation, text: string, interactive: boolean) {
         await ensurePermission(location.permissionHandle, interactive);
+        await withSaveLock(() => this.checkAndWrite(location, text));
+    }
 
+    // Run under the lock shared by the tabs: no prompt, question or picker in here.
+    private async checkAndWrite(location: SaveLocation, text: string) {
         const checkConsistency = this.conflicts.shouldCheck();
         const overwrite = this.overwriteNext;
         this.overwriteNext = false;

@@ -284,6 +284,42 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.deepEqual(browserDialogs, []);
 	});
 
+	test('a save waits while another tab holds the lock shared by the tabs, then goes through', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await clickInDialog('Not now');
+		await dialogClosed();
+		// The name of the lock, from a first save.
+		await page.evaluate(() => {
+			const request = navigator.locks.request.bind(navigator.locks);
+			window.__lockNames = [];
+			navigator.locks.request = (name, ...rest) => {
+				window.__lockNames.push(name);
+				return request(name, ...rest);
+			};
+		});
+		await saveWith('before the other tab');
+		const names = await page.evaluate(() => window.__lockNames);
+		assert.equal(names.length, 1, 'one lock for the save');
+		const other = await page.context().newPage();
+		try {
+			await other.goto(new URL('/probe', url).href);
+			await other.evaluate(name => {
+				navigator.locks.request(name, () => new Promise(release => { window.__release = release; }));
+			}, names[0]);
+			await other.waitForFunction(() => window.__release);
+			await startSave('while the other tab holds the lock');
+			await new Promise(resolve => setTimeout(resolve, 1500));
+			assert.ok(!(await readSavedFile()).includes('while the other tab holds the lock'), 'the save waits');
+			await other.evaluate(() => window.__release());
+			await fileContains('while the other tab holds the lock');
+			assert.equal(await saverState(), 'ready');
+		} finally {
+			await other.close();
+		}
+	});
+
 	test('on opening, the dialog chooses the file; later, "Choose a different file" in the settings saves to another one', async () => {
 		await newPage();
 		await openWiki();

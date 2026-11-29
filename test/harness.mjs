@@ -63,9 +63,75 @@ export class World {
 		this.requestDeadlines = true; // AbortSignal.timeout(), which Chrome has from version 103
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
+		// Web Locks, shared by the tabs of a site: for each name, the tabs holding or waiting for it.
+		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
+		this.locksRefused = false; // Chrome refuses every request, as on a page without an origin
+		this.lockQueues = new Map();
+		this.lockRequests = [];
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
 		// the moment a page was opened before it.
 		this.clock = Date.UTC(2026, 0, 1);
+	}
+
+	// navigator.locks.request(): runs `callback` once no one else holds the lock `name`, and
+	// releases it when the callback's promise settles. Aborting `signal` gives up waiting.
+	requestLock(name, options, callback) {
+		if (typeof options === 'function') {
+			[options, callback] = [{}, options];
+		}
+		this.lockRequests.push(name);
+		if (this.locksRefused) {
+			return Promise.reject(domError('SecurityError', 'Access to the Web Locks API is denied in this context.'));
+		}
+		const queue = this.lockQueues.get(name) || [];
+		this.lockQueues.set(name, queue);
+		return new Promise((resolve, reject) => {
+			const waiter = { granted: false };
+			const next = () => {
+				queue.shift();
+				if (queue.length) {
+					queue[0].grant();
+				}
+			};
+			waiter.grant = () => {
+				waiter.granted = true;
+				Promise.resolve().then(() => callback({ name, mode: 'exclusive' })).then(
+					value => { next(); resolve(value); },
+					err => { next(); reject(err); });
+			};
+			if (options.signal) {
+				options.signal.addEventListener('abort', () => {
+					if (!waiter.granted) {
+						queue.splice(queue.indexOf(waiter), 1);
+						reject(domError('AbortError', 'The request was aborted.'));
+					}
+				});
+			}
+			queue.push(waiter);
+			if (queue.length === 1) {
+				waiter.grant();
+			}
+		});
+	}
+
+	// Another tab takes every lock the page asks for from now on, until the returned function
+	// is called.
+	holdLocks() {
+		const held = [];
+		const original = this.requestLock;
+		this.requestLock = (name, options, callback) => {
+			if (!held.some(lock => lock.name === name)) {
+				let release;
+				const done = new Promise(resolve => { release = resolve; });
+				held.push({ name, release });
+				original.call(this, name, () => done);
+			}
+			return original.call(this, name, options, callback);
+		};
+		return () => {
+			this.requestLock = original;
+			held.forEach(lock => lock.release());
+		};
 	}
 
 	content(path) {
@@ -352,14 +418,20 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			},
 			revokeObjectURL: address => { world.blobs.delete(address); }
 		},
-		setTimeout,
+		// `longestWait` also caps how long the page waits on a timer.
+		setTimeout: (callback, ms) => setTimeout(callback, world.longestWait === null ? ms : Math.min(ms, world.longestWait)),
 		clearTimeout,
 		AbortSignal: {
 			get timeout() {
 				return world.requestDeadlines ? ms => AbortSignal.timeout(world.longestWait === null ? ms : Math.min(ms, world.longestWait)) : undefined;
 			}
 		},
-		navigator: { userActivation: { get isActive() { return world.activation; } } },
+		navigator: {
+			userActivation: { get isActive() { return world.activation; } },
+			get locks() {
+				return world.locksAvailable ? { request: (...args) => world.requestLock(...args) } : undefined;
+			}
+		},
 		showOpenFilePicker: async () => { throw new Error('not used'); },
 		showSaveFilePicker: options => pick('file', options),
 		showDirectoryPicker: options => pick('directory', options),

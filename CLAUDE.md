@@ -58,6 +58,8 @@ which the maintainer uses, and over http(s), as the demo.
 - Chrome opens pickers and prompts only within a few seconds of a click, so buttons ask on
   the click, before the wiki is rendered for saving.
 - Only this wiki's dated backups are ever deleted.
+- The check and the write run in one tab at a time, under a lock shared by the tabs
+  (`withSaveLock`). Nothing in there waits for the user.
 
 ## Things that bite
 
