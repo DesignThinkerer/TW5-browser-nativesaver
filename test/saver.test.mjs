@@ -1217,6 +1217,20 @@ describe('a page from a website, when the version the user saved is in the file 
 		assert.equal(status(second.wiki)['website-version'], 'yes');
 	});
 
+	test('a browser without request deadlines (before Chrome 103) still asks the server', async () => {
+		const world = new World();
+		world.served = '';
+		world.requestDeadlines = false;
+		const url = 'http://localhost:8000/wiki.html';
+		const first = await savedOnce(wikiPage('v1', 'r1'), { url, world });
+		const second = reopen(first, { url, revision: 'r1' });
+		await second.saver.ready;
+		world.writeFile('wiki.html', wikiPage('saved from another tab', 'r2'));
+		await save(second.saver, wikiPage('v2'));
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['can-reload'], 'yes');
+	});
+
 	test('is cleared once the user replaces the file', async () => {
 		const first = await savedOnce(wikiPage('v1', 'r1'));
 		const second = reopen(first);

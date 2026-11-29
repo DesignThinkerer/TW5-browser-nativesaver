@@ -453,11 +453,11 @@ async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TWWiki, i
 // has that file's size and time, which the answer of a website with a copy of its own does not.
 // Only this page's headers are asked for, so the server learns nothing new.
 async function pageIsServedFrom(wikiFile: File): Promise<boolean> {
-    // A save that finds a conflict waits for the answer, so the request gives up after a while.
-    const request = new AbortController();
-    const timer = window.setTimeout(() => request.abort(), SERVER_ANSWER_MS);
     try {
-        const response = await window.fetch(window.location.href.split("#")[0], { method: "HEAD", cache: "no-store", signal: request.signal });
+        // A save that finds a conflict waits for the answer, so the request gives up after a
+        // while (Chrome 103 and later).
+        const signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(SERVER_ANSWER_MS) : undefined;
+        const response = await window.fetch(window.location.href.split("#")[0], { method: "HEAD", cache: "no-store", signal });
         const size = response.headers.get("content-length");
         // HTTP gives the time to the second.
         const modified = Date.parse(response.headers.get("last-modified") || "");
@@ -465,8 +465,6 @@ async function pageIsServedFrom(wikiFile: File): Promise<boolean> {
     } catch (err) {
         logDebug("Could not ask the server about this page: %o", err);
         return false;
-    } finally {
-        window.clearTimeout(timer);
     }
 }
 
