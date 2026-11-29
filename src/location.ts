@@ -57,10 +57,10 @@ export async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TW
         return;
     }
     if (!interactive) {
-        throw new SaveError(`Not saved: "${dir.name}" has no "${name}".`, undefined, "ask");
+        throw new SaveError(`"${dir.name}" has no "${name}".`, undefined, "ask");
     }
-    if (!window.confirm(`"${dir.name}" has no "${name}".\n\nSave the wiki there as a new file?`)) {
-        throw new SaveError(`Not saved: "${dir.name}" has no "${name}".`, undefined, "cancelled");
+    if (!window.confirm(`"${dir.name}" has no "${name}".\n\nDo you wish to save the wiki there as a new file?`)) {
+        throw new SaveError(`"${dir.name}" has no "${name}".`, undefined, "cancelled");
     }
 }
 

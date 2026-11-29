@@ -127,19 +127,19 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	test('settings, ready: where it saves, that it is remembered, and a way to change the file', () => {
 		const { settings, settingsButtons } = variant('ready');
 		assert.match(settings, /Saving to wiki\.html/);
-		assert.match(settings, /Remembered between visits\./);
+		assert.match(settings, /Remembered between visits(?! ?\.)/);
 		assert.match(settings, /Last saved 2026-11-29 \d\d:15:00/);
 		assert.ok(settingsButtons.includes('Choose a different file'), settingsButtons);
 		assert.ok(settingsButtons.includes('Forget the file'), settingsButtons);
-		assert.match(settings, /Over http\(s\), the file is always remembered, for this site only\./);
+		assert.match(settings, /Over http\(s\), the file is always remembered, for this site only(?! ?\.)/);
 		assert.doesNotMatch(settings, /Remember the wiki file between visits/, 'the file:// option only shows when opened from disk');
 	});
 
 	test('settings, opened from disk: the file:// option and its risk, in readable text', () => {
 		const { settings } = variant('ready-disk');
-		assert.match(settings, /Not remembered: the next visit asks for the file again\./);
+		assert.match(settings, /Not remembered: the next visit asks for the file again(?! ?\.)/);
 		assert.match(settings, /Remember the wiki file between visits/);
-		assert.match(settings, /any HTML file you open from disk could write to your wiki/);
+		assert.match(settings, /with it enabled, any HTML file you open from disk could write to your wiki, or with backups, to its whole folder\. Leave it disabled if you open HTML files you do not trust\./);
 	});
 
 	test('settings and dialog, choose: one button to choose the file', () => {
@@ -285,7 +285,7 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(dialog, /Choose the folder that holds demo2\.html ?: \/home\/me\/notes ?\./);
 		assert.match(dialog, /Backups go in its backups folder\./);
 		assert.ok(dialogButtons.includes('Choose the wiki folder'), dialogButtons);
-		assert.match(settings, /Empty: this page's file name, demo2\.html ?\. A new name applies from the next save\./);
+		assert.match(settings, /Empty: this page's filename, demo2\.html ?\. A new name applies from the next save\./);
 		assert.match(settings, /Saving asks for the folder that holds the wiki file \(\/home\/me\/notes\)\. Backups go into a backups folder inside it/);
 		assert.match(settings, /Spread over time: close together for recent saves, further apart for older ones, back to the first\. 0 keeps all\./);
 		assert.doesNotMatch(settings, /The oldest backups are deleted after each save/);
@@ -316,7 +316,7 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		}
 		assert.match(backups[1].title, /^Saved 2026-11-29 \d\d:15:00$/, 'the local time of the save, as a tooltip');
 		assert.match(settings, /wiki\.2026-11-29T10-15-00-000Z\.html 2\.4 MB/);
-		assert.match(settings, /And 31 older ones in the folder\./);
+		assert.match(settings, /And 31 older ones in the folder(?! ?\.)/);
 		assert.doesNotMatch(settingsHtml, /<a [^>]*href="#[^"]*temp/, 'no link to the tiddlers behind the list');
 	});
 
@@ -329,21 +329,56 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	});
 
 	test('with backups, before any is listed: say when they will be; with one file: no list', () => {
-		assert.match(variant('choose-folder-web').settings, /Backups are listed here once the folder is chosen and Chrome allows access\./);
+		assert.match(variant('choose-folder-web').settings, /Backups are listed here once the folder is chosen and Chrome allows access(?! ?\.)/);
 		for (const name of ['ready', 'choose']) {
 			assert.doesNotMatch(variant(name).settings, /backups, in the folder you chose|listed here/);
 		}
 	});
 
-	test('the dialog is written as TiddlyWiki writes: full words, and "select" for a choice in Chrome', () => {
+	test('the interface is written as TiddlyWiki writes: full words, "disabled", "filename", and "select" for a choice in Chrome', () => {
 		for (const { name } of VARIANTS) {
-			const { dialogTitle, dialog } = variant(name);
-			assert.doesNotMatch(dialogTitle + ' ' + dialog, /\b\w+n't\b/, name + ' has a contraction');
+			const { dialogTitle, dialog, settings } = variant(name);
+			const text = dialogTitle + ' ' + dialog + ' ' + settings;
+			assert.doesNotMatch(text, /\b\w+n't\b/, name + ' has a contraction');
+			assert.doesNotMatch(text, /turned off|\bticked\b|\bfile name\b/i, name);
 		}
-		for (const text of [variant('allow').dialog, variant('allow').settings]) {
-			assert.match(text, /Select "Allow on every visit" to stop (it|Chrome) asking\./);
-		}
+		assert.match(variant('allow').dialog, /Select "Allow on every visit" to stop it asking\./);
+		assert.match(variant('allow').settings, /Select "Allow on every visit" to stop Chrome asking(?! ?\.)/);
 		assert.equal(variant('unsupported').dialogTitle, 'This browser cannot save to files directly');
+		assert.equal(variant('off').dialogTitle, 'Saving to the wiki file is disabled');
+	});
+
+	test('no word of the interface or the readme becomes a link to a missing tiddler', () => {
+		// Where CamelCase words link, as by default before TiddlyWiki 5.3, "TiddlyWiki" needs its tilde.
+		const pages = { readme: wiki.readme.html, 'settings tab': wiki.settingsTab.html };
+		for (const { name } of VARIANTS) {
+			pages[name + ' settings'] = variant(name).settingsHtml;
+			pages[name + ' dialog'] = variant(name).dialogHtml;
+		}
+		for (const [name, html] of Object.entries(pages)) {
+			assert.doesNotMatch(html, /tc-tiddlylink-missing/, name);
+			assert.doesNotMatch(html, /~TiddlyWiki/, name + ' shows the tilde');
+		}
+		assert.match(variant('unsupported').dialog, /^TiddlyWiki uses its other savers\./);
+	});
+
+	test('a note of one sentence ends without a full stop, as hints do in the control panel', () => {
+		assert.match(variant('choose').settings, /The first save asks for it(?! ?\.)/);
+		assert.match(variant('ready').settings, /The next save asks again(?! ?\.)/);
+		assert.match(variant('ready').settings, /Details in the readme(?! ?\.)/);
+	});
+
+	test('settings: the labels are short and use TiddlyWiki\'s words', () => {
+		assert.match(variant('choose-folder-web').settings, /Wiki filename/);
+		assert.match(variant('ready').settings, /Show the dialog when the wiki opens(?! and)/);
+	});
+
+	test('the readme uses the same verbs as the interface', () => {
+		const readme = wiki.readme.html.replace(/&quot;/g, '"');
+		assert.match(readme, /select "Allow on every visit"/);
+		assert.match(readme, /enable "Remember the wiki file between visits"/);
+		assert.doesNotMatch(readme, /\b(tick|pick)\b/);
+		assert.match(readme, /With "Keep backups", saving asks for the folder/);
 	});
 
 	test('settings, error: the error and a way to try again', () => {
@@ -354,7 +389,7 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 
 	test('settings, unsupported browser and plugin turned off: explained, without file actions', () => {
 		assert.match(variant('unsupported').settings, /This browser cannot save to files directly/);
-		assert.match(variant('off').settings, /Turned off: TiddlyWiki uses its other savers/);
+		assert.match(variant('off').settings, /Disabled: TiddlyWiki uses its other savers/);
 		assert.match(variant('copy').settings, /A copy of the wiki, opened from a backup/);
 		assert.match(variant('copy').settings, /The plugin does not save it: saving downloads it, as TiddlyWiki does on its own\./);
 		assert.doesNotMatch(variant('copy').settings, /Save with this plugin/, 'no settings to offer in a copy');
@@ -379,13 +414,18 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(wiki.stylesheet.css, /\.tc-nativesaver-status/);
 	});
 
-	test('settings: saving options are grouped and the save mode uses radio buttons', () => {
-		const { settings } = variant('ready');
-		for (const heading of ['Saving', 'Remembering the file', 'Help']) {
-			assert.match(settings, new RegExp(heading), heading);
+	test('settings: saving options are grouped, and backups are the same checkbox as in the dialog', () => {
+		const headings = html => [...html.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map(match => match[1]);
+		assert.deepEqual(headings(variant('ready').settingsHtml), ['Saving', 'Remembered File', 'Help']);
+		const backups = name => /<input[^>]*type="checkbox"[^>]*>(?=\s*<span[^>]*>\s*Keep backups)/.exec(variant(name).settingsHtml);
+		for (const [name, checked] of [['ready', false], ['choose-folder-web', true]]) {
+			const box = backups(name);
+			assert.ok(box, name + ': no "Keep backups" checkbox');
+			assert.equal(/\bchecked\b/.test(box[0]), checked, name);
+			assert.doesNotMatch(variant(name).settingsHtml, /type="radio"|<select|<fieldset/, name);
+			assert.doesNotMatch(variant(name).settings, /Save as|One file/, name);
 		}
-		assert.match(wiki.settings.html, /type="radio"/);
-		assert.doesNotMatch(wiki.settings.html, /<select/);
+		assert.match(variant('choose').dialog, /Keep backups/, 'the same label in the dialog');
 	});
 
 	test('every save of the wiki carries a new revision mark, added the TiddlyWiki way', () => {

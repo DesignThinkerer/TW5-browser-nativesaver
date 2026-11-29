@@ -154,18 +154,6 @@ tags: $:/tags/Stylesheet
 	margin: 0.4em 0;
 }
 
-.tc-nativesaver-choice {
-	border: none;
-	margin: 0.75em 0;
-	padding: 0;
-}
-
-.tc-nativesaver-choice legend {
-	padding: 0;
-	margin-bottom: 0.2em;
-	font-weight: bold;
-}
-
 .tc-nativesaver label.tc-nativesaver-field {
 	display: flex;
 	flex-wrap: wrap;

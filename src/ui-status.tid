@@ -22,24 +22,24 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <$list filter="[<state>match[error]]" variable="ignore">The last save failed: <$text text={{{ [<status>get[error]] }}}/></$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">This browser cannot save to files directly</$list>
 <$list filter="[<state>match[copy]]" variable="ignore">A copy of the wiki, opened from a backup</$list>
-<$list filter="[<state>match[off]]" variable="ignore">Turned off: TiddlyWiki uses its other savers</$list>
+<$list filter="[<state>match[off]]" variable="ignore">Disabled: ~TiddlyWiki uses its other savers</$list>
 </div>
 <$list filter="[<state>match[ready]]" variable="ignore">
-<$list filter="[<status>field:remembered[yes]]" variable="ignore" emptyMessage="""<div>Not remembered: the next visit asks for the file again.</div>"""><div>Remembered between visits.</div></$list>
+<$list filter="[<status>field:remembered[yes]]" variable="ignore" emptyMessage="""<div>Not remembered: the next visit asks for the file again</div>"""><div>Remembered between visits</div></$list>
 <$list filter="[<status>has[last-saved]]" variable="ignore"><div>Last saved <$view tiddler=<<status>> field="last-saved" format="date" template="YYYY-0MM-0DD 0hh:0mm:0ss"/></div></$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
 </div>
 </$list>
 <$list filter="[<state>match[choose]]" variable="ignore">
-<$list filter="[<status>get[error]]" variable="error" emptyMessage="""<div>The first save asks for it.</div>"""><div><$text text=<<error>>/></div></$list>
+<$list filter="[<status>get[error]]" variable="error" emptyMessage="""<div>The first save asks for it</div>"""><div><$text text=<<error>>/></div></$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose the wiki ]] }}} class="tc-btn-big-green"/>
 </div>
 </$list>
 <$list filter="[<state>match[allow]]" variable="ignore">
 <$list filter="[<status>get[error]prefix[Chrome did not allow]]" variable="error"><div><$text text=<<error>>/></div></$list>
-<div>Select "Allow on every visit" to stop Chrome asking.</div>
+<div>Select "Allow on every visit" to stop Chrome asking</div>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
@@ -64,10 +64,10 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </div>
 </$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">
-<div>TiddlyWiki uses its other savers. To save to the file, open the wiki in Chrome or Edge.</div>
+<div>~TiddlyWiki uses its other savers. To save to the file, open the wiki in Chrome or Edge.</div>
 </$list>
 <$list filter="[<state>match[copy]]" variable="ignore">
-<div>The plugin does not save it: saving downloads it, as TiddlyWiki does on its own. To go back to this version, replace the wiki file with the backup file.</div>
+<div>The plugin does not save it: saving downloads it, as ~TiddlyWiki does on its own. To go back to this version, replace the wiki file with the backup file.</div>
 </$list>
 </div>
 </div>

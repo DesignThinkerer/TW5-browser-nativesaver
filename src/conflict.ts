@@ -85,7 +85,7 @@ export async function withSaveLock(save: () => Promise<void>): Promise<void> {
             throw err;
         }
         if (errorName(err) === "AbortError") {
-            throw new SaveError("Not saved: another tab is still saving this wiki.", err);
+            throw new SaveError("Another tab is still saving this wiki.", err);
         }
         logDebug("Saving without the lock shared by the tabs: %o", err);
         await save();

@@ -187,10 +187,10 @@ class FileSystemSaver implements TWSaver {
         const dir = location.dirHandle!;
         if (!location.writtenFiles.has(name) && await hasFile(dir, name)) {
             if (!interactive) {
-                throw new SaveError(`Not saved: "${dir.name}" already has "${name}".`, undefined, "ask");
+                throw new SaveError(`"${dir.name}" already has "${name}".`, undefined, "ask");
             }
-            if (!window.confirm(`"${dir.name}" already has "${name}".\n\nReplace it with this wiki?`)) {
-                throw new SaveError(`Not saved: "${dir.name}" already has "${name}".`, undefined, "declined");
+            if (!window.confirm(`"${dir.name}" already has "${name}".\n\nDo you wish to replace it with this wiki?`)) {
+                throw new SaveError(`"${dir.name}" already has "${name}".`, undefined, "declined");
             }
         }
         logDebug("Wiki file name changed to %o", name);

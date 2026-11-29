@@ -66,7 +66,7 @@ describe('two tabs saving at the same moment', () => {
 		const release = world.holdLocks();
 		world.longestWait = 20;
 		const stuck = await save(first.saver, wikiPage('v2', 'r2'));
-		assert.match(stuck.error, /Not saved: another tab is still saving this wiki\./);
+		assert.equal(stuck.error, 'Another tab is still saving this wiki.');
 		assert.equal(world.content('wiki.html'), wikiPage('v1', 'r1'));
 		assert.equal(status(first.wiki).state, 'error');
 		release();
@@ -842,10 +842,10 @@ describe('versioned backups', () => {
 		world.confirmAnswer = false;
 		const declined = await save(saver, 'v2');
 		assert.equal(declined.reported, false, 'no alert: the user chose not to');
-		assert.match(world.confirms[0], /"folder" already has "notes\.html"/);
+		assert.equal(world.confirms[0], '"folder" already has "notes.html".\n\nDo you wish to replace it with this wiki?');
 		assert.equal(world.content('folder/notes.html'), 'another wiki');
 		assert.equal(status(wiki).state, 'error');
-		assert.match(status(wiki).error, /Not saved: "folder" already has "notes\.html"/);
+		assert.equal(status(wiki).error, '"folder" already has "notes.html".');
 		assert.deepEqual(world.modals, [], 'no dialog either: the settings show what to change');
 		world.confirmAnswer = true;
 		assert.equal((await save(saver, 'v3')).error, null);
@@ -940,10 +940,10 @@ describe('versioned backups', () => {
 		const declined = await save(saver, 'v1');
 		assert.equal(declined.reported, false, 'no alert: the user chose not to save');
 		assert.equal(world.confirms.length, 1);
-		assert.match(world.confirms[0], /"folder" has no "demo2\.html"/);
+		assert.equal(world.confirms[0], '"folder" has no "demo2.html".\n\nDo you wish to save the wiki there as a new file?');
 		assert.deepEqual(world.filesUnder('folder/'), [], 'nothing created');
 		assert.equal(status(wiki).state, 'choose');
-		assert.match(status(wiki).error, /Not saved: "folder" has no "demo2\.html"/);
+		assert.equal(status(wiki).error, '"folder" has no "demo2.html".');
 		world.confirmAnswer = true;
 		assert.equal((await save(saver, 'v2')).error, null);
 		assert.equal(world.pickerCalls.length, 2, 'the declined folder was not kept');
