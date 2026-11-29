@@ -36,10 +36,15 @@ export class World {
 		this.nextPicks = []; // queued answers: a path, or 'cancel'
 		this.pickerCalls = [];
 		this.reads = 0;
+		this.textReads = 0;
 		this.permissionRequests = 0;
+		this.confirmAnswer = true; // what the user answers to confirm() dialogs
+		this.confirms = [];
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
-		this.clock = 0;
+		// Wall-clock time in ms. Every write advances it, so a write is always later than
+		// the moment a page was opened before it.
+		this.clock = Date.UTC(2026, 0, 1);
 	}
 
 	content(path) {
@@ -47,7 +52,8 @@ export class World {
 	}
 
 	writeFile(path, content) {
-		this.files.set(path, { content, mtime: ++this.clock });
+		this.clock += 5000;
+		this.files.set(path, { content, mtime: this.clock });
 	}
 
 	filesUnder(prefix) {
@@ -113,7 +119,10 @@ export class FakeFileHandle extends FakeHandle {
 			name: this.name,
 			size: file.content.length,
 			lastModified: file.mtime,
-			text: async () => file.content
+			text: async () => {
+				world.textReads++;
+				return file.content;
+			}
 		};
 	}
 
@@ -210,6 +219,8 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		return new FakeDirectoryHandle(world, answer);
 	};
 	const location = new URL(url);
+	const openedAt = world.clock; // when this page load started (performance.timeOrigin)
+	world.clock += 1000;
 	const window = {
 		location: {
 			get href() { return location.href; },
@@ -219,6 +230,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			get hash() { return location.hash; }
 		},
 		crypto: webcrypto,
+		performance: { timeOrigin: openedAt },
 		indexedDB,
 		isSecureContext: true,
 		setTimeout,
@@ -228,6 +240,10 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		showSaveFilePicker: options => pick('file', options),
 		showDirectoryPicker: options => pick('directory', options),
 		alert: message => { throw new Error('alert() called: ' + message); },
+		confirm: message => {
+			world.confirms.push(message);
+			return world.confirmAnswer;
+		},
 		$tw: { modal: { display() {} } }
 	};
 	return { window, world, indexedDB };
