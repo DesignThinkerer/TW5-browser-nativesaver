@@ -1,8 +1,10 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PLUGIN } from './harness.mjs';
-import { readTid, buildPlugin } from '../scripts/plugin-files.mjs';
+import { readTid, buildPlugin, pluginFileText, writePluginFile } from '../scripts/plugin-files.mjs';
 
 const src = name => new URL('../src/' + name, import.meta.url);
 // The settings page, with the tiddlers it shows (it is split to render without stray paragraphs).
@@ -65,6 +67,25 @@ describe('the JavaScript the plugin ships', () => {
 			const comments = code.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));
 			assert.deepEqual(comments.slice(0, 3), [], title + ': ' + comments.length + ' comment lines');
 		}
+	});
+});
+
+describe('the tests', () => {
+	// `npm test` compiles build/ once, then the test files run side by side and load it. One that
+	// compiled again would rewrite the files another is reading.
+	test('never compile or build while they run', () => {
+		const folder = new URL('./', import.meta.url);
+		for (const name of readdirSync(folder).filter(name => /\.(mjs|cjs)$/.test(name))) {
+			const source = readFileSync(new URL(name, folder), 'utf8');
+			assert.doesNotMatch(source, /execFileSync\(\s*'(npm|npx|tsc)'/, name + ' runs npm or tsc');
+		}
+		assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts.build, 'tsc && node scripts/plugin-files.mjs build');
+	});
+
+	test('the build writes the plugin file where it is told', () => {
+		const file = join(mkdtempSync(join(tmpdir(), 'nativesaver-build-')), 'plugin.json');
+		writePluginFile(file);
+		assert.equal(readFileSync(file, 'utf8'), pluginFileText());
 	});
 });
 

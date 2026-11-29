@@ -524,13 +524,22 @@ export function createWiki(settings = {}) {
 
 const quietConsole = { log() {}, error() {}, warn() {}, debug() {} };
 
+// The compiled modules, read once: every test starts a saver, and reads them again otherwise.
+const compiled = new Map();
+function compiledCode(name) {
+	if (!compiled.has(name)) {
+		compiled.set(name, readFileSync(new URL('../build/' + name, import.meta.url), 'utf8'));
+	}
+	return compiled.get(name);
+}
+
 // Evaluate a compiled plugin module (build/, from `tsc`) the way TiddlyWiki does, with `window`
 // as a free variable. The modules it requires ("./name") are loaded the same way, once each.
 export function loadModule(file, window, requireMap = {}) {
 	const loaded = new Map();
 	const load = name => {
 		if (!loaded.has(name)) {
-			const code = readFileSync(new URL('../build/' + name, import.meta.url), 'utf8');
+			const code = compiledCode(name);
 			const module = { exports: {} };
 			loaded.set(name, module);
 			const require = id => {

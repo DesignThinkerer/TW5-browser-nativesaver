@@ -11,11 +11,12 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
+import { pluginFileText } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome } from './chrome.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -23,13 +24,12 @@ const require = createRequire(import.meta.url);
 const P = '$:/plugins/slaymaker1907/browser-nativesaver';
 
 
-// Build the plugin, then render an empty single-file wiki that contains it.
+// Render an empty single-file wiki with the plugin, from build/ as `npm test` compiled it.
 function buildWiki() {
-	execFileSync('npm', ['run', '-s', 'build'], { cwd: root, stdio: 'pipe' });
 	const folder = mkdtempSync(join(tmpdir(), 'nativesaver-browser-'));
 	mkdirSync(join(folder, 'tiddlers'));
 	writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: ['tiddlywiki/vanilla'] }));
-	copyFileSync(join(root, 'dist', '$__plugins_slaymaker1907_browser-nativesaver.json'), join(folder, 'tiddlers', 'plugin.json'));
+	writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText());
 	execFileSync(process.execPath, [
 		require.resolve('tiddlywiki/tiddlywiki.js'), folder,
 		'--output', join(folder, 'output'),
