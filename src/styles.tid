@@ -1,0 +1,144 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/styles
+tags: $:/tags/Stylesheet
+
+\rules only filteredtranscludeinline transcludeinline macrodef macrocallinline macrocallblock
+
+/* Colours come from the wiki's palette, so the settings and the dialog follow its theme. */
+
+.tc-nativesaver-status {
+	--tc-nativesaver-accent: <<colour primary>>;
+	display: flex;
+	gap: 0.75em;
+	align-items: flex-start;
+	margin: 0 0 1.5em;
+	padding: 0.9em 1em;
+	border: 1px solid <<colour table-border>>;
+	border: 1px solid color-mix(in oklab, var(--tc-nativesaver-accent) 35%, <<colour tiddler-background>>);
+	border-left: 4px solid var(--tc-nativesaver-accent);
+	border-radius: 4px;
+	background: <<colour tiddler-background>>;
+	background: color-mix(in oklab, var(--tc-nativesaver-accent) 7%, <<colour tiddler-background>>);
+	color: <<colour foreground>>;
+	line-height: 1.5;
+}
+
+.tc-nativesaver-status-ready {
+	--tc-nativesaver-accent: <<colour download-background>>;
+}
+
+.tc-nativesaver-status-conflict,
+.tc-nativesaver-status-error {
+	--tc-nativesaver-accent: <<colour dirty-indicator>>;
+}
+
+.tc-nativesaver-status-off,
+.tc-nativesaver-status-unsupported {
+	--tc-nativesaver-accent: <<colour very-muted-foreground>>;
+}
+
+.tc-nativesaver-icon {
+	flex: none;
+	line-height: 0;
+	padding-top: 0.1em;
+}
+
+.tc-nativesaver-icon svg {
+	width: 1.4em;
+	height: 1.4em;
+	fill: var(--tc-nativesaver-accent);
+}
+
+.tc-nativesaver-status-body {
+	flex: 1;
+	min-width: 0;
+}
+
+.tc-nativesaver-headline {
+	font-weight: bold;
+	font-size: 1.1em;
+	margin-bottom: 0.2em;
+	overflow-wrap: anywhere;
+}
+
+.tc-nativesaver-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5em 0.75em;
+	margin-top: 0.75em;
+}
+
+.tc-nativesaver-actions button,
+.tc-nativesaver-actions .tc-btn-big-green {
+	margin: 0;
+}
+
+/* Notes stay readable: the palette's muted colour is too faint for text in some themes. */
+.tc-nativesaver-note {
+	font-size: 0.9em;
+	color: <<colour foreground>>;
+	color: color-mix(in oklab, <<colour foreground>> 78%, <<colour tiddler-background>>);
+	margin: 0.25em 0 0.75em;
+	max-width: 42em;
+}
+
+.tc-nativesaver-actions .tc-nativesaver-note {
+	margin: 0;
+}
+
+.tc-nativesaver-heading {
+	margin: 1.75em 0 0.5em;
+}
+
+.tc-nativesaver label {
+	display: block;
+	margin: 0.4em 0;
+}
+
+.tc-nativesaver-choice {
+	border: none;
+	margin: 0.75em 0;
+	padding: 0;
+}
+
+.tc-nativesaver-choice legend {
+	padding: 0;
+	margin-bottom: 0.2em;
+	font-weight: bold;
+}
+
+.tc-nativesaver label.tc-nativesaver-field {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.5em;
+	margin-top: 0.75em;
+}
+
+.tc-nativesaver-field span {
+	min-width: 9em;
+}
+
+.tc-nativesaver-dialog p {
+	margin: 0 0 0.75em;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.tc-nativesaver-dialog .tc-nativesaver-actions {
+	margin: 1em 0;
+}
+
+.tc-nativesaver-dialog .tc-nativesaver-note {
+	margin-bottom: 0;
+}
+
+@media (forced-colors: active) {
+	.tc-nativesaver-status {
+		border-color: CanvasText;
+	}
+
+	.tc-nativesaver-icon svg {
+		fill: CanvasText;
+	}
+}

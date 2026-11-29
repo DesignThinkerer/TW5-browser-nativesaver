@@ -1,0 +1,69 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
+
+\define action(message, label, class:"")
+<$button class="$class$" actions="""<$action-sendmessage $message="$message$"/>""">$label$</$button>
+\end
+<$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
+<$nativesavercontroller>
+<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
+<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} folder={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
+{{$:/plugins/slaymaker1907/browser-nativesaver/ui/status}}
+
+<$list filter="[<state>!match[unsupported]]" variable="ignore">
+<h3 class="tc-nativesaver-heading">Saving</h3>
+
+<$checkbox tiddler=<<nativeSaverSettings>> field="enable-saver?" checked="yes" unchecked="no" default="yes"> Save with this plugin</$checkbox>
+
+<$list filter="[<state>!match[off]]" variable="ignore">
+<fieldset class="tc-nativesaver-choice">
+<legend>Save as</legend>
+<$radio tiddler=<<nativeSaverSettings>> field="save-style" value="single-file" default="single-file"> One file</$radio>
+<$radio tiddler=<<nativeSaverSettings>> field="save-style" value="single-file-version-backup" default="single-file"> One file, plus a backup of each version</$radio>
+</fieldset>
+
+<$list filter="[<folder>match[yes]]" variable="ignore">
+<div class="tc-nativesaver-note">You choose a folder instead of a file. Chrome gets access to the whole folder: the wiki file, and the `backups` folder next to it.</div>
+
+<label class="tc-nativesaver-field"><span>Wiki file name</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[suggested-name]] }}}/></label>
+
+<div class="tc-nativesaver-note">Leave it empty to use the name TiddlyWiki gives to downloads.</div>
+
+<label class="tc-nativesaver-field"><span>Backups to keep</span><$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/></label>
+
+<div class="tc-nativesaver-note">The oldest backups are deleted after each save. 0 keeps them all.</div>
+</$list>
+
+<$checkbox tiddler=<<nativeSaverSettings>> field="check-consistency?" checked="yes" unchecked="no" default="yes"> Ask before replacing a wiki file that was changed elsewhere</$checkbox>
+
+<div class="tc-nativesaver-note">For example by another tab, or by a sync tool. Without this, the newest save wins and the other changes are lost.</div>
+
+<h3 class="tc-nativesaver-heading">Remembering the file</h3>
+
+<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">Over http(s), the plugin always remembers the file, for this site only.</div>""">
+<$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>
+
+<div class="tc-nativesaver-note">In Chrome, all pages opened from your disk (`file://`) share what they remember. With this ticked, any HTML file you open from disk could save to your wiki, and with backups, to every file in its folder. Leave it unticked if you might open HTML files you don't trust.</div>
+</$list>
+
+<$list filter="[<file>!is[blank]]" variable="ignore">
+<div class="tc-nativesaver-actions">
+<<action "ns-forget-file" "Forget the file">>
+<span class="tc-nativesaver-note">The next save asks for the file again.</span>
+</div>
+</$list>
+</$list>
+</$list>
+
+<h3 class="tc-nativesaver-heading">Help</h3>
+
+<$list filter="[<state>!match[unsupported]]" variable="ignore">
+<$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> When the wiki opens and saving will need a click, show a dialog with the button to click</$checkbox>
+</$list>
+
+<$checkbox tiddler=<<nativeSaverSettings>> field="enable-logging?" checked="yes" unchecked="no" default="no"> Log what the plugin does to the browser console</$checkbox>
+
+<div class="tc-nativesaver-note">How it works and what to do when saving fails: [[readme|$:/plugins/slaymaker1907/browser-nativesaver]].</div>
+</$vars>
+</$vars>
+</$nativesavercontroller>
+</$set>

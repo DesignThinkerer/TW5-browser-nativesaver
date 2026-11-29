@@ -69,18 +69,22 @@ async function canRestoreHandles(launch, origin) {
 	}
 }
 
-// Replaces the file picker before the page's own scripts run.
+// Replaces the file picker before the page's own scripts run. It picks wiki.html, or the
+// name set in window.__nextPick for the next pick.
 const PICKER_STUB = `
 	window.showSaveFilePicker = async options => {
 		await window.__recordPick(options || {});
+		const name = window.__nextPick || 'wiki.html';
+		window.__nextPick = null;
 		const root = await navigator.storage.getDirectory();
-		return root.getFileHandle('wiki.html', { create: true });
+		return root.getFileHandle(name, { create: true });
 	};
 `;
 
 describe('in Chrome', { skip: skipWithoutChrome }, () => {
 	let server, url, browser, page, restoresHandles;
 	const picks = [];
+	const browserDialogs = []; // alert(), confirm() and prompt() boxes the page opened
 
 	before(async () => {
 		const html = buildWiki();
@@ -92,10 +96,19 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		url = `http://127.0.0.1:${server.address().port}/wiki.html`;
 		restoresHandles = await canRestoreHandles(launchChrome, `http://127.0.0.1:${server.address().port}`);
 		browser = await launchChrome();
-		page = await browser.newPage();
+		await newPage(browser);
+	}, { timeout: 180000 });
+
+	// A page with the picker stub, in a context of its own unless `context` is given.
+	const newPage = async (from = null) => {
+		page = await (from || await browser.newContext()).newPage();
+		page.on('dialog', dialog => {
+			browserDialogs.push(dialog.message());
+			dialog.dismiss().catch(() => {});
+		});
 		await page.exposeFunction('__recordPick', options => { picks.push(options); });
 		await page.addInitScript(PICKER_STUB);
-	}, { timeout: 180000 });
+	};
 
 	after(async () => {
 		await browser?.close();
@@ -107,34 +120,69 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
 	};
 
-	// The saved file's text, or null while there is none.
-	const readSavedFile = () => page.evaluate(async () => {
+	// A saved file's text, or null while there is none.
+	const readSavedFile = (name = 'wiki.html') => page.evaluate(async name => {
 		try {
 			const root = await navigator.storage.getDirectory();
-			return await (await (await root.getFileHandle('wiki.html')).getFile()).text();
+			return await (await (await root.getFileHandle(name)).getFile()).text();
 		} catch {
 			return null;
 		}
-	});
+	}, name);
 
-	// Adds a tiddler, asks TiddlyWiki to save, and waits until the file on disk has it.
-	const saveWith = async text => {
-		await page.evaluate(text => {
-			$tw.wiki.addTiddler({ title: 'Browser test', text });
-			$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
-		}, text);
-		const deadline = Date.now() + 15000;
+	// Polls until `check()` returns something truthy, and returns it.
+	const waitFor = async (check, what, timeout = 15000) => {
+		const deadline = Date.now() + timeout;
 		for (;;) {
-			const saved = await readSavedFile();
-			if (saved && saved.includes(text)) {
-				return saved;
+			const result = await check();
+			if (result) {
+				return result;
 			}
 			if (Date.now() > deadline) {
-				throw new Error('The wiki file never contained: ' + text);
+				throw new Error('Timed out waiting for ' + what);
 			}
 			await new Promise(resolve => setTimeout(resolve, 100));
 		}
 	};
+
+	// Waits until the file on disk contains `text`.
+	const fileContains = (text, name = 'wiki.html') => waitFor(async () => {
+		const saved = await readSavedFile(name);
+		return saved && saved.includes(text) ? saved : null;
+	}, name + ' to contain: ' + text);
+
+	// Adds a tiddler and asks TiddlyWiki to save.
+	const startSave = text => page.evaluate(text => {
+		$tw.wiki.addTiddler({ title: 'Browser test', text });
+		$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+	}, text);
+
+	// Adds a tiddler, asks TiddlyWiki to save, and waits until the file on disk has it.
+	const saveWith = async text => {
+		await startSave(text);
+		return fileContains(text);
+	};
+
+	const saverState = () => page.evaluate(() => {
+		const tiddler = $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status');
+		return tiddler ? tiddler.fields.state : '';
+	});
+
+	// Changes the wiki file as another tab would.
+	const editFileElsewhere = text => page.evaluate(async text => {
+		const root = await navigator.storage.getDirectory();
+		const writable = await (await root.getFileHandle('wiki.html')).createWritable();
+		await writable.write(text);
+		await writable.close();
+	}, text);
+
+	// The plugin's dialog, once TiddlyWiki has shown it.
+	const pluginDialog = () => page.waitForSelector('.tc-modal .tc-nativesaver-dialog', { state: 'visible' });
+
+	// Clicks a button of the plugin's dialog (a real click, as Chrome needs for the pickers).
+	const clickInDialog = label => page.click(`.tc-modal button:has-text("${label}")`);
+
+	const dialogClosed = () => page.waitForSelector('.tc-modal-wrapper', { state: 'detached' });
 
 	test('the first save asks for a file and writes the whole wiki to it', async () => {
 		await openWiki();
@@ -160,5 +208,53 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await openWiki();
 		await saveWith('second save, after a reload');
 		assert.equal(picks.length, 1, 'the picker should not open again');
+	});
+
+	// The tests below start from a fresh browser profile: nothing remembered, no files.
+	test('a file changed elsewhere opens the plugin dialog, not a browser alert, and "Replace" saves over it', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog(); // on opening: nothing chosen yet
+		await clickInDialog('Not now');
+		await dialogClosed();
+		await saveWith('before the conflict');
+		await editFileElsewhere('changed in another tab');
+		browserDialogs.length = 0;
+		await startSave('after the conflict');
+		await pluginDialog();
+		assert.equal(await saverState(), 'conflict');
+		assert.equal(await readSavedFile(), 'changed in another tab', 'not overwritten without asking');
+		assert.match(await page.textContent('.tc-modal-header'), /changed elsewhere/);
+		await clickInDialog('Replace wiki.html');
+		await fileContains('after the conflict');
+		assert.equal(await saverState(), 'ready');
+		assert.deepEqual(browserDialogs, []);
+	});
+
+	test('on opening, the dialog chooses the file; later, "Choose a different file" in the settings saves to another one', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		assert.equal((await page.textContent('.tc-modal-header')).trim(), 'Choose where to save this wiki');
+		await clickInDialog('Choose the wiki file');
+		await dialogClosed();
+		await waitFor(async () => (await saverState()) === 'ready', 'the first save');
+		assert.ok((await readSavedFile()).length > 100000, 'the whole wiki was saved');
+		await saveWith('in wiki.html');
+		await page.evaluate(() => $tw.wiki.addTiddler({
+			title: 'Saver settings test', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}'
+		}));
+		await page.evaluate(() => new $tw.Story().navigateTiddler('Saver settings test'));
+		const settings = await page.waitForSelector('.tc-nativesaver-status-ready', { state: 'visible' });
+		browserDialogs.length = 0;
+		const before = picks.length;
+		await page.evaluate(() => { window.__nextPick = 'notes.html'; });
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'Browser test', text: 'in notes.html' }));
+		await (await settings.$('button:has-text("Choose a different file")')).click();
+		await fileContains('in notes.html', 'notes.html');
+		assert.equal(picks.length, before + 1);
+		assert.ok(!(await readSavedFile()).includes('in notes.html'), 'wiki.html is left as it was');
+		assert.match(await page.textContent('.tc-nativesaver-status .tc-nativesaver-headline'), /Saving to notes\.html/);
+		assert.deepEqual(browserDialogs, []);
 	});
 });

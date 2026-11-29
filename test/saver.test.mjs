@@ -429,10 +429,23 @@ describe('state shown in the status', () => {
 		assert.equal(status(wiki).state, 'unsupported');
 	});
 
-	test('is "off" when the plugin is turned off', () => {
-		const wiki = createWiki({ 'enable-saver?': 'no' });
-		startSaver(createBrowser(), wiki);
-		assert.equal(status(wiki).state, 'off');
+});
+
+describe('turning the plugin off and on', () => {
+	test('takes effect without reloading: while off, saves go to the other savers', async () => {
+		const world = new World();
+		const wiki = createWiki({ 'enable-saver?': 'no', 'show-welcome-modal?': 'yes' });
+		const { saver } = startSaver(createBrowser({ world }), wiki);
+		assert.ok(saver, 'the saver exists, so turning it on works without reloading');
+		await saver.ready;
+		assert.deepEqual(world.modals, [], 'no dialog while off');
+		const off = await save(saver, 'v1');
+		assert.equal(off.handled, false);
+		assert.equal(world.files.size, 0);
+		wiki.settings['enable-saver?'] = 'yes';
+		const on = await save(saver, 'v2');
+		assert.equal(on.handled, true);
+		assert.equal(on.error, null);
 	});
 });
 
@@ -477,6 +490,7 @@ describe('actions from the dialog and the settings', () => {
 		assert.equal(first.world.pickerCalls.length, 2);
 		assert.equal(first.world.content('notes.html'), 'v2');
 		assert.equal(first.world.content('wiki.html'), 'v1');
+		assert.deepEqual(first.world.confirms, [], 'a different name was asked for, so it is not questioned');
 		const second = reopen(first);
 		await save(second.saver, 'v3');
 		assert.equal(first.world.content('notes.html'), 'v3');

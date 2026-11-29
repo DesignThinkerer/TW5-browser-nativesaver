@@ -5,15 +5,17 @@ import { PLUGIN, createBrowser, loadModule } from './harness.mjs';
 import { readTid, buildPlugin } from '../scripts/plugin-files.mjs';
 
 const src = name => new URL('../src/' + name, import.meta.url);
+// The settings page, with the tiddlers it shows (it is split to render without stray paragraphs).
+const settingsText = () => ['settings.tid', 'ui-settings.tid', 'ui-status.tid'].map(name => readTid(src(name)).text).join('\n');
 
 describe('plugin sources', () => {
 	test('the settings page has no inline onclick handler ($button ignores it)', () => {
-		assert.doesNotMatch(readTid(src('settings.tid')).text, /onclick=/);
+		assert.doesNotMatch(settingsText(), /onclick=/);
 	});
 
 	test('the "Check consistency?" checkbox defaults to the same value as the shipped setting', () => {
 		const shipped = readTid(src('settings-data.tid')).fields['check-consistency?'];
-		const checkbox = readTid(src('settings.tid')).text.match(/field="check-consistency\?"[^>]*default="(\w+)"/);
+		const checkbox = settingsText().match(/field="check-consistency\?"[^>]*default="(\w+)"/);
 		assert.ok(checkbox, 'checkbox not found');
 		assert.equal(checkbox[1], shipped);
 	});
@@ -30,7 +32,7 @@ describe('plugin documentation and settings text', () => {
 	});
 
 	test('explains in plain words what the IndexedDB option does and its risk', () => {
-		const text = readTid(src('settings.tid')).text;
+		const text = settingsText();
 		const label = text.match(/field="allow-indexedDB\?"[^>]*>([^<]*)<\/\$checkbox>/);
 		assert.ok(label, 'checkbox not found');
 		assert.match(label[1], /remember/i);
@@ -38,19 +40,19 @@ describe('plugin documentation and settings text', () => {
 	});
 
 	test('warns that versioned backups give access to the whole folder', () => {
-		assert.match(readTid(src('settings.tid')).text, /whole folder/i);
+		assert.match(settingsText(), /whole folder/i);
 	});
 
 	test('offers the number of backups to keep, matching the shipped default', () => {
 		const shipped = readTid(src('settings-data.tid')).fields['backups-to-keep'];
 		assert.equal(shipped, '20');
-		const input = readTid(src('settings.tid')).text.match(/<\$edit-text [^\n]*field="backups-to-keep"[^\n]*/);
+		const input = settingsText().match(/<\$edit-text [^\n]*field="backups-to-keep"[^\n]*/);
 		assert.ok(input, 'no input for backups-to-keep');
 		assert.match(input[0], /default="20"/);
 	});
 
 	test('shows the saver status', () => {
-		assert.match(readTid(src('settings.tid')).text, /\$:\/temp\/plugins\/slaymaker1907\/browser-nativesaver\/status/);
+		assert.match(settingsText(), /\$:\/temp\/plugins\/slaymaker1907\/browser-nativesaver\/status/);
 	});
 });
 

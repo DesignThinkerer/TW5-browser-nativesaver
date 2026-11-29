@@ -11,6 +11,20 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const pluginFile = join(root, 'dist', '$__plugins_slaymaker1907_browser-nativesaver.json');
 const info = JSON.parse(readFileSync(join(root, 'src', 'plugin.info'), 'utf8'));
 
+// Statuses the saver writes, to render the settings page and the dialog with.
+const base = { file: 'wiki.html', remembered: 'yes', permission: 'granted', 'last-saved': '20261129101500000', error: '', 'opened-from': 'web', 'suggested-name': 'wiki.html' };
+const VARIANTS = [
+	{ name: 'ready', status: { ...base, state: 'ready' } },
+	{ name: 'ready-disk', status: { ...base, state: 'ready', remembered: 'no', 'opened-from': 'disk' } },
+	{ name: 'choose', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '' } },
+	{ name: 'choose-cancelled', status: { ...base, state: 'choose', file: '', 'last-saved': '', error: 'No file was chosen, so the wiki was not saved.' } },
+	{ name: 'allow', status: { ...base, state: 'allow', permission: 'prompt' } },
+	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.' } },
+	{ name: 'error', status: { ...base, state: 'error', error: 'Encountered error while saving to file system: [Disk full]' } },
+	{ name: 'unsupported', status: { state: 'unsupported' } },
+	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
+];
+
 describe('npm run build', () => {
 	let wiki;
 
@@ -28,7 +42,9 @@ describe('npm run build', () => {
 			title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/status',
 			file: 'wiki.html', remembered: 'yes', permission: 'granted', 'last-saved': '20261129101500000', error: ''
 		}]));
-		const output = execFileSync(process.execPath, [join(root, 'test', 'tw-boot-check.cjs'), folder], { encoding: 'utf8' });
+		const variantsFile = join(folder, 'variants.json');
+		writeFileSync(variantsFile, JSON.stringify(VARIANTS));
+		const output = execFileSync(process.execPath, [join(root, 'test', 'tw-boot-check.cjs'), folder, variantsFile], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 		wiki = JSON.parse(output);
 	}, { timeout: 120000 });
 
@@ -46,23 +62,113 @@ describe('npm run build', () => {
 		assert.deepEqual(wiki.widgetExports, ['nativesavercontroller']);
 	});
 
-	test('the settings page and welcome dialog render', () => {
+	test('the settings page and the dialog render', () => {
 		assert.ok(wiki, 'no plugin file to load');
-		for (const page of [wiki.settings, wiki.welcome]) {
+		for (const [page, minimum] of [[wiki.settings, 2000], [wiki.dialog, 200]]) {
 			assert.equal(page.undefinedWidget, false);
-			assert.ok(page.length > 500, 'page looks empty');
+			assert.ok(page.length > minimum, 'page looks empty');
+			assert.doesNotMatch(page.html, /<p>\s*<div/, 'a div in a paragraph');
 		}
-		assert.match(wiki.settings.html, /Reset file save location/);
 	});
 
-	test('the settings page shows the saver status', () => {
+	const variant = name => {
 		assert.ok(wiki, 'no plugin file to load');
-		const text = wiki.settings.html.replace(/<[^>]+>/g, '');
-		assert.match(text, /Saving to: wiki\.html/);
-		assert.match(text, /Remembered for your next visits/);
-		assert.match(text, /Chrome lets this page write to the file/);
-		assert.match(text, /Last saved: 2026-11-29 \d\d:15:00/);
-		assert.doesNotMatch(text, /Not remembered|Last error|No wiki file chosen/);
+		const rendered = wiki.variants[name];
+		assert.equal(rendered.settingsUndefinedWidget, false, name + ': settings use an undefined widget');
+		assert.equal(rendered.dialogUndefinedWidget, false, name + ': dialog uses an undefined widget');
+		return rendered;
+	};
+
+	test('settings, ready: where it saves, that it is remembered, and a way to change the file', () => {
+		const { settings, settingsButtons } = variant('ready');
+		assert.match(settings, /Saving to wiki\.html/);
+		assert.match(settings, /Remembered for your next visits/);
+		assert.match(settings, /Last saved 2026-11-29 \d\d:15:00/);
+		assert.ok(settingsButtons.includes('Choose a different file'), settingsButtons);
+		assert.ok(settingsButtons.includes('Forget the file'), settingsButtons);
+		assert.match(settings, /Over http\(s\), the plugin always remembers the file/);
+		assert.doesNotMatch(settings, /Remember the wiki file between visits/, 'the file:// option only shows when opened from disk');
+	});
+
+	test('settings, opened from disk: the file:// option and its risk, in readable text', () => {
+		const { settings } = variant('ready-disk');
+		assert.match(settings, /Not remembered: after you close the wiki, saving asks for the file again/);
+		assert.match(settings, /Remember the wiki file between visits/);
+		assert.match(settings, /any HTML file you open from disk could save to your wiki/);
+	});
+
+	test('settings and dialog, choose: one button to choose the file', () => {
+		const { settings, settingsButtons, dialogTitle, dialog, dialogButtons } = variant('choose');
+		assert.match(settings, /No wiki file chosen yet/);
+		assert.ok(settingsButtons.includes('Choose the wiki file'), settingsButtons);
+		assert.equal(dialogTitle, 'Choose where to save this wiki');
+		assert.match(dialog, /wiki\.html/);
+		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Choose the wiki file']);
+		assert.ok(dialogButtons.includes('Not now'));
+	});
+
+	test('settings, choose after a cancel: says the wiki was not saved', () => {
+		assert.match(variant('choose-cancelled').settings, /No file was chosen, so the wiki was not saved/);
+	});
+
+	test('settings and dialog, allow: one button to allow saving', () => {
+		const { settings, settingsButtons, dialogTitle, dialog, dialogButtons } = variant('allow');
+		assert.match(settings, /Chrome needs your permission again to save to wiki\.html/);
+		assert.ok(settingsButtons.includes('Allow saving'), settingsButtons);
+		assert.equal(dialogTitle, 'Allow saving again');
+		assert.match(dialog, /wiki\.html/);
+		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Allow saving']);
+	});
+
+	test('settings and dialog, conflict: what happened and the two ways forward', () => {
+		const { settings, settingsButtons, dialogTitle, dialog, dialogButtons } = variant('conflict');
+		assert.match(settings, /changed after this page was opened/);
+		for (const buttons of [settingsButtons, dialogButtons]) {
+			assert.ok(buttons.includes('Save to a different file'), buttons);
+			assert.ok(buttons.includes('Replace wiki.html'), buttons);
+		}
+		assert.equal(dialogTitle, 'The wiki file was changed elsewhere');
+		assert.match(dialog, /Replacing it loses the changes made there/);
+		assert.match(dialog, /reload this wiki/i);
+	});
+
+	test('settings, error: the error and a way to try again', () => {
+		const { settings, settingsButtons } = variant('error');
+		assert.match(settings, /The last save failed: Encountered error while saving to file system: \[Disk full\]/);
+		assert.ok(settingsButtons.includes('Try again'), settingsButtons);
+	});
+
+	test('settings, unsupported browser and plugin turned off: explained, without file actions', () => {
+		assert.match(variant('unsupported').settings, /This browser can't save to files directly/);
+		assert.match(variant('off').settings, /The plugin is turned off: TiddlyWiki saves with its other savers/);
+		for (const name of ['unsupported', 'off']) {
+			const { settingsButtons } = variant(name);
+			for (const label of ['Choose the wiki file', 'Choose a different file', 'Forget the file']) {
+				assert.ok(!settingsButtons.includes(label), name + ': ' + label);
+			}
+		}
+	});
+
+	test('the dialog is marked so the saver does not open it twice', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.match(wiki.dialog.html, /class="[^"]*tc-nativesaver-dialog/);
+	});
+
+	test('the stylesheet is applied and uses the wiki palette', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.ok(wiki.stylesheet, 'no stylesheet tagged $:/tags/Stylesheet');
+		assert.match(wiki.stylesheet.text, /<<colour /);
+		assert.doesNotMatch(wiki.stylesheet.text, /#[0-9a-f]{3,6}\b/i, 'colours come from the palette');
+		assert.match(wiki.stylesheet.css, /\.tc-nativesaver-status/);
+	});
+
+	test('settings: saving options are grouped and the save mode uses radio buttons', () => {
+		const { settings } = variant('ready');
+		for (const heading of ['Saving', 'Remembering the file', 'Help']) {
+			assert.match(settings, new RegExp(heading), heading);
+		}
+		assert.match(wiki.settings.html, /type="radio"/);
+		assert.doesNotMatch(wiki.settings.html, /<select/);
 	});
 
 	test('the plugin page has readme and license tabs, and the readme renders', () => {

@@ -1,0 +1,54 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
+
+\define action(message, label, class:"")
+<$button class="$class$" actions="""<$action-sendmessage $message="tm-close-tiddler"/><$action-sendmessage $message="$message$"/>""">$label$</$button>
+\end
+<$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
+<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
+<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} suggested={{{ [<status>get[suggested-name]] ~[[wiki.html]] }}} folder={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
+<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}}>
+<$nativesavercontroller>
+<$list filter="[<state>match[choose]]" variable="ignore">
+<$list filter="[<folder>match[yes]]" variable="ignore" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="<p>Choose a file to save this wiki to, for example <code><$text text=<<suggested>>/></code>. Every save after that goes to it.</p>"><p>To keep saving to the file you opened, choose <code><$text text=<<suggested>>/></code> in its folder. Every save after that goes to it.</p></$list>""">
+<p>Choose the folder to save this wiki in. It is saved there as <code><$text text={{{ [<nativeSaverSettings>get[wiki-file-name]] ~[<suggested>] }}}/></code>, with a backup of each version in a <code>backups</code> folder next to it.</p>
+</$list>
+<div class="tc-nativesaver-actions">
+<$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose the wiki ]] }}} class="tc-btn-big-green"/>
+</div>
+</$list>
+<$list filter="[<state>match[allow]]" variable="ignore">
+<p>Chrome needs your permission again to save to <code><$text text=<<file>>/></code>. It asks each time you open the wiki, unless you pick "Allow on every visit" when it asks.</p>
+<div class="tc-nativesaver-actions">
+<<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
+</div>
+</$list>
+<$list filter="[<state>match[conflict]]" variable="ignore">
+<p><$text text={{{ [<status>get[error]] }}}/></p>
+<p>Replacing it loses the changes made there. To keep them instead, reload this wiki: the changes made here since the last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</p>
+<div class="tc-nativesaver-actions">
+<$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>
+<$macrocall $name="action" message="ns-overwrite" label={{{ [<name>addprefix[Replace ]] }}}/>
+</div>
+</$list>
+<$list filter="[<state>match[error]]" variable="ignore">
+<p><$text text={{{ [<status>get[error]] }}}/></p>
+<div class="tc-nativesaver-actions">
+<$button actions="""<$action-sendmessage $message="tm-close-tiddler"/><$action-sendmessage $message="tm-save-wiki"/>""">Try again</$button>
+</div>
+</$list>
+<$list filter="[<state>match[ready]]" variable="ignore">
+<p>Every save goes to <code><$text text=<<file>>/></code>.</p>
+</$list>
+<$list filter="[<state>match[unsupported]] [<state>match[off]]" variable="ignore">
+<p>TiddlyWiki saves with its other savers, such as downloading the wiki.</p>
+</$list>
+<$list filter="[<state>match[choose]] [<state>match[allow]]" variable="ignore">
+<div class="tc-nativesaver-note">
+<$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> Show this when the wiki opens</$checkbox>
+</div>
+</$list>
+</$nativesavercontroller>
+</$vars>
+</$vars>
+</$vars>
+</$set>

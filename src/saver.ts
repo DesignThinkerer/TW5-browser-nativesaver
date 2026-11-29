@@ -256,7 +256,9 @@ function pageFileName(): string | null {
 
 // Asks for the wiki file. The picker starts in the folder used last time (same id) with the
 // page's own file name filled in. Choosing a file with another name needs a confirmation.
-const requestFileHandle = async (wiki: TWWiki) => {
+// Asks the user for the wiki file. When `checkName` is set and they pick a file with another
+// name than the page's, asks whether that was intended (it is not after "Choose a different file").
+const requestFileHandle = async (wiki: TWWiki, checkName = true) => {
     const expected = pageFileName();
     const handle = await window.showSaveFilePicker({
         types: [{
@@ -273,7 +275,7 @@ const requestFileHandle = async (wiki: TWWiki) => {
     } as any);
     logDebug("Received file handle: %o", handle)
 
-    if (expected && handle.name.toLowerCase() !== expected.toLowerCase()
+    if (checkName && expected && handle.name.toLowerCase() !== expected.toLowerCase()
         && !window.confirm(`This wiki was opened from "${expected}", but you chose "${handle.name}".\n\nSave the wiki to "${handle.name}"?`)) {
         throw new SaveError(`Not saved: you chose "${handle.name}" instead of "${expected}". Save again to choose the file.`, undefined, "cancelled");
     }
@@ -393,7 +395,7 @@ const getFileHandle = (wiki: TWWiki, skipRemembered = false) => {
     }
 
     return getCachedHandle(wiki, {
-        requestNew: () => requestFileHandle(wiki),
+        requestNew: () => requestFileHandle(wiki, !skipRemembered),
         oldIsValid: isFileHandle
     }, skipRemembered);
 }
@@ -536,8 +538,9 @@ interface SaveLocation {
 // any tiddler. "state" is what the user sees first:
 // - ready: saves go to the file; choose: no file yet; allow: Chrome needs permission again;
 // - conflict: the file was changed elsewhere; error: the last save failed;
-// - unsupported: this browser cannot save files; off: the plugin is turned off.
-type SaverState = "" | "ready" | "choose" | "allow" | "conflict" | "error" | "unsupported" | "off";
+// - unsupported: this browser cannot save files.
+// Whether the plugin is turned off is read from its settings instead.
+type SaverState = "" | "ready" | "choose" | "allow" | "conflict" | "error" | "unsupported";
 
 interface SaverStatus {
     state: SaverState;
@@ -761,7 +764,8 @@ class FileSystemSaver implements TWSaver {
             logDebug("Could not check the remembered file: %o", err);
         }
 
-        if (this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(SHOW_WELCOME_MODAL_FIELD) === YES && state !== "ready" && !this.saveSettled) {
+        const showDialog = this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(SHOW_WELCOME_MODAL_FIELD) === YES;
+        if (showDialog && isEnabled(this.wiki) && state !== "ready" && !this.saveSettled) {
             this.showDialog();
         }
     }
@@ -887,16 +891,17 @@ class FileSystemSaver implements TWSaver {
     }
 }
 
-// Has one parameter, wiki if necessary
+// TiddlyWiki asks this once, when the wiki opens. The saver is created whenever the browser
+// can save files, even with the plugin turned off: save() then passes saves on to the other
+// savers, and turning the plugin on works without reloading.
 const canSave = (handler: SaverHandler) => {
     try {
         setupLogging(handler.wiki);
-        const enabled = isEnabled(handler.wiki);
         const supported = typeof window.showSaveFilePicker === "function" && window.isSecureContext;
-        if (!enabled || !supported) {
-            writeStatus(handler.wiki, { ...EMPTY_STATUS, state: enabled ? "unsupported" : "off" });
+        if (!supported) {
+            writeStatus(handler.wiki, { ...EMPTY_STATUS, state: "unsupported" });
         }
-        return enabled && supported;
+        return supported;
     } catch(err) {
         logDebug(err);
         return false;
