@@ -62,6 +62,15 @@ all). Only backups named this way are ever deleted.
 
 # Changes
 
+## 0.11.1
+
+- **Wikis on TiddlyWiki 5.2.1, such as the demo, are protected too.** TiddlyWiki 5.2.1 leaves
+  raw markup tiddlers out of saves, so the revision mark was never written there and only the
+  time-based check ran: a copy saved from the demo could still be overwritten when the demo was
+  opened again. On 5.2.1 the saver now adds the mark itself; later versions are unchanged.
+- **The warning appears when the wiki opens**, when Chrome already allows saving to the file,
+  instead of only at the first save. Until then the status said it was saving to the file.
+
 ## 0.11.0
 
 - **A page older than the file no longer overwrites it.** Every save includes a revision mark,
