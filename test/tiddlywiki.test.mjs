@@ -39,6 +39,8 @@ const VARIANTS = [
 	{ name: 'conflict-website', status: { ...base, state: 'conflict', error: '"wiki.html" has changes this page doesn\'t have, saved from another tab or copy.', 'can-reload': 'no', 'website-version': 'yes' } },
 	{ name: 'conflict-website-folder', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" has changes this page doesn\'t have, saved from another tab or copy.', 'can-reload': 'no', 'website-version': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'error', status: { ...base, state: 'error', error: 'Disk full' } },
+	{ name: 'choose-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' } },
+	{ name: 'choose-disk-remembering', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' }, settings: { 'allow-indexedDB?': 'yes' } },
 	{ name: 'choose-folder-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'demo2.html', 'page-file': 'demo2.html', 'page-folder': '/home/me/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'choose-folder-web', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{
@@ -148,6 +150,26 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(dialog, /wiki\.html/);
 		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Choose the wiki file']);
 		assert.ok(dialogButtons.includes('Not now'));
+	});
+
+	test('dialog, choose, for a wiki opened from disk: offers to remember the file, with the risk, before the button', () => {
+		const { dialog, dialogHtml, dialogButtons } = variant('choose-disk');
+		assert.match(dialog, /Remember the wiki file between visits/);
+		assert.match(dialog, /Otherwise the next visit asks for it again\. With it ticked, any HTML file you open from disk could write to that file\./);
+		assert.ok(dialog.indexOf('Remember the wiki file between visits') < dialog.indexOf('Choose the wiki file', dialog.indexOf('Remember')), 'read before the click');
+		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Choose the wiki file']);
+		// The same setting as in the settings page, not ticked until the user ticks it.
+		const boxes = [...dialogHtml.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map(match => /\bchecked\b/.test(match[0]));
+		assert.deepEqual(boxes, [false, true], 'remember: off; show this when the wiki opens: on');
+		const ticked = [...variant('choose-disk-remembering').dialogHtml.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map(match => /\bchecked\b/.test(match[0]));
+		assert.deepEqual(ticked, [true, true]);
+		assert.match(variant('choose-folder-disk').dialog, /With it ticked, any HTML file you open from disk could write to that folder\./);
+	});
+
+	test('dialog, choose, over http(s): no such option, the file is always remembered', () => {
+		for (const name of ['choose', 'choose-folder-web', 'choose-gone']) {
+			assert.doesNotMatch(variant(name).dialog, /Remember the wiki file/, name);
+		}
 	});
 
 	test('dialog and settings, file no longer there: say so, with the button to choose one', () => {

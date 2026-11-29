@@ -327,6 +327,22 @@ describe('remembering the chosen file between visits', () => {
 		assert.equal(first.world.pickerCalls.length, 2);
 	});
 
+	test('over file://, ticking the option in the dialog, then choosing the file, remembers it', async () => {
+		const url = 'file:///home/me/wiki.html';
+		const browser = createBrowser({ url });
+		const wiki = createWiki();
+		const { saver } = startSaver(browser, wiki);
+		await saver.ready;
+		wiki.settings['allow-indexedDB?'] = 'yes'; // the checkbox in the dialog, ticked before the click
+		await saver.chooseFile();
+		assert.equal((await save(saver, 'v1')).error, null);
+		assert.equal(status(wiki).remembered, 'yes');
+		const second = reopen({ browser, wiki, world: browser.world }, { url });
+		assert.equal((await save(second.saver, 'v2')).error, null);
+		assert.equal(browser.world.pickerCalls.length, 1, 'the next visit does not ask for the file');
+		assert.equal(browser.world.content('wiki.html'), 'v2');
+	});
+
 	test('opening the wiki from a permalink (#SomeTiddler) still finds the remembered file', async () => {
 		const settings = { 'allow-indexedDB?': 'yes' };
 		const first = await savedOnce('v1', { settings });

@@ -86,6 +86,7 @@ $tw.boot.boot(() => {
 			settingsUndefinedWidget: /Undefined widget/.test(settingsHtml),
 			dialogTitle: text(titleHtml),
 			dialog: text(dialogHtml),
+			dialogHtml,
 			dialogButtons: buttons(dialogHtml).concat(buttons(footerHtml)),
 			dialogFooter: text(footerHtml),
 			dialogUndefinedWidget: /Undefined widget/.test(dialogHtml + titleHtml + footerHtml)

@@ -132,6 +132,10 @@ describe('plugin documentation and settings text', () => {
 		assert.ok(label, 'checkbox not found');
 		assert.match(label[1], /remember/i);
 		assert.match(text, /any HTML file/i);
+		// The dialog offers the same setting, under the same name.
+		const inDialog = readTid(src('ui-dialog.tid')).text.match(/field="allow-indexedDB\?"[^>]*>([^<]*)<\/\$checkbox>/);
+		assert.ok(inDialog, 'checkbox not found in the dialog');
+		assert.equal(inDialog[1], label[1]);
 	});
 
 	test('warns that versioned backups give access to the whole folder', () => {
