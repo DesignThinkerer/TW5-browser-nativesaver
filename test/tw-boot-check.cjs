@@ -30,6 +30,13 @@ $tw.boot.boot(() => {
 		readme: render(P + '/readme'),
 		variants: {}
 	};
+	// The start of the saved wiki, rendered twice by TiddlyWiki's own save template.
+	const savedHead = () => $tw.wiki.renderTiddler('text/plain', '$:/core/save/all').slice(0, 4096);
+	const firstSave = savedHead();
+	for (const until = Date.now() + 5; Date.now() < until;) {}
+	result.savedHeads = [firstSave, savedHead()];
+	const markTiddlers = $tw.wiki.filterTiddlers('[all[shadows+tiddlers]tag[$:/tags/RawMarkupWikified/TopHead]prefix[' + P + '/]]');
+	result.markTiddler = markTiddlers.length ? $tw.wiki.getTiddler(markTiddlers[0]).fields : null;
 	// The plugin page's settings tab, rendered with TiddlyWiki's own tab template.
 	const tabHtml = $tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki',
 		'<$tiddler tiddler="' + P + '">\n\n<$vars currentTab="settings">\n\n<$transclude tiddler="$:/core/ui/PluginInfo" mode="block"/>\n\n</$vars>\n\n</$tiddler>\n');

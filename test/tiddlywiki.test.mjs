@@ -128,8 +128,8 @@ describe('npm run build', () => {
 			assert.ok(buttons.includes('Replace wiki.html'), buttons);
 		}
 		assert.equal(dialogTitle, 'The wiki file was changed elsewhere');
-		assert.match(dialog, /Replacing it loses the changes made there/);
-		assert.match(dialog, /reload this wiki/i);
+		assert.match(dialog, /Replacing it loses those changes/);
+		assert.match(dialog, /To keep them instead, open that file in your browser/);
 	});
 
 	test('settings, error: the error and a way to try again', () => {
@@ -169,6 +169,18 @@ describe('npm run build', () => {
 		}
 		assert.match(wiki.settings.html, /type="radio"/);
 		assert.doesNotMatch(wiki.settings.html, /<select/);
+	});
+
+	test('every save of the wiki carries a new revision mark, added the TiddlyWiki way', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.ok(wiki.markTiddler, 'no plugin tiddler tagged $:/tags/RawMarkupWikified/TopHead');
+		const mark = /\n<meta name="tw-nativesaver-revision" content="(\d{17})">\n/;
+		const [first, second] = wiki.savedHeads.map(head => ({ head, match: mark.exec(head) }));
+		assert.ok(first.match, 'no mark on its own line in the saved HTML: ' + first.head.slice(0, 500));
+		assert.ok(first.head.indexOf('charset=utf-8') < first.match.index, 'after the charset');
+		assert.ok(first.match.index < 1024, 'in the first 1024 bytes');
+		assert.ok(first.match.index < first.head.indexOf('<meta name="generator"'), 'at the top of <head>');
+		assert.ok(second.match && second.match[1] !== first.match[1], 'a new value on each save');
 	});
 
 	test('the settings tab of the plugin page shows the status and the settings', () => {

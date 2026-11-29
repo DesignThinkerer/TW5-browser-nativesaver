@@ -38,7 +38,8 @@ export class World {
 		this.nextPicks = []; // queued answers: a path, or 'cancel'
 		this.pickerCalls = [];
 		this.reads = 0;
-		this.textReads = 0;
+		this.textReads = 0; // whole-file reads
+		this.headReads = 0; // reads of the start of a file only
 		this.permissionRequests = 0;
 		this.confirmAnswer = true; // what the user answers to confirm() dialogs
 		this.confirms = [];
@@ -127,7 +128,13 @@ export class FakeFileHandle extends FakeHandle {
 			text: async () => {
 				world.textReads++;
 				return file.content;
-			}
+			},
+			slice: (start = 0, end = file.content.length) => ({
+				text: async () => {
+					world.headReads++;
+					return file.content.slice(start, end);
+				}
+			})
 		};
 	}
 
@@ -242,7 +249,8 @@ export class FakeDirectoryHandle extends FakeHandle {
 }
 
 // One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
-export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory() } = {}) {
+// `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any.
+export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null } = {}) {
 	const pick = async (kind, options) => {
 		world.pickerCalls.push({ kind, options });
 		if (!world.activation) {
@@ -290,9 +298,17 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			modal: { display: title => world.modals.push(title) },
 			rootWidget: { dispatchEvent: event => world.events.push(event.type) }
 		},
-		// Just enough DOM to tell whether the plugin's dialog is open.
+		// Just enough DOM to tell whether the plugin's dialog is open, and the page's revision mark.
 		document: {
-			querySelector: selector => selector === '.tc-nativesaver-dialog' && world.modals.length > world.closedModals ? {} : null
+			querySelector: selector => {
+				if (selector === '.tc-nativesaver-dialog') {
+					return world.modals.length > world.closedModals ? {} : null;
+				}
+				if (selector === 'meta[name="tw-nativesaver-revision"]') {
+					return revision === null ? null : { content: revision, getAttribute: name => name === 'content' ? revision : null };
+				}
+				return null;
+			}
 		}
 	};
 	return { window, world, indexedDB };
@@ -397,3 +413,11 @@ export async function sha256Hex(text) {
 	const digest = await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 	return Buffer.from(digest).toString('hex');
 }
+
+// A small single-file wiki page, as TiddlyWiki renders it: the charset first in <head>, then
+// the plugin's revision mark when `revision` is given.
+export function wikiPage(body, revision = null) {
+	const mark = revision === null ? '' : '<meta name="tw-nativesaver-revision" content="' + revision + '">\n';
+	return '<!doctype html>\n<html lang="en">\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8" />\n' + mark + '<title>My Wiki</title>\n</head>\n<body>' + body + '</body>\n</html>\n';
+}
+
