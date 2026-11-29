@@ -71,6 +71,11 @@ and saving downloads the copy as TiddlyWiki does on its own. For a wiki opened f
 served from its folder by a web server, the tab is the backup file itself, and its address
 shows where it is. For a wiki from a website, the backup is read from the folder.
 
+# Roadmap
+
+- **Next: a plugin library.** The project site will host one, so that a wiki gets new versions
+  from Control Panel > Plugins instead of a downloaded file.
+
 # Changes
 
 ## 0.20.1

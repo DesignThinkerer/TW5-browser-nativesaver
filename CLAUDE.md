@@ -24,8 +24,8 @@ which the maintainer uses, and over http(s), as the demo.
   `docs.test.mjs` use Chrome.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page, `demo.html` a wiki on the
   oldest supported TiddlyWiki, `browser-nativesaver.json` the download.
-- `README.md`: user docs, the Changes section (source of the release notes), development
-  notes. `TESTING.md`: checks to do by hand.
+- `README.md`: user docs, the Roadmap, the Changes section (source of the release notes),
+  development notes. `TESTING.md`: checks to do by hand.
 
 ## Commands
 
