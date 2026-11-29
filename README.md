@@ -44,6 +44,8 @@ plugins", then "HTML Native File System Saver". It needs a connection to the pro
   to a different file or replace it. "Replace" first keeps the file's version: as a backup,
   or without backups as a download named `wiki.replaced-<time>.html`. Each save puts a
   `<meta name="tw-nativesaver-revision">` mark at the top of the file to tell versions apart.
+- Two tabs of the same wiki save one at a time: the second finds the first one's changes and
+  asks, instead of replacing them.
 - A wiki from a website, such as the demo, is the website's version again after a refresh. The
   dialog says so: your saved version is in the file, and you carry on by opening it.
 
@@ -441,6 +443,9 @@ Run `npm run build`. It compiles the TypeScript in `src/`, without its comments,
 the plugin to `dist/$__plugins_slaymaker1907_browser-nativesaver.json`, which you can drag
 into a wiki.
 
+Each file in `src/` is one TiddlyWiki module: `saver.ts` is the saver, and the others are the
+libraries it requires. The header of each says what it holds.
+
 ## Testing
 
 Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `test/`:
@@ -457,11 +462,16 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   picker cannot be automated, so it returns a file from the browser's private storage
   instead. It uses the Chrome at `CHROME_PATH` or a usual install location, and is skipped
   without one.
-- `plugin.test.mjs` checks the plugin's tiddlers and `package.json`.
+- `plugin.test.mjs` checks the plugin's tiddlers, its modules and `package.json`.
 - `release.test.mjs` checks the release notes made from this README and the Release workflow.
-- `docs.test.mjs` checks the project site in `docs/`: the demo wiki and the plugin download
-  match the sources, the page's metadata and links are complete, and in Chrome the page loads
-  without errors, fits a 320 px screen, and its save example, download and demo link work.
+- `docs.test.mjs` checks the project site as it is deployed: the plugin download matches the
+  sources, the page's metadata and links are complete, and in Chrome the page loads without
+  errors, fits a 320 px screen, and its save example, download and demo link work.
+- `library.test.mjs` checks the demo wiki, which is the plugin library: it is on the oldest
+  TiddlyWiki, the bytes its index names are the plugin, and in Chrome a wiki finds a later
+  version in it and installs it.
+
+The test files run side by side on what `npm test` compiled, so none of them compiles again.
 
 The tests run on GitHub for every push to `main` and every pull request.
 
@@ -488,8 +498,9 @@ After changing the plugin, run `npm run update-docs`. It rewrites
 
 Set the version in `src/plugin.info`, `package.json` and `docs/index.html` (tests check
 that they match), describe the changes under a `## VERSION` heading in the Changes section of
-this README, and run `npm run update-docs`. Then push a tag named after the version, for
-example `v0.10.0`. The Release workflow runs the tests and publishes a GitHub release named
-after the version, with the plugin file attached as `browser-nativesaver-VERSION.json`. Its
-notes are made from the README section; `node scripts/plugin-files.mjs release-notes VERSION`
-shows them.
+this README, and run `npm run update-docs`. Merging that into `main` deploys the site, so wikis
+are offered the new version by the plugin library from then on. Then push a tag named after
+the version, for example `v0.10.0`. The Release workflow runs the tests and publishes a GitHub
+release named after the version, with the plugin file attached as
+`browser-nativesaver-VERSION.json`. Its notes are made from the README section;
+`node scripts/plugin-files.mjs release-notes VERSION` shows them.
