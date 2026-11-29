@@ -81,6 +81,8 @@ which the maintainer uses, and over http(s), as the demo.
 - A new `src/*.ts` file needs that header, with `module-type: library`, and is imported as
   `"./name"`. Each one adds about 1 kB to the plugin; no file is over 600 lines (a test).
 - Do not add `--test-force-exit` to the test command: Node then drops results.
+- The test files run side by side and load `build/`, which `npm test` compiles once. A test
+  never runs `tsc` or `npm run build`: that rewrites the files another test is reading.
 - Three Chrome tests that reload the page are skipped where headless Chrome cannot read a
   stored file handle. They run on GitHub: the pull request's run must show 0 skipped.
 

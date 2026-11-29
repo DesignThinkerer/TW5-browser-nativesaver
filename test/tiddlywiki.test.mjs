@@ -2,13 +2,13 @@
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pluginFileText } from '../scripts/plugin-files.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const pluginFile = join(root, 'dist', '$__plugins_slaymaker1907_browser-nativesaver.json');
 const info = JSON.parse(readFileSync(join(root, 'src', 'plugin.info'), 'utf8'));
 
 // Statuses the saver writes, to render the settings page and the dialog with.
@@ -73,18 +73,15 @@ describe('the oldest TiddlyWiki the plugin supports', () => {
 	});
 });
 
-for (const core of CORES) describe('npm run build, on ' + core.label, () => {
+for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	let wiki;
 
 	before(() => {
-		execFileSync('npm', ['run', '-s', 'build'], { cwd: root, stdio: 'pipe' });
 		const folder = mkdtempSync(join(tmpdir(), 'nativesaver-wiki-'));
 		mkdirSync(join(folder, 'tiddlers'));
 		writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: ['tiddlywiki/vanilla'] }));
-		if (!existsSync(pluginFile)) {
-			return; // reported by the first test
-		}
-		copyFileSync(pluginFile, join(folder, 'tiddlers', 'plugin.json'));
+		// From build/, as `npm test` compiled it.
+		writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText());
 		// What the saver writes after a successful save, so the settings page has a status to show.
 		writeFileSync(join(folder, 'tiddlers', 'status.json'), JSON.stringify([{
 			title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/status',
@@ -96,10 +93,6 @@ for (const core of CORES) describe('npm run build, on ' + core.label, () => {
 			{ encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, TIDDLYWIKI_PACKAGE: core.name } });
 		wiki = JSON.parse(output);
 	}, { timeout: 120000 });
-
-	test('writes a plugin file into dist/', () => {
-		assert.ok(existsSync(pluginFile), pluginFile + ' not written');
-	});
 
 	test('the plugin loads in TiddlyWiki with its saver module and libraries, and adds no widget', () => {
 		assert.ok(wiki, 'no plugin file to load');
