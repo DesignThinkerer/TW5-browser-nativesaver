@@ -56,8 +56,9 @@ export async function ensurePermission(handle: FileSystemHandle, interactive: bo
     }
 }
 
-// Writes `text` through a temporary file that replaces the original only when complete.
-export async function writeFile(fileHandle: FileSystemFileHandle, text: string): Promise<void> {
+// Writes `text`, or a copy of a file, through a temporary file that replaces the original only
+// when complete.
+export async function writeFile(fileHandle: FileSystemFileHandle, text: string | File): Promise<void> {
     const writable = await fileHandle.createWritable();
     try {
         await writable.write(text);

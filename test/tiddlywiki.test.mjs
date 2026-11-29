@@ -34,6 +34,7 @@ const VARIANTS = [
 	{ name: 'conflict-wikitext-name', status: { ...base, state: 'conflict', file: '__My__ WikiNotes.html', error: '"__My__ WikiNotes.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no' } },
 	{ name: 'choose-gone', status: { ...base, state: 'choose', file: '', remembered: 'no', error: '"demo.html" was moved or deleted.' } },
 	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' } },
+	{ name: 'conflict-folder', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'conflict-reload', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
 	{ name: 'conflict-website', status: { ...base, state: 'conflict', error: '"wiki.html" has changes this page doesn\'t have, saved from another tab or copy.', 'can-reload': 'no', 'website-version': 'yes' } },
 	{ name: 'conflict-website-folder', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" has changes this page doesn\'t have, saved from another tab or copy.', 'can-reload': 'no', 'website-version': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
@@ -205,8 +206,13 @@ for (const core of CORES) describe('npm run build, on ' + core.label, () => {
 			assert.ok(buttons.includes('Replace wiki.html'), buttons);
 		}
 		assert.equal(dialogTitle, 'The wiki file was changed elsewhere');
-		assert.match(dialog, /Replacing it loses those changes/);
-		assert.match(dialog, /To keep both, save to a different file\. To keep the file's version, open wiki\.html with Ctrl\+O \(⌘O on a Mac\)\./);
+		for (const text of [settings, dialog]) {
+			assert.match(text, /Replacing it downloads the file's version first\. To keep both in place, save to a different file\. To keep the file's version, open wiki\.html with Ctrl\+O \(⌘O on a Mac\)\./);
+		}
+		for (const text of [variant('conflict-folder').settings, variant('conflict-folder').dialog]) {
+			assert.match(text, /Replacing it keeps the file's version as a backup\. To keep both in place, save to a different folder\./);
+		}
+		assert.match(variant('conflict-reload').dialog, /Replacing it downloads the file's version first\. To keep both in place, save to a different file\. To keep the file's version, reload this page\./);
 		for (const buttons of [settingsButtons, dialogButtons]) {
 			assert.ok(!buttons.includes('Reload'), 'reloading a page from a website does not open the file');
 		}
@@ -218,7 +224,7 @@ for (const core of CORES) describe('npm run build, on ' + core.label, () => {
 		assert.match(settings, /This page is the website's version/);
 		for (const [text, buttons] of [[settings, settingsButtons], [dialog, dialogButtons]]) {
 			assert.match(text, /Your saved version is in wiki\.html on your disk\. To carry on from it, open that file with Ctrl\+O \(⌘O on a Mac\)\./);
-			assert.match(text, /Replacing it with this page loses your saved changes\. To keep both, save to a different file\./);
+			assert.match(text, /Replacing it with this page downloads your saved version first\. To keep both in place, save to a different file\./);
 			assert.doesNotMatch(text, /The wiki file was changed elsewhere|has changes this page doesn't have|those changes/);
 			assert.deepEqual(buttons.filter(label => ['Save to a different file', 'Reload', 'Replace wiki.html'].includes(label)),
 				['Save to a different file', 'Replace wiki.html']);
@@ -229,7 +235,7 @@ for (const core of CORES) describe('npm run build, on ' + core.label, () => {
 		const { settings, settingsButtons, dialog, dialogButtons } = variant('conflict-website-folder');
 		for (const [text, buttons] of [[settings, settingsButtons], [dialog, dialogButtons]]) {
 			assert.match(text, /Your saved version is in wiki\.html on your disk\./);
-			assert.match(text, /To keep both, save to a different folder\./);
+			assert.match(text, /Replacing it with this page keeps your saved version as a backup\. To keep both in place, save to a different folder\./);
 			assert.ok(buttons.includes('Save to a different folder'), buttons);
 			assert.ok(buttons.includes('Replace wiki.html'), buttons);
 		}
@@ -364,6 +370,11 @@ for (const core of CORES) describe('npm run build, on ' + core.label, () => {
 		// the settings have none around their blocks.
 		const settings = html.slice(html.indexOf('<div class="tc-nativesaver">'));
 		assert.doesNotMatch(settings, /<p>\s*<div/, 'a div in a paragraph');
+	});
+
+	test('TiddlyWiki finds the plugin\'s library among its plugin libraries', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.deepEqual(wiki.pluginLibraries, ['$:/plugins/slaymaker1907/browser-nativesaver/library']);
 	});
 
 	test('the plugin page has readme, settings and license tabs, and the readme renders', () => {

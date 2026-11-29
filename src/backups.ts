@@ -8,8 +8,9 @@ The wiki's dated backups: their names, which ones to delete, and their list in t
 \*/
 import { logDebug, setting, TWWiki } from "./config";
 import { folderWikiFileName, isServedFromFS, pageFileName, pageIsServedFrom } from "./page";
-import { hasFile, writeFile } from "./files";
-import { SaveLocation } from "./location";
+import { errorName } from "./errors";
+import { ensurePermission, hasFile, writeFile } from "./files";
+import { isOwnWrite, SaveLocation } from "./location";
 import { SaverStatus } from "./status";
 
 declare const $tw: any;
@@ -48,7 +49,36 @@ function backupsToKeep(wiki: TWWiki): number {
 // The backup file name for a save at `time`: the wiki's name, then the time in UTC, sortable, and
 // valid on every system.
 function backupName(time: number, prefix: string): string {
-    return `${prefix}.${new Date(time).toISOString().replace(/:/g, "-").replace(".", "-")}.html`;
+    return `${prefix}.${timeInName(time)}.html`;
+}
+
+function timeInName(time: number): string {
+    return new Date(time).toISOString().replace(/:/g, "-").replace(".", "-");
+}
+
+// "Replace" in one-file mode, where the plugin can write no other file: downloads the wiki file
+// as it is now, about to be replaced, as notes.replaced-<when it was changed>.html. Asks for
+// Chrome's permission if needed: this runs on the click. Nothing is downloaded when the file is
+// gone, empty, or as this page last wrote it to `location`.
+export async function downloadReplaced(handle: FileSystemFileHandle, location: SaveLocation | null): Promise<void> {
+    await ensurePermission(handle, true);
+    let file: File;
+    try {
+        file = await handle.getFile();
+    } catch (err) {
+        if (errorName(err) === "NotFoundError") {
+            return;
+        }
+        throw err;
+    }
+    if (file.size === 0 || (location && isOwnWrite(location, file))) {
+        return;
+    }
+    const link = window.document.createElement("a");
+    // The address lasts as long as the page: Chrome reads it after the click.
+    link.href = window.URL.createObjectURL(file);
+    link.download = `${file.name.replace(/\.html?$/i, "")}.replaced-${timeInName(file.lastModified)}.html`;
+    link.click();
 }
 
 // The time of a dated backup, from its name.
@@ -157,26 +187,48 @@ export class Backups {
 
     constructor(private wiki: TWWiki, private updateStatus: (changes: Partial<SaverStatus>) => void) {}
 
-    async save(location: SaveLocation, text: string) {
+    // The folder of the wiki's backups, backups/<prefix>, created if needed.
+    private async folderFor(location: SaveLocation): Promise<{ wikiBackupDir: FileSystemDirectoryHandle, prefix: string }> {
         const backupDir = await location.dirHandle!.getDirectoryHandle(BACKUP_FOLDER_NAME, { create: true });
         if (!location.backupFolder) {
             location.backupFolder = await backupFolderName(location.dirHandle!, location.fileHandle.name);
         }
-        const wikiBackupDir = await backupDir.getDirectoryHandle(location.backupFolder, { create: true });
+        const prefix = location.backupFolder;
+        return { wikiBackupDir: await backupDir.getDirectoryHandle(prefix, { create: true }), prefix };
+    }
+
+    // Before "Replace" writes over the wiki file: keeps the file's version as a backup, dated
+    // when it was changed. Nothing to keep when it is empty, or as this page last wrote it.
+    async keepReplaced(location: SaveLocation) {
+        const file = await location.fileHandle.getFile();
+        if (file.size === 0 || isOwnWrite(location, file)) {
+            return;
+        }
+        const { wikiBackupDir, prefix } = await this.folderFor(location);
+        let time = file.lastModified;
+        while (await hasFile(wikiBackupDir, backupName(time, prefix))) {
+            time++;
+        }
+        logDebug("Keeping the replaced version as %o", backupName(time, prefix));
+        await writeFile(await wikiBackupDir.getFileHandle(backupName(time, prefix), { create: true }), file);
+    }
+
+    async save(location: SaveLocation, text: string) {
+        const { wikiBackupDir, prefix } = await this.folderFor(location);
         // Strictly increasing, so two saves in the same millisecond keep separate backups.
         this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
-        const backupFileName = backupName(this.lastBackupTime, location.backupFolder);
+        const backupFileName = backupName(this.lastBackupTime, prefix);
         logDebug("Backing up wiki file to %o", backupFileName);
         const backupFile = await wikiBackupDir.getFileHandle(backupFileName, { create: true });
         await writeFile(backupFile, text);
 
         try {
-            await this.prune(wikiBackupDir, location.backupFolder);
+            await this.prune(wikiBackupDir, prefix);
         } catch (err) {
             logDebug("Could not remove old backups: %o", err);
         }
         try {
-            await this.list(location.dirHandle!, wikiBackupDir, location.backupFolder, location.fileHandle.name);
+            await this.list(location.dirHandle!, wikiBackupDir, prefix, location.fileHandle.name);
         } catch (err) {
             logDebug("Could not list the backups: %o", err);
         }

@@ -20,7 +20,7 @@ From disk (`file://`), tick "Remember the wiki file between visits". In Chrome, 
 
 !! When the file was changed elsewhere
 
-If the file has changes this page lacks, saved from another tab or copy, the plugin does not overwrite it. The dialog offers "Save to a different file", which keeps both, or "Replace". To keep the file's version, open it with Ctrl+O (⌘O on a Mac), or click "Reload" when this page is that file.
+If the file has changes this page lacks, saved from another tab or copy, the plugin does not overwrite it. The dialog offers "Save to a different file", which keeps both, or "Replace", which first keeps the file's version: as a backup, or without backups as a download. To keep the file's version, open it with Ctrl+O (⌘O on a Mac), or click "Reload" when this page is that file.
 
 A wiki from a website, such as the demo, is the website's version again after a refresh. The dialog says so: your saved version is in the file, and you carry on by opening it.
 

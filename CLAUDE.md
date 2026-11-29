@@ -24,6 +24,11 @@ which the maintainer uses, and over http(s), as the demo.
   `docs.test.mjs` use Chrome.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page, `demo.html` a wiki on the
   oldest supported TiddlyWiki, `browser-nativesaver.json` the download.
+- `library/`: the wiki behind the plugin library, `library.html` on the site. It is not
+  committed: the Pages workflow builds it (`npm run build-site`, into `dist/site`).
+  `library/tiddlers/single-file-library.json` is the maintainer's plugin, version 1.1.5 with
+  two changes (`core-version`, and an `assetList` of this plugin only). `src/library.tid`
+  gives wikis the library's address.
 - `README.md`: user docs, the Roadmap, the Changes section (source of the release notes),
   development notes. `TESTING.md`: checks to do by hand.
 
@@ -35,6 +40,7 @@ which the maintainer uses, and over http(s), as the demo.
 - `npm run build`: writes the plugin to `dist/`.
 - `npm run update-docs`: puts the current plugin into `docs/demo.html` and
   `docs/browser-nativesaver.json`. A test fails when they are out of date.
+- `npm run build-site`: writes the site as it is deployed to `dist/site`.
 
 ## How to work
 
@@ -52,12 +58,15 @@ which the maintainer uses, and over http(s), as the demo.
 
 ## Rules of the saver
 
-- Never replace a file that was changed elsewhere without asking.
+- Never replace a file that was changed elsewhere without asking. "Replace" keeps its version
+  first, as a backup or a download, or replaces nothing.
 - The saves TiddlyWiki makes after edits never open a picker, a permission prompt or a
   question. They stop, and the dialog shows once for that situation.
 - Chrome opens pickers and prompts only within a few seconds of a click, so buttons ask on
   the click, before the wiki is rendered for saving.
 - Only this wiki's dated backups are ever deleted.
+- The check and the write run in one tab at a time, under a lock shared by the tabs
+  (`withSaveLock`). Nothing in there waits for the user.
 
 ## Things that bite
 
@@ -86,6 +95,7 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 4. Open the pull request and wait for its Tests run.
 5. After the merge, the maintainer tags it: `git tag vX && git push origin vX`. The Release
    workflow publishes the release with the plugin file. Claude sessions cannot push tags.
+   The merge itself deploys the site, so wikis are offered the new version from then on.
 
 ## Commits and pull requests
 

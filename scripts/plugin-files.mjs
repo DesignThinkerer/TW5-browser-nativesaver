@@ -4,8 +4,12 @@
 // Usage:
 //   node scripts/plugin-files.mjs build [FILE]   write the plugin file (default: dist/)
 //   node scripts/plugin-files.mjs update-docs    update docs/demo.html and docs/browser-nativesaver.json
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+//   node scripts/plugin-files.mjs build-site     write the project site to dist/site: docs/ and the plugin library
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = new URL('../', import.meta.url);
@@ -123,6 +127,34 @@ export function writePluginFile(path) {
 	writeFileSync(path, pluginFileText());
 }
 
+// The plugin library: a single-file wiki with the plugin, rendered by TiddlyWiki with the
+// single-file-library plugin (library/), which writes at the top of the file where each plugin
+// is. A wiki that asks for the plugin then fetches only that part. `pluginText` is the plugin
+// file to offer. The file is not the same twice: the plugin's revision mark has the time.
+export function buildLibrary(file, pluginText = pluginFileText()) {
+	const wiki = mkdtempSync(join(tmpdir(), 'nativesaver-library-'));
+	try {
+		cpSync(new URL('library/', ROOT), wiki, { recursive: true });
+		writeFileSync(join(wiki, 'tiddlers', 'plugin.json'), pluginText);
+		// single-file-library hooks into --rendertiddler, not --render.
+		execFileSync(process.execPath, [
+			createRequire(import.meta.url).resolve('tiddlywiki/tiddlywiki.js'), wiki,
+			'--output', dirname(resolve(file)),
+			'--rendertiddler', '$:/core/save/all', basename(file), 'text/plain'
+		], { stdio: 'pipe' });
+	} finally {
+		rmSync(wiki, { recursive: true, force: true });
+	}
+}
+
+// The project site as GitHub Pages serves it: the pages in docs/, and the plugin library.
+export function buildSite(folder) {
+	cpSync(new URL('docs/', ROOT), folder, { recursive: true });
+	buildLibrary(join(folder, 'library.html'));
+}
+
+export const DEFAULT_SITE_FOLDER = fileURLToPath(new URL('dist/site', ROOT));
+
 export const DEFAULT_PLUGIN_FILE = fileURLToPath(new URL('dist/$__plugins_slaymaker1907_browser-nativesaver.json', ROOT));
 
 const README_URL = 'https://github.com/DesignThinkerer/TW5-browser-nativesaver#readme';
@@ -179,10 +211,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		updateExampleWiki(new URL('docs/demo.html', ROOT));
 		writePluginFile(fileURLToPath(new URL('docs/browser-nativesaver.json', ROOT)));
 		console.log('Updated docs/demo.html and docs/browser-nativesaver.json with plugin version ' + buildPlugin().fields.version);
+	} else if (command === 'build-site') {
+		buildSite(file || DEFAULT_SITE_FOLDER);
+		console.log('Wrote the site to ' + (file || DEFAULT_SITE_FOLDER) + ' with plugin version ' + buildPlugin().fields.version);
 	} else if (command === 'release-notes' && file) {
 		process.stdout.write(releaseNotes(file, readFileSync(new URL('README.md', ROOT), 'utf8')));
 	} else {
-		console.error('Usage: node scripts/plugin-files.mjs build [FILE] | update-docs | release-notes VERSION');
+		console.error('Usage: node scripts/plugin-files.mjs build [FILE] | update-docs | build-site [FOLDER] | release-notes VERSION');
 		process.exit(1);
 	}
 }

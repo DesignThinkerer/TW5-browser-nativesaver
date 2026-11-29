@@ -1,0 +1,5 @@
+{
+	"description": "The plugin library of the project site",
+	"plugins": [],
+	"themes": ["tiddlywiki/vanilla", "tiddlywiki/snowwhite"]
+}

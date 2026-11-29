@@ -1,12 +1,13 @@
 {
   "name": "tw5-browser-nativesaver",
-  "version": "0.20.1",
+  "version": "0.23.0",
   "private": true,
   "description": "TiddlyWiki saver that saves a single-file wiki straight to disk with the File System Access API (fork of TW5-fsa-saver).",
   "scripts": {
     "test": "tsc && node --test --test-timeout=60000 test/*.test.mjs",
     "build": "tsc && node scripts/plugin-files.mjs build",
-    "update-docs": "tsc && node scripts/plugin-files.mjs update-docs"
+    "update-docs": "tsc && node scripts/plugin-files.mjs update-docs",
+    "build-site": "tsc && node scripts/plugin-files.mjs build-site"
   },
   "repository": {
     "type": "git",

@@ -21,6 +21,9 @@ Drag the plugin into your wiki, from the
 [demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html), then save
 and reload. A new version replaces the old one and keeps your settings.
 
+From 0.23.0, new versions also arrive in TiddlyWiki: Control Panel, Plugins, "Get more
+plugins", then "HTML Native File System Saver". It needs a connection to the project site.
+
 # Using it
 
 - The first save asks for the wiki file. Chrome needs a click for that, so when the wiki
@@ -38,7 +41,8 @@ and reload. A new version replaces the old one and keeps your settings.
 - Settings and status are in the plugin's settings tab, and in Control Panel, Saving.
 - Keep "Ask before replacing a file changed elsewhere" on. If the file has changes the page
   lacks, saved from another tab or because the page is an older copy, the dialog lets you save
-  to a different file or replace it. Each save puts a
+  to a different file or replace it. "Replace" first keeps the file's version: as a backup,
+  or without backups as a download named `wiki.replaced-<time>.html`. Each save puts a
   `<meta name="tw-nativesaver-revision">` mark at the top of the file to tell versions apart.
 - A wiki from a website, such as the demo, is the website's version again after a refresh. The
   dialog says so: your saved version is in the file, and you carry on by opening it.
@@ -73,14 +77,30 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 
 # Roadmap
 
-- **Next: a plugin library.** The project site will host one, so that a wiki gets new versions
-  from Control Panel > Plugins instead of a downloaded file.
-- **One save at a time across tabs.** Two tabs that save at the same moment can both pass the
-  check before either writes. A lock shared by the tabs closes that gap.
-- **A backup of what "Replace" overwrites.** The file's version is kept before it is replaced,
-  so the choice can be undone.
+Nothing planned at the moment.
 
 # Changes
+
+## 0.23.0
+
+- **Updates from inside TiddlyWiki.** The plugin adds a plugin library, hosted on the project
+  site: Control Panel, Plugins, "Get more plugins" lists new versions and installs them. Only
+  the plugin is fetched from the library, about 110 kB. Wikis on 0.22.0 or earlier need this
+  version installed by hand once.
+
+## 0.22.0
+
+- **"Replace" keeps the file's version**, so the choice can be undone. With backups, it becomes
+  a backup dated when the file was changed. With one file, it is downloaded on the click, as
+  `wiki.replaced-<time>.html`. If it cannot be kept, nothing is replaced.
+
+## 0.21.0
+
+- **Two tabs that save at the same moment no longer replace each other's changes.** Each tab
+  found the file as it expected, and the second write won without asking. The check and the
+  write now run in one tab at a time: the second tab finds the first one's changes and asks.
+  A save that waits 30 seconds for another tab fails with "another tab is still saving this
+  wiki", and can be tried again.
 
 ## 0.20.1
 
@@ -445,9 +465,15 @@ or Android. [TESTING.md](TESTING.md) lists what to check by hand before a releas
 
 ## The project site
 
-`docs/` is the project site, served by GitHub Pages (branch `main`, folder `/docs`):
-`index.html` is the landing page, `demo.html` a demo wiki with the plugin, on the oldest
-TiddlyWiki it supports, and `browser-nativesaver.json` the plugin file it offers for download.
+`docs/` is the project site: `index.html` is the landing page, `demo.html` a demo wiki with the
+plugin, on the oldest TiddlyWiki it supports, and `browser-nativesaver.json` the plugin file it
+offers for download.
+
+The Pages workflow publishes it on every push to `main`, with one more file, `library.html`:
+the plugin library. `npm run build-site` writes the same site to `dist/site`. The library is
+a wiki from `library/`, rendered with the
+[single-file-library](https://github.com/DesignThinkerer/inplace-upgrade) plugin, which notes
+at the top of the file where the plugin is, so that a wiki fetches only that part.
 
 After changing the plugin, run `npm run update-docs`. It replaces the plugin inside
 `docs/demo.html`, leaving the rest of the wiki untouched, and rewrites

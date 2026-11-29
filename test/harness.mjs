@@ -51,6 +51,8 @@ export class World {
 		this.closedModals = 0; // how many of them the user has closed
 		this.events = []; // messages sent to $tw.rootWidget, e.g. tm-save-wiki
 		this.blobs = new Map(); // addresses made with URL.createObjectURL() -> the file, until revoked
+		this.downloads = []; // files the page downloaded: { name, content }
+		this.failNextRead = false;
 		this.blobCount = 0;
 		// The web server that sent the page: the folder it serves files from ('' for the top), as
 		// a local web server run in the wiki's folder does, or null for a website with a copy of
@@ -63,9 +65,75 @@ export class World {
 		this.requestDeadlines = true; // AbortSignal.timeout(), which Chrome has from version 103
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
+		// Web Locks, shared by the tabs of a site: for each name, the tabs holding or waiting for it.
+		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
+		this.locksRefused = false; // Chrome refuses every request, as on a page without an origin
+		this.lockQueues = new Map();
+		this.lockRequests = [];
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
 		// the moment a page was opened before it.
 		this.clock = Date.UTC(2026, 0, 1);
+	}
+
+	// navigator.locks.request(): runs `callback` once no one else holds the lock `name`, and
+	// releases it when the callback's promise settles. Aborting `signal` gives up waiting.
+	requestLock(name, options, callback) {
+		if (typeof options === 'function') {
+			[options, callback] = [{}, options];
+		}
+		this.lockRequests.push(name);
+		if (this.locksRefused) {
+			return Promise.reject(domError('SecurityError', 'Access to the Web Locks API is denied in this context.'));
+		}
+		const queue = this.lockQueues.get(name) || [];
+		this.lockQueues.set(name, queue);
+		return new Promise((resolve, reject) => {
+			const waiter = { granted: false };
+			const next = () => {
+				queue.shift();
+				if (queue.length) {
+					queue[0].grant();
+				}
+			};
+			waiter.grant = () => {
+				waiter.granted = true;
+				Promise.resolve().then(() => callback({ name, mode: 'exclusive' })).then(
+					value => { next(); resolve(value); },
+					err => { next(); reject(err); });
+			};
+			if (options.signal) {
+				options.signal.addEventListener('abort', () => {
+					if (!waiter.granted) {
+						queue.splice(queue.indexOf(waiter), 1);
+						reject(domError('AbortError', 'The request was aborted.'));
+					}
+				});
+			}
+			queue.push(waiter);
+			if (queue.length === 1) {
+				waiter.grant();
+			}
+		});
+	}
+
+	// Another tab takes every lock the page asks for from now on, until the returned function
+	// is called.
+	holdLocks() {
+		const held = [];
+		const original = this.requestLock;
+		this.requestLock = (name, options, callback) => {
+			if (!held.some(lock => lock.name === name)) {
+				let release;
+				const done = new Promise(resolve => { release = resolve; });
+				held.push({ name, release });
+				original.call(this, name, () => done);
+			}
+			return original.call(this, name, options, callback);
+		};
+		return () => {
+			this.requestLock = original;
+			held.forEach(lock => lock.release());
+		};
 	}
 
 	content(path) {
@@ -136,7 +204,12 @@ export class FakeFileHandle extends FakeHandle {
 		if (!file) {
 			throw domError('NotFoundError');
 		}
+		if (world.failNextRead) {
+			world.failNextRead = false;
+			throw domError('NotReadableError', 'The file could not be read.');
+		}
 		return {
+			path: this.path,
 			name: this.name,
 			size: file.content.length,
 			lastModified: file.mtime,
@@ -175,7 +248,8 @@ export class FakeFileHandle extends FakeHandle {
 				if (world.writeDelayMs) {
 					await sleep(world.writeDelayMs);
 				}
-				buffer += String(data);
+				// A string, or a File as getFile() gives.
+				buffer += typeof data === 'string' ? data : await data.text();
 			},
 			close: async () => {
 				if (state !== 'writable') {
@@ -352,14 +426,20 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			},
 			revokeObjectURL: address => { world.blobs.delete(address); }
 		},
-		setTimeout,
+		// `longestWait` also caps how long the page waits on a timer.
+		setTimeout: (callback, ms) => setTimeout(callback, world.longestWait === null ? ms : Math.min(ms, world.longestWait)),
 		clearTimeout,
 		AbortSignal: {
 			get timeout() {
 				return world.requestDeadlines ? ms => AbortSignal.timeout(world.longestWait === null ? ms : Math.min(ms, world.longestWait)) : undefined;
 			}
 		},
-		navigator: { userActivation: { get isActive() { return world.activation; } } },
+		navigator: {
+			userActivation: { get isActive() { return world.activation; } },
+			get locks() {
+				return world.locksAvailable ? { request: (...args) => world.requestLock(...args) } : undefined;
+			}
+		},
 		showOpenFilePicker: async () => { throw new Error('not used'); },
 		showSaveFilePicker: options => pick('file', options),
 		showDirectoryPicker: options => pick('directory', options),
@@ -383,6 +463,15 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		},
 		// Just enough DOM to tell whether the plugin's dialog is open, and the page's revision mark.
 		document: {
+			// A link that downloads what its address holds when clicked.
+			createElement: () => ({
+				href: '',
+				download: '',
+				click() {
+					const file = world.blobs.get(this.href);
+					world.downloads.push({ name: this.download, content: world.files.get(file.path)?.content });
+				}
+			}),
 			querySelector: selector => {
 				if (selector === '.tc-nativesaver-dialog') {
 					return world.modals.length > world.closedModals ? {} : null;

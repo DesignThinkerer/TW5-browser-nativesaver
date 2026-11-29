@@ -18,7 +18,8 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
    status says Chrome did not allow saving, and no picker opens. Click "Allow saving" again and
    pick "Allow on every visit": the wiki is saved, and the next visit saves without asking.
 6. Open the wiki in two tabs. Save in the first, then in the second: the second gets "The wiki
-   file was changed elsewhere". Try "Save to a different file", "Reload" and "Replace". Then
+   file was changed elsewhere". Try "Save to a different file", "Reload" and "Replace", which
+   first downloads the file's version as `<name>.replaced-<time>.html`. Then
    add a line to the file in a text editor and click the save button: the same dialog.
 7. Delete the file on disk, then save: the plugin asks for a file, without an alert box.
 
@@ -58,9 +59,17 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
     over 5 seconds. "Choose the wiki file" in the dialog still opens the picker, and the save
     completes.
 
+## The plugin library
+
+After the Pages workflow has run:
+
+17. In a wiki with an earlier version (0.23.0 or later), open Control Panel, Plugins, "Get more
+    plugins", then "HTML Native File System Saver". The plugin is listed with the new version;
+    "update" installs it, and the wiki asks to be saved and reloaded.
+
 ## Other browsers
 
-17. Edge on a computer: steps 1 to 5.
-18. Chrome on Android: steps 1 to 4.
-19. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
+18. Edge on a computer: steps 1 to 5.
+19. Chrome on Android: steps 1 to 4.
+20. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
     wiki as TiddlyWiki does without the plugin.
