@@ -38,6 +38,15 @@ declare const require: (name: string) => any;
 // declare const require: (name: "$:/core/modules/widgets/widget.js") => {widget: {new(): IWidget}}
 // 	| ((name: "$:/plugins/slaymaker1907/browser-nativesaver/saver.js") => {widget: {new(): IWidget}});
 
+// Messages and what they ask the saver to do. "ns-reset-file-saver" is the name used up to 0.9.
+const ACTIONS: {[message: string]: (saver: any) => void} = {
+	"ns-forget-file": saver => saver.reset(),
+	"ns-choose-file": saver => saver.chooseFile(),
+	"ns-allow-access": saver => saver.allowAccess(),
+	"ns-overwrite": saver => saver.overwrite(),
+	"ns-reset-file-saver": saver => saver.reset()
+};
+
 function isObjectEmpty(obj: {[attrName: string]: any}): boolean {
 	for (let _key in obj) {
 		return false;
@@ -57,14 +66,17 @@ class SaverControllerWidget extends Widget {
 		this.computeAttributes();
 		this.execute();
 
-		this.addEventListener("ns-reset-file-saver", () => {
-			// There is no saver when this browser lacks the File System Access API.
-			const saver = Saver.getCurrentSaver();
-			if (saver) {
-				saver.reset();
-			}
-			return false;
-		});
+		// Buttons in the settings and the dialog send these messages. There is no saver when
+		// the plugin is off or the browser lacks the File System Access API.
+		for (const [message, action] of Object.entries(ACTIONS)) {
+			this.addEventListener(message, () => {
+				const saver = Saver.getCurrentSaver();
+				if (saver) {
+					action(saver);
+				}
+				return false;
+			});
+		}
 
 		// Only needed for listeners
 		this.renderChildren(parent, nextSibling);
