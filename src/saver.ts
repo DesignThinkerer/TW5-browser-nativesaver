@@ -75,6 +75,7 @@ const PLUGIN_SETTINGS_DATA = `${BASE_TIDDLER_PATH}/settings-data`
 const PLUGIN_SETTINGS_TIDDLER = `${BASE_TIDDLER_PATH}/settings`
 const ENABLE_LOGGING_FIELD = "enable-logging?";
 const ENABLE_SAVER_FIELD = "enable-saver?";
+const CHECK_CONSISTENCY_FIELD = "check-consistency?";
 const SAVER_STYLE_FIELD = "save-style";
 const ALLOW_INDEXED_DB_FIELD = "allow-indexedDB?";
 const WIKI_FILENAME_FIELD = "wiki-file-name";
@@ -128,10 +129,11 @@ const isServedFromFS = () => {
     try {
         const protocol = window.location.protocol;
         logDebug("TiddlyWiki location protocol is [%o]", protocol);
-        return protocol.startsWith
+        return protocol === "file:";
     } catch (err) {
         logDebug("Error occurred trying to determine protocol for TiddlyWiki: %o", err);
         logDebug("Assuming that it is file:/ to maximimize security");
+        return true;
     }
 };
 
@@ -482,7 +484,8 @@ class FileSystemSaver implements TWSaver {
     }
 
     shouldCheckConsistency() {
-        return this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(ENABLE_SAVER_FIELD) === YES;
+        // On unless explicitly turned off, matching the checkbox default.
+        return this.wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(CHECK_CONSISTENCY_FIELD) !== "no";
     }
 
     async saveFile(text: string) {
