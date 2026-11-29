@@ -93,6 +93,8 @@ const BACKUP_LIST_PREFIX = "$:/temp/plugins/slaymaker1907/browser-nativesaver/ba
 const MAX_LISTED_BACKUPS = 100;
 // How many times the page's web server is asked whether it serves the chosen folder, at most.
 const MAX_SERVED_CHECKS = 2;
+// How long the server gets to answer about this page.
+const SERVER_ANSWER_MS = 3000;
 // The settings show them with TiddlyWiki's tree macro, as the sidebar's Explorer shows tiddlers,
 // so each is titled by its path from the chosen folder: <prefix>notes/backups/wiki/<file name>.
 // The macro keeps a folder closed until the tiddler <this prefix><path of the folder> says "show".
@@ -451,8 +453,11 @@ async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TWWiki, i
 // has that file's size and time, which the answer of a website with a copy of its own does not.
 // Only this page's headers are asked for, so the server learns nothing new.
 async function pageIsServedFrom(wikiFile: File): Promise<boolean> {
+    // A save that finds a conflict waits for the answer, so the request gives up after a while.
+    const request = new AbortController();
+    const timer = window.setTimeout(() => request.abort(), SERVER_ANSWER_MS);
     try {
-        const response = await window.fetch(window.location.href.split("#")[0], { method: "HEAD", cache: "no-store" });
+        const response = await window.fetch(window.location.href.split("#")[0], { method: "HEAD", cache: "no-store", signal: request.signal });
         const size = response.headers.get("content-length");
         // HTTP gives the time to the second.
         const modified = Date.parse(response.headers.get("last-modified") || "");
@@ -460,6 +465,8 @@ async function pageIsServedFrom(wikiFile: File): Promise<boolean> {
     } catch (err) {
         logDebug("Could not ask the server about this page: %o", err);
         return false;
+    } finally {
+        window.clearTimeout(timer);
     }
 }
 
@@ -725,10 +732,20 @@ type NeedsUser = "cancelled" | "choose" | "allow" | "conflict" | "declined" | "a
 
 // An error whose message is written for the user and shown as is.
 class SaveError extends Error {
-    constructor(message: string, public readonly cause?: unknown, public readonly needs?: NeedsUser) {
+    constructor(message: string, public readonly cause?: unknown, public readonly needs?: NeedsUser, public readonly help?: ConflictHelp) {
         super(message);
         this.name = "SaveError";
     }
+}
+
+// For a conflict, what the page is next to the file, which decides what the user is told:
+// - reload: reloading the page shows the file's version. The page was opened from that file on
+//   disk, or a web server serves it from that file.
+// - website: the page is a website's own version of the wiki, and the file holds the version the
+//   user saved from it before. To carry on, the user opens the file.
+interface ConflictHelp {
+    reload: boolean;
+    website: boolean;
 }
 
 function errorName(err: unknown): string | undefined {
@@ -844,8 +861,11 @@ interface SaverStatus {
     "page-file": string;
     // The folder of a wiki opened from disk, from the page's address, or "".
     "page-folder": string;
-    // For a conflict: "yes" when reloading this page opens the file (opened from it on disk).
+    // For a conflict, from ConflictHelp: "yes" when reloading this page shows the file's version.
     "can-reload": "" | "yes" | "no";
+    // For a conflict, from ConflictHelp: "yes" when this page is a website's version of the wiki
+    // and the file holds the version the user saved.
+    "website-version": "" | "yes";
     // Where the listed backups are, as "folder/backups/wiki", or "" while none are listed, and
     // how many older ones the list leaves out, or "".
     "backup-folder": string;
@@ -853,7 +873,7 @@ interface SaverStatus {
 }
 
 const EMPTY_STATUS: SaverStatus = {
-    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "backup-folder": "", "backups-more": ""
+    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": ""
 };
 
 function writeStatus(wiki: TWWiki, status: SaverStatus) {
@@ -1087,6 +1107,9 @@ class FileSystemSaver implements TWSaver {
     // have an address of their own, and how many times it was asked.
     private folderServed = false;
     private servedChecks = 0;
+    // For a conflict on a page from a web server: whether the server serves the wiki file, and
+    // what the file looked like when it was asked.
+    private servedFile: { stamp: string, served: boolean } | null = null;
 
     constructor(private wiki: TWWiki) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
@@ -1207,7 +1230,9 @@ class FileSystemSaver implements TWSaver {
             if ((file.lastModified !== location.stamp.lastModified || file.size !== location.stamp.size)
                 && !(await this.hasSameRevision(file))) {
                 logDebug("Expected file stamp %o but found %o", location.stamp, { lastModified: file.lastModified, size: file.size });
-                throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict");
+                // This page has saved changes of its own, so it is not just the website's version.
+                throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict",
+                    await this.conflictHelp(file, location.fileHandle.name, false));
             }
         } else if (location.unverified) {
             const saved = await fileRevision(file);
@@ -1217,14 +1242,32 @@ class FileSystemSaver implements TWSaver {
             }
             const conflict = revisionConflict(location.fileHandle.name, saved, this.revision);
             if (conflict) {
-                throw new SaveError(conflict, undefined, "conflict");
+                throw new SaveError(conflict, undefined, "conflict", await this.conflictHelp(file, location.fileHandle.name, true));
             }
             if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
                 logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
-                throw new SaveError(`"${location.fileHandle.name}" was changed after this page was opened.`, undefined, "conflict");
+                throw new SaveError(`"${location.fileHandle.name}" was changed after this page was opened.`, undefined, "conflict",
+                    await this.conflictHelp(file, location.fileHandle.name, true));
             }
         }
         logDebug("The wiki file is as expected, so saving is safe");
+    }
+
+    // What a conflict over `file`, named `name`, means for this page (see ConflictHelp). `fresh`:
+    // the page has not saved to the file, so it may be the website's version of a wiki whose
+    // saved version is the file. The server is asked once for each state of the file.
+    private async conflictHelp(file: File, name: string, fresh: boolean): Promise<ConflictHelp> {
+        if (reloadOpensFile(name)) {
+            return { reload: true, website: false };
+        }
+        if (!/^https?:$/.test(window.location.protocol)) {
+            return { reload: false, website: false };
+        }
+        const stamp = `${file.size} ${file.lastModified}`;
+        if (!this.servedFile || this.servedFile.stamp !== stamp) {
+            this.servedFile = { stamp, served: await pageIsServedFrom(file) };
+        }
+        return { reload: this.servedFile.served, website: fresh && !this.servedFile.served };
     }
 
     // Whether `file` has the revision mark of this page's content.
@@ -1320,7 +1363,7 @@ class FileSystemSaver implements TWSaver {
                 if (permission !== "granted") {
                     // The user has just answered Chrome: the status says so, without a dialog.
                     this.saveSettled = true;
-                    this.updateStatus({ state: "allow", permission, error: notAllowedMessage(handle.name), "can-reload": "" });
+                    this.updateStatus({ state: "allow", permission, error: notAllowedMessage(handle.name), "can-reload": "", "website-version": "" });
                     return;
                 }
             }
@@ -1421,7 +1464,7 @@ class FileSystemSaver implements TWSaver {
                     // A save may have finished meanwhile; its outcome is more recent.
                     this.updateStatus({
                         state, file, remembered: "yes", permission,
-                        ...(conflict ? { error: conflict.message, "can-reload": reloadOpensFile(conflict.name) ? "yes" : "no" } : {})
+                        ...(conflict ? { error: conflict.message, "can-reload": conflict.help.reload ? "yes" : "no", "website-version": conflict.help.website ? "yes" : "" } : {})
                     });
                 }
             }
@@ -1578,9 +1621,9 @@ class FileSystemSaver implements TWSaver {
         }
     }
 
-    // On opening the wiki: the conflict message and file name if the remembered file has changes
-    // that this page doesn't have, or null. Any failure leaves it to the check before the first save.
-    private async openingConflict(handle: FileSystemHandle, style: SaverStyle): Promise<{ message: string, name: string } | null> {
+    // On opening the wiki: the conflict message, and what it means for this page, if the
+    // remembered file has changes that this page doesn't have, or null. Any failure leaves it to the check before the first save.
+    private async openingConflict(handle: FileSystemHandle, style: SaverStyle): Promise<{ message: string, help: ConflictHelp } | null> {
         try {
             const fileHandle = style === SaverStyle.SingleFile
                 ? handle as FileSystemFileHandle
@@ -1588,7 +1631,7 @@ class FileSystemSaver implements TWSaver {
             const file = await fileHandle.getFile();
             // An empty file has no changes to lose.
             const message = file.size === 0 ? null : revisionConflict(fileHandle.name, await fileRevision(file), this.revision);
-            return message ? { message, name: fileHandle.name } : null;
+            return message ? { message, help: await this.conflictHelp(file, fileHandle.name, true) } : null;
         } catch (err) {
             logDebug("Could not check the remembered file's revision: %o", err);
             return null;
@@ -1730,7 +1773,7 @@ class FileSystemSaver implements TWSaver {
             this.saveSettled = true;
             this.dialogShownFor = null;
             logDebug("Successfully saved to file system");
-            this.updateStatus({ state: "ready", permission: "granted", "last-saved": tiddlyWikiDate(new Date()), error: "", "can-reload": "" });
+            this.updateStatus({ state: "ready", permission: "granted", "last-saved": tiddlyWikiDate(new Date()), error: "", "can-reload": "", "website-version": "" });
             callback(null);
         }, err => {
             // Not calling back leaves the wiki unsaved, without an alert.
@@ -1754,9 +1797,13 @@ class FileSystemSaver implements TWSaver {
         const message = err instanceof SaveError ? err.message : errorText(err);
         const needs = err instanceof SaveError ? err.needs : undefined;
         if (needs) {
-            const reload = needs === "conflict" && this.location && reloadOpensFile(this.location.fileHandle.name) ? "yes" : "no";
+            const help = needs === "conflict" && err instanceof SaveError ? err.help : undefined;
             const state: SaverState = needs === "cancelled" ? "choose" : needs === "declined" || needs === "ask" ? "error" : needs;
-            this.updateStatus({ state, error: message, "can-reload": needs === "conflict" ? reload : "" });
+            this.updateStatus({
+                state, error: message,
+                "can-reload": needs === "conflict" ? (help && help.reload ? "yes" : "no") : "",
+                "website-version": help && help.website ? "yes" : ""
+            });
             if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {
                 this.showDialog();
             }

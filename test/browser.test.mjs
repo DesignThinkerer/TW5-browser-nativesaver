@@ -257,7 +257,8 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await startSave('from the original page');
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
-		assert.match(await page.textContent('.tc-modal-body'), /has changes this page doesn't have/);
+		assert.match(await page.textContent('.tc-modal-header'), /This page is the website's version/);
+		assert.match(await page.textContent('.tc-modal-body'), /Your saved version is in wiki\.html on your disk/);
 		assert.equal(await readSavedFile(), before, 'the saved file is untouched');
 		assert.deepEqual(browserDialogs, []);
 	});
@@ -365,8 +366,8 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
-		assert.match(await page.textContent('.tc-modal-header'), /changed elsewhere/);
-		assert.match(await page.textContent('.tc-modal-body'), /"demo\.html" has changes this page doesn't have/);
+		assert.match(await page.textContent('.tc-modal-header'), /This page is the website's version/);
+		assert.match(await page.textContent('.tc-modal-body'), /Your saved version is in demo\.html on your disk\. To carry on from it, open that file/);
 		assert.equal(await readSavedFile('demo.html'), before);
 		assert.deepEqual(browserDialogs, []);
 	});

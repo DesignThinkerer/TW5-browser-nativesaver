@@ -18,27 +18,33 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
    status says Chrome did not allow saving, and no picker opens. Click "Allow saving" again and
    pick "Allow on every visit": the wiki is saved, and the next visit saves without asking.
 6. Open the wiki in two tabs. Save in the first, then in the second: the second gets "The wiki
-   file was changed elsewhere". Try "Save to a different file" and "Replace".
+   file was changed elsewhere". Try "Save to a different file", "Reload" and "Replace".
 7. Delete the file on disk, then save: the plugin asks for a file, without an alert box.
+
+## A wiki from a website
+
+8. On the project site, open the demo, save it to a file, edit, then refresh the page. The dialog
+   says "This page is the website's version" and names the file. Open that file with Ctrl+O: it
+   has the changes.
 
 ## One file, from disk (`file://`)
 
-8. Open the wiki from disk, save and choose its file. After closing and opening it again, the
+9. Open the wiki from disk, save and choose its file. After closing and opening it again, the
    first save asks for the file again.
-9. Tick "Remember the wiki file between visits", save, close and open again: the save needs
-   "Allow saving" at most, not the picker.
-10. Change the file in another tab, then save: the dialog offers "Reload", which opens the file's
+10. Tick "Remember the wiki file between visits", save, close and open again: the save needs
+    "Allow saving" at most, not the picker.
+11. Change the file in another tab, then save: the dialog offers "Reload", which opens the file's
     version.
 
 ## One file, with backups
 
-11. Choose "One file, with backups" and save: Chrome asks for a folder. Choosing a folder without
+12. Choose "One file, with backups" and save: Chrome asks for a folder. Choosing a folder without
     the wiki file asks before creating it there (wiki opened from disk).
-12. Save a few times: `backups/<wiki name>/` gets one dated copy per save, and no more than
+13. Save a few times: `backups/<wiki name>/` gets one dated copy per save, and no more than
     "Backups to keep".
-13. Change "Wiki file name": the next save writes the new file, and backups go to a folder named
+14. Change "Wiki file name": the next save writes the new file, and backups go to a folder named
     after it.
-14. The settings show the backups as a tree: folders that open and close, then the files, oldest
+15. The settings show the backups as a tree: folders that open and close, then the files, oldest
     first. Click a file: it opens in a new tab, its settings say it is a copy, and saving there
     downloads it. For a wiki opened from disk, or served from its folder as in steps 1 to 7, the
     tab's address is the backup file, from the second save on for a new folder. For the demo on
@@ -47,13 +53,13 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 
 ## A wiki that is slow to render
 
-15. Set a password (Tools, "set password") on a wiki of 30 MB or more, so that rendering takes
+16. Set a password (Tools, "set password") on a wiki of 30 MB or more, so that rendering takes
     over 5 seconds. "Choose the wiki file" in the dialog still opens the picker, and the save
     completes.
 
 ## Other browsers
 
-16. Edge on a computer: steps 1 to 5.
-17. Chrome on Android: steps 1 to 4.
-18. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
+17. Edge on a computer: steps 1 to 5.
+18. Chrome on Android: steps 1 to 4.
+19. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
     wiki as TiddlyWiki does without the plugin.

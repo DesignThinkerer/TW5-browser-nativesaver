@@ -39,6 +39,8 @@ and reload. A new version replaces the old one and keeps your settings.
   lacks, saved from another tab or because the page is an older copy, the dialog lets you save
   to a different file or replace it. Each save puts a
   `<meta name="tw-nativesaver-revision">` mark at the top of the file to tell versions apart.
+- A wiki from a website, such as the demo, is the website's version again after a refresh. The
+  dialog says so: your saved version is in the file, and you carry on by opening it.
 
 ## Remembering the file
 
@@ -69,6 +71,18 @@ served from its folder by a web server, the tab is the backup file itself, and i
 shows where it is. For a wiki from a website, the backup is read from the folder.
 
 # Changes
+
+## 0.19.0
+
+- **A page from a website says where your saved version is.** After saving a wiki opened from
+  a website, such as the demo, a refresh shows the website's version again, which could look
+  as if the save had not worked. The dialog and the settings now say "This page is the
+  website's version", that your saved version is in the file on your disk, and to open that
+  file to carry on. Before, they said the file "was changed elsewhere".
+- **"Reload" is also offered when a web server serves the page from the wiki file**, such as
+  `python3 -m http.server` run in its folder, as it is for a wiki opened from disk. To tell
+  such a server from a website with a copy of its own, the plugin asks the server for this
+  page's headers, once for each state of the file, and waits 3 seconds at most.
 
 ## 0.18.0
 

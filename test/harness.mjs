@@ -48,11 +48,14 @@ export class World {
 		this.events = []; // messages sent to $tw.rootWidget, e.g. tm-save-wiki
 		this.blobs = new Map(); // addresses made with URL.createObjectURL() -> the file, until revoked
 		this.blobCount = 0;
-		// The web server that sent the page: the folder it serves files from, as a local web
-		// server run in the wiki's folder does, or null for a website with a copy of its own.
+		// The web server that sent the page: the folder it serves files from ('' for the top), as
+		// a local web server run in the wiki's folder does, or null for a website with a copy of
+		// its own.
 		this.served = null;
 		this.fetches = []; // requests the page made to its server
 		this.offline = false;
+		this.silentServer = false; // the server never answers
+		this.longestWait = null; // a cap in ms on the page's timers, so that tests need not wait them out
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
@@ -322,8 +325,14 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			if (world.offline) {
 				throw new TypeError('Failed to fetch');
 			}
+			if (world.silentServer) {
+				// Ends only when the page gives up on the request.
+				return new Promise((_, reject) => {
+					options.signal?.addEventListener('abort', () => reject(new DOMException('The user aborted a request.', 'AbortError')));
+				});
+			}
 			const name = decodeURIComponent(new URL(address).pathname.split('/').pop());
-			const file = world.served === null ? null : world.files.get(world.served + '/' + name);
+			const file = world.served === null ? null : world.files.get(world.served ? world.served + '/' + name : name);
 			// A website serves its own copy of the wiki, published some time ago.
 			const headers = world.served === null
 				? { 'content-length': '2400000', 'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT' }
@@ -339,7 +348,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			},
 			revokeObjectURL: address => { world.blobs.delete(address); }
 		},
-		setTimeout,
+		setTimeout: (run, ms, ...rest) => setTimeout(run, world.longestWait === null ? ms : Math.min(ms, world.longestWait), ...rest),
 		clearTimeout,
 		navigator: { userActivation: { get isActive() { return world.activation; } } },
 		showOpenFilePicker: async () => { throw new Error('not used'); },

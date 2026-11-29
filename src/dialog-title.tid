@@ -7,7 +7,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/dialog/title
 <$list filter="[<state>match[ready]]" variable="ignore">Saving to the wiki file</$list>
 <$list filter="[<state>match[choose]]" variable="ignore">Choose where to save this wiki</$list>
 <$list filter="[<state>match[allow]]" variable="ignore">Allow saving again</$list>
-<$list filter="[<state>match[conflict]]" variable="ignore">The wiki file was changed elsewhere</$list>
+<$list filter="[<state>match[conflict]]" variable="ignore"><$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="The wiki file was changed elsewhere">This page is the website's version</$list></$list>
 <$list filter="[<state>match[error]]" variable="ignore">The wiki was not saved</$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">This browser can't save to files directly</$list>
 <$list filter="[<state>match[copy]]" variable="ignore">A copy of the wiki, opened from a backup</$list>

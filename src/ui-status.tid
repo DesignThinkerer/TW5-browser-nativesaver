@@ -18,7 +18,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <$list filter="[<state>match[ready]]" variable="ignore">Saving to <code><$text text=<<file>>/></code></$list>
 <$list filter="[<state>match[choose]]" variable="ignore">No wiki <$text text=<<picker>>/> chosen yet</$list>
 <$list filter="[<state>match[allow]]" variable="ignore">Chrome needs permission to save to <code><$text text=<<file>>/></code></$list>
-<$list filter="[<state>match[conflict]]" variable="ignore">The wiki file was changed elsewhere</$list>
+<$list filter="[<state>match[conflict]]" variable="ignore"><$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="The wiki file was changed elsewhere">This page is the website's version</$list></$list>
 <$list filter="[<state>match[error]]" variable="ignore">The last save failed: <$text text={{{ [<status>get[error]] }}}/></$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">This browser can't save to files directly</$list>
 <$list filter="[<state>match[copy]]" variable="ignore">A copy of the wiki, opened from a backup</$list>
@@ -46,8 +46,11 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </div>
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
-<div><$text text={{{ [<status>get[error]] }}}/></div>
-<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="""<div>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).</div>"""><div>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, reload this page.</div></$list>
+<$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="""<div><$text text={{{ [<status>get[error]] }}}/></div>
+<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="<div>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).</div>"><div>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, reload this page.</div></$list>""">
+<div>Your saved version is in <code><$text text=<<name>>/></code> on your disk. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</div>
+<div>Replacing it with this page loses your saved changes. To keep both, save to a different <$text text=<<picker>>/>.</div>
+</$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>
 <$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>

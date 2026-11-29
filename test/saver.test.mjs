@@ -1125,6 +1125,110 @@ describe('on opening the wiki, a remembered file with changes this page does not
 	});
 });
 
+describe('a page from a website, when the version the user saved is in the file on disk', () => {
+	const dialogOn = { 'show-welcome-modal?': 'yes' };
+
+	test('on opening, after a refresh: the status says the page is the website\'s version', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'), { settings: dialogOn });
+		first.world.modals.length = 0;
+		first.world.fetches.length = 0;
+		const second = reopen(first); // the website's page again
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['website-version'], 'yes');
+		assert.equal(status(second.wiki)['can-reload'], 'no');
+		assert.deepEqual(first.world.modals, [DIALOG]);
+		assert.deepEqual(first.world.fetches, [{ url: 'https://example.com/wiki.html', method: 'HEAD' }], 'only the headers of this page are asked for');
+		assert.equal(first.world.content('wiki.html'), wikiPage('v1', 'r1'));
+	});
+
+	test('found by the first save, when Chrome had to allow access first; the server is not asked at every edit', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		first.world.permission = 'prompt';
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'allow');
+		assert.equal(status(second.wiki)['website-version'], '');
+		first.world.fetches.length = 0;
+		const result = await save(second.saver, wikiPage('v2')); // a click: Chrome allows
+		assert.equal(result.reported, false);
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['website-version'], 'yes');
+		assert.equal(first.world.content('wiki.html'), wikiPage('v1', 'r1'));
+		await save(second.saver, wikiPage('v3'), 'autosave');
+		await save(second.saver, wikiPage('v4'), 'autosave');
+		assert.equal(first.world.fetches.length, 1);
+		assert.equal(status(second.wiki)['website-version'], 'yes');
+	});
+
+	test('a page that a web server serves from that file is not the website\'s version: reloading it shows the file', async () => {
+		const world = new World();
+		world.served = ''; // such as python3 -m http.server in the wiki's folder
+		const url = 'http://localhost:8000/wiki.html';
+		const first = await savedOnce(wikiPage('v1', 'r1'), { url, world });
+		const second = reopen(first, { url, revision: 'r1' }); // loaded from the file
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'ready');
+		world.writeFile('wiki.html', wikiPage('saved from another tab', 'r2'));
+		const result = await save(second.saver, wikiPage('v2'));
+		assert.equal(result.reported, false);
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['website-version'], '');
+		assert.equal(status(second.wiki)['can-reload'], 'yes');
+	});
+
+	test('a file changed elsewhere after this tab saved to it keeps the usual message', async () => {
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		world.writeFile('wiki.html', wikiPage('saved from another tab', 'r9'));
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.match(status(wiki).error, /changed elsewhere since this tab last saved it/);
+		assert.equal(status(wiki)['website-version'], '', 'this page has changes of its own');
+		assert.equal(status(wiki)['can-reload'], 'no');
+	});
+
+	test('a wiki opened from disk is never the website\'s version', async () => {
+		const disk = 'file:///home/me/wiki.html';
+		const first = await savedOnce(wikiPage('v1', 'r2'), { url: disk, settings: { 'allow-indexedDB?': 'yes' } });
+		const second = reopen(first, { url: disk, revision: 'r1' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['website-version'], '');
+		assert.equal(status(second.wiki)['can-reload'], 'yes');
+		assert.deepEqual(first.world.fetches, []);
+	});
+
+	test('when the server cannot be reached, the page still counts as the website\'s version', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		first.world.offline = true;
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['website-version'], 'yes');
+	});
+
+	test('a server that does not answer does not hold up the page', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		first.world.silentServer = true;
+		first.world.longestWait = 20; // the page gives the server a few seconds
+		const second = reopen(first);
+		await withTimeout(second.saver.ready, 2000, 'opening the wiki');
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['website-version'], 'yes');
+	});
+
+	test('is cleared once the user replaces the file', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki)['website-version'], 'yes');
+		second.saver.overwrite();
+		assert.equal((await save(second.saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(status(second.wiki).state, 'ready');
+		assert.equal(status(second.wiki)['website-version'], '');
+	});
+});
+
 describe('reloading to keep the changes in the file', () => {
 	const disk = 'file:///home/me/wiki.html';
 
