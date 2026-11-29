@@ -138,6 +138,14 @@ describe('plugin documentation and settings text', () => {
 		assert.equal(inDialog[1], label[1]);
 	});
 
+	test('the dialog turns backups on and off with the values of the settings page', () => {
+		const values = [...settingsText().matchAll(/field="save-style" value="([^"]*)"/g)].map(match => match[1]);
+		assert.deepEqual(values, ['single-file', 'single-file-version-backup']);
+		const box = readTid(src('ui-dialog.tid')).text.match(/field="save-style" checked="([^"]*)" unchecked="([^"]*)" default="([^"]*)"/);
+		assert.ok(box, 'checkbox not found in the dialog');
+		assert.deepEqual(box.slice(1), ['single-file-version-backup', 'single-file', 'single-file']);
+	});
+
 	test('warns that versioned backups give access to the whole folder', () => {
 		assert.match(settingsText(), /whole folder/i);
 	});

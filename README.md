@@ -63,7 +63,8 @@ avoids it.
 
 ## Backups
 
-With "One file, with backups", saving asks for the folder that holds the wiki file, and each
+With "One file, with backups" in the settings, or "Keep a backup of each save" in the dialog
+that asks for the file, saving asks for the folder that holds the wiki file, and each
 save also writes a copy to `backups/{wiki name}/` in it, such as
 `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). 20 are kept, spread over time:
 close together for recent saves, further apart for older ones, back to the first. When there
@@ -83,6 +84,11 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 Nothing planned at the moment.
 
 # Changes
+
+## 0.25.0
+
+- **The dialog offers backups.** "Keep a backup of each save" in the dialog that asks for the
+  wiki file turns on "One file, with backups": the dialog then asks for the folder instead.
 
 ## 0.24.0
 
