@@ -22,6 +22,8 @@ const VARIANTS = [
 	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' } },
 	{ name: 'conflict-reload', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
 	{ name: 'error', status: { ...base, state: 'error', error: 'Encountered error while saving to file system: [Disk full]' } },
+	{ name: 'choose-folder-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'demo2.html', 'page-file': 'demo2.html', 'page-folder': '/home/me/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
+	{ name: 'choose-folder-web', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
 ];
@@ -143,6 +145,22 @@ describe('npm run build', () => {
 			assert.deepEqual(buttons.filter(label => ['Save to a different file', 'Reload', 'Replace wiki.html'].includes(label)),
 				['Save to a different file', 'Reload', 'Replace wiki.html']);
 		}
+	});
+
+	test('versioned backups, wiki opened from disk: choose the folder that holds its file', () => {
+		const { settings, dialog, dialogButtons } = variant('choose-folder-disk');
+		assert.match(dialog, /Choose the folder that holds demo2\.html ?: \/home\/me\/notes ?\./);
+		assert.match(dialog, /a backup of each version goes into a backups folder that the plugin creates inside it/);
+		assert.ok(dialogButtons.includes('Choose the wiki folder'), dialogButtons);
+		assert.match(settings, /Leave it empty to use this page's own file name, demo2\.html ?\./);
+		assert.match(settings, /You choose the folder that holds the wiki file \(\/home\/me\/notes\)/);
+	});
+
+	test('versioned backups, wiki from a website: choose a folder, saved under the page\'s file name', () => {
+		const { settings, dialog } = variant('choose-folder-web');
+		assert.match(dialog, /Choose the folder to save this wiki in\. It is saved there as wiki\.html/);
+		assert.match(dialog, /backups folder that the plugin creates inside it/);
+		assert.match(settings, /You choose the folder that holds the wiki file\./);
 	});
 
 	test('settings, error: the error and a way to try again', () => {

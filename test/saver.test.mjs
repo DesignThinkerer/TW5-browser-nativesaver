@@ -197,7 +197,7 @@ describe('"Reset file save location"', () => {
 describe('versioned backups', () => {
 	const settings = { 'save-style': 'single-file-version-backup' };
 
-	const backups = world => world.filesUnder('folder/backups/My Wiki.html/').map(path => path.split('/').pop()).sort();
+	const backups = world => world.filesUnder('folder/backups/wiki.html/').map(path => path.split('/').pop()).sort();
 	const DATED = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
 
 	test('each backup is named after the UTC date and time of the save, in order', async () => {
@@ -211,7 +211,7 @@ describe('versioned backups', () => {
 			assert.match(name, DATED);
 			assert.ok(name >= before, name + ' is not the time of the save');
 		}
-		const contents = names.map(name => world.content('folder/backups/My Wiki.html/' + name));
+		const contents = names.map(name => world.content('folder/backups/wiki.html/' + name));
 		assert.deepEqual(contents, ['v1', 'v2', 'v3'], 'sorting by name sorts by save time');
 	});
 
@@ -220,7 +220,7 @@ describe('versioned backups', () => {
 		for (const text of ['v2', 'v3', 'v4', 'v5']) {
 			await save(saver, text);
 		}
-		const kept = backups(world).map(name => world.content('folder/backups/My Wiki.html/' + name));
+		const kept = backups(world).map(name => world.content('folder/backups/wiki.html/' + name));
 		assert.deepEqual(kept, ['v3', 'v4', 'v5']);
 	});
 
@@ -237,14 +237,100 @@ describe('versioned backups', () => {
 
 	test('other files in the backup folder are never deleted', async () => {
 		const world = new World();
-		world.dirs.add('folder').add('folder/backups').add('folder/backups/My Wiki.html');
-		world.writeFile('folder/backups/My Wiki.html/0f3a9c.html', 'a 0.8.0 backup');
-		world.writeFile('folder/backups/My Wiki.html/notes.txt', 'my notes');
+		world.dirs.add('folder').add('folder/backups').add('folder/backups/wiki.html');
+		world.writeFile('folder/backups/wiki.html/0f3a9c.html', 'a 0.8.0 backup');
+		world.writeFile('folder/backups/wiki.html/notes.txt', 'my notes');
 		const { saver } = await savedOnce('v1', { world, settings: { ...settings, 'backups-to-keep': '1' } });
 		await save(saver, 'v2');
-		assert.equal(world.content('folder/backups/My Wiki.html/0f3a9c.html'), 'a 0.8.0 backup');
-		assert.equal(world.content('folder/backups/My Wiki.html/notes.txt'), 'my notes');
+		assert.equal(world.content('folder/backups/wiki.html/0f3a9c.html'), 'a 0.8.0 backup');
+		assert.equal(world.content('folder/backups/wiki.html/notes.txt'), 'my notes');
 		assert.deepEqual(backups(world).filter(name => DATED.test(name)).length, 1);
+	});
+
+	test('saves into the file the page was opened from, not one named after the wiki title', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.writeFile('folder/demo2.html', 'before');
+		const { wiki } = await savedOnce('v1', { world, url: 'file:///home/me/notes/demo2.html', settings });
+		assert.equal(world.content('folder/demo2.html'), 'v1');
+		assert.equal(world.content('folder/My Wiki.html'), undefined);
+		assert.equal(status(wiki).file, 'folder/demo2.html');
+		assert.equal(world.filesUnder('folder/backups/demo2.html/').length, 1);
+		assert.deepEqual(world.confirms, [], 'the folder has the file: nothing to ask');
+	});
+
+	test('"Wiki file name" still decides the file', async () => {
+		const { world } = await savedOnce('v1', { settings: { ...settings, 'wiki-file-name': 'custom.html' } });
+		assert.equal(world.content('folder/custom.html'), 'v1');
+	});
+
+	test('without a file name in the address, the file is named as TiddlyWiki names downloads', async () => {
+		const { world } = await savedOnce('v1', { url: 'https://example.com/', settings });
+		assert.equal(world.content('folder/My Wiki.html'), 'v1');
+	});
+
+	test('over http(s), a folder without the file is used without asking', async () => {
+		const { world } = await savedOnce('v1', { settings });
+		assert.deepEqual(world.confirms, []);
+		assert.equal(world.content('folder/wiki.html'), 'v1');
+	});
+
+	test('a wiki opened from disk asks before creating its file in a folder without it', async () => {
+		const world = new World();
+		world.confirmAnswer = false;
+		const wiki = createWiki(settings);
+		const { saver } = startSaver(createBrowser({ world, url: 'file:///home/me/notes/demo2.html' }), wiki);
+		const declined = await save(saver, 'v1');
+		assert.equal(declined.reported, false, 'no alert: the user chose not to save');
+		assert.equal(world.confirms.length, 1);
+		assert.match(world.confirms[0], /"folder" has no "demo2\.html"/);
+		assert.deepEqual(world.filesUnder('folder/'), [], 'nothing created');
+		assert.equal(status(wiki).state, 'choose');
+		assert.match(status(wiki).error, /Not saved: "folder" has no "demo2\.html"/);
+		world.confirmAnswer = true;
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.pickerCalls.length, 2, 'the declined folder was not kept');
+		assert.equal(world.content('folder/demo2.html'), 'v2');
+	});
+
+	test('a remembered folder that no longer has the file asks before creating it', async () => {
+		const first = await savedOnce('v1', { settings });
+		first.world.files.delete('folder/wiki.html');
+		first.world.confirmAnswer = false;
+		const second = reopen(first);
+		const result = await save(second.saver, 'v2');
+		assert.equal(result.reported, false);
+		assert.equal(first.world.confirms.length, 1);
+		assert.equal(first.world.content('folder/wiki.html'), undefined);
+	});
+
+	test('the folder picker opens in the folder of the file chosen before', async () => {
+		const { saver, wiki, world } = await savedOnce('v1'); // one file: wiki.html
+		wiki.settings['save-style'] = 'single-file-version-backup';
+		await save(saver, 'v2');
+		const folderPick = world.pickerCalls.find(call => call.kind === 'directory');
+		assert.equal(folderPick.options.startIn?.name, 'wiki.html');
+	});
+
+	test('...also after reopening the wiki, from the file remembered before', async () => {
+		const first = await savedOnce('v1');
+		const second = reopen(first, { settings: { ...first.wiki.settings, ...settings } });
+		await save(second.saver, 'v2');
+		const folderPick = first.world.pickerCalls.find(call => call.kind === 'directory');
+		assert.equal(folderPick.options.startIn?.name, 'wiki.html');
+	});
+
+	test('the status gives the folder of a wiki opened from disk', async () => {
+		for (const [url, folder] of [
+			['file:///home/me/notes/demo2.html', '/home/me/notes'],
+			['file:///C:/Users/me/My%20Wiki/wiki.html', 'C:/Users/me/My Wiki'],
+			['https://example.com/wiki.html', '']
+		]) {
+			const wiki = createWiki();
+			await startSaver(createBrowser({ url }), wiki).saver.ready;
+			assert.equal(status(wiki)['page-folder'], folder, url);
+			assert.equal(status(wiki)['page-file'], url.endsWith('.html') ? decodeURIComponent(url.split('/').pop()) : '', url);
+		}
 	});
 
 	test('switching to versioned backups without reloading saves into the chosen folder', async () => {
@@ -252,7 +338,7 @@ describe('versioned backups', () => {
 		wiki.settings['save-style'] = 'single-file-version-backup';
 		const result = await save(saver, 'v2');
 		assert.equal(result.error, null);
-		assert.equal(world.content('folder/My Wiki.html'), 'v2');
+		assert.equal(world.content('folder/wiki.html'), 'v2');
 		assert.equal(world.filesUnder('folder/backups/').length, 1);
 	});
 });
