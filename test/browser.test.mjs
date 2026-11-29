@@ -504,6 +504,8 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await startSave('first version');
 		await waitFor(async () => (await addresses()).length === 1, 'the first backup to be listed');
 		assert.match((await addresses())[0], /^blob:/, 'nothing says yet that the server serves the folder');
+		// The backup is listed before the wiki file is written: wait for the save to end.
+		await waitFor(async () => (await saverState()) === 'ready', 'the first save to finish');
 		try {
 			// From now on the server answers as python3 -m http.server run in the folder would.
 			servedFolder = await page.evaluate(async () => {
