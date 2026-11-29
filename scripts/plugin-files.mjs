@@ -1,0 +1,114 @@
+// Assemble the plugin from src/ and the compiled build/, and read or update the copy
+// embedded in example-wiki.html.
+//
+// Usage: node scripts/plugin-files.mjs update-example   (run `tsc` first)
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = new URL('../', import.meta.url);
+const STORE = /(<script class="tiddlywiki-tiddler-store" type="application\/json">)([\s\S]*?)(<\/script>)/;
+
+const lf = text => text.replace(/\r\n/g, '\n');
+
+// Parse a .tid file: "name: value" header lines, a blank line, then the text.
+export function readTid(url) {
+	const content = lf(readFileSync(url, 'utf8'));
+	const split = content.indexOf('\n\n');
+	const header = split === -1 ? content : content.slice(0, split);
+	const fields = {};
+	for (const line of header.split('\n')) {
+		const colon = line.indexOf(':');
+		if (colon > 0) {
+			fields[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
+		}
+	}
+	const text = split === -1 ? '' : content.slice(split + 2);
+	return { fields, text };
+}
+
+// Parse the /*\ ... \*/ header of a JavaScript tiddler; the whole file is its text.
+function readJsTiddler(url) {
+	const text = lf(readFileSync(url, 'utf8'));
+	const header = text.match(/^\/\*\\\n([\s\S]*?)\n\n/);
+	const fields = {};
+	for (const line of (header ? header[1] : '').split('\n')) {
+		const colon = line.indexOf(':');
+		if (colon > 0) {
+			fields[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
+		}
+	}
+	return { ...fields, text };
+}
+
+// TiddlyWiki stores list fields as space-separated titles, [[bracketed]] when they contain spaces.
+const listField = value => Array.isArray(value)
+	? value.map(title => (/\s/.test(title) ? '[[' + title + ']]' : title)).join(' ')
+	: value;
+
+// The plugin as TiddlyWiki would load it from src/*.tid, src/plugin.info and build/*.js.
+export function buildPlugin() {
+	const info = JSON.parse(readFileSync(new URL('src/plugin.info', ROOT), 'utf8'));
+	const fields = {};
+	for (const [name, value] of Object.entries(info)) {
+		fields[name] = listField(value);
+	}
+	const tiddlers = {};
+	for (const file of readdirSync(new URL('src/', ROOT)).filter(f => f.endsWith('.tid'))) {
+		const { fields: tidFields, text } = readTid(new URL('src/' + file, ROOT));
+		tiddlers[tidFields.title] = text === '' ? tidFields : { ...tidFields, text };
+	}
+	for (const file of readdirSync(new URL('build/', ROOT)).filter(f => f.endsWith('.js'))) {
+		const tiddler = readJsTiddler(new URL('build/' + file, ROOT));
+		tiddlers[tiddler.title] = tiddler;
+	}
+	return { fields, tiddlers };
+}
+
+function readStore(html) {
+	const match = html.match(STORE);
+	if (!match) {
+		throw new Error('No tiddler store found in the wiki');
+	}
+	return match;
+}
+
+// The plugin embedded in a single-file wiki: its fields and its tiddlers (LF line endings).
+export function readExamplePlugin(url) {
+	const store = JSON.parse(readStore(readFileSync(url, 'utf8'))[2]);
+	const plugin = store.find(t => t.title === buildPlugin().fields.title);
+	const { text, ...fields } = plugin;
+	const tiddlers = JSON.parse(text).tiddlers;
+	for (const tiddler of Object.values(tiddlers)) {
+		if (typeof tiddler.text === 'string') {
+			tiddler.text = lf(tiddler.text);
+		}
+	}
+	return { fields, tiddlers };
+}
+
+// Replace the plugin in example-wiki.html, leaving every other tiddler untouched.
+export function updateExampleWiki(url) {
+	const html = readFileSync(url, 'utf8');
+	const [whole, open, store, close] = readStore(html);
+	const { fields, tiddlers } = buildPlugin();
+	const lines = store.split('\n');
+	const index = lines.findIndex(line => line.startsWith('{"title":' + JSON.stringify(fields.title) + ','));
+	if (index === -1) {
+		throw new Error('Plugin not found in the wiki store');
+	}
+	const old = JSON.parse(lines[index].replace(/,$/, ''));
+	const updated = { ...old, ...fields, type: 'application/json', text: JSON.stringify({ tiddlers }) };
+	// Like TiddlyWiki, escape "<" so the store can never close its <script> element.
+	const json = JSON.stringify(updated).replace(/</g, '\\u003C');
+	lines[index] = json + (lines[index].endsWith(',') ? ',' : '');
+	writeFileSync(url, html.replace(whole, () => open + lines.join('\n') + close));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	if (process.argv[2] !== 'update-example') {
+		console.error('Usage: node scripts/plugin-files.mjs update-example');
+		process.exit(1);
+	}
+	updateExampleWiki(new URL('example-wiki.html', ROOT));
+	console.log('Updated example-wiki.html with plugin version ' + buildPlugin().fields.version);
+}
