@@ -75,6 +75,10 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 
 - **Next: a plugin library.** The project site will host one, so that a wiki gets new versions
   from Control Panel > Plugins instead of a downloaded file.
+- **One save at a time across tabs.** Two tabs that save at the same moment can both pass the
+  check before either writes. A lock shared by the tabs closes that gap.
+- **A backup of what "Replace" overwrites.** The file's version is kept before it is replaced,
+  so the choice can be undone.
 
 # Changes
 
