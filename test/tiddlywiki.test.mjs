@@ -35,6 +35,8 @@ const VARIANTS = [
 	{ name: 'choose-gone', status: { ...base, state: 'choose', file: '', remembered: 'no', error: '"demo.html" was moved or deleted.' } },
 	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' } },
 	{ name: 'conflict-reload', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
+	{ name: 'conflict-website', status: { ...base, state: 'conflict', error: '"wiki.html" has changes this page doesn\'t have, saved from another tab or copy.', 'can-reload': 'no', 'website-version': 'yes' } },
+	{ name: 'conflict-website-folder', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" has changes this page doesn\'t have, saved from another tab or copy.', 'can-reload': 'no', 'website-version': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'error', status: { ...base, state: 'error', error: 'Disk full' } },
 	{ name: 'choose-folder-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'demo2.html', 'page-file': 'demo2.html', 'page-folder': '/home/me/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'choose-folder-web', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '' }, settings: { 'save-style': 'single-file-version-backup' } },
@@ -190,6 +192,29 @@ describe('npm run build', () => {
 		assert.match(dialog, /To keep both, save to a different file\. To keep the file's version, open wiki\.html with Ctrl\+O \(⌘O on a Mac\)\./);
 		for (const buttons of [settingsButtons, dialogButtons]) {
 			assert.ok(!buttons.includes('Reload'), 'reloading a page from a website does not open the file');
+		}
+	});
+
+	test('settings and dialog, a page from a website whose saved version is in the file: where it is and how to carry on', () => {
+		const { settings, settingsButtons, dialogTitle, dialog, dialogButtons } = variant('conflict-website');
+		assert.equal(dialogTitle, "This page is the website's version");
+		assert.match(settings, /This page is the website's version/);
+		for (const [text, buttons] of [[settings, settingsButtons], [dialog, dialogButtons]]) {
+			assert.match(text, /Your saved version is in wiki\.html on your disk\. To carry on from it, open that file with Ctrl\+O \(⌘O on a Mac\)\./);
+			assert.match(text, /Replacing it with this page loses your saved changes\. To keep both, save to a different file\./);
+			assert.doesNotMatch(text, /The wiki file was changed elsewhere|has changes this page doesn't have|those changes/);
+			assert.deepEqual(buttons.filter(label => ['Save to a different file', 'Reload', 'Replace wiki.html'].includes(label)),
+				['Save to a different file', 'Replace wiki.html']);
+		}
+	});
+
+	test('settings and dialog, the same with versioned backups: the file by its name, and a different folder', () => {
+		const { settings, settingsButtons, dialog, dialogButtons } = variant('conflict-website-folder');
+		for (const [text, buttons] of [[settings, settingsButtons], [dialog, dialogButtons]]) {
+			assert.match(text, /Your saved version is in wiki\.html on your disk\./);
+			assert.match(text, /To keep both, save to a different folder\./);
+			assert.ok(buttons.includes('Save to a different folder'), buttons);
+			assert.ok(buttons.includes('Replace wiki.html'), buttons);
 		}
 	});
 

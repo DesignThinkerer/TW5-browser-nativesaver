@@ -48,11 +48,15 @@ export class World {
 		this.events = []; // messages sent to $tw.rootWidget, e.g. tm-save-wiki
 		this.blobs = new Map(); // addresses made with URL.createObjectURL() -> the file, until revoked
 		this.blobCount = 0;
-		// The web server that sent the page: the folder it serves files from, as a local web
-		// server run in the wiki's folder does, or null for a website with a copy of its own.
+		// The web server that sent the page: the folder it serves files from ('' for the top), as
+		// a local web server run in the wiki's folder does, or null for a website with a copy of
+		// its own.
 		this.served = null;
 		this.fetches = []; // requests the page made to its server
 		this.offline = false;
+		this.silentServer = false; // the server never answers
+		this.longestWait = null; // a cap in ms on how long the page waits for it, so that tests need not
+		this.requestDeadlines = true; // AbortSignal.timeout(), which Chrome has from version 103
 		this.failNextWrite = false;
 		this.writeDelayMs = 0;
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
@@ -322,8 +326,14 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			if (world.offline) {
 				throw new TypeError('Failed to fetch');
 			}
+			if (world.silentServer) {
+				// Ends only when the page gives up on the request.
+				return new Promise((_, reject) => {
+					options.signal?.addEventListener('abort', () => reject(options.signal.reason));
+				});
+			}
 			const name = decodeURIComponent(new URL(address).pathname.split('/').pop());
-			const file = world.served === null ? null : world.files.get(world.served + '/' + name);
+			const file = world.served === null ? null : world.files.get(world.served ? world.served + '/' + name : name);
 			// A website serves its own copy of the wiki, published some time ago.
 			const headers = world.served === null
 				? { 'content-length': '2400000', 'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT' }
@@ -341,6 +351,11 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		},
 		setTimeout,
 		clearTimeout,
+		AbortSignal: {
+			get timeout() {
+				return world.requestDeadlines ? ms => AbortSignal.timeout(world.longestWait === null ? ms : Math.min(ms, world.longestWait)) : undefined;
+			}
+		},
 		navigator: { userActivation: { get isActive() { return world.activation; } } },
 		showOpenFilePicker: async () => { throw new Error('not used'); },
 		showSaveFilePicker: options => pick('file', options),
@@ -420,8 +435,8 @@ export function loadModule(file, window, requireMap = {}) {
 		}
 		throw new Error('Unexpected require: ' + name);
 	};
-	new Function('module', 'exports', 'require', 'window', 'console', 'alert', code)(
-		module, module.exports, require, window, quietConsole, window.alert);
+	new Function('module', 'exports', 'require', 'window', 'console', 'alert', 'AbortSignal', code)(
+		module, module.exports, require, window, quietConsole, window.alert, window.AbortSignal ?? AbortSignal);
 	return module.exports;
 }
 

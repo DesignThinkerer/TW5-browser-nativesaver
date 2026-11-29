@@ -30,8 +30,11 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 </div>
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
-<p><$text text={{{ [<status>get[error]] }}}/></p>
-<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="""<p>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).</p>"""><p>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, reload this page.</p></$list>
+<$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="""<p><$text text={{{ [<status>get[error]] }}}/></p>
+<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="<p>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).</p>"><p>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, reload this page.</p></$list>""">
+<p>Your saved version is in <code><$text text=<<name>>/></code> on your disk. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</p>
+<p>Replacing it with this page loses your saved changes. To keep both, save to a different <$text text=<<picker>>/>.</p>
+</$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>
 <$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
