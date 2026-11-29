@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, STATUS, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout } from './harness.mjs';
+import { World, STATUS, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, revisionOf } from './harness.mjs';
 
 const status = wiki => wiki.tiddlers.get(STATUS) || {};
 
@@ -15,9 +15,10 @@ async function savedOnce(text = 'v1', { url, settings, world = new World(), inde
 	return { browser, wiki, saver, world: browser.world };
 }
 
-// Simulates closing the tab and opening the wiki again: same disk, same IndexedDB.
-function reopen(previous, { url, settings } = {}) {
-	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB });
+// Simulates closing the tab and opening the wiki again: same disk, same IndexedDB. `revision`
+// is the mark in the page that was opened: the file's own when it was opened from that file.
+function reopen(previous, { url, settings, revision = null } = {}) {
+	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision });
 	const wiki = createWiki(settings ?? previous.wiki.settings);
 	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };
 }
@@ -431,6 +432,84 @@ describe('state shown in the status', () => {
 
 });
 
+describe('revision mark: a page older than the remembered file', () => {
+	test('each save marks the file in its <head>, after the charset, within the first 1024 bytes', async () => {
+		const { world } = await savedOnce(wikiPage('v1'));
+		const saved = world.content('wiki.html');
+		assert.match(revisionOf(saved) ?? '', /^[0-9a-f]{16}$/);
+		const mark = saved.indexOf('<meta name="tw-nativesaver-revision"');
+		const charset = saved.indexOf('charset=utf-8');
+		assert.ok(charset < mark && mark < saved.indexOf('</head>'), 'in <head>, after the charset');
+		assert.ok(mark < 1024, 'browsers look for the charset in the first 1024 bytes');
+		assert.equal(saved.replace(/<meta name="tw-nativesaver-revision" content="[0-9a-f]+">\n/, ''), wikiPage('v1'), 'nothing else changes');
+	});
+
+	test('every save gets a new revision, and a page keeps a single mark', async () => {
+		const { saver, world } = await savedOnce(wikiPage('v1'));
+		const first = revisionOf(world.content('wiki.html'));
+		await save(saver, world.content('wiki.html').replace('v1', 'v2')); // text that already has a mark
+		const saved = world.content('wiki.html');
+		assert.notEqual(revisionOf(saved), first);
+		assert.equal(saved.split('tw-nativesaver-revision').length, 2);
+	});
+
+	test('opening the demo again from the website does not overwrite the copy saved from it; "Replace" does', async () => {
+		// First visit: the page from the website has no mark, and the user saves a copy.
+		const first = await savedOnce(wikiPage('demo + my notes'));
+		const copy = first.world.content('wiki.html');
+		// Later visit: the website serves the original page again.
+		const second = reopen(first);
+		await second.saver.ready;
+		const result = await save(second.saver, wikiPage('demo + other notes'));
+		assert.equal(result.reported, false, 'no alert, and the wiki stays unsaved');
+		assert.equal(first.world.content('wiki.html'), copy);
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.match(status(second.wiki).error, /"wiki\.html" has changes that this page doesn't have/);
+		assert.equal(first.world.modals.at(-1), DIALOG);
+		assert.equal(first.world.textReads, 0, 'only the start of the file is read');
+		second.saver.overwrite();
+		assert.equal((await save(second.saver, wikiPage('demo + other notes'))).error, null);
+		assert.match(first.world.content('wiki.html'), /other notes/);
+	});
+
+	test('a page opened from the saved file saves normally, visit after visit', async () => {
+		const first = await savedOnce(wikiPage('v1'));
+		const second = reopen(first, { revision: revisionOf(first.world.content('wiki.html')) });
+		assert.equal((await save(second.saver, wikiPage('v2'))).error, null);
+		const third = reopen(second, { revision: revisionOf(first.world.content('wiki.html')) });
+		assert.equal((await save(third.saver, wikiPage('v3'))).error, null);
+		assert.match(first.world.content('wiki.html'), /v3/);
+	});
+
+	test('a page opened from an older save does not overwrite a later one', async () => {
+		const first = await savedOnce(wikiPage('v1'));
+		const v1 = revisionOf(first.world.content('wiki.html'));
+		await save(first.saver, wikiPage('v2')); // saved again, for example in another tab
+		const second = reopen(first, { revision: v1 });
+		await save(second.saver, wikiPage('v1 + edits'));
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.match(first.world.content('wiki.html'), /v2/);
+	});
+
+	test('a file saved since by another saver, without a mark, is not overwritten by a page that has one', async () => {
+		const first = await savedOnce(wikiPage('v1'));
+		const v1 = revisionOf(first.world.content('wiki.html'));
+		first.world.writeFile('wiki.html', wikiPage('saved by another saver'));
+		const second = reopen(first, { revision: v1 });
+		await save(second.saver, wikiPage('v1 + edits'));
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.match(first.world.content('wiki.html'), /another saver/);
+	});
+
+	test('with "Ask before replacing" unticked, the mark is written but not checked', async () => {
+		const first = await savedOnce(wikiPage('v1'), { settings: { 'check-consistency?': 'no' } });
+		assert.ok(revisionOf(first.world.content('wiki.html')));
+		const second = reopen(first);
+		assert.equal((await save(second.saver, wikiPage('v2'))).error, null);
+		assert.equal(first.world.headReads, 0);
+	});
+});
+
 describe('turning the plugin off and on', () => {
 	test('takes effect without reloading: while off, saves go to the other savers', async () => {
 		const world = new World();
@@ -512,6 +591,17 @@ describe('actions from the dialog and the settings', () => {
 		await save(saver, 'v4');
 		assert.equal(status(wiki).state, 'conflict', 'the check is back on after one replace');
 		assert.equal(world.content('wiki.html'), 'edited elsewhere again');
+	});
+
+	test('a dialog still closing after a click does not stop the next one from opening', async () => {
+		const { saver, world } = await savedOnce('v1');
+		world.writeFile('wiki.html', 'edited elsewhere');
+		await save(saver, 'v2'); // the dialog opens
+		await save(saver, 'v3'); // fails again while that dialog is still on screen, closing
+		assert.equal(world.modals.length, 1);
+		world.closedModals = 1; // it has gone
+		await new Promise(resolve => setTimeout(resolve, 600));
+		assert.equal(world.modals.length, 2, 'opened again once the closing one had gone');
 	});
 
 	test('the dialog is not opened again while it is still open', async () => {

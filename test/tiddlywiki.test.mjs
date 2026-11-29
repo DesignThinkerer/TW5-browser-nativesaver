@@ -128,8 +128,8 @@ describe('npm run build', () => {
 			assert.ok(buttons.includes('Replace wiki.html'), buttons);
 		}
 		assert.equal(dialogTitle, 'The wiki file was changed elsewhere');
-		assert.match(dialog, /Replacing it loses the changes made there/);
-		assert.match(dialog, /reload this wiki/i);
+		assert.match(dialog, /Replacing it loses those changes/);
+		assert.match(dialog, /To keep them instead, open that file in your browser/);
 	});
 
 	test('settings, error: the error and a way to try again', () => {

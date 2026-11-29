@@ -33,9 +33,11 @@ replaces the old one and keeps your settings. Save once and reload after install
 - Settings and status are in the plugin's settings tab, and in Control Panel, Saving, HTML
   Native File System Saver. The panel at the top shows where the wiki is saved, whether the file is remembered, and the button that
   fixes whatever needs you. "Choose a different file" and "Forget the file" are there too.
-- Leave "Ask before replacing a wiki file that was changed elsewhere" on: if the same wiki was
-  saved from another tab, the dialog lets you save to a different file or replace it, instead
-  of silently overwriting it.
+- Leave "Ask before replacing a wiki file that was changed elsewhere" on: if the file has
+  changes the page doesn't (saved from another tab, or because the page is an older copy, such
+  as the demo opened again after saving a copy of it), the dialog lets you save to a different
+  file or replace it, instead of silently overwriting it. To recognise its own saves, the
+  plugin writes a `<meta name="tw-nativesaver-revision">` mark at the top of the file.
 
 ## Remembering the file
 
@@ -59,6 +61,18 @@ save (UTC). The 20 most recent are kept; you can change the number in the settin
 all). Only backups named this way are ever deleted.
 
 # Changes
+
+## 0.11.0
+
+- **A page older than the file no longer overwrites it.** Each save writes a revision mark
+  into the file's `<head>`. Before the first save to a remembered file, the plugin compares it
+  with the page's own mark and, if they differ, shows the "changed elsewhere" dialog. This
+  protects a copy saved from the demo on the project site, or from a wiki published on a
+  website, when that page is opened again. Only the start of the file is read.
+- **The conflict dialog says to open that file** to keep its changes, instead of reloading,
+  which brings back the same page when it comes from a website.
+- **A dialog no longer goes missing** when a save fails while the previous one is still
+  closing.
 
 ## 0.10.1
 

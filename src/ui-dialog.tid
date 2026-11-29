@@ -24,7 +24,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
 <p><$text text={{{ [<status>get[error]] }}}/></p>
-<p>Replacing it loses the changes made there. To keep them instead, reload this wiki: the changes made here since the last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</p>
+<p>Replacing it loses those changes. To keep them instead, open that file in your browser; the changes made on this page since its last save are then lost. Saving to a different <$text text=<<picker>>/> keeps both.</p>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>
 <$macrocall $name="action" message="ns-overwrite" label={{{ [<name>addprefix[Replace ]] }}}/>

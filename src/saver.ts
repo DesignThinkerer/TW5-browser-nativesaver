@@ -585,6 +585,57 @@ interface FileStamp {
 // Leeway for file times that are rounded or come from a slightly different clock.
 const CLOCK_TOLERANCE_MS = 2000;
 
+// Every save writes a revision mark into the <head> of the wiki file:
+//     <meta name="tw-nativesaver-revision" content="0123456789abcdef">
+// A page opened from that file carries the same mark. Before the first save to a remembered
+// file, the mark at the start of the file is compared with the page's own: if they differ, the
+// file has changes that this page doesn't have (saved from another tab, or the page is an older
+// copy, such as a demo served by a website). Only the start of the file is read.
+const REVISION_META = "tw-nativesaver-revision";
+const REVISION_PATTERN = /<meta name="tw-nativesaver-revision" content="([0-9a-f]*)">\n?/;
+// How much of the file is read to find the mark; it is written near the top of <head>.
+const REVISION_SEARCH_BYTES = 64 * 1024;
+// Browsers look for the charset declaration in the first 1024 bytes; the mark stays after it.
+const CHARSET_SEARCH_BYTES = 1024;
+
+function newRevision(): string {
+    const bytes = new Uint8Array(8);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// `text` with the revision mark set to `revision`: replaced if it has one, otherwise inserted
+// at the start of <head>, after the charset declaration. Text without <head> is left as it is.
+function withRevision(text: string, revision: string): string {
+    const tag = `<meta name="${REVISION_META}" content="${revision}">\n`;
+    if (REVISION_PATTERN.test(text.slice(0, REVISION_SEARCH_BYTES))) {
+        return text.replace(REVISION_PATTERN, tag);
+    }
+    const start = text.slice(0, 4096);
+    const head = /<head(\s[^>]*)?>\r?\n?/i.exec(start);
+    if (!head) {
+        return text;
+    }
+    let at = head.index + head[0].length;
+    const charset = /<meta[^>]*charset[^>]*>\r?\n?/i.exec(start.slice(at));
+    if (charset && at + charset.index + charset[0].length <= CHARSET_SEARCH_BYTES) {
+        at += charset.index + charset[0].length;
+    }
+    return text.slice(0, at) + tag + text.slice(at);
+}
+
+// The revision mark of the page that was opened, or null if it has none.
+function pageRevision(): string | null {
+    const meta = window.document && window.document.querySelector(`meta[name="${REVISION_META}"]`);
+    return meta ? meta.getAttribute("content") : null;
+}
+
+// The revision mark at the start of a file, or null if it has none.
+async function fileRevision(file: File): Promise<string | null> {
+    const match = REVISION_PATTERN.exec(await file.slice(0, REVISION_SEARCH_BYTES).text());
+    return match ? match[1] : null;
+}
+
 class FileSystemSaver implements TWSaver {
     public info: SaverInfo = {
         name: PLUGIN_NAME,
@@ -595,6 +646,8 @@ class FileSystemSaver implements TWSaver {
     // When this page was opened, and what the file looked like after this tab's last write:
     // the consistency check compares against these instead of reading the whole file.
     private pageOpenedAt: number;
+    // The revision of the content in this page: the opened page's mark, then each save's.
+    private revision: string | null;
     private lastWritten: FileStamp | null = null;
     private hasWritten = false;
     // Time used for the last backup name; names only ever increase within a session.
@@ -612,6 +665,7 @@ class FileSystemSaver implements TWSaver {
 
     constructor(private wiki: TWWiki) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
+        this.revision = pageRevision();
         setupLogging(wiki);
         logDebug("Constructing a FileSystemSaver");
     }
@@ -664,6 +718,11 @@ class FileSystemSaver implements TWSaver {
                 throw new SaveError(`"${location.fileHandle.name}" was changed outside this tab since it last saved it, for example in another tab.`, undefined, "conflict");
             }
         } else if (!location.picked && !this.hasWritten) {
+            const saved = await fileRevision(file);
+            if ((saved !== null || this.revision !== null) && saved !== this.revision) {
+                logDebug("The file has revision %o, this page %o", saved, this.revision);
+                throw new SaveError(`"${location.fileHandle.name}" has changes that this page doesn't have: it was saved from another tab or another copy of this wiki.`, undefined, "conflict");
+            }
             if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
                 logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
                 throw new SaveError(`"${location.fileHandle.name}" was changed after this page was opened, for example in another tab.`, undefined, "conflict");
@@ -683,10 +742,23 @@ class FileSystemSaver implements TWSaver {
         writeStatus(this.wiki, this.status);
     }
 
-    // Opens the dialog, unless it is already open.
-    private showDialog() {
+    // Opens the dialog, unless it is already open. A dialog closed by a click stays on screen
+    // while it animates away: if a save fails meanwhile, try again once it has gone.
+    private showDialog(retry = true) {
         const tw = (window as any).$tw;
-        if (!tw || !tw.modal || (window.document && window.document.querySelector(".tc-nativesaver-dialog"))) {
+        if (!tw || !tw.modal) {
+            return;
+        }
+        if (window.document && window.document.querySelector(".tc-nativesaver-dialog")) {
+            if (retry) {
+                const state = this.status.state;
+                const duration = tw.utils && tw.utils.getAnimationDuration ? tw.utils.getAnimationDuration() : 400;
+                window.setTimeout(() => {
+                    if (this.status.state === state) {
+                        this.showDialog(false);
+                    }
+                }, duration + 50);
+            }
             return;
         }
         logDebug("Showing the dialog for state %o", this.status.state);
@@ -817,13 +889,19 @@ class FileSystemSaver implements TWSaver {
             await this.checkConsistency(location);
         }
 
+        const revision = newRevision();
+        const marked = withRevision(text, revision);
+
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            await this.saveBackup(location, text);
+            await this.saveBackup(location, marked);
         }
 
-        await writeFile(location.fileHandle, text);
+        await writeFile(location.fileHandle, marked);
         // Only remember what the file looks like once the new content is actually on disk.
         this.hasWritten = true;
+        if (marked !== text) {
+            this.revision = revision;
+        }
         if (checkConsistency) {
             const written = await location.fileHandle.getFile();
             this.lastWritten = { lastModified: written.lastModified, size: written.size };

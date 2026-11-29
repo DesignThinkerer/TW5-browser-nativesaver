@@ -258,6 +258,26 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.deepEqual(browserDialogs, []);
 	});
 
+	test('the saved file carries a revision mark in its <head>, and a wiki opened from it has the same', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await clickInDialog('Not now');
+		await dialogClosed();
+		const saved = await saveWith('marked by the saver');
+		const revision = /<meta name="tw-nativesaver-revision" content="([0-9a-f]{16})">/.exec(saved);
+		assert.ok(revision, 'no revision mark');
+		assert.ok(revision.index < 1024 && saved.search(/charset=/i) < revision.index, 'after the charset, in the first 1024 bytes');
+		assert.ok(revision.index < saved.indexOf('</head>'));
+		// Open the saved file as a page, the way a reload from that file would.
+		await page.route('**/saved.html', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: saved }));
+		await page.goto(url.replace('wiki.html', 'saved.html'));
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Browser test')), 'marked by the saver');
+		assert.equal(await page.evaluate(() => document.querySelector('meta[name="tw-nativesaver-revision"]').content), revision[1]);
+		assert.equal(await page.evaluate(() => document.characterSet), 'UTF-8');
+	});
+
 	test('the settings tab on the plugin page works like the settings in the Control Panel', async () => {
 		await newPage();
 		await openWiki();
