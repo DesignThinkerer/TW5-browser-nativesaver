@@ -358,6 +358,36 @@ describe('versioned backups', () => {
 		assert.equal(world.content('folder/notes.html'), 'v3');
 	});
 
+	test('a remembered folder without the file: once the user agrees to create it, the save goes through', async () => {
+		for (const revision of ['r1', null]) {
+			const first = await savedOnce(wikiPage('v1', revision), { settings, world: new World() });
+			const second = reopen(first, { revision, settings: { ...settings, 'wiki-file-name': 'updated.html' } });
+			await second.saver.ready;
+			const result = await save(second.saver, wikiPage('v2', 'r2'));
+			assert.deepEqual([result.reported, result.error], [true, null], 'revision ' + revision + ': ' + status(second.wiki).error);
+			assert.equal(first.world.confirms.length, 1, 'asked before creating it');
+			assert.match(first.world.content('folder/updated.html'), /v2/);
+			assert.equal(status(second.wiki).state, 'ready');
+		}
+	});
+
+	test('an empty wiki file is never changed elsewhere: it has nothing to lose', async () => {
+		// Left empty, for example by a save that stopped after creating it.
+		const first = await savedOnce(wikiPage('v1', 'r1'), { settings });
+		first.world.writeFile('folder/wiki.html', '');
+		const second = reopen(first, { revision: 'r1' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'ready', 'not a conflict on opening');
+		const savedOk = async text => {
+			const result = await save(second.saver, text);
+			return result.reported && result.error === null;
+		};
+		assert.ok(await savedOk(wikiPage('v2', 'r2')), 'nor on the first save: ' + status(second.wiki).error);
+		first.world.writeFile('folder/wiki.html', '');
+		assert.ok(await savedOk(wikiPage('v3', 'r3')), 'nor later: ' + status(second.wiki).error);
+		assert.match(first.world.content('folder/wiki.html'), /v3/);
+	});
+
 	test('switching back to a file this page saved to does not ask', async () => {
 		const { saver, wiki, world } = await savedOnce('v1', { settings });
 		wiki.settings['wiki-file-name'] = 'updated.html';
