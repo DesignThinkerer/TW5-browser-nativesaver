@@ -21,6 +21,9 @@ Drag the plugin into your wiki, from the
 [demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html), then save
 and reload. A new version replaces the old one and keeps your settings.
 
+From 0.23.0, new versions also arrive in TiddlyWiki: Control Panel, Plugins, "Get more
+plugins", then "HTML Native File System Saver". It needs a connection to the project site.
+
 # Using it
 
 - The first save asks for the wiki file. Chrome needs a click for that, so when the wiki
@@ -74,10 +77,16 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 
 # Roadmap
 
-- **Next: a plugin library.** The project site will host one, so that a wiki gets new versions
-  from Control Panel > Plugins instead of a downloaded file.
+Nothing planned at the moment.
 
 # Changes
+
+## 0.23.0
+
+- **Updates from inside TiddlyWiki.** The plugin adds a plugin library, hosted on the project
+  site: Control Panel, Plugins, "Get more plugins" lists new versions and installs them. Only
+  the plugin is fetched from the library, about 110 kB. Wikis on 0.22.0 or earlier need this
+  version installed by hand once.
 
 ## 0.22.0
 
@@ -456,9 +465,15 @@ or Android. [TESTING.md](TESTING.md) lists what to check by hand before a releas
 
 ## The project site
 
-`docs/` is the project site, served by GitHub Pages (branch `main`, folder `/docs`):
-`index.html` is the landing page, `demo.html` a demo wiki with the plugin, on the oldest
-TiddlyWiki it supports, and `browser-nativesaver.json` the plugin file it offers for download.
+`docs/` is the project site: `index.html` is the landing page, `demo.html` a demo wiki with the
+plugin, on the oldest TiddlyWiki it supports, and `browser-nativesaver.json` the plugin file it
+offers for download.
+
+The Pages workflow publishes it on every push to `main`, with one more file, `library.html`:
+the plugin library. `npm run build-site` writes the same site to `dist/site`. The library is
+a wiki from `library/`, rendered with the
+[single-file-library](https://github.com/DesignThinkerer/inplace-upgrade) plugin, which notes
+at the top of the file where the plugin is, so that a wiki fetches only that part.
 
 After changing the plugin, run `npm run update-docs`. It replaces the plugin inside
 `docs/demo.html`, leaving the rest of the wiki untouched, and rewrites

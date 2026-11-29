@@ -26,6 +26,7 @@ $tw.boot.boot(() => {
 		widgets: fromPlugin('widget'),
 		syncadaptors: fromPlugin('syncadaptor'),
 		saverExports: Object.keys($tw.modules.execute(P + '/saver.js')),
+		pluginLibraries: $tw.wiki.filterTiddlers('[all[shadows+tiddlers]tag[$:/tags/PluginLibrary]]').filter(title => title.startsWith(P + '/')),
 		shadowTiddlers: $tw.wiki.allShadowTitles().filter(title => title.startsWith(P + '/')).sort(),
 		settings: render(P + '/settings'),
 		dialog: render(P + '/dialog'),

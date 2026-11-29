@@ -59,9 +59,17 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
     over 5 seconds. "Choose the wiki file" in the dialog still opens the picker, and the save
     completes.
 
+## The plugin library
+
+After the Pages workflow has run:
+
+17. In a wiki with an earlier version (0.23.0 or later), open Control Panel, Plugins, "Get more
+    plugins", then "HTML Native File System Saver". The plugin is listed with the new version;
+    "update" installs it, and the wiki asks to be saved and reloaded.
+
 ## Other browsers
 
-17. Edge on a computer: steps 1 to 5.
-18. Chrome on Android: steps 1 to 4.
-19. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
+18. Edge on a computer: steps 1 to 5.
+19. Chrome on Android: steps 1 to 4.
+20. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
     wiki as TiddlyWiki does without the plugin.

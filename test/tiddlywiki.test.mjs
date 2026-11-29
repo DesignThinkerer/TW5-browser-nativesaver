@@ -372,6 +372,11 @@ for (const core of CORES) describe('npm run build, on ' + core.label, () => {
 		assert.doesNotMatch(settings, /<p>\s*<div/, 'a div in a paragraph');
 	});
 
+	test('TiddlyWiki finds the plugin\'s library among its plugin libraries', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.deepEqual(wiki.pluginLibraries, ['$:/plugins/slaymaker1907/browser-nativesaver/library']);
+	});
+
 	test('the plugin page has readme, settings and license tabs, and the readme renders', () => {
 		assert.ok(wiki, 'no plugin file to load');
 		assert.deepEqual(wiki.pluginList, ['readme', 'settings', 'license']);
