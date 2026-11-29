@@ -60,6 +60,9 @@ which the maintainer uses, and over http(s), as the demo.
 - Use TiddlyWiki's own code where it exists (`$tw.utils`, messages heard at `$tw.rootWidget`,
   core macros) instead of duplicating it. Check that it exists in the oldest supported version.
 - Keep all text short: interface, readme, release notes. The plugin description is one line.
+- Write the interface as TiddlyWiki writes its own: short sentences with one idea each, the
+  active voice, full words ("cannot", "does not"), "e.g.", "select" for a choice in Chrome, and
+  the names of buttons in double quotes. A button's label is not repeated in the text beside it.
 - The plugin description and readme name the Claude model the fork was made with. Change
   that only when the maintainer says so.
 
