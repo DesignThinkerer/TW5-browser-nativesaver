@@ -1,0 +1,11 @@
+title: InstallingPlugin
+
+To install, drag and drop plugin icon into wiki.
+
+<$tiddler tiddler="$:/plugins/slaymaker1907/browser-nativesaver">
+<$set name="plugin-type" value="plugin">
+<$set name="qualified-state" value=<<qualify "$:/state/plugin-info">>>
+{{||$:/core/ui/Components/plugin-info}}
+</$set>
+</$set>
+</$tiddler>

@@ -1,0 +1,5 @@
+{
+	"description": "The demo wiki of the project site, which is also the plugin library",
+	"plugins": [],
+	"themes": ["tiddlywiki/vanilla", "tiddlywiki/snowwhite"]
+}

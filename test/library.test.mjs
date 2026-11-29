@@ -1,12 +1,13 @@
-// The plugin library: a single-file wiki on the project site that TiddlyWiki asks for new
-// versions of the plugin, made with the single-file-library plugin.
+// The demo wiki on the project site, which is also the plugin library: TiddlyWiki asks it for
+// new versions of the plugin. It is built with the single-file-library plugin, and does not
+// hold it.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildPlugin, buildLibrary, buildSite, pluginFileText } from '../scripts/plugin-files.mjs';
+import { buildPlugin, buildDemo, buildSite, pluginFileText } from '../scripts/plugin-files.mjs';
 import { PLUGIN } from './harness.mjs';
 import { skipWithoutChrome, launchChrome } from './chrome.mjs';
 
@@ -25,25 +26,43 @@ function readIndex(file) {
 	});
 }
 
-describe('the plugin library', () => {
+// The tiddlers saved in a single-file wiki.
+const storeOf = file => JSON.parse(/<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/.exec(file.toString('utf8'))[1]);
+
+describe('the demo wiki, which is the plugin library', () => {
 	let library;
 
 	before(() => {
-		const file = join(tempFolder(), 'library.html');
-		buildLibrary(file);
+		const file = join(tempFolder(), 'demo.html');
+		buildDemo(file);
 		library = readFileSync(file);
 	}, { timeout: 120000 });
+
+	test('is on the oldest supported TiddlyWiki, with the plugin and a note on installing it', () => {
+		const tiddlers = storeOf(library);
+		const oldest = JSON.parse(readFileSync(root('node_modules/tiddlywiki-oldest/package.json'), 'utf8')).version;
+		assert.equal(tiddlers.find(tiddler => tiddler.title === '$:/core').version, oldest);
+		assert.equal(tiddlers.find(tiddler => tiddler.title === PLUGIN).version, buildPlugin().fields.version);
+		assert.equal(tiddlers.find(tiddler => tiddler.title === '$:/DefaultTiddlers').text.trim(), 'InstallingPlugin');
+		assert.match(tiddlers.find(tiddler => tiddler.title === 'InstallingPlugin').text, /drag and drop/);
+	});
+
+	test('does not hold the plugin that makes it a library, so a copy saved from it is a plain wiki', () => {
+		const titles = storeOf(library).map(tiddler => tiddler.title);
+		assert.deepEqual(titles.filter(title => /single-file-library/.test(title)), []);
+		assert.deepEqual(titles.filter(title => title.startsWith('$:/plugins/')), [PLUGIN]);
+	});
 
 	test('the plugin points TiddlyWiki at the library on the project site', () => {
 		const tiddler = buildPlugin().tiddlers[PLUGIN + '/library'];
 		assert.ok(tiddler, 'no library tiddler in the plugin');
 		assert.equal(tiddler.tags, '$:/tags/PluginLibrary');
 		assert.equal(tiddler.caption, 'HTML Native File System Saver');
-		assert.equal(tiddler.url, SITE + 'library.html?twplib');
+		assert.equal(tiddler.url, SITE + 'demo.html?twplib');
 		assert.equal(JSON.parse(readFileSync(root('package.json'), 'utf8')).homepage.toLowerCase().includes('designthinkerer/tw5-browser-nativesaver'), true);
 	});
 
-	test('library.html lists this plugin only, with its version', () => {
+	test('lists this plugin only, with its version', () => {
 		const plugins = readIndex(library);
 		assert.deepEqual(plugins.map(plugin => plugin.title), [PLUGIN]);
 		assert.equal(plugins[0].version, buildPlugin().fields.version);
@@ -62,13 +81,15 @@ describe('the plugin library', () => {
 		assert.ok(end - start < 200000, 'only the plugin: ' + (end - start) + ' bytes of ' + library.length);
 	});
 
-	test('the site that is deployed has the pages of docs/ and the library', () => {
+	test('the site that is deployed has the pages of docs/ and the demo, which is built, not committed', () => {
 		const site = tempFolder();
 		buildSite(site);
-		for (const name of ['index.html', 'demo.html', 'browser-nativesaver.json', '.nojekyll', 'library.html']) {
+		for (const name of ['index.html', 'demo.html', 'browser-nativesaver.json', '.nojekyll']) {
 			assert.ok(existsSync(join(site, name)), name + ' is missing');
 		}
-		assert.deepEqual(readIndex(readFileSync(join(site, 'library.html'))).map(plugin => plugin.title), [PLUGIN]);
+		assert.deepEqual(readIndex(readFileSync(join(site, 'demo.html'))).map(plugin => plugin.title), [PLUGIN]);
+		assert.ok(!existsSync(root('docs/demo.html')), 'docs/demo.html is committed');
+		assert.ok(!existsSync(join(site, 'library.html')), 'one wiki only');
 	});
 
 	test('the Pages workflow builds that site on main and deploys it', () => {
@@ -86,17 +107,18 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 	const requests = []; // what was asked of the library: { range, status, bytes }
 
 	before(async () => {
-		// A library with a later version of the plugin than the wiki has.
+		// The wiki, and the same as the site will have it once a later version is out.
 		const later = JSON.parse(pluginFileText());
 		later[0].version = '99.0.0';
-		const file = join(tempFolder(), 'library.html');
-		buildLibrary(file, JSON.stringify(later));
-		const library = readFileSync(file);
-		const demo = readFileSync(root('docs/demo.html'));
+		const folder = tempFolder();
+		buildDemo(join(folder, 'demo.html'));
+		buildDemo(join(folder, 'later.html'), JSON.stringify(later));
+		const demo = readFileSync(join(folder, 'demo.html'));
+		const library = readFileSync(join(folder, 'later.html'));
 		server = createServer((req, res) => {
 			const { pathname } = new URL(req.url, 'http://localhost');
 			const type = { 'content-type': 'text/html; charset=utf-8' };
-			if (!pathname.endsWith('/library.html')) {
+			if (!pathname.endsWith('/later.html')) {
 				res.writeHead(200, type);
 				res.end(demo);
 				return;
@@ -144,7 +166,7 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 
 	test('finds the later version in the library and installs it, fetching only that part of the file', async () => {
 		requests.length = 0;
-		const result = await updateFrom(origin + '/library.html?twplib');
+		const result = await updateFrom(origin + '/later.html?twplib');
 		assert.notEqual(result.before, '99.0.0');
 		assert.equal(result.listed, '99.0.0', 'the version the library offers');
 		assert.equal(result.tiddlers, Object.keys(buildPlugin().tiddlers).length);
@@ -154,7 +176,7 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 	});
 
 	test('also from a server that does not send parts of a file', async () => {
-		const result = await updateFrom(origin + '/plain/library.html?twplib');
+		const result = await updateFrom(origin + '/plain/later.html?twplib');
 		assert.equal(result.tiddlers, Object.keys(buildPlugin().tiddlers).length);
 	});
 });
