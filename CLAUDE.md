@@ -1,0 +1,83 @@
+# TW5-browser-nativesaver
+
+A TiddlyWiki plugin (`$:/plugins/slaymaker1907/browser-nativesaver`) that saves a single-file
+wiki to its HTML file with Chrome's File System Access API. Fork of slaymaker1907/TW5-fsa-saver.
+It needs TiddlyWiki 5.2.2 or later. Two ways of opening a wiki matter: from disk (`file://`),
+which the maintainer uses, and over http(s), as the demo.
+
+## Layout
+
+- `src/saver.ts`: the saver, the plugin's only JavaScript module.
+- `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
+- `scripts/plugin-files.mjs`: builds the plugin file, updates `docs/`, makes the release notes.
+- `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
+  loads the plugin into TiddlyWiki, current and oldest supported. `browser.test.mjs` and
+  `docs.test.mjs` use Chrome.
+- `docs/`: the GitHub Pages site. `index.html` is the landing page, `demo.html` a wiki on the
+  oldest supported TiddlyWiki, `browser-nativesaver.json` the download.
+- `README.md`: user docs, the Changes section (source of the release notes), development
+  notes. `TESTING.md`: checks to do by hand.
+
+## Commands
+
+- `npm test`: compiles and runs every test.
+- One test: `npx tsc`, then `node --test --test-name-pattern="..." test/saver.test.mjs`. The
+  tests load `build/`.
+- `npm run build`: writes the plugin to `dist/`.
+- `npm run update-docs`: puts the current plugin into `docs/demo.html` and
+  `docs/browser-nativesaver.json`. A test fails when they are out of date.
+
+## How to work
+
+- Tests first: write the test that shows the bug or the new behaviour, see it fail for the
+  right reason, then implement.
+- For a design choice (new behaviour, wording of the interface, dropping support), say what
+  you would do and wait for the maintainer's answer before coding.
+- One change, one branch from `main`, one pull request. The maintainer merges.
+- Review your own diff before pushing, and say what you could not verify.
+- Use TiddlyWiki's own code where it exists (`$tw.utils`, messages heard at `$tw.rootWidget`,
+  core macros) instead of duplicating it. Check that it exists in the oldest supported version.
+- Keep all text short: interface, readme, release notes. The plugin description is one line.
+- The plugin description and readme name the Claude model the fork was made with. Change
+  that only when the maintainer says so.
+
+## Rules of the saver
+
+- Never replace a file that was changed elsewhere without asking.
+- The saves TiddlyWiki makes after edits never open a picker, a permission prompt or a
+  question. They stop, and the dialog shows once for that situation.
+- Chrome opens pickers and prompts only within a few seconds of a click, so buttons ask on
+  the click, before the wiki is rendered for saving.
+- Only this wiki's dated backups are ever deleted.
+
+## Things that bite
+
+- `src/saver.ts`, `src/*.tid` and `tsconfig.json` have CRLF line endings. Keep them: replace
+  exact strings, and never rewrite these files with a tool that turns CRLF into LF.
+- `core-version` in `src/plugin.info`, the `tiddlywiki-oldest` dev dependency and the demo's
+  TiddlyWiki go together.
+- The compile target stays ES2017, so that a wiki with the plugin still loads in older
+  browsers.
+- The shipped JavaScript has no comments. `scripts/plugin-files.mjs` puts the header of the
+  source on top of the compiled code.
+- Do not add `--test-force-exit` to the test command: Node then drops results.
+- Three Chrome tests that reload the page are skipped where headless Chrome cannot read a
+  stored file handle. They run on GitHub: the pull request's run must show 0 skipped.
+
+## Releasing
+
+Fixes and refactors bump the patch number; changes in behaviour bump the minor one.
+
+1. Set the version in `src/plugin.info`, `package.json` (`npm version X --no-git-tag-version`)
+   and `docs/index.html` (the download's file name and two "Version X").
+2. Describe the changes under `## X` at the top of Changes in `README.md`.
+3. Run `npm run update-docs`, then `npm test`.
+4. Open the pull request and wait for its Tests run.
+5. After the merge, the maintainer tags it: `git tag vX && git push origin vX`. The Release
+   workflow publishes the release with the plugin file. Claude sessions cannot push tags.
+
+## Commits and pull requests
+
+- Subject in the imperative, under about 70 characters, with the version in parentheses for
+  a release. The body says why.
+- Pull request description: Summary, Changes, Tests, in short bullets. Plain and professional.
