@@ -3,8 +3,9 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/saver.js
 type: application/javascript
 module-type: saver
 
-Main module for saving to a file from a browser. Only Chromium based browsers currently
-support the necessary APIs.
+Saves the wiki to a file on disk with the File System Access API, which Chromium browsers have.
+Compiled from TypeScript, without its comments. The source is at
+https://github.com/DesignThinkerer/TW5-browser-nativesaver
 
 \*/
 "use strict";

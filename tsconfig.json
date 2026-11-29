@@ -6,6 +6,7 @@
         "module": "commonjs",
         "rootDir": "src",
         "outDir": "build",
+        "removeComments": true,
         "types": ["wicg-file-system-access"]
     },
     "include": [

@@ -21,6 +21,31 @@ describe('plugin sources', () => {
 	});
 });
 
+describe('the JavaScript the plugin ships', () => {
+	const module = () => buildPlugin().tiddlers[PLUGIN + '/saver.js'];
+
+	test('is the only module, with the fields TiddlyWiki loads it by', () => {
+		const modules = Object.values(buildPlugin().tiddlers).filter(tiddler => tiddler.type === 'application/javascript');
+		assert.deepEqual(modules.map(tiddler => tiddler.title), [PLUGIN + '/saver.js']);
+		assert.equal(module()['module-type'], 'saver');
+	});
+
+	test('keeps its header, which says what it is and where the commented source is', () => {
+		const header = /^\/\*\\\n([\s\S]*?)\n\\\*\/\n/.exec(module().text);
+		assert.ok(header, 'no /*\\ ... \\*/ header at the top');
+		assert.match(header[1], /^title: \$:\/plugins\/slaymaker1907\/browser-nativesaver\/saver\.js$/m);
+		assert.match(header[1], /https:\/\/github\.com\/DesignThinkerer\/TW5-browser-nativesaver/);
+	});
+
+	test('carries no other comments: they stay in the source, not in every saved wiki', () => {
+		const { text } = module();
+		const code = text.slice(text.indexOf('\\*/') + 3);
+		const comments = code.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));
+		assert.deepEqual(comments.slice(0, 3), [], comments.length + ' comment lines');
+		assert.ok(text.length < 62000, 'the module is ' + text.length + ' characters');
+	});
+});
+
 describe('plugin documentation and settings text', () => {
 	const built = () => buildPlugin();
 
