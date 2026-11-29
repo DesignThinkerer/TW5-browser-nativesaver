@@ -586,23 +586,20 @@ describe('versioned backups', () => {
 		assert.equal(backups(all.world).length, 481);
 	});
 
-	test('backups from before 0.12, in backups/wiki.html/, are moved into backups/wiki/ and named after the wiki', async () => {
-		const { world, names } = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki.html', timeOnlyAt);
-		await savedOnce('v1', { world, settings: keepAll });
-		const moved = backups(world);
-		assert.ok(moved.includes('wiki.' + names[MINUTE]) && moved.includes('wiki.' + names[2 * DAY]), moved);
-		assert.equal(world.content('folder/backups/wiki/wiki.' + names[2 * DAY]), 'age ' + 2 * DAY);
-		assert.equal(world.dirs.has('folder/backups/wiki.html'), false, 'the empty old folder is removed');
-	});
-
-	test('backups from 0.12, named after the time only, are renamed after the wiki', async () => {
-		const { world, names } = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki', timeOnlyAt);
-		await savedOnce('v1', { world, settings: keepAll });
-		const after = backups(world);
-		assert.deepEqual(after.filter(name => TIME_ONLY.test(name)), [], 'none left with the time only');
-		assert.ok(after.includes('wiki.' + names[MINUTE]) && after.includes('wiki.' + names[2 * DAY]), after);
-		assert.equal(world.content('folder/backups/wiki/wiki.' + names[MINUTE]), 'age ' + MINUTE);
-		assert.equal(after.length, 3, 'the two renamed and the new one');
+	test('backups that 0.9 to 0.12 named after the time only are other files: left where they are', async () => {
+		const old = withBackups([MINUTE, 2 * DAY], 'folder/backups/wiki.html', timeOnlyAt); // up to 0.11
+		const { world } = old;
+		world.dirs.add('folder/backups/wiki');
+		const inNewFolder = timeOnlyAt(3 * DAY); // 0.12
+		world.writeFile('folder/backups/wiki/' + inNewFolder, 'age ' + 3 * DAY);
+		const { saver, wiki } = await savedOnce('v1', { world, settings: { ...settings, 'backups-to-keep': '1' } });
+		await save(saver, 'v2');
+		assert.deepEqual(backups(world, 'folder/backups/wiki.html/'), [old.names[MINUTE], old.names[2 * DAY]].sort());
+		assert.equal(world.content('folder/backups/wiki.html/' + old.names[2 * DAY]), 'age ' + 2 * DAY);
+		assert.equal(world.content('folder/backups/wiki/' + inNewFolder), 'age ' + 3 * DAY);
+		assert.equal(backups(world).filter(name => DATED.test(name)).length, 1, 'only its own backups are thinned');
+		const listed = [...wiki.tiddlers.keys()].filter(title => title.startsWith('$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/'));
+		assert.equal(listed.length, 1, 'and listed');
 	});
 
 	test('other files in a backup folder, backups of another wiki included, are never deleted, moved or renamed', async () => {
@@ -618,7 +615,7 @@ describe('versioned backups', () => {
 		assert.equal(world.content('folder/backups/wiki.html/notes.txt'), 'my notes');
 		assert.equal(world.content('folder/backups/wiki/' + otherWiki), 'a backup of notes.html');
 		assert.deepEqual(backups(world).filter(name => DATED.test(name)).length, 1);
-		assert.deepEqual(backups(world, 'folder/backups/wiki.html/').filter(name => TIME_ONLY.test(name)), [], 'its dated backups moved');
+		assert.equal(backups(world, 'folder/backups/wiki.html/').filter(name => TIME_ONLY.test(name)).length, 1, 'a backup named after the time only stays too');
 	});
 
 	test('a new "Wiki file name" takes effect at the next save, without reloading', async () => {
