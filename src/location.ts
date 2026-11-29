@@ -203,6 +203,11 @@ export interface SaveLocation {
     remembered: boolean;
 }
 
+// Whether `file`, read from the location, is as this page last wrote it.
+export function isOwnWrite(location: SaveLocation, file: File): boolean {
+    return !!location.stamp && location.stamp.size === file.size && location.stamp.lastModified === file.lastModified;
+}
+
 export function locationName(location: SaveLocation): string {
     return location.dirHandle ? `${location.dirHandle.name}/${location.fileHandle.name}` : location.fileHandle.name;
 }

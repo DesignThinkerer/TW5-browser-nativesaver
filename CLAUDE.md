@@ -52,7 +52,8 @@ which the maintainer uses, and over http(s), as the demo.
 
 ## Rules of the saver
 
-- Never replace a file that was changed elsewhere without asking.
+- Never replace a file that was changed elsewhere without asking. "Replace" keeps its version
+  first, as a backup or a download, or replaces nothing.
 - The saves TiddlyWiki makes after edits never open a picker, a permission prompt or a
   question. They stop, and the dialog shows once for that situation.
 - Chrome opens pickers and prompts only within a few seconds of a click, so buttons ask on

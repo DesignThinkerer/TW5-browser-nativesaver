@@ -38,7 +38,8 @@ and reload. A new version replaces the old one and keeps your settings.
 - Settings and status are in the plugin's settings tab, and in Control Panel, Saving.
 - Keep "Ask before replacing a file changed elsewhere" on. If the file has changes the page
   lacks, saved from another tab or because the page is an older copy, the dialog lets you save
-  to a different file or replace it. Each save puts a
+  to a different file or replace it. "Replace" first keeps the file's version: as a backup,
+  or without backups as a download named `wiki.replaced-<time>.html`. Each save puts a
   `<meta name="tw-nativesaver-revision">` mark at the top of the file to tell versions apart.
 - A wiki from a website, such as the demo, is the website's version again after a refresh. The
   dialog says so: your saved version is in the file, and you carry on by opening it.
@@ -75,10 +76,14 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 
 - **Next: a plugin library.** The project site will host one, so that a wiki gets new versions
   from Control Panel > Plugins instead of a downloaded file.
-- **A backup of what "Replace" overwrites.** The file's version is kept before it is replaced,
-  so the choice can be undone.
 
 # Changes
+
+## 0.22.0
+
+- **"Replace" keeps the file's version**, so the choice can be undone. With backups, it becomes
+  a backup dated when the file was changed. With one file, it is downloaded on the click, as
+  `wiki.replaced-<time>.html`. If it cannot be kept, nothing is replaced.
 
 ## 0.21.0
 

@@ -18,7 +18,7 @@ import { confirmWikiFileIn, getDirectoryHandle, getFileHandle, locationName, Sav
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
 import { makeDialogAccessible } from "./accessible-dialog";
 import { ConflictCheck, withSaveLock } from "./conflict";
-import { Backups, isBackupCopy } from "./backups";
+import { Backups, downloadReplaced, isBackupCopy } from "./backups";
 
 enum SaverCapability {
     Save = "save",
@@ -305,8 +305,25 @@ class FileSystemSaver implements TWSaver {
         this.saveNow();
     }
 
-    // "Replace": the next save skips the consistency check once.
-    overwrite() {
+    // "Replace": the next save skips the consistency check once. The file's version is kept: as a
+    // backup, by that save, or in one-file mode downloaded now, on the click. If it cannot be,
+    // nothing is replaced.
+    async overwrite() {
+        if (getSaverStyle(this.wiki) === SaverStyle.SingleFile) {
+            try {
+                const handle = this.location ? this.location.fileHandle : await readRememberedHandle(this.wiki);
+                if (handle && handle.kind === "file") {
+                    await downloadReplaced(handle as FileSystemFileHandle, this.location);
+                }
+            } catch (err) {
+                const failure = err instanceof SaveError && err.needs ? err
+                    : new SaveError(`Not replaced: the file's version could not be downloaded first (${errorText(err)}).`, err);
+                if (this.reportFailure(failure, true) !== null) {
+                    this.showDialog();
+                }
+                return;
+            }
+        }
         this.overwriteNext = true;
         this.saveNow();
     }
@@ -436,6 +453,9 @@ class FileSystemSaver implements TWSaver {
         }
 
         if (location.style === SaverStyle.SingleFileVersionBackup) {
+            if (overwrite) {
+                await this.backups.keepReplaced(location);
+            }
             await this.backups.save(location, text);
         }
 

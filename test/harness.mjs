@@ -51,6 +51,8 @@ export class World {
 		this.closedModals = 0; // how many of them the user has closed
 		this.events = []; // messages sent to $tw.rootWidget, e.g. tm-save-wiki
 		this.blobs = new Map(); // addresses made with URL.createObjectURL() -> the file, until revoked
+		this.downloads = []; // files the page downloaded: { name, content }
+		this.failNextRead = false;
 		this.blobCount = 0;
 		// The web server that sent the page: the folder it serves files from ('' for the top), as
 		// a local web server run in the wiki's folder does, or null for a website with a copy of
@@ -202,7 +204,12 @@ export class FakeFileHandle extends FakeHandle {
 		if (!file) {
 			throw domError('NotFoundError');
 		}
+		if (world.failNextRead) {
+			world.failNextRead = false;
+			throw domError('NotReadableError', 'The file could not be read.');
+		}
 		return {
+			path: this.path,
 			name: this.name,
 			size: file.content.length,
 			lastModified: file.mtime,
@@ -241,7 +248,8 @@ export class FakeFileHandle extends FakeHandle {
 				if (world.writeDelayMs) {
 					await sleep(world.writeDelayMs);
 				}
-				buffer += String(data);
+				// A string, or a File as getFile() gives.
+				buffer += typeof data === 'string' ? data : await data.text();
 			},
 			close: async () => {
 				if (state !== 'writable') {
@@ -455,6 +463,15 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		},
 		// Just enough DOM to tell whether the plugin's dialog is open, and the page's revision mark.
 		document: {
+			// A link that downloads what its address holds when clicked.
+			createElement: () => ({
+				href: '',
+				download: '',
+				click() {
+					const file = world.blobs.get(this.href);
+					world.downloads.push({ name: this.download, content: world.files.get(file.path)?.content });
+				}
+			}),
 			querySelector: selector => {
 				if (selector === '.tc-nativesaver-dialog') {
 					return world.modals.length > world.closedModals ? {} : null;

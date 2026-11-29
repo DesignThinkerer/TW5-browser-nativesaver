@@ -6,7 +6,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 \define icon(name)
 <span class="tc-nativesaver-icon">{{$:/core/images/$name$}}</span>
 \end
-<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}}>
+<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<folder>match[yes]then[keeps]] ~[[downloads]] }}} how={{{ [<folder>match[yes]then[as a backup]] ~[[first]] }}}>
 <div class={{{ [[tc-nativesaver-status tc-nativesaver-status-]addsuffix<state>] }}}>
 <$list filter="[<state>match[ready]]" variable="ignore"><<icon done-button>></$list>
 <$list filter="[<state>match[choose]]" variable="ignore"><<icon file>></$list>
@@ -47,9 +47,9 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
 <$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="""<div><$text text={{{ [<status>get[error]] }}}/></div>
-<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="<div>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).</div>"><div>Replacing it loses those changes. To keep both, save to a different <$text text=<<picker>>/>. To keep the file's version, reload this page.</div></$list>""">
+<$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="<div>Replacing it <$text text=<<keeps>>/> the file's version <$text text=<<how>>/>. To keep both in place, save to a different <$text text=<<picker>>/>. To keep the file's version, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac).</div>"><div>Replacing it <$text text=<<keeps>>/> the file's version <$text text=<<how>>/>. To keep both in place, save to a different <$text text=<<picker>>/>. To keep the file's version, reload this page.</div></$list>""">
 <div>Your saved version is in <code><$text text=<<name>>/></code> on your disk. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</div>
-<div>Replacing it with this page loses your saved changes. To keep both, save to a different <$text text=<<picker>>/>.</div>
+<div>Replacing it with this page <$text text=<<keeps>>/> your saved version <$text text=<<how>>/>. To keep both in place, save to a different <$text text=<<picker>>/>.</div>
 </$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>
