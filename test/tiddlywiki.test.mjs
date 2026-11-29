@@ -162,6 +162,7 @@ describe('npm run build', () => {
 		assert.match(dialog, /a backup of each version goes into a backups folder that the plugin creates inside it/);
 		assert.ok(dialogButtons.includes('Choose the wiki folder'), dialogButtons);
 		assert.match(settings, /Leave it empty to use this page's own file name, demo2\.html ?\./);
+		assert.match(settings, /A new name applies from the next save, and the plugin asks before replacing a file that is already there\./);
 		assert.match(settings, /You choose the folder that holds the wiki file \(\/home\/me\/notes\)/);
 		assert.match(settings, /Kept backups are spread over time: the closer to now, the closer together\. 20 reach back about three months\. 0 keeps them all\./);
 		assert.doesNotMatch(settings, /The oldest backups are deleted after each save/);

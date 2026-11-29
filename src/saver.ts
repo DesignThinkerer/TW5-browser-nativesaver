@@ -601,8 +601,9 @@ async function getWikiFileName(wiki: TWWiki): Promise<string> {
 // - cancelled: nothing, the user chose not to save;
 // - choose: a click to choose the file;
 // - allow: a click to give Chrome's permission again;
-// - conflict: a decision, because the file was changed elsewhere.
-type NeedsUser = "cancelled" | "choose" | "allow" | "conflict";
+// - conflict: a decision, because the file was changed elsewhere;
+// - declined: nothing, the user said no to a question; the save failed, the location stays.
+type NeedsUser = "cancelled" | "choose" | "allow" | "conflict" | "declined";
 
 // An error whose message is written for the user and shown as is.
 class SaveError extends Error {
@@ -853,6 +854,9 @@ class FileSystemSaver implements TWSaver {
     // Set when the remembered file or folder no longer exists: saves ask for a new one, without
     // trying it again, until one is chosen.
     private rememberedGone = false;
+    // In versioned-backup mode: the files in the folder this page has written, which it may go
+    // back to without asking.
+    private writtenFiles = new Set<string>();
 
     constructor(private wiki: TWWiki) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
@@ -935,10 +939,35 @@ class FileSystemSaver implements TWSaver {
         logDebug("The wiki file is as expected, so saving is safe");
     }
 
+    // In versioned-backup mode, follows a change of "Wiki file name" made while the page is open:
+    // the next save goes to the new file. Asks before replacing a file this page has not written.
+    private async followWikiFileName(location: SaveLocation): Promise<SaveLocation> {
+        if (location.style !== SaverStyle.SingleFileVersionBackup) {
+            return location;
+        }
+        const name = await folderWikiFileName(this.wiki);
+        if (name === location.fileHandle.name) {
+            return location;
+        }
+        const dir = location.dirHandle!;
+        if (!this.writtenFiles.has(name) && await hasFile(dir, name)
+            && !window.confirm(`"${dir.name}" already has "${name}".\n\nReplace it with this wiki?`)) {
+            throw new SaveError(`Not saved: "${dir.name}" already has "${name}". Change "Wiki file name" in the settings, or save again and choose to replace it.`, undefined, "declined");
+        }
+        logDebug("Wiki file name changed to %o", name);
+        const fileHandle = await dir.getFileHandle(name, { create: true });
+        // Chosen by the user, so not checked against what this page last wrote elsewhere.
+        this.location = { ...location, fileHandle, picked: true, backupFolder: undefined, backupsMoved: false };
+        this.lastWritten = null;
+        this.updateStatus({ file: locationName(this.location) });
+        return this.location;
+    }
+
     private forgetLocation() {
         this.location = null;
         this.lastWritten = null;
         this.hasWritten = false;
+        this.writtenFiles.clear();
     }
 
     private updateStatus(changes: Partial<SaverStatus>) {
@@ -1165,8 +1194,9 @@ class FileSystemSaver implements TWSaver {
     }
 
     async saveToDisk(text: string) {
-        const location = await this.getLocation();
+        let location = await this.getLocation();
         try {
+            location = await this.followWikiFileName(location);
             await this.writeTo(location, text);
         } catch (err) {
             // The file or its folder was moved or deleted: ask for a new one, without an alert.
@@ -1197,6 +1227,7 @@ class FileSystemSaver implements TWSaver {
         }
 
         await writeFile(location.fileHandle, content);
+        this.writtenFiles.add(location.fileHandle.name);
         // Only remember what the file looks like once the new content is actually on disk.
         this.hasWritten = true;
         this.revision = textRevision(content);
@@ -1234,8 +1265,9 @@ class FileSystemSaver implements TWSaver {
                 // The user can act on this: show it in the status and, unless they cancelled,
                 // in the dialog. Not calling back leaves the wiki unsaved, without an alert.
                 const reload = needs === "conflict" && this.location && reloadOpensFile(this.location.fileHandle.name) ? "yes" : "no";
-                this.updateStatus({ state: needs === "cancelled" ? "choose" : needs, error: message, "can-reload": needs === "conflict" ? reload : "" });
-                if (needs !== "cancelled") {
+                const state: SaverState = needs === "cancelled" ? "choose" : needs === "declined" ? "error" : needs;
+                this.updateStatus({ state, error: message, "can-reload": needs === "conflict" ? reload : "" });
+                if (needs !== "cancelled" && needs !== "declined") {
                     this.showDialog();
                 }
                 return;

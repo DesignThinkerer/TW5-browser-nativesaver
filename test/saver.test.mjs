@@ -327,6 +327,47 @@ describe('versioned backups', () => {
 		assert.deepEqual(backups(world, 'folder/backups/wiki.html/').filter(name => TIME_ONLY.test(name)), [], 'its dated backups moved');
 	});
 
+	test('a new "Wiki file name" takes effect at the next save, without reloading', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings });
+		wiki.settings['wiki-file-name'] = 'updated.html';
+		const result = await save(saver, 'v2');
+		assert.equal(result.error, null);
+		assert.equal(world.content('folder/updated.html'), 'v2');
+		assert.equal(world.content('folder/wiki.html'), 'v1', 'the previous file is left as it was');
+		assert.equal(status(wiki).file, 'folder/updated.html');
+		assert.deepEqual(world.confirms, [], 'a new file, named by the user: nothing to ask');
+		assert.deepEqual(backups(world, 'folder/backups/updated/').map(name => name.split('.')[0]), ['updated']);
+	});
+
+	test('a "Wiki file name" that is another existing file asks before replacing it', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.writeFile('folder/notes.html', 'another wiki');
+		const { saver, wiki } = await savedOnce('v1', { world, settings });
+		wiki.settings['wiki-file-name'] = 'notes.html';
+		world.confirmAnswer = false;
+		const declined = await save(saver, 'v2');
+		assert.equal(declined.reported, false, 'no alert: the user chose not to');
+		assert.match(world.confirms[0], /"folder" already has "notes\.html"/);
+		assert.equal(world.content('folder/notes.html'), 'another wiki');
+		assert.equal(status(wiki).state, 'error');
+		assert.match(status(wiki).error, /Not saved: "folder" already has "notes\.html"/);
+		assert.deepEqual(world.modals, [], 'no dialog either: the settings show what to change');
+		world.confirmAnswer = true;
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.equal(world.content('folder/notes.html'), 'v3');
+	});
+
+	test('switching back to a file this page saved to does not ask', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings });
+		wiki.settings['wiki-file-name'] = 'updated.html';
+		await save(saver, 'v2');
+		wiki.settings['wiki-file-name'] = '';
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.equal(world.content('folder/wiki.html'), 'v3');
+		assert.deepEqual(world.confirms, []);
+	});
+
 	test('saves into the file the page was opened from, not one named after the wiki title', async () => {
 		const world = new World();
 		world.dirs.add('folder');
