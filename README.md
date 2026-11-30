@@ -54,8 +54,8 @@ plugins", then "HTML Native File System Saver". It needs a connection to the pro
 Over http(s), the file is remembered between visits. Chrome may ask for permission again;
 "Allow on every visit" stops it asking.
 
-From disk (`file://`), enable "Remember the wiki file between visits", in the dialog that asks
-for the file or in the settings. Otherwise each visit asks for the file again. This has a risk: Chromium
+From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between
+visits", in the dialog that asks for the file or in the settings. Otherwise each visit asks for the file again. This has a risk: Chromium
 browsers treat every page opened from disk as the same origin, so an untrusted HTML file you
 open from disk could then write to your wiki (with backups, to its whole folder). Serving the
 wiki folder from a local web server (for example `python3 -m http.server --bind 127.0.0.1`)
@@ -84,6 +84,14 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 Nothing planned at the moment.
 
 # Changes
+
+## 0.26.0
+
+- **A page that is not from a web server counts as opened from disk**, such as a file opened
+  in Chrome on Android (`content://`). Saving then asks before it creates a new file in the
+  chosen folder, and remembers the file only with "Remember the wiki file between visits".
+- **The dialog no longer names a file or a folder it cannot know.** When the page's address
+  gives neither, it says "the file you opened" and "the folder that holds the wiki file".
 
 ## 0.25.3
 

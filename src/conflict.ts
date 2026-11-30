@@ -7,7 +7,7 @@ The check before a save: whether the wiki file has changes this page does not ha
 
 \*/
 import { CHECK_CONSISTENCY_FIELD, logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID } from "./config";
-import { folderWikiFileName, pageIsServedFrom, reloadOpensFile } from "./page";
+import { folderWikiFileName, isServedFromFS, pageIsServedFrom, reloadOpensFile } from "./page";
 import { ConflictHelp, errorName, SaveError } from "./errors";
 import { SaveLocation } from "./location";
 
@@ -169,7 +169,7 @@ export class ConflictCheck {
         if (reloadOpensFile(name)) {
             return { reload: true, website: false };
         }
-        if (!/^https?:$/.test(window.location.protocol)) {
+        if (isServedFromFS()) {
             return { reload: false, website: false };
         }
         const stamp = `${file.size} ${file.lastModified}`;

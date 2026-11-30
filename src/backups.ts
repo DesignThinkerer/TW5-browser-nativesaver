@@ -7,7 +7,7 @@ The wiki's dated backups: their names, which ones to delete, and their list in t
 
 \*/
 import { logDebug, setting, TWWiki } from "./config";
-import { folderWikiFileName, isServedFromFS, pageFileName, pageIsServedFrom } from "./page";
+import { folderWikiFileName, hasFilePath, isServedFromFS, pageFileName, pageIsServedFrom } from "./page";
 import { errorName } from "./errors";
 import { ensurePermission, hasFile, writeFile } from "./files";
 import { isOwnWrite, SaveLocation } from "./location";
@@ -311,17 +311,18 @@ export class Backups {
     // Where the wiki's backups are from this page, as a relative address, or null. They have one
     // when the page is the wiki file `wikiFileName` in `top`, the chosen folder, since the folder
     // is then the page's own:
-    // - for a wiki opened from disk, when the page's file name is in the folder;
+    // - for a wiki opened at a file:// address, when the page's file name is in the folder;
     // - for a wiki from a web server, when the server serves the folder.
-    // A backup then opens as the file it is, and the tab shows where it is. A wiki from a website
-    // has no such address: there a backup is read from the folder instead.
+    // A backup then opens as the file it is, and the tab shows where it is. A wiki from a website,
+    // or from a file whose address is not a path (Android), has no such address: there a backup
+    // is read from the folder instead.
     private async backupsAddress(top: FileSystemDirectoryHandle, prefix: string, wikiFileName: string): Promise<string | null> {
         const address = `${BACKUP_FOLDER_NAME}/${encodeURIComponent(prefix)}/`;
-        if (isServedFromFS()) {
+        if (hasFilePath()) {
             const pageFile = pageFileName();
             return pageFile && await hasFile(top, pageFile) ? address : null;
         }
-        if (!/^https?:$/.test(window.location.protocol)) {
+        if (isServedFromFS()) {
             return null;
         }
         if (!this.folderServed && this.servedChecks < MAX_SERVED_CHECKS) {

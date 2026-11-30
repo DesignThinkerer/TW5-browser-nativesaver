@@ -41,7 +41,7 @@ export const tryCreateHandleStore = async (wiki: TWWiki) => {
         logDebug(message);
         return Promise.reject(message);
     } else if (!canUseIndexedDB(wiki)) {
-        const message = "It is not secure to save sensitive data to IndexedDB when using the file:/ protocol.";
+        const message = "It is not secure to save sensitive data to IndexedDB for a page that is not from a web server.";
         logDebug(message);
         logDebug("This is a security issue because anything served via file:/ share a single origin in Chromium browsers.");
         logDebug("See https://bugs.chromium.org/p/chromium/issues/detail?id=1202597#c3 for details.")
