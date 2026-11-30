@@ -18,6 +18,8 @@ opened from disk, e.g. a file opened on Android (`content://`).
   - `conflict.ts`: the check before a save, the revision mark.
   - `backups.ts`: backup names, pruning, the list in the settings.
   - `accessible-dialog.ts`: keyboard and screen reader support for the dialog.
+  - `folder.ts`: `wikiFolder()`, the wiki's folder for other plugins. Its conditions and its
+    name are a promise to them: see "For other plugins" in `README.md`.
 - `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
 - `scripts/plugin-files.mjs`: builds the plugin file, the demo wiki and the site, updates
   `docs/`, makes the release notes.
@@ -95,7 +97,7 @@ opened from disk, e.g. a file opened on Android (`content://`).
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 558 of its 600 lines: a new feature there starts by moving code out.
+- `saver.ts` is at 560 of its 600 lines: a new feature there starts by moving code out.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
 - The site is deployed by the Pages workflow; in the repository's settings, Pages has

@@ -545,6 +545,12 @@ function compiledCode(name) {
 // Evaluate a compiled plugin module (build/, from `tsc`) the way TiddlyWiki does, with `window`
 // as a free variable. The modules it requires ("./name") are loaded the same way, once each.
 export function loadModule(file, window, requireMap = {}) {
+	return moduleLoader(window, requireMap)(file);
+}
+
+// Gives the function that loads compiled modules for one page: each module once, so that two
+// calls give the same exports, as two plugins requiring a module in TiddlyWiki get.
+export function moduleLoader(window, requireMap = {}) {
 	const loaded = new Map();
 	const load = name => {
 		if (!loaded.has(name)) {
@@ -565,16 +571,18 @@ export function loadModule(file, window, requireMap = {}) {
 		}
 		return loaded.get(name).exports;
 	};
-	return load(file);
+	return load;
 }
 
-// Load saver.js and create the saver the way TiddlyWiki's saver handler does.
+// Load saver.js and create the saver the way TiddlyWiki's saver handler does. `load` gives the
+// plugin's other modules, as another plugin gets them with require().
 export function startSaver(browser, wiki) {
-	const saverModule = loadModule('saver.js', browser.window);
+	const load = moduleLoader(browser.window);
+	const saverModule = load('saver.js');
 	if (!saverModule.canSave({ wiki })) {
-		return { saverModule, saver: null };
+		return { saverModule, saver: null, load };
 	}
-	return { saverModule, saver: saverModule.create(wiki) };
+	return { saverModule, saver: saverModule.create(wiki), load };
 }
 
 // Call saver.save() like TiddlyWiki does, and wait until the save is over. Resolves with:

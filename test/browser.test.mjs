@@ -587,6 +587,22 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			for (const address of listed) {
 				assert.match(address, /^backups\/wiki\/wiki\.[\dT-]+Z\.html$/, 'by its place, also the one listed before');
 			}
+			// Another plugin gets the folder from the module, by its title, and writes beside the wiki.
+			const written = await page.evaluate(async () => {
+				const { wikiFolder } = $tw.modules.execute('$:/plugins/slaymaker1907/browser-nativesaver/folder.js');
+				const folder = await wikiFolder();
+				if (!folder) {
+					return null;
+				}
+				const files = await folder.getDirectoryHandle('files', { create: true });
+				const writable = await (await files.getFileHandle('note.txt', { create: true })).createWritable();
+				await writable.write('beside the wiki');
+				await writable.close();
+				const notes = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+				const stored = await (await notes.getDirectoryHandle('files')).getFileHandle('note.txt');
+				return { folder: folder.name, text: await (await stored.getFile()).text() };
+			});
+			assert.deepEqual(written, { folder: 'notes', text: 'beside the wiki' });
 			await page.evaluate(() => {
 				$tw.wiki.addTiddler({ title: 'Saver settings test', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}' });
 				new $tw.Story().navigateTiddler('Saver settings test');

@@ -14,6 +14,7 @@ import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./pag
 import { errorName, errorText, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
 import { ensurePermission, folderExists, writeFile } from "./files";
 import { forgetRememberedHandle, readRememberedHandle } from "./remembered";
+import { provideWikiFolder } from "./folder";
 import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, SaveLocation, wikiFileNameIn } from "./location";
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
 import { makeDialogAccessible } from "./accessible-dialog";
@@ -80,6 +81,7 @@ class FileSystemSaver implements TWSaver {
     constructor(private wiki: TWWiki) {
         this.backups = new Backups(wiki, changes => this.updateStatus(changes));
         this.conflicts = new ConflictCheck(wiki);
+        provideWikiFolder({ wiki, location: () => this.location, isThisPage: this.isThisPage, pageIsIn: (dir, name) => this.backups.pageIsIn(dir, name) });
         setupLogging(wiki);
         logDebug("Constructing a FileSystemSaver");
     }
