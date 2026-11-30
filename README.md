@@ -100,11 +100,13 @@ It needs this plugin with "Keep backups", and the File Uploads plugin by Saq Imt
 [SQ Plugin Library](https://saqimtiaz.github.io/SQPL/). File Uploads finds the tiddlers to
 move: by default the binary ones of 100 kB and more.
 
-1. In the settings of File Uploads, select "nativesaver" for "File uploader".
-2. Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. The companion
+1. Install File Uploads: Control Panel, Plugins, "Get more plugins", then "SQ Plugin Library".
+   The companion adds that library.
+2. In the settings of File Uploads, select "nativesaver" for "File uploader".
+3. Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. The companion
    starts the uploads when the folder can be written to.
-3. Save the wiki. Chrome then allows writing to the folder, and the files are moved.
-4. Save again. The wiki file is now smaller.
+4. Save the wiki. Chrome then allows writing to the folder, and the files are moved.
+5. Save again. The wiki file is now smaller.
 
 A file is named after its tiddler's title, such as `files/photo.png`. A tiddler is emptied only
 once its file is written. A file is never replaced: beside another file with its name, the new
@@ -121,10 +123,13 @@ Nothing planned at the moment.
 
 # Changes
 
-## 0.29.1
+## 0.30.0
 
-- **The companion's readme says where File Uploads comes from**: the SQ Plugin Library, with a
-  link. So do this README and the project site.
+- **File Uploads installs from "Get more plugins".** The companion adds Saq Imtiaz's plugin
+  library, "SQ Plugin Library", as the tiddler `SQPL` that its site gives: a wiki that already
+  has it lists the library once. The demo wiki lists it too.
+- **The companion's readme says where File Uploads comes from**, with a link to that library's
+  site. So do this README and the project site.
 
 ## 0.29.0
 
@@ -558,7 +563,8 @@ libraries it requires. The header of each says what it holds.
 
 `companion/` is the companion plugin, Native Saver Files: `uploader.ts` writes the files for
 the File Uploads plugin, and `startup.ts` starts its uploads when the wiki's folder can be
-written to. Its version is this plugin's, from `src/plugin.info`.
+written to. `library.tid` adds the plugin library that has File Uploads. Its version is this
+plugin's, from `src/plugin.info`.
 
 ## Testing
 

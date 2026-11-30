@@ -320,4 +320,25 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 		assert.match(render(P + '/settings'), /type="checkbox"/);
 		assert.match(render(P + '/settings'), /Move files out of the wiki/);
 	});
+
+	test('adds the library that has File Uploads to "Get more plugins", as the tiddler its site gives', () => {
+		const URL = 'https://saqimtiaz.github.io/SQPL/library/index.html';
+		// What "Get more plugins" lists.
+		const libraries = () => Array.from($tw.wiki.filterTiddlers('[all[tiddlers+shadows]tag[$:/tags/PluginLibrary]]'));
+		assert.ok(libraries().includes('SQPL'), libraries().join(' '));
+		assert.ok($tw.wiki.isShadowTiddler('SQPL'));
+		const library = $tw.wiki.getTiddler('SQPL');
+		assert.equal(library.fields.url, URL);
+		assert.equal(library.fields.caption, 'SQ Plugin Library');
+		assert.match(render('SQPL'), /File Uploads/);
+		assert.doesNotMatch(render('SQPL'), /tc-tiddlylink-missing/);
+		// A wiki that got the tiddler from the site keeps its own, and lists the library once.
+		$tw.wiki.addTiddler({ title: 'SQPL', tags: '$:/tags/PluginLibrary', caption: 'SQ Plugin Library', url: URL, text: 'From the site' });
+		try {
+			assert.equal(libraries().filter(title => $tw.wiki.getTiddler(title).fields.url === URL).length, 1);
+			assert.equal($tw.wiki.getTiddlerText('SQPL'), 'From the site');
+		} finally {
+			$tw.wiki.deleteTiddler('SQPL');
+		}
+	});
 });

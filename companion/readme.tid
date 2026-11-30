@@ -9,6 +9,7 @@ It needs two other plugins:
 
 !! Setting up
 
+# Install File Uploads: [[Control Panel|$:/ControlPanel]] → Plugins → "Get more plugins" → "SQ Plugin Library". This plugin adds that library.
 # In the settings of File Uploads, select "nativesaver" for "File uploader".
 # Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. This plugin starts the uploads when the folder can be written to.
 # Save the wiki. Chrome then allows writing to the folder, and the files are moved.
