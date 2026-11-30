@@ -75,3 +75,18 @@ After the Pages workflow has run:
     shows the new title.
 20. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
     wiki as TiddlyWiki does without the plugin.
+
+## Files beside the wiki
+
+`npm test` does not run the File Uploads plugin. In a wiki that keeps backups, install it and
+the companion (`npm run build` writes both plugins), select "nativesaver" for "File uploader"
+and disable the automatic uploads with "Toggle file uploads".
+
+21. From disk (`file://`): import an image of 100 kB or more. Nothing moves and no alert shows.
+    Save and choose the folder: the image is in `files` beside the wiki, and still shows in the
+    wiki. Save again: the wiki file is smaller. Open it again from disk: the image shows.
+22. Served from its folder (`python3 -m http.server --bind 127.0.0.1`): the same.
+23. Import another image under the same title: `files` gets `<name>-2.png`, and the first file
+    is unchanged. Delete a tiddler: its file stays.
+24. In a wiki from a website, such as the demo, and on Android: nothing is moved, and no alert
+    shows.

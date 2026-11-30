@@ -217,6 +217,7 @@ export class FakeFileHandle extends FakeHandle {
 				world.textReads++;
 				return file.content;
 			},
+			arrayBuffer: async () => new TextEncoder().encode(file.content).buffer,
 			slice: (start = 0, end = file.content.length) => ({
 				text: async () => {
 					world.headReads++;

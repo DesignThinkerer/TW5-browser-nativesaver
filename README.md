@@ -24,6 +24,8 @@ and reload. A new version replaces the old one and keeps your settings.
 From 0.23.0, new versions also arrive in TiddlyWiki: Control Panel, Plugins, "Get more
 plugins", then "HTML Native File System Saver". It needs a connection to the project site.
 
+An optional companion plugin moves images out of the wiki: see "Files beside the wiki".
+
 # Using it
 
 - The first save asks for the wiki file. Chrome needs a click for that, so when the wiki
@@ -85,11 +87,48 @@ and saving downloads the copy as TiddlyWiki does on its own. For a wiki opened f
 served from its folder by a web server, the tab is the backup file itself, and its address
 shows where it is. For a wiki from a website, the backup is read from the folder.
 
+## Files beside the wiki
+
+An optional companion plugin, Native Saver Files
+(`$:/plugins/theophile.dev/nativesaver-files`), moves images and other files out of the wiki,
+into a `files` folder beside it. Each tiddler then points to its file, and the wiki file gets
+smaller. It comes from the same places as this plugin: the project site, a release, or "Get
+more plugins".
+
+It needs this plugin with "Keep backups", and the File Uploads plugin by Saq Imtiaz
+(`$:/plugins/commons/file-uploads`), which finds the tiddlers to move: by default the binary
+ones of 100 kB and more.
+
+1. In the settings of File Uploads, select "nativesaver" for "File uploader".
+2. Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. The companion
+   starts the uploads when the folder can be written to.
+3. Save the wiki. Chrome then allows writing to the folder, and the files are moved.
+4. Save again. The wiki file is now smaller.
+
+A file is named after its tiddler's title, such as `files/photo.png`. A tiddler is emptied only
+once its file is written. A file is never replaced: beside another file with its name, the new
+one is `photo-2.png`. It is never deleted, even when its tiddler is.
+
+- The wiki has to be opened from disk on a computer, or served from its folder by a web
+  server. Elsewhere, such as on Android, nothing is moved.
+- The `files` folder has to move with the wiki file.
+- Backups do not hold the files. A backup opened from the `backups` folder does not show them.
+
 # Roadmap
 
 Nothing planned at the moment.
 
 # Changes
+
+## 0.29.0
+
+- **A companion plugin moves images out of the wiki.** Native Saver Files is optional. With
+  the File Uploads plugin, it writes images and other files into a `files` folder beside the
+  wiki, and the wiki file gets smaller. See "Files beside the wiki".
+- **The companion comes with this plugin**: as `nativesaver-files-0.29.0.json` in the release,
+  on the project site, and in the plugin library. The demo wiki holds it, where it does
+  nothing. The two plugins have one version number.
+- This plugin itself is unchanged.
 
 ## 0.28.0
 
@@ -503,12 +542,17 @@ Needs Node.js 22 or later. Run `npm install` first.
 
 ## Building
 
-Run `npm run build`. It compiles the TypeScript in `src/`, without its comments, and writes
-the plugin to `dist/$__plugins_slaymaker1907_browser-nativesaver.json`, which you can drag
-into a wiki.
+Run `npm run build`. It compiles the TypeScript in `src/` and `companion/`, without its
+comments, and writes the two plugins to `dist/`:
+`$__plugins_slaymaker1907_browser-nativesaver.json` and
+`$__plugins_theophile.dev_nativesaver-files.json`, which you can drag into a wiki.
 
 Each file in `src/` is one TiddlyWiki module: `saver.ts` is the saver, and the others are the
 libraries it requires. The header of each says what it holds.
+
+`companion/` is the companion plugin, Native Saver Files: `uploader.ts` writes the files for
+the File Uploads plugin, and `startup.ts` starts its uploads when the wiki's folder can be
+written to. Its version is this plugin's, from `src/plugin.info`.
 
 ## Testing
 
@@ -526,37 +570,43 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   picker cannot be automated, so it returns a file from the browser's private storage
   instead. It uses the Chrome at `CHROME_PATH` or a usual install location, and is skipped
   without one.
-- `plugin.test.mjs` checks the plugin's tiddlers, its modules and `package.json`.
+- `plugin.test.mjs` checks the tiddlers and the modules of the two plugins, and
+  `package.json`.
+- `companion.test.mjs` loads the companion into TiddlyWiki, current and oldest
+  (`companion-oldest.test.mjs`). The File Uploads plugin is not in this repository: the tests
+  call the uploader as it does, with the fake folders of `test/harness.mjs`, and read the
+  messages the companion sends to it.
 - `release.test.mjs` checks the release notes made from this README and the Release workflow.
 - `docs.test.mjs` checks the project site as it is deployed: the plugin download matches the
   sources, the page's metadata and links are complete, and in Chrome the page loads without
   errors, fits a 320 px screen, and its save example, download and demo link work.
 - `library.test.mjs` checks the demo wiki, which is the plugin library: it is on the oldest
-  TiddlyWiki, the bytes its index names are the plugin, and in Chrome a wiki finds a later
-  version in it and installs it.
+  TiddlyWiki, the bytes its index names are the two plugins, and in Chrome a wiki finds a
+  later version of each in it and installs it.
 
 The test files run side by side on what `npm test` compiled, so none of them compiles again.
 
 The tests run on GitHub for every push to `main` and every pull request.
 
 They cannot reach Chrome's real file picker and permission prompt, files on a real disk, Edge
-or Android. [TESTING.md](TESTING.md) lists what to check by hand before a release.
+or Android, and they do not run the File Uploads plugin. [TESTING.md](TESTING.md) lists what to
+check by hand before a release.
 
 ## The project site
 
-`docs/` is the project site: `index.html` is the landing page and `browser-nativesaver.json`
-the plugin file it offers for download.
+`docs/` is the project site: `index.html` is the landing page, `browser-nativesaver.json` the
+plugin file it offers for download, and `nativesaver-files.json` the companion's.
 
 The Pages workflow publishes it on every push to `main`, with one more file, `demo.html`: a
-demo wiki with the plugin, on the oldest TiddlyWiki it supports. `npm run build-site` writes
-the same site to `dist/site`. The demo is built from `demo/`, and is also the plugin library:
-it is rendered with the
+demo wiki with the two plugins, on the oldest TiddlyWiki they support. `npm run build-site`
+writes the same site to `dist/site`. The demo is built from `demo/`, and is also the plugin
+library: it is rendered with the
 [single-file-library](https://github.com/DesignThinkerer/inplace-upgrade) plugin, which notes
-at the top of the file where the plugin is, so that a wiki fetches only that part. That plugin
+at the top of the file where each plugin is, so that a wiki fetches only that part. That plugin
 is left out of the file, so a copy saved from the demo is a plain wiki.
 
-After changing the plugin, run `npm run update-docs`. It rewrites
-`docs/browser-nativesaver.json`. A test fails if it is out of date.
+After changing a plugin, run `npm run update-docs`. It rewrites the two plugin files in
+`docs/`. A test fails if one is out of date.
 
 ## Releasing
 
@@ -566,8 +616,9 @@ this README, and run `npm run update-docs`. Merging that into `main` deploys the
 are offered the new version by the plugin library from then on. The merge also publishes the
 release: when the version on `main` has no release yet, the Release workflow runs the tests
 and publishes a GitHub release named after the version and tagged, for example, `v0.10.0`,
-with the plugin file attached as `browser-nativesaver-VERSION.json`. Pushing that tag by hand
-does the same. The notes are made from the README section;
+with the plugin file attached as `browser-nativesaver-VERSION.json` and the companion as
+`nativesaver-files-VERSION.json`. Pushing that tag by hand does the same. The notes are made
+from the README section;
 `node scripts/plugin-files.mjs release-notes VERSION` shows them.
 
 ## For other plugins

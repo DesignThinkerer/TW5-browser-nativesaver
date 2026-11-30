@@ -1,0 +1,5 @@
+title: $:/plugins/theophile.dev/nativesaver-files/settings
+
+<$checkbox tiddler="$:/config/nativesaver-files/enabled" field="text" checked="yes" unchecked="no" default="yes"> Move files out of the wiki</$checkbox>
+
+<label>Folder beside the wiki file <$edit-text tiddler="$:/config/nativesaver-files/folder" field="text" tag="input" default="files" placeholder="files"/></label>

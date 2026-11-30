@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildSite, pluginFileText } from '../scripts/plugin-files.mjs';
+import { buildSite, pluginFileText, FILES } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome } from './chrome.mjs';
 
 const docsDir = fileURLToPath(new URL('../docs/', import.meta.url));
@@ -22,6 +22,16 @@ const site = () => siteDir || (buildSite(siteDir = mkdtempSync(join(tmpdir(), 'n
 describe('docs/ files', () => {
 	test('browser-nativesaver.json is the current plugin file', () => {
 		assert.equal(readFileSync(docs('browser-nativesaver.json'), 'utf8'), pluginFileText());
+	});
+
+	test('nativesaver-files.json is the current file of the companion plugin', () => {
+		assert.equal(readFileSync(docs('nativesaver-files.json'), 'utf8'), pluginFileText(FILES));
+	});
+
+	test('index.html offers the companion, with no version of its own to set', () => {
+		const html = indexHtml();
+		assert.match(html, /<a href="nativesaver-files\.json" download>/);
+		assert.equal(html.split(info.version).length - 1, 3, 'the download\'s name and two "Version"');
 	});
 
 	test('Jekyll is turned off, so GitHub Pages serves every file as is', () => {
@@ -131,6 +141,15 @@ describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.equal(plugin[0].version, info.version);
 		await page.getByRole('link', { name: /Try it/ }).first().click();
 		await page.waitForFunction(() => window.$tw && $tw.wiki && $tw.wiki.getTiddler('$:/plugins/slaymaker1907/browser-nativesaver'));
+		await page.close();
+	});
+
+	test('the companion\'s link gets its plugin file, of the same version', async () => {
+		const { page } = await open(1280);
+		const href = await page.getByRole('link', { name: 'Native Saver Files' }).getAttribute('href');
+		const plugin = await page.evaluate(async href => (await fetch(href)).json(), href);
+		assert.equal(plugin[0].title, '$:/plugins/theophile.dev/nativesaver-files');
+		assert.equal(plugin[0].version, info.version);
 		await page.close();
 	});
 });
