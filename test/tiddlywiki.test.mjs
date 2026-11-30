@@ -47,6 +47,7 @@ const VARIANTS = [
 	{ name: 'choose-disk-nameless', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'Saver.html', 'page-file': '', 'page-folder': '' } },
 	{ name: 'choose-folder-android', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'choose-folder-nameless', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'Saver.html', 'page-file': '', 'page-folder': '' }, settings: { 'save-style': 'single-file-version-backup' } },
+	{ name: 'ready-folder-nameless', status: { ...base, state: 'ready', file: 'TW/notes.html', 'opened-from': 'disk', 'suggested-name': 'Saver.html', 'page-file': '', 'page-folder': '' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'choose-folder-named', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'Saver.html', 'page-file': '', 'page-folder': '' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'mine.html' } },
 	{
 		name: 'backups-listed',
@@ -373,6 +374,18 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(variant('choose-folder-nameless').dialog, /^Choose the folder that holds the wiki file ?\. Backups go in its backups folder\./);
 		assert.match(variant('choose-folder-named').dialog, /^Choose the folder that holds mine\.html ?\. Backups go in its backups folder\./);
 		assert.match(variant('choose-disk-nameless').settings, /All pages opened from disk share this memory: with it enabled/);
+	});
+
+	test('settings: a file opened from disk is never said to be named after the wiki\'s title', () => {
+		for (const name of ['choose-folder-nameless', 'ready-folder-nameless']) {
+			const { settings, settingsHtml } = variant(name);
+			assert.match(settings, /Empty: the file you opened, found in the chosen folder\. A new name applies from the next save\./, name);
+			assert.doesNotMatch(settings + settingsHtml, /Saver\.html|named after the wiki/, name);
+		}
+		assert.match(variant('ready-folder-nameless').settingsHtml, /placeholder="notes\.html"/, 'the file that was found');
+		assert.match(variant('choose-folder-android').settingsHtml, /placeholder="notes\.html"/, 'the name in the address');
+		assert.match(variant('choose-folder-web').settings, /Empty: named after the wiki's title, wiki\.html ?\./);
+		assert.match(variant('choose-folder-web').settingsHtml, /placeholder="wiki\.html"/);
 	});
 
 	test('a note of one sentence ends without a full stop, as hints do in the control panel', () => {

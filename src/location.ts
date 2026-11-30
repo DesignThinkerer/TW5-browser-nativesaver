@@ -6,8 +6,8 @@ module-type: library
 Where saves go: the file or folder the user picks, or the one remembered.
 
 \*/
-import { logDebug, SaverStyle, TWWiki, UNIQUE_PLUGIN_ID } from "./config";
-import { folderWikiFileName, getWikiFileName, isServedFromFS, pageFileName } from "./page";
+import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, WIKI_FILENAME_FIELD } from "./config";
+import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
 import { errorName, notAllowedMessage, SaveError } from "./errors";
 import { hasFile } from "./files";
 import { getIndexedDBKey, readStoredHandle, storeHandle, tryCreateHandleStore } from "./remembered";
@@ -35,24 +35,61 @@ const requestFileHandle = async (wiki: TWWiki) => {
 
 // Asks the user for the folder that holds the wiki file. The picker opens in the folder of
 // `startIn` when given (the file chosen before, in one-file mode).
-const requestDirectoryHandle = async (wiki: TWWiki, startIn?: FileSystemHandle) => {
+const requestDirectoryHandle = async (startIn?: FileSystemHandle) => {
     const handle = await window.showDirectoryPicker({
         id: UNIQUE_PLUGIN_ID,
         ...(startIn ? { startIn } : {})
     } as any);
     logDebug("Received directory handle: %o", handle)
-    // A wiki opened from disk has its own file somewhere: a folder without it is probably not
-    // the one the user meant.
-    if (isServedFromFS()) {
-        await confirmWikiFileIn(handle, wiki);
-    }
     return handle;
 }
 
-// Asks before saving the wiki as a new file in a folder that doesn't have it. Declining stops
-// the save, like cancelling the picker. Autosaves don't ask: they stop, for a save to ask.
-export async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TWWiki, interactive = true): Promise<void> {
-    const name = await folderWikiFileName(wiki);
+// Whether a file has this page's revision mark: the page was opened from it, or saved it.
+export type IsThisPage = (file: File) => Promise<boolean>;
+
+// The names of the HTML files directly in `dir`: those with this page's revision mark, and all.
+async function htmlFilesIn(dir: FileSystemDirectoryHandle, isThisPage: IsThisPage): Promise<{ own: string[], all: string[] }> {
+    const own: string[] = [];
+    const all: string[] = [];
+    for await (const [name, handle] of dir.entries()) {
+        if (handle.kind === "file" && /\.html?$/i.test(name)) {
+            all.push(name);
+            if (await isThisPage(await (handle as FileSystemFileHandle).getFile())) {
+                own.push(name);
+            }
+        }
+    }
+    return { own, all };
+}
+
+// The wiki file's name when the user said it, or the page's address does: "Wiki filename", else
+// the file the page was opened from. A page from a website with neither has no file yet, and is
+// named as TiddlyWiki names downloads, from its title. A page opened from disk has a file,
+// whose name owes nothing to the wiki's title: it is looked for in the folder.
+async function givenWikiFileName(wiki: TWWiki): Promise<string | null> {
+    const named = setting(wiki, WIKI_FILENAME_FIELD).trim() || pageFileName();
+    return named || isServedFromFS() ? named : getWikiFileName(wiki);
+}
+
+// The wiki file's name in `dir`, as far as it can be told without asking. For a page opened
+// from disk at an address without a name, that is the one file in `dir` with this page's
+// revision mark; null when no file or several have it, or the folder cannot be read.
+export async function knownWikiFileName(dir: FileSystemDirectoryHandle, wiki: TWWiki, isThisPage: IsThisPage): Promise<string | null> {
+    const given = await givenWikiFileName(wiki);
+    if (given) {
+        return given;
+    }
+    try {
+        const { own } = await htmlFilesIn(dir, isThisPage);
+        return own.length === 1 ? own[0] : null;
+    } catch (err) {
+        logDebug("Could not look for the wiki file in the folder: %o", err);
+        return null;
+    }
+}
+
+// Asks before saving the wiki as a new file in a folder that doesn't have it.
+async function confirmNewFileIn(dir: FileSystemDirectoryHandle, name: string, interactive: boolean): Promise<void> {
     if (await hasFile(dir, name)) {
         return;
     }
@@ -62,6 +99,46 @@ export async function confirmWikiFileIn(dir: FileSystemDirectoryHandle, wiki: TW
     if (!window.confirm(`"${dir.name}" has no "${name}".\n\nDo you wish to save the wiki there as a new file?`)) {
         throw new SaveError(`"${dir.name}" has no "${name}".`, undefined, "cancelled");
     }
+}
+
+// The wiki file's name in `dir`. A wiki opened from disk has its own file somewhere, and a
+// folder remembered from an earlier visit (`remembered`) had the wiki file: the user is asked
+// where the file would be created, or cannot be told for sure:
+// - a name that is given, and a folder without it: whether to create the file;
+// - no name, and one file with this page's revision mark: that file, without a question;
+// - no HTML file: whether to create one, named as TiddlyWiki names downloads;
+// - one HTML file: whether it is the wiki;
+// - several: "Wiki filename" has to say which.
+// Declining stops the save, like cancelling the picker. Autosaves don't ask: they stop, for a
+// save to ask.
+export async function wikiFileNameIn(dir: FileSystemDirectoryHandle, wiki: TWWiki, isThisPage: IsThisPage, interactive = true, remembered = false): Promise<string> {
+    const given = await givenWikiFileName(wiki);
+    if (given) {
+        if (isServedFromFS() || remembered) {
+            await confirmNewFileIn(dir, given, interactive);
+        }
+        return given;
+    }
+    const { own, all } = await htmlFilesIn(dir, isThisPage);
+    if (own.length === 1) {
+        return own[0];
+    }
+    if (all.length === 0) {
+        const name = await getWikiFileName(wiki);
+        await confirmNewFileIn(dir, name, interactive);
+        return name;
+    }
+    if (all.length > 1) {
+        throw new SaveError(`"${dir.name}" has several HTML files. Set "Wiki filename" to the one you opened.`, undefined, "choose");
+    }
+    const doubt = `"${all[0]}" in "${dir.name}" may not be the file you opened.`;
+    if (!interactive) {
+        throw new SaveError(doubt, undefined, "ask");
+    }
+    if (!window.confirm(`${doubt}\n\nDo you wish to save the wiki to it?`)) {
+        throw new SaveError("Not saved: no file was chosen.", undefined, "cancelled");
+    }
+    return all[0];
 }
 
 interface IndexedDBCacheable<T> {
@@ -162,16 +239,24 @@ export const getFileHandle = (wiki: TWWiki, skipRemembered = false, interactive 
 }
 
 // `startIn`: where the folder picker opens when nothing else is known, such as the file used so far.
-export const getDirectoryHandle = async (wiki: TWWiki, skipRemembered = false, startIn?: FileSystemHandle, interactive = true) => {
+// `fileName` is the wiki file's name in a folder the user just picked. It is found before the
+// folder is remembered, so that a folder whose question the user declines is not kept.
+export const getDirectoryHandle = async (wiki: TWWiki, isThisPage: IsThisPage, skipRemembered = false, startIn?: FileSystemHandle, interactive = true) => {
     function isDirectoryHandle(obj: any): obj is FileSystemDirectoryHandle {
         return obj && obj.kind === "directory"
     }
 
-    return getCachedHandle(wiki, {
-        requestNew: previous => requestDirectoryHandle(wiki, previous || startIn),
+    let fileName: string | undefined;
+    const cached = await getCachedHandle(wiki, {
+        requestNew: async previous => {
+            const handle = await requestDirectoryHandle(previous || startIn);
+            fileName = await wikiFileNameIn(handle, wiki, isThisPage);
+            return handle;
+        },
         oldIsValid: isDirectoryHandle,
         kind: "folder"
     }, skipRemembered, interactive);
+    return { ...cached, fileName };
 }
 
 // The size and modification time of the wiki file right after this tab wrote it.
@@ -199,6 +284,9 @@ export interface SaveLocation {
     writtenFiles: Set<string>;
     // In versioned-backup mode: the folder in backups/ (also the start of backup names), once known.
     backupFolder?: string;
+    // In versioned-backup mode: "Wiki filename" as it was when the file was found. Only a change
+    // of that setting moves the saves to another file; a new title of the wiki does not.
+    nameSetting: string;
     // Whether it is stored for the next visits.
     remembered: boolean;
 }
@@ -206,6 +294,36 @@ export interface SaveLocation {
 // Whether `file`, read from the location, is as this page last wrote it.
 export function isOwnWrite(location: SaveLocation, file: File): boolean {
     return !!location.stamp && location.stamp.size === file.size && location.stamp.lastModified === file.lastModified;
+}
+
+// In versioned-backup mode, follows a change of "Wiki filename" made while the page is open:
+// gives the location for the next save, which goes to the new file. Nothing else moves the
+// saves, such as a new title of the wiki. Asks before replacing a file this page has not
+// written; autosaves stop instead, for a save to ask.
+export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, isThisPage: IsThisPage, interactive: boolean): Promise<SaveLocation> {
+    const nameSetting = setting(wiki, WIKI_FILENAME_FIELD).trim();
+    if (location.style !== SaverStyle.SingleFileVersionBackup || nameSetting === location.nameSetting) {
+        return location;
+    }
+    const dir = location.dirHandle!;
+    // Emptied: back to the file the folder is found to hold.
+    const name = nameSetting || await wikiFileNameIn(dir, wiki, isThisPage, interactive);
+    if (name === location.fileHandle.name) {
+        return { ...location, nameSetting };
+    }
+    if (!location.writtenFiles.has(name) && await hasFile(dir, name)) {
+        if (!interactive) {
+            throw new SaveError(`"${dir.name}" already has "${name}".`, undefined, "ask");
+        }
+        if (!window.confirm(`"${dir.name}" already has "${name}".\n\nDo you wish to replace it with this wiki?`)) {
+            throw new SaveError(`"${dir.name}" already has "${name}".`, undefined, "declined");
+        }
+    }
+    logDebug("Wiki file name changed to %o", name);
+    const fileHandle = await dir.getFileHandle(name, { create: true });
+    // Named by the user, so not checked against this page, or against what it last wrote to
+    // the previous file.
+    return { ...location, fileHandle, unverified: false, stamp: null, backupFolder: undefined, nameSetting };
 }
 
 export function locationName(location: SaveLocation): string {

@@ -50,8 +50,8 @@ function fileNameFromTitle(title: string): string {
     return `${name || "tiddlywiki"}.html`;
 }
 
-// The wiki's file name when the page's address has none: the "Wiki file name" setting, else the
-// name set for TiddlyWiki's save button, else one made from the wiki's title.
+// The name for a wiki file that does not exist yet: the "Wiki filename" setting, else the name
+// set for TiddlyWiki's save button, else one made from the wiki's title.
 export async function getWikiFileName(wiki: TWWiki): Promise<string> {
     const explicitName = setting(wiki, WIKI_FILENAME_FIELD).trim();
     if (explicitName) {
@@ -64,12 +64,6 @@ export async function getWikiFileName(wiki: TWWiki): Promise<string> {
     }
     const siteTitle = wiki.getTiddler("$:/SiteTitle");
     return fileNameFromTitle(siteTitle ? siteTitle.getFieldString("text") : "");
-}
-
-// The wiki file in the folder, in versioned-backup mode: the "Wiki file name" setting, else the
-// file this page was opened from, else the name TiddlyWiki gives downloads.
-export async function folderWikiFileName(wiki: TWWiki): Promise<string> {
-    return setting(wiki, WIKI_FILENAME_FIELD).trim() || pageFileName() || await getWikiFileName(wiki);
 }
 
 // How long the server gets to answer about this page.

@@ -1159,6 +1159,142 @@ describe('a wiki opened from a file on Android, at a content:// address', () => 
 	});
 });
 
+describe('with backups, which file in the chosen folder is the wiki', () => {
+	const backups = { 'save-style': 'single-file-version-backup' };
+	const remembering = { ...backups, 'allow-indexedDB?': 'yes' };
+	const MEDIA = 'content://media/external/downloads/1000224190'; // opened from disk, no name in the address
+	const topLevel = world => world.filesUnder('folder/').filter(path => !path.includes('/backups/')).sort();
+	// A folder with `files`, and the wiki opened at `url` from a file with the mark `revision`.
+	const open = (files, { url = MEDIA, revision = null, settings = backups } = {}) => {
+		const world = new World();
+		world.dirs.add('folder');
+		for (const [name, content] of Object.entries(files)) {
+			world.writeFile('folder/' + name, content);
+		}
+		const browser = createBrowser({ world, url, revision });
+		const wiki = createWiki(settings);
+		return { world, browser, wiki, saver: startSaver(browser, wiki).saver };
+	};
+
+	test('a page opened from disk: the file with the page\'s revision mark, whatever its name', async () => {
+		const { world, wiki, saver } = open({ 'notes.html': wikiPage('v1', 'r1'), 'My Wiki.html': wikiPage('another', 'r0'), 'other.html': 'no mark' }, { revision: 'r1' });
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('folder/notes.html'), wikiPage('v2', 'r2'));
+		assert.equal(world.content('folder/My Wiki.html'), wikiPage('another', 'r0'), 'the file named after the title is left alone');
+		assert.equal(status(wiki).file, 'folder/notes.html');
+		assert.deepEqual(world.confirms, []);
+	});
+
+	test('...and a new title does not move the saves to another file', async () => {
+		const { world, wiki, saver } = open({ 'notes.html': wikiPage('v1', 'r1') }, { revision: 'r1' });
+		await save(saver, wikiPage('v2', 'r2'));
+		wiki.siteTitle = 'New Name';
+		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
+		assert.deepEqual(topLevel(world), ['folder/notes.html']);
+		assert.equal(world.content('folder/notes.html'), wikiPage('v3', 'r3'));
+	});
+
+	test('files in the folders below, and files that are not HTML, do not count', async () => {
+		const { world, saver } = open({ 'notes.html': wikiPage('v1', 'r1'), 'sub/copy.html': wikiPage('v1', 'r1'), 'notes.txt': 'text' }, { revision: 'r1' });
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('folder/notes.html'), wikiPage('v2', 'r2'));
+		assert.deepEqual(world.confirms, []);
+	});
+
+	test('one HTML file that cannot be told to be the page\'s: a question before saving to it', async () => {
+		const { world, wiki, saver } = open({ 'notes.html': 'as opened' });
+		assert.equal((await save(saver, 'v1')).error, null);
+		assert.deepEqual(world.confirms, ['"notes.html" in "folder" may not be the file you opened.\n\nDo you wish to save the wiki to it?']);
+		assert.deepEqual(topLevel(world), ['folder/notes.html']);
+		assert.equal(world.content('folder/notes.html'), 'v1');
+		assert.equal(status(wiki).file, 'folder/notes.html');
+	});
+
+	test('...declined: nothing is written, and the folder is not remembered', async () => {
+		const { world, browser, wiki, saver } = open({ 'notes.html': 'as opened' }, { settings: remembering });
+		world.confirmAnswer = false;
+		const declined = await save(saver, 'v1');
+		assert.equal(declined.reported, false, 'no alert: the user chose not to save');
+		assert.equal(world.content('folder/notes.html'), 'as opened');
+		assert.equal(status(wiki).state, 'choose');
+		assert.equal(status(wiki).error, 'Not saved: no file was chosen.');
+		const second = reopen({ world, browser, wiki }, { url: MEDIA });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).file, '', 'no folder on the next visit');
+	});
+
+	test('several HTML files, none with the page\'s mark: "Wiki filename" is asked for', async () => {
+		const { world, wiki, saver } = open({ 'a.html': 'one', 'b.html': 'two' });
+		const stopped = await save(saver, 'v1');
+		assert.equal(stopped.reported, false, 'no alert');
+		assert.equal(status(wiki).state, 'choose');
+		assert.equal(status(wiki).error, '"folder" has several HTML files. Set "Wiki filename" to the one you opened.');
+		assert.deepEqual(world.confirms, []);
+		assert.deepEqual(topLevel(world).map(path => world.content(path)), ['one', 'two'], 'nothing written, nothing created');
+		wiki.settings['wiki-file-name'] = 'b.html';
+		assert.equal((await save(saver, 'v1')).error, null);
+		assert.equal(world.content('folder/b.html'), 'v1');
+		assert.equal(world.content('folder/a.html'), 'one');
+	});
+
+	test('two files with the page\'s mark, such as a copy: "Wiki filename" is asked for', async () => {
+		const { world, wiki, saver } = open({ 'notes.html': wikiPage('v1', 'r1'), 'notes (1).html': wikiPage('v1', 'r1') }, { revision: 'r1' });
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(status(wiki).error, '"folder" has several HTML files. Set "Wiki filename" to the one you opened.');
+		assert.deepEqual(topLevel(world).map(path => world.content(path)), [wikiPage('v1', 'r1'), wikiPage('v1', 'r1')]);
+	});
+
+	test('an autosave does not ask: it stops, and the next save asks', async () => {
+		const first = open({ 'notes.html': 'as opened' }, { settings: remembering });
+		assert.equal((await save(first.saver, 'v1')).error, null);
+		const second = reopen(first, { url: MEDIA }); // the file still has no mark
+		await second.saver.ready;
+		await save(second.saver, 'v2', 'autosave');
+		assert.equal(status(second.wiki).state, 'error');
+		assert.equal(status(second.wiki).error, '"notes.html" in "folder" may not be the file you opened.');
+		assert.equal(first.world.confirms.length, 1, 'the autosave did not ask');
+		assert.equal(first.world.content('folder/notes.html'), 'v1');
+		assert.equal((await save(second.saver, 'v2')).error, null);
+		assert.equal(first.world.confirms.length, 2);
+		assert.equal(first.world.content('folder/notes.html'), 'v2');
+	});
+
+	test('on opening, the remembered folder shows the file it found', async () => {
+		const first = open({ 'notes.html': wikiPage('v1', 'r1'), 'other.html': 'no mark' }, { revision: 'r1', settings: remembering });
+		assert.equal((await save(first.saver, wikiPage('v2', 'r2'))).error, null);
+		const second = reopen(first, { url: MEDIA, revision: 'r2' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'ready');
+		assert.equal(status(second.wiki).file, 'folder/notes.html');
+		assert.ok([...second.wiki.tiddlers.keys()].some(title => /notes\.[^/]*\.html$/.test(title)), 'and lists its backups');
+	});
+
+	test('...and only the folder when the file cannot be told yet', async () => {
+		const first = open({ 'notes.html': 'as opened' }, { settings: remembering });
+		assert.equal((await save(first.saver, 'v1')).error, null);
+		const second = reopen(first, { url: MEDIA });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'ready');
+		assert.equal(status(second.wiki).file, 'folder');
+	});
+
+	test('a page from a website: named after the title when the folder is chosen, and not renamed by a new title', async () => {
+		const { world, wiki, saver } = open({}, { url: 'https://example.com/' });
+		await save(saver, 'v1');
+		wiki.siteTitle = 'New Name';
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.deepEqual(topLevel(world), ['folder/My Wiki.html']);
+		assert.equal(world.content('folder/My Wiki.html'), 'v2');
+	});
+
+	test('a page from a website does not look for its file in the folder', async () => {
+		const { world, saver } = open({ 'copy.html': wikiPage('v1', 'r1') }, { url: 'https://example.com/', revision: 'r1' });
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('folder/My Wiki.html'), wikiPage('v2', 'r2'));
+		assert.equal(world.content('folder/copy.html'), wikiPage('v1', 'r1'));
+	});
+});
+
 describe('status shown in the settings', () => {
 
 	test('after a save: the file, that it is remembered, the permission and the time', async () => {

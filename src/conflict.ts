@@ -7,7 +7,7 @@ The check before a save: whether the wiki file has changes this page does not ha
 
 \*/
 import { CHECK_CONSISTENCY_FIELD, logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID } from "./config";
-import { folderWikiFileName, isServedFromFS, pageIsServedFrom, reloadOpensFile } from "./page";
+import { isServedFromFS, pageIsServedFrom, reloadOpensFile } from "./page";
 import { ConflictHelp, errorName, SaveError } from "./errors";
 import { SaveLocation } from "./location";
 
@@ -180,18 +180,22 @@ export class ConflictCheck {
     }
 
     // Whether `file` has the revision mark of this page's content.
-    private async hasSameRevision(file: File): Promise<boolean> {
+    async hasSameRevision(file: File): Promise<boolean> {
         const saved = await fileRevision(file);
         return saved !== null && saved === this.revision;
     }
 
     // On opening the wiki: the conflict message, and what it means for this page, if the
     // remembered file has changes that this page doesn't have, or null. Any failure leaves it to the check before the first save.
-    async openingConflict(handle: FileSystemHandle, style: SaverStyle): Promise<{ message: string, help: ConflictHelp } | null> {
+    // `wikiFile` is the wiki file's name in a remembered folder, or null when it cannot be told.
+    async openingConflict(handle: FileSystemHandle, style: SaverStyle, wikiFile: string | null): Promise<{ message: string, help: ConflictHelp } | null> {
         try {
+            if (style !== SaverStyle.SingleFile && !wikiFile) {
+                return null;
+            }
             const fileHandle = style === SaverStyle.SingleFile
                 ? handle as FileSystemFileHandle
-                : await (handle as FileSystemDirectoryHandle).getFileHandle(await folderWikiFileName(this.wiki));
+                : await (handle as FileSystemDirectoryHandle).getFileHandle(wikiFile!);
             const file = await fileHandle.getFile();
             // An empty file has no changes to lose.
             const message = file.size === 0 ? null : revisionConflict(fileHandle.name, await fileRevision(file), this.revision);
