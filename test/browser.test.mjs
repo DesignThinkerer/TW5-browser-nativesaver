@@ -423,6 +423,24 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.ok(!saved.includes('id="twplib-index"') && !saved.includes('single-file-library'), 'the saved copy is a library too');
 	});
 
+	// Continues on the page of the test before it, which saved the demo: no test goes between.
+	test('the demo opened again from the website warns on opening, and the copy is untouched', async t => {
+		if (!restoresHandles) {
+			t.skip(NO_RESTORE);
+			return;
+		}
+		const before = await readSavedFile('demo.html');
+		browserDialogs.length = 0;
+		await page.goto(demoUrl()); // the original demo, as the website serves it
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		await pluginDialog();
+		assert.equal(await saverState(), 'conflict');
+		assert.match(await page.textContent('.tc-modal-header'), /This page is the website's version/);
+		assert.match(await page.textContent('.tc-modal-body'), /Your saved version is in demo\.html\. To carry on from it, open that file/);
+		assert.equal(await readSavedFile('demo.html'), before);
+		assert.deepEqual(browserDialogs, []);
+	});
+
 	test('the demo, saved with backups and then served from its folder, moves a large image beside the wiki', async () => {
 		await newPage();
 		const html = demoHtml();
@@ -487,23 +505,6 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		} finally {
 			servedFolder = null;
 		}
-	});
-
-	test('the demo opened again from the website warns on opening, and the copy is untouched', async t => {
-		if (!restoresHandles) {
-			t.skip(NO_RESTORE);
-			return;
-		}
-		const before = await readSavedFile('demo.html');
-		browserDialogs.length = 0;
-		await page.goto(demoUrl()); // the original demo, as the website serves it
-		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
-		await pluginDialog();
-		assert.equal(await saverState(), 'conflict');
-		assert.match(await page.textContent('.tc-modal-header'), /This page is the website's version/);
-		assert.match(await page.textContent('.tc-modal-body'), /Your saved version is in demo\.html\. To carry on from it, open that file/);
-		assert.equal(await readSavedFile('demo.html'), before);
-		assert.deepEqual(browserDialogs, []);
 	});
 
 	test('a wiki that takes longer to render than Chrome counts a click can still choose its file', async () => {

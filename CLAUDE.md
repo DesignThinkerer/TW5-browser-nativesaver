@@ -139,7 +139,8 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - The test files run side by side and load `build/`, which `npm test` compiles once. A test
   never runs `tsc` or `npm run build`: that rewrites the files another test is reading.
 - Three Chrome tests that reload the page are skipped where headless Chrome cannot read a
-  stored file handle. They run on GitHub: the pull request's run must show 0 skipped.
+  stored file handle. They run on GitHub: the pull request's run must show 0 skipped. Each
+  continues on the page of the test before it: a new test does not go between them.
 
 ## Releasing
 
