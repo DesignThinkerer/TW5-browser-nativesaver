@@ -85,6 +85,12 @@ Nothing planned at the moment.
 
 # Changes
 
+## 0.25.3
+
+- **A wiki opened from a file on Android is saved to that file.** Its address ends with the
+  file's whole path, which was taken for its name: with backups, saving failed with "Name is
+  not allowed".
+
 ## 0.25.2
 
 - **The words follow TiddlyWiki's own**: "disabled" for "turned off", "Wiki filename",

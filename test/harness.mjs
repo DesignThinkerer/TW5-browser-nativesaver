@@ -268,10 +268,18 @@ export class FakeFileHandle extends FakeHandle {
 	}
 }
 
+// Chrome refuses a name that is a path.
+function mustBeName(name, method) {
+	if (!name || name === '.' || name === '..' || /[\/\\]/.test(name)) {
+		throw new TypeError(`Failed to execute '${method}' on 'FileSystemDirectoryHandle': Name is not allowed.`);
+	}
+}
+
 export class FakeDirectoryHandle extends FakeHandle {
 	kind = 'directory';
 
 	async getFileHandle(name, { create = false } = {}) {
+		mustBeName(name, 'getFileHandle');
 		this.requestAccessIf(create);
 		this.mustExist();
 		const path = this.path + '/' + name;
@@ -285,6 +293,7 @@ export class FakeDirectoryHandle extends FakeHandle {
 	}
 
 	async getDirectoryHandle(name, { create = false } = {}) {
+		mustBeName(name, 'getDirectoryHandle');
 		this.requestAccessIf(create);
 		this.mustExist();
 		const path = this.path + '/' + name;

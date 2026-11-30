@@ -1080,6 +1080,38 @@ describe('choosing the wiki file', () => {
 
 });
 
+describe('a wiki opened from a file on Android, at a content:// address', () => {
+	// Android's file apps give the page an address that ends with the file's whole path, encoded
+	// as one part.
+	const DOCUMENT = 'content://com.android.externalstorage.documents/document/primary%3A%5BDocuments%5D%20%2FTW%2FTiddlyWiki%20Empty%20Native%20Saver_.html';
+	const NAME = 'TiddlyWiki Empty Native Saver_.html';
+
+	test('with backups, the save goes to the file the page was opened from', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.writeFile('folder/' + NAME, 'as opened');
+		const wiki = createWiki({ 'save-style': 'single-file-version-backup' });
+		const { saver } = startSaver(createBrowser({ world, url: DOCUMENT }), wiki);
+		assert.equal((await save(saver, 'v1')).error, null);
+		assert.equal(world.content('folder/' + NAME), 'v1');
+		assert.equal(status(wiki).file, 'folder/' + NAME);
+		assert.equal(status(wiki)['page-file'], NAME);
+	});
+
+	test('the file\'s name is read from each kind of address', async () => {
+		const suggested = async url => {
+			const world = new World();
+			const { saver } = startSaver(createBrowser({ world, url }), createWiki());
+			await save(saver, 'v1');
+			return world.pickerCalls[0].options.suggestedName;
+		};
+		assert.equal(await suggested(DOCUMENT), NAME);
+		assert.equal(await suggested('content://com.android.externalstorage.documents/document/primary%3Anotes.html'), 'notes.html', 'a file at the top of the storage');
+		assert.equal(await suggested('content://com.google.android.apps.nbu.files.provider/1/file%3A%2F%2F%2Fstorage%2Femulated%2F0%2FDownload%2Fnotes.html'), 'notes.html');
+		assert.equal(await suggested('content://media/external/downloads/1000224190'), 'My Wiki.html', 'no name in the address: the wiki\'s title');
+	});
+});
+
 describe('status shown in the settings', () => {
 
 	test('after a save: the file, that it is remembered, the permission and the time', async () => {
