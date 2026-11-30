@@ -91,6 +91,11 @@ Nothing planned at the moment.
 
 # Changes
 
+## 0.28.0
+
+- **Another plugin can get the wiki's folder**, to write files beside the wiki, such as images
+  taken out of it. See "For other plugins" in the development notes.
+
 ## 0.27.0
 
 - **With backups, a wiki opened from disk is no longer saved to a file named after its
@@ -564,3 +569,20 @@ and publishes a GitHub release named after the version and tagged, for example, 
 with the plugin file attached as `browser-nativesaver-VERSION.json`. Pushing that tag by hand
 does the same. The notes are made from the README section;
 `node scripts/plugin-files.mjs release-notes VERSION` shows them.
+
+## For other plugins
+
+A plugin that writes files beside the wiki, such as images taken out of it, gets the wiki's
+folder from this one:
+
+```js
+const { wikiFolder } = require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js");
+const folder = await wikiFolder(); // a FileSystemDirectoryHandle, or null
+```
+
+It is the folder only when a file written there can be opened from the wiki by a relative
+address: this plugin saves with "Keep backups", Chrome already allows writing to the folder,
+and the page's address reaches it (`file://`, or a web server that serves the folder). It never
+opens a picker or a permission prompt: on `null`, call it again later, e.g. when the tiddler
+`$:/temp/plugins/slaymaker1907/browser-nativesaver/status` changes. This plugin writes only
+the wiki file and its `backups` folder there.

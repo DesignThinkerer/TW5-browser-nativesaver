@@ -1295,6 +1295,97 @@ describe('with backups, which file in the chosen folder is the wiki', () => {
 	});
 });
 
+describe('wikiFolder(), for other plugins: the folder the wiki is saved in', () => {
+	const backups = { 'save-style': 'single-file-version-backup' };
+	const remembering = { ...backups, 'allow-indexedDB?': 'yes' };
+	const DISK = 'file:///home/me/folder/wiki.html';
+	// Opens the wiki, in a world whose folder "folder" has the wiki file. `wikiFolder` is the
+	// function as another plugin gets it.
+	const open = ({ url = DISK, settings = backups, world = new World(), indexedDB, revision = null, file = 'wiki.html' } = {}) => {
+		world.dirs.add('folder');
+		if (!world.files.has('folder/' + file)) {
+			world.writeFile('folder/' + file, 'as opened');
+		}
+		const browser = createBrowser({ url, world, indexedDB, revision });
+		const wiki = createWiki(settings);
+		const { saver, load } = startSaver(browser, wiki);
+		return { browser, wiki, saver, world, wikiFolder: () => load('folder.js').wikiFolder() };
+	};
+	const saved = async options => {
+		const page = open(options);
+		assert.equal((await save(page.saver, 'v1')).error, null);
+		return page;
+	};
+
+	test('is the folder once the wiki is saved there with backups: a file can be written beside the wiki', async () => {
+		const page = open();
+		assert.equal(await page.wikiFolder(), null, 'no folder chosen yet');
+		assert.equal((await save(page.saver, 'v1')).error, null);
+		const folder = await page.wikiFolder();
+		assert.equal(folder && folder.kind, 'directory');
+		assert.equal(folder.name, 'folder');
+		const files = await folder.getDirectoryHandle('files', { create: true });
+		const writable = await (await files.getFileHandle('photo.png', { create: true })).createWritable();
+		await writable.write('image');
+		await writable.close();
+		assert.equal(page.world.content('folder/files/photo.png'), 'image');
+	});
+
+	test('is the remembered folder on a later visit, before any save', async () => {
+		const first = await saved({ settings: remembering });
+		const second = open({ settings: remembering, world: first.world, indexedDB: first.browser.indexedDB });
+		await second.saver.ready;
+		const folder = await second.wikiFolder();
+		assert.equal(folder && folder.name, 'folder');
+	});
+
+	test('is null while Chrome has yet to allow writing there, and nothing is asked', async () => {
+		const first = await saved({ settings: remembering });
+		first.world.permission = 'prompt'; // a new visit: Chrome asks again
+		const second = open({ settings: remembering, world: first.world, indexedDB: first.browser.indexedDB });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'allow');
+		const before = [first.world.permissionRequests, first.world.pickerCalls.length];
+		assert.equal(await second.wikiFolder(), null);
+		assert.deepEqual([first.world.permissionRequests, first.world.pickerCalls.length], before, 'no prompt, no picker');
+	});
+
+	test('is null without backups, and when the plugin does not save', async () => {
+		const oneFile = await saved({ settings: {} });
+		assert.equal(await oneFile.wikiFolder(), null, 'one file: the plugin has no folder');
+		const first = await saved({ settings: remembering });
+		const disabled = open({ settings: { ...remembering, 'enable-saver?': 'no' }, world: first.world, indexedDB: first.browser.indexedDB });
+		await disabled.saver.ready;
+		assert.equal(await disabled.wikiFolder(), null, 'disabled');
+		const browser = createBrowser({ url: DISK });
+		delete browser.window.showSaveFilePicker;
+		delete browser.window.showOpenFilePicker;
+		delete browser.window.showDirectoryPicker;
+		const { saver, load } = startSaver(browser, createWiki(backups));
+		assert.equal(saver, null);
+		assert.equal(await load('folder.js').wikiFolder(), null, 'a browser without the file pickers');
+	});
+
+	test('is null when the page\'s address does not reach the folder: a link beside the wiki would not open', async () => {
+		const name = 'TiddlyWiki Empty Native Saver_.html';
+		const android = await saved({ url: 'content://com.android.externalstorage.documents/document/primary%3ATW%2FTiddlyWiki%20Empty%20Native%20Saver_.html', file: name });
+		assert.equal(android.world.content('folder/' + name), 'v1');
+		assert.equal(await android.wikiFolder(), null, 'Android: the address is not a path');
+		const website = await saved({ url: 'https://example.com/wiki.html' });
+		await save(website.saver, 'v2');
+		assert.equal(await website.wikiFolder(), null, 'a website: the page is not in the folder');
+	});
+
+	test('is the folder for a wiki that a web server serves from it', async () => {
+		const world = new World();
+		world.served = 'folder'; // such as python3 -m http.server in the wiki's folder
+		const page = await saved({ url: 'http://localhost:8000/wiki.html', world });
+		await save(page.saver, 'v2');
+		const folder = await page.wikiFolder();
+		assert.equal(folder && folder.name, 'folder');
+	});
+});
+
 describe('status shown in the settings', () => {
 
 	test('after a save: the file, that it is remembered, the permission and the time', async () => {

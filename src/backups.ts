@@ -309,21 +309,25 @@ export class Backups {
     }
 
     // Where the wiki's backups are from this page, as a relative address, or null. They have one
-    // when the page is the wiki file `wikiFileName` in `top`, the chosen folder, since the folder
-    // is then the page's own:
+    // when the page's address reaches the folder. A backup then opens as the file it is, and the
+    // tab shows where it is. Otherwise a backup is read from the folder instead.
+    private async backupsAddress(top: FileSystemDirectoryHandle, prefix: string, wikiFileName: string): Promise<string | null> {
+        return await this.pageIsIn(top, wikiFileName) ? `${BACKUP_FOLDER_NAME}/${encodeURIComponent(prefix)}/` : null;
+    }
+
+    // Whether the page's address reaches the files of `top`, the chosen folder, so that a file
+    // there has an address relative to the page. It does when the page is the wiki file
+    // `wikiFileName` in `top`, since the folder is then the page's own:
     // - for a wiki opened at a file:// address, when the page's file name is in the folder;
     // - for a wiki from a web server, when the server serves the folder.
-    // A backup then opens as the file it is, and the tab shows where it is. A wiki from a website,
-    // or from a file whose address is not a path (Android), has no such address: there a backup
-    // is read from the folder instead.
-    private async backupsAddress(top: FileSystemDirectoryHandle, prefix: string, wikiFileName: string): Promise<string | null> {
-        const address = `${BACKUP_FOLDER_NAME}/${encodeURIComponent(prefix)}/`;
+    // A wiki from a website, or from a file whose address is not a path (Android), does not.
+    async pageIsIn(top: FileSystemDirectoryHandle, wikiFileName: string | null): Promise<boolean> {
         if (hasFilePath()) {
             const pageFile = pageFileName();
-            return pageFile && await hasFile(top, pageFile) ? address : null;
+            return !!pageFile && await hasFile(top, pageFile);
         }
-        if (isServedFromFS()) {
-            return null;
+        if (isServedFromFS() || !wikiFileName) {
+            return false;
         }
         if (!this.folderServed && this.servedChecks < MAX_SERVED_CHECKS) {
             try {
@@ -337,7 +341,7 @@ export class Backups {
                 logDebug("Could not read the wiki file to compare: %o", err);
             }
         }
-        return this.folderServed ? address : null;
+        return this.folderServed;
     }
 
     // In the tree, opens the folders from the chosen one down to the backups, so that the files
