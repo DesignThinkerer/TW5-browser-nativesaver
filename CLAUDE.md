@@ -32,7 +32,9 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   Uploads its tiddlers (`tm-upload-tiddlers`) when that folder can be written to.
   `library.tid` is the tiddler `SQPL`, with the title, caption and address that Saq Imtiaz's
   site gives it: it adds his plugin library to "Get more plugins", once in a wiki that already
-  has that tiddler. Its `plugin.info` has no version: the build takes the saver's.
+  has that tiddler. Its `plugin.info` has no version: the build takes the saver's. Its
+  `parent-plugin` is File Uploads, as for File Uploads' own uploaders: "Get more plugins"
+  lists it under File Uploads and installs File Uploads with it, from the same library.
 - `scripts/plugin-files.mjs`: builds the two plugin files, the demo wiki and the site, updates
   `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins.
 - `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
@@ -53,7 +55,7 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   the demo on the website does not. It is also the plugin library, and is not committed: the
   Pages workflow builds it (`npm run build-site`, into `dist/site`).
   `demo/tiddlers/single-file-library.json` is the maintainer's plugin, version 1.1.5 with two
-  changes (`core-version`, and an `assetList` of the two plugins only, not File Uploads); it
+  changes (`core-version`, and an `assetList` of the two plugins and File Uploads); it
   writes the library's index while the wiki is rendered, and is left out of the file.
   `src/library.tid` gives wikis the library's address: changing it cuts off the wikis that
   have the old one.
@@ -126,10 +128,13 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   source on top of the compiled code.
 - A new `src/*.ts` file needs that header, with `module-type: library`, and is imported as
   `"./name"`. Each one adds about 1 kB to the plugin; no file is over 600 lines (a test).
-- File Uploads is only in the demo. Its repository, github.com/saqimtiaz/tw5-file-uploads,
-  states BSD-3-Clause in `package.json` and has no licence file. `companion.test.mjs` stands
-  in for it; `browser.test.mjs` runs the three plugins together in the demo. Its alerts do
-  not show an uploader's error: the companion logs the reason to the console.
+- File Uploads is in the demo, which also offers it as the plugin library: without it there,
+  the companion, its sub-plugin, would not be listed. Its repository,
+  github.com/saqimtiaz/tw5-file-uploads, states BSD-3-Clause in `package.json` and has no
+  licence file. Keep the copy at its latest version: "Get more plugins" lists as an update
+  any version that differs from the installed one. `companion.test.mjs` stands in for it;
+  `browser.test.mjs` runs the three plugins together in the demo. Its alerts do not show an
+  uploader's error: the companion logs the reason to the console.
 - The settings of File Uploads are compared as they are: a `.tid` file for one must not end
   with a line break ("no", not "no" and a new line).
 - File Uploads sends files at every change of the wiki, and an uploader that cannot write

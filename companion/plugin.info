@@ -4,6 +4,7 @@
 	"description": "Moves files out of the wiki. Made with Claude Fable 5.2",
 	"author": "theophile.dev",
 	"dependents": ["$:/plugins/slaymaker1907/browser-nativesaver"],
+	"parent-plugin": "$:/plugins/commons/file-uploads",
 	"list": "readme settings",
 	"plugin-type": "plugin",
 	"source": "https://github.com/DesignThinkerer/TW5-browser-nativesaver",

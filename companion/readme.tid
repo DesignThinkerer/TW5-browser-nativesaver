@@ -5,12 +5,13 @@ Moves images and other files out of the wiki, into a folder beside it. Each tidd
 It needs two other plugins:
 
 * ''HTML Native File System Saver'', with "Keep backups" enabled. It gives the wiki's folder.
-* ''File Uploads'', by Saq Imtiaz, from [[his plugin library|https://saqimtiaz.github.io/SQPL/]]. It finds the tiddlers to move, by default the binary ones of 100 kB and more.
+* ''File Uploads'', by Saq Imtiaz. It finds the tiddlers to move, by default the binary ones of 100 kB and more.
+
+Installed from "Get more plugins", this plugin comes with both. File Uploads is also in [[its author's plugin library|https://saqimtiaz.github.io/SQPL/]], which this plugin adds as "SQ Plugin Library".
 
 !! Setting up
 
-# Install File Uploads: [[Control Panel|$:/ControlPanel]] → Plugins → "Get more plugins" → "SQ Plugin Library". This plugin adds that library.
-# In the settings of File Uploads, select "nativesaver" for "File uploader".
+# In the settings of File Uploads, select ''nativesaver'' for "File uploader".
 # Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. This plugin starts the uploads when the folder can be written to.
 # Save the wiki. Chrome then allows writing to the folder, and the files are moved.
 # Save again. The wiki file is now smaller.

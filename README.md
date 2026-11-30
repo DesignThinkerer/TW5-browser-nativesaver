@@ -96,17 +96,17 @@ smaller. It comes from the same places as this plugin: the project site, a relea
 more plugins".
 
 It needs this plugin with "Keep backups", and the File Uploads plugin by Saq Imtiaz
-(`$:/plugins/commons/file-uploads`), from the
-[SQ Plugin Library](https://saqimtiaz.github.io/SQPL/). File Uploads finds the tiddlers to
-move: by default the binary ones of 100 kB and more.
+(`$:/plugins/commons/file-uploads`), which finds the tiddlers to move: by default the binary
+ones of 100 kB and more. In "Get more plugins", then "HTML Native File System Saver", the
+companion is listed under File Uploads, and installing it installs the three plugins. File
+Uploads is also in its author's [SQ Plugin Library](https://saqimtiaz.github.io/SQPL/), which
+the companion adds to "Get more plugins".
 
-1. Install File Uploads: Control Panel, Plugins, "Get more plugins", then "SQ Plugin Library".
-   The companion adds that library.
-2. In the settings of File Uploads, select "nativesaver" for "File uploader".
-3. Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. The companion
+1. In the settings of File Uploads, select "nativesaver" for "File uploader".
+2. Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. The companion
    starts the uploads when the folder can be written to.
-4. Save the wiki. Chrome then allows writing to the folder, and the files are moved.
-5. Save again. The wiki file is now smaller.
+3. Save the wiki. Chrome then allows writing to the folder, and the files are moved.
+4. Save again. The wiki file is now smaller.
 
 A file is named after its tiddler's title, such as `files/photo.png`. A tiddler is emptied only
 once its file is written. A file is never replaced: beside another file with its name, the new
@@ -126,6 +126,15 @@ plugins, set up: save it into a folder with "Keep backups", then open that copy.
 Nothing planned at the moment.
 
 # Changes
+
+## 0.31.0
+
+- **Installing the companion installs what it needs.** In "Get more plugins", Native Saver
+  Files is now listed under File Uploads, as File Uploads' own uploaders are, and installing it
+  also installs File Uploads and this plugin. The plugin library has File Uploads for that.
+- **The demo wiki has File Uploads, set up**, and a note that shows the plugins and how to try
+  them: a copy of the demo, opened from its folder, moves images out as it is.
+- **The project site names the companion** where it says what the plugin does.
 
 ## 0.30.0
 
@@ -598,9 +607,10 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   sources, the page's metadata and links are complete, and in Chrome the page loads without
   errors, fits a 320 px screen, and its save example, download and demo link work.
 - `library.test.mjs` checks the demo wiki, which is the plugin library: it is on the oldest
-  TiddlyWiki, the bytes its index names are the two plugins, and in Chrome a wiki finds a
-  later version of each in it and installs it. The demo has File Uploads, set up for the
-  companion, and opened from the website it moves nothing.
+  TiddlyWiki, the bytes its index names are the two plugins and File Uploads, and in Chrome a
+  wiki finds a later version of each plugin in it and installs it. The demo has File Uploads,
+  set up for the companion, and opened from the website it moves nothing. In a wiki without
+  the plugins, installing the companion from the library installs the three.
 
 The test files run side by side on what `npm test` compiled, so none of them compiles again.
 
@@ -627,7 +637,11 @@ automatic uploads disabled, so that a copy of the demo moves files out as it is.
 `demo/tiddlers/file-uploads.json` is File Uploads 0.1.8 by Saq Imtiaz, unchanged, as his
 [plugin library](https://saqimtiaz.github.io/SQPL/) gives it. Its
 [repository](https://github.com/saqimtiaz/tw5-file-uploads) states the BSD-3-Clause licence.
-The plugin library of this project does not offer it.
+
+The plugin library offers File Uploads too. The companion names it as its `parent-plugin`,
+so TiddlyWiki lists the companion under it, and installs it with the companion. When File
+Uploads has a new version, update the copy: TiddlyWiki lists as an update any version that
+differs from the installed one, an older one included.
 
 After changing a plugin, run `npm run update-docs`. It rewrites the two plugin files in
 `docs/`. A test fails if one is out of date.

@@ -1,12 +1,15 @@
 // The demo wiki on the project site, which is also the plugin library: TiddlyWiki asks it for
 // new versions of the plugin and of its companion. It is built with the single-file-library
 // plugin, and does not hold it. It has the File Uploads plugin, so that moving files out of the
-// wiki can be tried in a copy of it.
+// wiki can be tried in a copy of it, and offers it: the companion is its sub-plugin.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildPlugin, buildDemo, buildSite, pluginFileText, SAVER, FILES } from '../scripts/plugin-files.mjs';
@@ -16,8 +19,17 @@ import { skipWithoutChrome, launchChrome } from './chrome.mjs';
 const SITE = 'https://designthinkerer.github.io/TW5-browser-nativesaver/';
 const COMPANION = '$:/plugins/theophile.dev/nativesaver-files';
 const UPLOADS = '$:/plugins/commons/file-uploads';
-// The plugins the library offers, by title.
-const OFFERED = { [PLUGIN]: SAVER, [COMPANION]: FILES };
+// The plugins the library offers, by title, as TiddlyWiki has them: the two built here, and
+// File Uploads as it is committed.
+const uploadsFile = () => JSON.parse(readFileSync(root('demo/tiddlers/file-uploads.json'), 'utf8'))[0];
+const OFFERED = {
+	[PLUGIN]: () => buildPlugin(SAVER),
+	[COMPANION]: () => buildPlugin(FILES),
+	[UPLOADS]: () => {
+		const { text, ...fields } = uploadsFile();
+		return { fields, tiddlers: JSON.parse(text).tiddlers };
+	}
+};
 const root = name => new URL('../' + name, import.meta.url);
 const tempFolder = () => mkdtempSync(join(tmpdir(), 'nativesaver-library-'));
 
@@ -74,8 +86,13 @@ describe('the demo wiki, which is the plugin library', () => {
 		const note = storeOf(library).find(tiddler => tiddler.title === 'Files beside the wiki').text;
 		assert.match(note, /"Keep backups"/);
 		assert.match(note, /`demo\.html`/);
-		assert.match(note, /File Uploads by Saq Imtiaz/);
+		assert.match(note, /File Uploads is by Saq Imtiaz/);
 		assert.match(note, /\[\[readme\|\$:\/plugins\/theophile\.dev\/nativesaver-files\]\]/);
+		// It shows the two plugins as the note on installing shows the saver.
+		const shown = title => storeOf(library).find(tiddler => tiddler.title === title).text;
+		assert.match(shown('InstallingPlugin'), /\$:\/core\/ui\/Components\/plugin-info/);
+		assert.match(note, /\$:\/core\/ui\/Components\/plugin-info/);
+		assert.ok(note.includes('[[' + COMPANION + ']] [[' + UPLOADS + ']]'), 'the companion, then File Uploads');
 	});
 
 	test('does not hold the plugin that makes it a library, so a copy saved from it is a plain wiki', () => {
@@ -93,22 +110,29 @@ describe('the demo wiki, which is the plugin library', () => {
 		assert.equal(JSON.parse(readFileSync(root('package.json'), 'utf8')).homepage.toLowerCase().includes('designthinkerer/tw5-browser-nativesaver'), true);
 	});
 
-	test('lists the plugin and its companion only, with their version', () => {
+	test('lists the plugin, its companion and File Uploads only, with their version', () => {
 		const plugins = readIndex(library);
-		// Not File Uploads: its own library has it, and its new versions.
 		assert.deepEqual(plugins.map(plugin => plugin.title).sort(), Object.keys(OFFERED).sort());
 		for (const plugin of plugins) {
-			const { fields } = buildPlugin(OFFERED[plugin.title]);
+			const { fields } = OFFERED[plugin.title]();
 			assert.equal(plugin.version, fields.version, plugin.title);
 			assert.equal(plugin['core-version'], fields['core-version'], plugin.title);
 			assert.equal(plugin.text, undefined, 'the index has no plugin text');
 		}
+		assert.equal(plugins.find(plugin => plugin.title === UPLOADS).version, '0.1.8');
+	});
+
+	test('lists the companion as a sub-plugin of File Uploads, so that installing it installs the three', () => {
+		const companion = readIndex(library).find(plugin => plugin.title === COMPANION);
+		// TiddlyWiki installs a plugin's parent and its dependents with it, from the same library.
+		assert.equal(companion['parent-plugin'], UPLOADS);
+		assert.equal(companion.dependents, PLUGIN);
 	});
 
 	test('the bytes the index names are each plugin, whole', () => {
 		for (const { title, start, end } of readIndex(library)) {
 			const served = JSON.parse(library.subarray(start, end + 1).toString('utf8'));
-			const { fields, tiddlers } = buildPlugin(OFFERED[title]);
+			const { fields, tiddlers } = OFFERED[title]();
 			for (const [name, value] of Object.entries(fields)) {
 				assert.equal(served[name], value, title + ': ' + name);
 			}
@@ -152,11 +176,23 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 		const folder = tempFolder();
 		buildDemo(join(folder, 'demo.html'));
 		buildDemo(join(folder, 'later.html'), later(SAVER), later(FILES));
+		// A wiki with no plugin, on the oldest supported TiddlyWiki.
+		const tiddlywiki = createRequire(import.meta.url).resolve('tiddlywiki-oldest/tiddlywiki.js');
+		execFileSync(process.execPath, [
+			tiddlywiki, join(dirname(tiddlywiki), 'editions', 'empty'),
+			'--output', folder, '--rendertiddler', '$:/core/save/all', 'empty.html', 'text/plain'
+		], { stdio: 'pipe' });
 		const demo = readFileSync(join(folder, 'demo.html'));
+		const empty = readFileSync(join(folder, 'empty.html'));
 		const library = readFileSync(join(folder, 'later.html'));
 		server = createServer((req, res) => {
 			const { pathname } = new URL(req.url, 'http://localhost');
 			const type = { 'content-type': 'text/html; charset=utf-8' };
+			if (pathname.endsWith('/empty.html')) {
+				res.writeHead(200, type);
+				res.end(empty);
+				return;
+			}
 			if (!pathname.endsWith('/later.html')) {
 				res.writeHead(200, type);
 				res.end(demo);
@@ -237,6 +273,58 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 			busy: $tw.uploadHandler.isDirty()
 		}));
 		assert.deepEqual(after, { text: 120011, moved: null, alerts: [], uploader: 'nativesaver', busy: false });
+		assert.deepEqual(problems, []);
+		await page.context().close();
+	});
+
+	test('the note on moving files out shows its two plugins, as the note on installing shows the saver', async () => {
+		const page = await (await browser.newContext()).newPage();
+		await page.goto(origin + '/demo.html');
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && document.querySelector('[data-tiddler-title="Files beside the wiki"] .tc-plugin-info'));
+		// The plugins shown in a tiddler of the story: the line under each one's name is its title.
+		const shown = title => page.evaluate(title => [...document.querySelectorAll('[data-tiddler-title="' + title + '"] .tc-plugin-info')]
+			.map(plugin => plugin.querySelector('h2').textContent.trim()), title);
+		assert.deepEqual(await shown('InstallingPlugin'), [PLUGIN]);
+		assert.deepEqual(await shown('Files beside the wiki'), [COMPANION, UPLOADS]);
+		// Each opens on its own.
+		await page.evaluate(() => document.querySelectorAll('.tc-modal-wrapper, .tc-modal-backdrop').forEach(node => node.remove()));
+		await page.click('[data-tiddler-title="Files beside the wiki"] .tc-plugin-info >> nth=0 >> .tc-btn-dropdown');
+		await page.waitForSelector('[data-tiddler-title="Files beside the wiki"] .tc-plugin-info-dropdown');
+		assert.equal(await page.locator('[data-tiddler-title="Files beside the wiki"] .tc-plugin-info-dropdown').count(), 1);
+		assert.match(await page.locator('[data-tiddler-title="Files beside the wiki"] .tc-plugin-info-dropdown').innerText(), /Moves images and other files out of the wiki/);
+		await page.context().close();
+	});
+
+	test('in a wiki without the plugins, "Get more plugins" lists the companion under File Uploads, and installing it installs the three', async () => {
+		const page = await (await browser.newContext()).newPage();
+		const problems = [];
+		page.on('pageerror', error => problems.push(error.message));
+		await page.goto(origin + '/empty.html');
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget);
+		assert.equal(await page.evaluate(() => $tw.version), '5.2.2');
+		const installed = () => page.evaluate(() => $tw.wiki.filterTiddlers('[plugin-type[plugin]] -[[$:/core]] +[sort[]]'));
+		assert.deepEqual(await installed(), []);
+		// The library, as the saver's own tiddler names it on the project site.
+		await page.evaluate(url => {
+			$tw.wiki.addTiddler({ title: 'Library', tags: '$:/tags/PluginLibrary', caption: 'Library under test', url });
+			$tw.modal.display('$:/core/ui/ControlPanel/Modals/AddPlugins');
+		}, origin + '/demo.html?twplib');
+		await page.click('.tc-modal-body .tc-tab-buttons button:has-text("Library under test")');
+		await page.click('.tc-modal-body .tc-btn-big-green:visible');
+		const listing = '.tc-modal-body .tc-plugin-library-listing';
+		await page.waitForSelector(listing + ' .tc-plugin-info');
+		// At the top: File Uploads and the saver. The line under each name is the plugin's title.
+		const titles = selector => page.evaluate(selector => [...document.querySelectorAll(selector)].map(plugin => plugin.querySelector('h2').textContent.trim()), selector);
+		assert.deepEqual((await titles(listing + ' > .tc-plugin-info')).sort(), [UPLOADS, PLUGIN].sort());
+		// Under File Uploads: its sub-plugin, the companion.
+		assert.match(await page.textContent(listing + ' .tc-plugin-info-sub-plugin-indicator'), /With 1 sub-plugins available/);
+		await page.click(listing + ' .tc-plugin-info-sub-plugin-indicator button');
+		await page.waitForSelector(listing + ' .tc-plugin-info-sub-plugins .tc-plugin-info');
+		assert.deepEqual(await titles(listing + ' .tc-plugin-info-sub-plugins .tc-plugin-info'), [COMPANION]);
+		await page.click(listing + ' .tc-plugin-info-sub-plugins .tc-install-plugin');
+		await page.waitForFunction(count => $tw.wiki.filterTiddlers('[plugin-type[plugin]] -[[$:/core]]').length === count, 3, { timeout: 20000 });
+		assert.deepEqual(await installed(), [UPLOADS, PLUGIN, COMPANION].sort());
+		assert.equal(await page.evaluate(title => $tw.wiki.getTiddler(title).fields.version, COMPANION), buildPlugin(FILES).fields.version);
 		assert.deepEqual(problems, []);
 		await page.context().close();
 	});

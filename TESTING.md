@@ -65,7 +65,8 @@ After the Pages workflow has run:
 
 17. In a wiki with an earlier version (0.23.0 or later), open Control Panel, Plugins, "Get more
     plugins", then "HTML Native File System Saver". The plugin is listed with the new version;
-    "update" installs it, and the wiki asks to be saved and reloaded.
+    "update" installs it, and the wiki asks to be saved and reloaded. File Uploads is listed
+    "With 1 sub-plugins available": Native Saver Files, which installs with File Uploads.
 
 ## Other browsers
 
@@ -91,6 +92,7 @@ not open File Uploads' plugin library. The demo (`npm run build-site` writes it 
 23. Import another image under the same title: `files` gets `<name>-2.png`, and the first file
     is unchanged. Delete a tiddler: its file stays.
 24. In the demo on the website, and on Android: nothing is moved, and no alert shows.
-25. In a wiki with the companion and without File Uploads: "Get more plugins", then "SQ Plugin
-    Library", lists File Uploads and installs it. Select "nativesaver" for "File uploader"
-    and disable the automatic uploads with "Toggle file uploads": step 21 works there too.
+25. In a wiki with the companion: "Get more plugins", then "SQ Plugin Library", lists File
+    Uploads with the version of `demo/tiddlers/file-uploads.json`. In a wiki that got the
+    three plugins from "Get more plugins", select "nativesaver" for "File uploader" and
+    disable the automatic uploads with "Toggle file uploads": step 21 works there too.

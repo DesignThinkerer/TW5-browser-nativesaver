@@ -1,6 +1,14 @@
 title: Files beside the wiki
 
-This wiki has the plugins that move images out of it: Native Saver Files, and File Uploads by Saq Imtiaz. To try them:
+These plugins move images out of the wiki, into a folder beside it. File Uploads is by Saq Imtiaz.
+
+<$set name="plugin-type" value="plugin">
+<$set name="qualified-state" value=<<qualify "$:/state/plugin-info">>>
+<$list filter="[[$:/plugins/theophile.dev/nativesaver-files]] [[$:/plugins/commons/file-uploads]]" template="$:/core/ui/Components/plugin-info"/>
+</$set>
+</$set>
+
+To try them in this wiki:
 
 # In the dialog, enable "Keep backups" and choose a folder. The wiki is saved there as `demo.html`.
 # Open `demo.html` from that folder. A wiki from a website does not move files.
