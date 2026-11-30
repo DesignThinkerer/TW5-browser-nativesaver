@@ -72,6 +72,12 @@ are too many, the backup whose neighbours are closest together for their age goe
 the last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
 deleted.
 
+The wiki file in that folder is the one named in "Wiki filename", else the one in the page's
+address. A wiki opened from disk at an address without a name, as on Android, is the file with
+the mark of its last save, whatever its name and the wiki's title. Without that mark, the
+plugin asks before it saves to the only HTML file there, and asks for "Wiki filename" if there
+are several. Only a wiki from a website, which has no file yet, is named after its title.
+
 The settings show the backups as a tree, like the Explorer in TiddlyWiki's sidebar: the
 folders from the one you chose down to the backups, then the files, with their size. Clicking
 a file opens it in a new tab. That tab is a copy to look at: in it the plugin does not save,
@@ -84,6 +90,16 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 Nothing planned at the moment.
 
 # Changes
+
+## 0.27.0
+
+- **With backups, a wiki opened from disk is no longer saved to a file named after its
+  title.** When the page's address gives no name, as on Android, the wiki file is found in the
+  chosen folder: the one with the mark of its last save. Without that mark, the plugin asks
+  before it saves to the only HTML file there, and asks for "Wiki filename" if there are
+  several.
+- **A new title no longer moves the saves to another file.** Only "Wiki filename" does. A wiki
+  from a website is named after its title once, when the folder is chosen.
 
 ## 0.26.0
 

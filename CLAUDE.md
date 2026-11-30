@@ -78,6 +78,10 @@ opened from disk, e.g. a file opened on Android (`content://`).
 - Chrome opens pickers and prompts only within a few seconds of a click, so buttons ask on
   the click, before the wiki is rendered for saving.
 - Only this wiki's dated backups are ever deleted.
+- With backups, the wiki file in the folder is "Wiki filename", else the name in the page's
+  address, else, for a page opened from disk, the file with the page's revision mark
+  (`wikiFileNameIn`). The wiki's title only names a file that does not exist yet, and a page
+  opened from disk is asked before that file is created.
 - The check and the write run in one tab at a time, under a lock shared by the tabs
   (`withSaveLock`). Nothing in there waits for the user.
 
@@ -91,7 +95,7 @@ opened from disk, e.g. a file opened on Android (`content://`).
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 581 of its 600 lines: a new feature there starts by moving code out.
+- `saver.ts` is at 558 of its 600 lines: a new feature there starts by moving code out.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
 - The site is deployed by the Pages workflow; in the repository's settings, Pages has

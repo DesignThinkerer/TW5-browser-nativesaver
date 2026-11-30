@@ -7,7 +7,7 @@ The wiki's dated backups: their names, which ones to delete, and their list in t
 
 \*/
 import { logDebug, setting, TWWiki } from "./config";
-import { folderWikiFileName, hasFilePath, isServedFromFS, pageFileName, pageIsServedFrom } from "./page";
+import { hasFilePath, isServedFromFS, pageFileName, pageIsServedFrom } from "./page";
 import { errorName } from "./errors";
 import { ensurePermission, hasFile, writeFile } from "./files";
 import { isOwnWrite, SaveLocation } from "./location";
@@ -248,10 +248,10 @@ export class Backups {
         }
     }
 
-    // On opening the wiki: lists the backups in the remembered folder, creating nothing there.
-    async listRemembered(dir: FileSystemDirectoryHandle) {
+    // On opening the wiki: lists the backups of `wikiFileName` in the remembered folder, creating
+    // nothing there.
+    async listRemembered(dir: FileSystemDirectoryHandle, wikiFileName: string) {
         try {
-            const wikiFileName = await folderWikiFileName(this.wiki);
             const folder = await backupFolderName(dir, wikiFileName);
             const backups = await (await dir.getDirectoryHandle(BACKUP_FOLDER_NAME)).getDirectoryHandle(folder);
             await this.list(dir, backups, folder, wikiFileName);

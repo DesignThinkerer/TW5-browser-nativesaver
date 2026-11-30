@@ -22,9 +22,9 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <$list filter="[<folder>match[yes]]" variable="ignore">
 <div class="tc-nativesaver-note">Saving asks for the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>. Backups go into a `backups` folder inside it, and Chrome gets access to the whole folder.</div>
 
-<label class="tc-nativesaver-field"><span>Wiki filename</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[suggested-name]] }}}/></label>
+<label class="tc-nativesaver-field"><span>Wiki filename</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[page-file]] ~[<status>field:opened-from[disk]get[file]regexp[/]split[/]last[]] ~[<status>!field:opened-from[disk]get[suggested-name]] }}}/></label>
 
-<div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""Empty: named after the wiki's title, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.""">Empty: this page's filename, <code><$text text=<<pagefile>>/></code>.</$list> A new name applies from the next save.</div>
+<div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="Empty: named after the wiki's title, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.">Empty: the file you opened, found in the chosen folder.</$list>""">Empty: this page's filename, <code><$text text=<<pagefile>>/></code>.</$list> A new name applies from the next save.</div>
 
 <label class="tc-nativesaver-field"><span>Backups to keep</span><$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/></label>
 

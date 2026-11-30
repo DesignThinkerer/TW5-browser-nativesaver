@@ -9,12 +9,12 @@ https://github.com/DesignThinkerer/TW5-browser-nativesaver
 
 \*/
 "use strict";
-import { getSaverStyle, isEnabled, logDebug, PLUGIN_NAME, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, YES } from "./config";
-import { folderWikiFileName, getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
+import { getSaverStyle, isEnabled, logDebug, PLUGIN_NAME, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, WIKI_FILENAME_FIELD, YES } from "./config";
+import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
 import { errorName, errorText, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
-import { ensurePermission, folderExists, hasFile, writeFile } from "./files";
+import { ensurePermission, folderExists, writeFile } from "./files";
 import { forgetRememberedHandle, readRememberedHandle } from "./remembered";
-import { confirmWikiFileIn, getDirectoryHandle, getFileHandle, locationName, SaveLocation } from "./location";
+import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, SaveLocation, wikiFileNameIn } from "./location";
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
 import { makeDialogAccessible } from "./accessible-dialog";
 import { ConflictCheck, withSaveLock } from "./conflict";
@@ -74,6 +74,8 @@ class FileSystemSaver implements TWSaver {
     private dialogShownFor: string | null = null;
     private backups: Backups;
     private conflicts: ConflictCheck;
+    // Whether a file is the one this page was opened from, or last saved.
+    private isThisPage = (file: File) => this.conflicts.hasSameRevision(file);
 
     constructor(private wiki: TWWiki) {
         this.backups = new Backups(wiki, changes => this.updateStatus(changes));
@@ -142,21 +144,19 @@ class FileSystemSaver implements TWSaver {
         try {
             if (style === SaverStyle.SingleFile) {
                 const { handle: fileHandle, picked, remembered } = await getFileHandle(this.wiki, skipRemembered, interactive);
-                return { style, fileHandle, permissionHandle: fileHandle, remembered, unverified: !picked, stamp: null, writtenFiles: new Set() };
+                return { style, fileHandle, permissionHandle: fileHandle, remembered, unverified: !picked, stamp: null, writtenFiles: new Set(), nameSetting: "" };
             }
-            const { handle: dirHandle, picked, remembered } = await getDirectoryHandle(this.wiki, skipRemembered, startIn, interactive);
-            if (!picked) {
-                if (!(await folderExists(dirHandle))) {
-                    gone = true;
-                    throw new SaveError(goneMessage(dirHandle.name), undefined, "choose");
-                }
-                // A remembered folder that no longer has the file: ask, as for a new pick.
-                await confirmWikiFileIn(dirHandle, this.wiki, interactive);
+            const nameSetting = setting(this.wiki, WIKI_FILENAME_FIELD).trim();
+            const { handle: dirHandle, picked, remembered, fileName } = await getDirectoryHandle(this.wiki, this.isThisPage, skipRemembered, startIn, interactive);
+            if (!picked && !(await folderExists(dirHandle))) {
+                gone = true;
+                throw new SaveError(goneMessage(dirHandle.name), undefined, "choose");
             }
-            const wikiFileName = await folderWikiFileName(this.wiki);
+            // A remembered folder is asked about its file as a new pick is.
+            const wikiFileName = fileName || await wikiFileNameIn(dirHandle, this.wiki, this.isThisPage, interactive, true);
             logDebug("Filename of wiki is: %o", wikiFileName);
             const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
-            return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, unverified: !picked, stamp: null, writtenFiles: new Set() };
+            return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, unverified: !picked, stamp: null, writtenFiles: new Set(), nameSetting };
         } catch (err) {
             if (gone || errorName(err) === "NotFoundError") {
                 await this.forgetGone();
@@ -171,35 +171,6 @@ class FileSystemSaver implements TWSaver {
         this.askForLocation = true;
         this.backups.clear();
         await forgetRememberedHandle();
-    }
-
-    // In versioned-backup mode, follows a change of "Wiki file name" made while the page is open:
-    // the next save goes to the new file. Asks before replacing a file this page has not written;
-    // autosaves stop instead, for a save to ask.
-    private async followWikiFileName(location: SaveLocation, interactive: boolean): Promise<SaveLocation> {
-        if (location.style !== SaverStyle.SingleFileVersionBackup) {
-            return location;
-        }
-        const name = await folderWikiFileName(this.wiki);
-        if (name === location.fileHandle.name) {
-            return location;
-        }
-        const dir = location.dirHandle!;
-        if (!location.writtenFiles.has(name) && await hasFile(dir, name)) {
-            if (!interactive) {
-                throw new SaveError(`"${dir.name}" already has "${name}".`, undefined, "ask");
-            }
-            if (!window.confirm(`"${dir.name}" already has "${name}".\n\nDo you wish to replace it with this wiki?`)) {
-                throw new SaveError(`"${dir.name}" already has "${name}".`, undefined, "declined");
-            }
-        }
-        logDebug("Wiki file name changed to %o", name);
-        const fileHandle = await dir.getFileHandle(name, { create: true });
-        // Named by the user, so not checked against this page, or against what it last wrote to
-        // the previous file.
-        this.location = { ...location, fileHandle, unverified: false, stamp: null, backupFolder: undefined };
-        this.updateStatus({ file: locationName(this.location) });
-        return this.location;
     }
 
     private updateStatus(changes: Partial<SaverStatus>) {
@@ -351,8 +322,8 @@ class FileSystemSaver implements TWSaver {
         await new Promise(resolve => window.setTimeout(resolve, 0));
         this.listenToButtons();
         let state: SaverState = "choose";
-        // The remembered folder, when its backups can be listed right away.
-        let backupsIn: FileSystemDirectoryHandle | null = null;
+        // The remembered folder and its wiki file, when the backups can be listed right away.
+        let backupsIn: { dir: FileSystemDirectoryHandle, wikiFile: string } | null = null;
         try {
             const where: Partial<SaverStatus> = {
                 "opened-from": isServedFromFS() ? "disk" : "web",
@@ -366,16 +337,18 @@ class FileSystemSaver implements TWSaver {
             const expectedKind = style === SaverStyle.SingleFile ? "file" : "directory";
             if (handle && handle.kind === expectedKind) {
                 const permission = await handle.queryPermission({ mode: "readwrite" });
-                const file = style === SaverStyle.SingleFile ? handle.name : `${handle.name}/${await folderWikiFileName(this.wiki)}`;
+                // The wiki file in a remembered folder, when it can be told.
+                const wikiFile = style === SaverStyle.SingleFile ? null : await knownWikiFileName(handle as FileSystemDirectoryHandle, this.wiki, this.isThisPage);
+                const file = wikiFile ? `${handle.name}/${wikiFile}` : handle.name;
                 state = permission === "granted" ? "ready" : "allow";
                 // With access already allowed, tell now if the file is gone, or has changes this
                 // page doesn't. Once a save is under way in this page, its own checks decide.
                 const checkNow = state === "ready" && !this.location && !this.saveSettled;
                 const gone = checkNow && !(await this.stillThere(handle, style));
-                if (checkNow && !gone && style === SaverStyle.SingleFileVersionBackup) {
-                    backupsIn = handle as FileSystemDirectoryHandle;
+                if (checkNow && !gone && wikiFile) {
+                    backupsIn = { dir: handle as FileSystemDirectoryHandle, wikiFile };
                 }
-                const conflict = checkNow && !gone && this.conflicts.shouldCheck() ? await this.conflicts.openingConflict(handle, style) : null;
+                const conflict = checkNow && !gone && this.conflicts.shouldCheck() ? await this.conflicts.openingConflict(handle, style, wikiFile) : null;
                 if (conflict) {
                     state = "conflict";
                 }
@@ -402,7 +375,7 @@ class FileSystemSaver implements TWSaver {
             this.showDialog();
         }
         if (backupsIn && isEnabled(this.wiki)) {
-            await this.backups.listRemembered(backupsIn);
+            await this.backups.listRemembered(backupsIn.dir, backupsIn.wikiFile);
         }
     }
 
@@ -425,7 +398,11 @@ class FileSystemSaver implements TWSaver {
     async saveToDisk(text: string, interactive = true) {
         let location = await this.getLocation(interactive);
         try {
-            location = await this.followWikiFileName(location, interactive);
+            const followed = await followWikiFileName(location, this.wiki, this.isThisPage, interactive);
+            if (followed !== location) {
+                this.location = location = followed;
+                this.updateStatus({ file: locationName(location) });
+            }
             await this.writeTo(location, text, interactive);
         } catch (err) {
             // The file or its folder was moved or deleted: ask for a new one, without an alert.
