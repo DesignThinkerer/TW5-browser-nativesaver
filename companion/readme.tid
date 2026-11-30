@@ -1,0 +1,28 @@
+title: $:/plugins/theophile.dev/nativesaver-files/readme
+
+Moves images and other files out of the wiki, into a folder beside it. Each tiddler then points to its file, and the wiki file gets smaller. Made with Claude Fable 5.2.
+
+It needs two other plugins:
+
+* ''HTML Native File System Saver'', with "Keep backups" enabled. It gives the wiki's folder.
+* ''File Uploads'', by Saq Imtiaz. It finds the tiddlers to move, by default the binary ones of 100 kB and more.
+
+!! Setting up
+
+# In the settings of File Uploads, select "nativesaver" for "File uploader".
+# Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. This plugin starts the uploads when the folder can be written to.
+# Save the wiki. Chrome then allows writing to the folder, and the files are moved.
+# Save again. The wiki file is now smaller.
+
+!! How it works
+
+* A file goes to `files` in the wiki's folder, under the title of its tiddler, e.g. `files/photo.png`. The ''settings'' tab has the name of that folder.
+* A tiddler is emptied only once its file is written.
+* A file is never replaced. Beside another file with its name, the new one is `photo-2.png`.
+* A file is never deleted, even when its tiddler is.
+
+!! Limits
+
+* The wiki has to be opened from disk on a computer, or served from its folder by a web server. Elsewhere, e.g. on Android, nothing is moved.
+* The `files` folder has to move with the wiki file.
+* Backups do not hold the files. A backup opened from the `backups` folder does not show them.

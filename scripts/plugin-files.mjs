@@ -1,10 +1,10 @@
-// Assemble the plugin from src/ and the compiled build/, update the plugin file on the GitHub
-// Pages site in docs/, and build that site with its demo wiki. Run `tsc` first (the npm
+// Assemble the two plugins from their sources and compiled modules, update the plugin files on
+// the GitHub Pages site in docs/, and build that site with its demo wiki. Compile first (the npm
 // scripts do).
 //
 // Usage:
-//   node scripts/plugin-files.mjs build [FILE]   write the plugin file (default: dist/)
-//   node scripts/plugin-files.mjs update-docs    update docs/browser-nativesaver.json
+//   node scripts/plugin-files.mjs build [FILE]   write the plugin files to dist/ (FILE: the saver's only)
+//   node scripts/plugin-files.mjs update-docs    update the plugin files in docs/
 //   node scripts/plugin-files.mjs build-site     write the project site to dist/site: docs/ and the demo wiki
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,6 +16,14 @@ import { fileURLToPath } from 'node:url';
 const ROOT = new URL('../', import.meta.url);
 
 const lf = text => text.replace(/\r\n/g, '\n');
+
+// The plugins of this repository: the saver, and its optional companion that moves files out of
+// the wiki. `source` has plugin.info, the .tid files and the TypeScript; `build` the compiled
+// modules; `file` names the plugin's files on the site and in a release. The two have one
+// version, written in the saver's plugin.info.
+export const SAVER = { source: 'src/', build: 'build/', file: 'browser-nativesaver', dist: '$__plugins_slaymaker1907_browser-nativesaver.json' };
+export const FILES = { source: 'companion/', build: 'build/companion/', file: 'nativesaver-files', dist: '$__plugins_theophile.dev_nativesaver-files.json' };
+export const PLUGINS = [SAVER, FILES];
 
 // Parse a .tid file: "name: value" header lines, a blank line, then the text.
 export function readTid(url) {
@@ -36,11 +44,11 @@ export function readTid(url) {
 // A JavaScript module of the plugin. Its fields come from the /*\ ... \*/ header of its
 // TypeScript source. Its text is that header, then the compiled code, which tsc writes without
 // comments: they stay in the source rather than in every saved wiki.
-function readJsTiddler(name) {
-	const source = lf(readFileSync(new URL('src/' + name + '.ts', ROOT), 'utf8'));
+function readJsTiddler(name, plugin) {
+	const source = lf(readFileSync(new URL(plugin.source + name + '.ts', ROOT), 'utf8'));
 	const header = source.match(/^\/\*\\\n([\s\S]*?)\n\n[\s\S]*?\n\\\*\/\n/);
 	if (!header) {
-		throw new Error('src/' + name + '.ts has no /*\\ ... \\*/ header');
+		throw new Error(plugin.source + name + '.ts has no /*\\ ... \\*/ header');
 	}
 	const fields = {};
 	for (const line of header[1].split('\n')) {
@@ -49,7 +57,7 @@ function readJsTiddler(name) {
 			fields[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
 		}
 	}
-	return { ...fields, text: header[0] + lf(readFileSync(new URL('build/' + name + '.js', ROOT), 'utf8')) };
+	return { ...fields, text: header[0] + lf(readFileSync(new URL(plugin.build + name + '.js', ROOT), 'utf8')) };
 }
 
 // TiddlyWiki stores list fields as space-separated titles, [[bracketed]] when they contain spaces.
@@ -57,47 +65,57 @@ const listField = value => Array.isArray(value)
 	? value.map(title => (/\s/.test(title) ? '[[' + title + ']]' : title)).join(' ')
 	: value;
 
-// The plugin as TiddlyWiki would load it from src/*.tid, src/plugin.info and build/*.js.
-export function buildPlugin() {
-	const info = JSON.parse(readFileSync(new URL('src/plugin.info', ROOT), 'utf8'));
+// A plugin as TiddlyWiki would load it from its plugin.info, its .tid files and its compiled
+// modules.
+export function buildPlugin(plugin = SAVER) {
+	const info = JSON.parse(readFileSync(new URL(plugin.source + 'plugin.info', ROOT), 'utf8'));
 	const fields = {};
 	for (const [name, value] of Object.entries(info)) {
 		fields[name] = listField(value);
 	}
+	if (plugin !== SAVER) {
+		fields.version = JSON.parse(readFileSync(new URL(SAVER.source + 'plugin.info', ROOT), 'utf8')).version;
+	}
 	const tiddlers = {};
-	for (const file of readdirSync(new URL('src/', ROOT)).filter(f => f.endsWith('.tid'))) {
-		const { fields: tidFields, text } = readTid(new URL('src/' + file, ROOT));
+	for (const file of readdirSync(new URL(plugin.source, ROOT)).filter(f => f.endsWith('.tid'))) {
+		const { fields: tidFields, text } = readTid(new URL(plugin.source + file, ROOT));
 		tiddlers[tidFields.title] = text === '' ? tidFields : { ...tidFields, text };
 	}
-	for (const file of readdirSync(new URL('build/', ROOT)).filter(f => f.endsWith('.js'))) {
-		const tiddler = readJsTiddler(file.replace(/\.js$/, ''));
+	for (const file of readdirSync(new URL(plugin.build, ROOT)).filter(f => f.endsWith('.js'))) {
+		const tiddler = readJsTiddler(file.replace(/\.js$/, ''), plugin);
 		tiddlers[tiddler.title] = tiddler;
 	}
 	return { fields, tiddlers };
 }
 
-// The plugin as a file TiddlyWiki imports by drag and drop: a JSON array with one tiddler.
-export function pluginFileText() {
-	const { fields, tiddlers } = buildPlugin();
+// A plugin as a file TiddlyWiki imports by drag and drop: a JSON array with one tiddler.
+export function pluginFileText(plugin = SAVER) {
+	const { fields, tiddlers } = buildPlugin(plugin);
 	return JSON.stringify([{ ...fields, type: 'application/json', text: JSON.stringify({ tiddlers }) }]);
 }
 
-export function writePluginFile(path) {
+export function writePluginFile(path, plugin = SAVER) {
 	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(path, pluginFileText());
+	writeFileSync(path, pluginFileText(plugin));
 }
 
-// The demo wiki of the site (demo/), on the oldest TiddlyWiki the plugin supports. It is also the
+// Where `npm run build` writes a plugin, and where the site keeps it.
+export const distFile = plugin => fileURLToPath(new URL('dist/' + plugin.dist, ROOT));
+export const docsFile = plugin => fileURLToPath(new URL('docs/' + plugin.file + '.json', ROOT));
+
+// The demo wiki of the site (demo/), on the oldest TiddlyWiki the plugins support. It is also the
 // plugin library: the single-file-library plugin, loaded while TiddlyWiki renders the wiki,
-// writes at the top of the file where the plugin is, and a wiki that asks for the plugin then
-// fetches only that part. That plugin is left out of the file, so that a copy saved from the
-// demo is a plain wiki. `pluginText` is the plugin file to put in. The file is not the same
-// twice: the plugin's revision mark has the time.
-export function buildDemo(file, pluginText = pluginFileText()) {
+// writes at the top of the file where each plugin is, and a wiki that asks for one then fetches
+// only that part. That plugin is left out of the file, so that a copy saved from the demo is a
+// plain wiki. `pluginText` and `filesText` are the plugin files to put in: the saver, and its
+// companion, which does nothing in the demo. The file is not the same twice: the saver's
+// revision mark has the time.
+export function buildDemo(file, pluginText = pluginFileText(SAVER), filesText = pluginFileText(FILES)) {
 	const wiki = mkdtempSync(join(tmpdir(), 'nativesaver-demo-'));
 	try {
 		cpSync(new URL('demo/', ROOT), wiki, { recursive: true });
 		writeFileSync(join(wiki, 'tiddlers', 'plugin.json'), pluginText);
+		writeFileSync(join(wiki, 'tiddlers', 'companion.json'), filesText);
 		// single-file-library hooks into --rendertiddler, not --render.
 		execFileSync(process.execPath, [
 			createRequire(import.meta.url).resolve('tiddlywiki-oldest/tiddlywiki.js'), wiki,
@@ -117,8 +135,6 @@ export function buildSite(folder) {
 }
 
 export const DEFAULT_SITE_FOLDER = fileURLToPath(new URL('dist/site', ROOT));
-
-export const DEFAULT_PLUGIN_FILE = fileURLToPath(new URL('dist/$__plugins_slaymaker1907_browser-nativesaver.json', ROOT));
 
 const README_URL = 'https://github.com/DesignThinkerer/TW5-browser-nativesaver#readme';
 
@@ -149,10 +165,12 @@ export function releaseNotes(version, readme) {
 	if (!changes) {
 		throw new Error(`README.md's "${heading}" section is empty`);
 	}
-	const file = `browser-nativesaver-${version}.json`;
+	const file = `${SAVER.file}-${version}.json`;
 	return `## Install
 
 Download \`${file}\` below and drag it into your wiki, then save and reload. It replaces earlier versions and keeps your settings.
+
+\`${FILES.file}-${version}.json\` is the optional companion that moves files out of the wiki: see the README.
 
 Tested in Chrome on a computer (86+). Edge 86+ and Chrome on Android 132+ should work, untested.
 
@@ -167,12 +185,16 @@ See the [README](${README_URL}) for details.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const [command, file] = process.argv.slice(2);
 	if (command === 'build') {
-		const path = file || DEFAULT_PLUGIN_FILE;
-		writePluginFile(path);
-		console.log('Wrote ' + path + ' (plugin version ' + buildPlugin().fields.version + ')');
+		for (const plugin of file ? [SAVER] : PLUGINS) {
+			const path = file || distFile(plugin);
+			writePluginFile(path, plugin);
+			console.log('Wrote ' + path + ' (plugin version ' + buildPlugin(plugin).fields.version + ')');
+		}
 	} else if (command === 'update-docs') {
-		writePluginFile(fileURLToPath(new URL('docs/browser-nativesaver.json', ROOT)));
-		console.log('Updated docs/browser-nativesaver.json with plugin version ' + buildPlugin().fields.version);
+		for (const plugin of PLUGINS) {
+			writePluginFile(docsFile(plugin), plugin);
+			console.log('Updated docs/' + plugin.file + '.json with plugin version ' + buildPlugin(plugin).fields.version);
+		}
 	} else if (command === 'build-site') {
 		if (!file) {
 			rmSync(DEFAULT_SITE_FOLDER, { recursive: true, force: true }); // nothing left from an earlier build

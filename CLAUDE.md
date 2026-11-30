@@ -6,6 +6,11 @@ It needs TiddlyWiki 5.2.2 or later. Two ways of opening a wiki matter: from disk
 which the maintainer uses, and over http(s), as the demo. A page that is not http(s) counts as
 opened from disk, e.g. a file opened on Android (`content://`).
 
+The repository also holds its optional companion, `$:/plugins/theophile.dev/nativesaver-files`
+("Native Saver Files"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by Saq
+Imtiaz), it moves images out of the wiki into a folder beside it. The two plugins have one
+version and are released together.
+
 ## Layout
 
 - `src/*.ts`: the plugin's JavaScript, one TiddlyWiki module per file. `saver.ts` is the saver
@@ -21,35 +26,43 @@ opened from disk, e.g. a file opened on Android (`content://`).
   - `folder.ts`: `wikiFolder()`, the wiki's folder for other plugins. Its conditions and its
     name are a promise to them: see "For other plugins" in `README.md`.
 - `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
-- `scripts/plugin-files.mjs`: builds the plugin file, the demo wiki and the site, updates
-  `docs/`, makes the release notes.
+- `companion/`: the companion plugin, compiled by its own `tsconfig.json` into
+  `build/companion/`. `uploader.ts` is the `uploader` module File Uploads calls: it writes a
+  tiddler's file into `files` in the folder `wikiFolder()` gives. `startup.ts` sends File
+  Uploads its tiddlers (`tm-upload-tiddlers`) when that folder can be written to. Its
+  `plugin.info` has no version: the build takes the saver's.
+- `scripts/plugin-files.mjs`: builds the two plugin files, the demo wiki and the site, updates
+  `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins.
 - `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
-  loads the plugin into TiddlyWiki, current and oldest supported. `plugin.test.mjs` checks the
-  plugin's tiddlers and modules, `release.test.mjs` the release notes and workflow.
-  `browser.test.mjs` (saving), `docs.test.mjs` (the site) and `library.test.mjs` (the demo as
-  plugin library) use Chrome.
+  loads the plugin into TiddlyWiki, current and oldest supported. `companion.test.mjs` does so
+  for the companion (`companion-oldest.test.mjs` runs it on the oldest), with a stand-in for
+  the saver's `folder.js`, and calls the uploader as File Uploads does. `plugin.test.mjs`
+  checks the tiddlers and modules of both plugins, `release.test.mjs` the release notes and
+  workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site) and `library.test.mjs`
+  (the demo as plugin library) use Chrome.
 - `.github/workflows/`: `test.yml` on pushes and pull requests, `pages.yml` deploys the site
   from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
-  `browser-nativesaver.json` the download.
-- `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki. It is
-  also the plugin library, and is not committed: the Pages workflow builds it
-  (`npm run build-site`, into `dist/site`). `demo/tiddlers/single-file-library.json` is the
-  maintainer's plugin, version 1.1.5 with two changes (`core-version`, and an `assetList` of
-  this plugin only); it writes the library's index while the wiki is rendered, and is left out
-  of the file. `src/library.tid` gives wikis the library's address: changing it cuts off the
-  wikis that have the old one.
+  `browser-nativesaver.json` the download, `nativesaver-files.json` the companion's.
+- `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki, with
+  the two plugins (the companion does nothing there). It is also the plugin library, and is
+  not committed: the Pages workflow builds it (`npm run build-site`, into `dist/site`).
+  `demo/tiddlers/single-file-library.json` is the maintainer's plugin, version 1.1.5 with two
+  changes (`core-version`, and an `assetList` of the two plugins only); it writes the
+  library's index while the wiki is rendered, and is left out of the file. `src/library.tid`
+  gives wikis the library's address: changing it cuts off the wikis that have the old one.
 - `README.md`: user docs, the Roadmap, the Changes section (source of the release notes),
   development notes. `TESTING.md`: checks to do by hand.
 
 ## Commands
 
 - `npm test`: compiles and runs every test.
-- One test: `npx tsc`, then `node --test --test-name-pattern="..." test/saver.test.mjs`. The
-  tests load `build/`.
-- `npm run build`: writes the plugin to `dist/`.
-- `npm run update-docs`: puts the current plugin into `docs/browser-nativesaver.json`. A test
-  fails when it is out of date.
+- `npm run compile`: compiles `src/`, then `companion/`.
+- One test: `npm run compile`, then
+  `node --test --test-name-pattern="..." test/saver.test.mjs`. The tests load `build/`.
+- `npm run build`: writes the two plugins to `dist/`.
+- `npm run update-docs`: puts the current plugins into `docs/browser-nativesaver.json` and
+  `docs/nativesaver-files.json`. A test fails when one is out of date.
 - `npm run build-site`: writes the site as it is deployed to `dist/site`.
 
 ## How to work
@@ -90,7 +103,8 @@ opened from disk, e.g. a file opened on Android (`content://`).
 ## Things that bite
 
 - `src/*.ts`, `src/*.tid` and `tsconfig.json` have CRLF line endings. Keep them: replace
-  exact strings, and never rewrite these files with a tool that turns CRLF into LF.
+  exact strings, and never rewrite these files with a tool that turns CRLF into LF. The files
+  in `companion/` have LF.
 - Only a `file://` address is a path (`hasFilePath`). A `content://` one gives no folder, and
   sometimes no file name: the texts and the code must do without them.
 - `core-version` in `src/plugin.info`, the `tiddlywiki-oldest` dev dependency and the demo's
@@ -106,6 +120,12 @@ opened from disk, e.g. a file opened on Android (`content://`).
   source on top of the compiled code.
 - A new `src/*.ts` file needs that header, with `module-type: library`, and is imported as
   `"./name"`. Each one adds about 1 kB to the plugin; no file is over 600 lines (a test).
+- File Uploads is not in the repository: no licence was found for it. The tests stand in for
+  it, so a change to the companion also needs a run with the real plugin (TESTING.md). Its
+  alerts do not show an uploader's error: the companion logs the reason to the console.
+- File Uploads sends files at every change of the wiki, and an uploader that cannot write
+  gets an alert each time, or a loop if it skips quietly. So its automatic mode stays
+  disabled, and `startup.ts` sends the tiddlers itself.
 - Do not add `--test-force-exit` to the test command: Node then drops results.
 - The test files run side by side and load `build/`, which `npm test` compiles once. A test
   never runs `tsc` or `npm run build`: that rewrites the files another test is reading.
@@ -122,9 +142,9 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 3. Run `npm run update-docs`, then `npm test`.
 4. Open the pull request and wait for its Tests run.
 5. The merge publishes the release: when the version on `main` has no release yet, the
-   Release workflow tags it `vX` and attaches the plugin file. Pushing the tag by hand still
-   works; Claude sessions cannot push tags. The merge also deploys the site, so wikis are
-   offered the new version from then on.
+   Release workflow tags it `vX` and attaches the two plugin files. Pushing the tag by hand
+   still works; Claude sessions cannot push tags. The merge also deploys the site, so wikis
+   are offered the new version from then on.
 
 ## Commits and pull requests
 

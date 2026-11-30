@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { releaseNotes } from '../scripts/plugin-files.mjs';
+import { releaseNotes, distFile, PLUGINS } from '../scripts/plugin-files.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const readme = read('README.md');
@@ -16,6 +16,7 @@ describe('release notes', () => {
 
 	test('tell how to install the file attached to the release', () => {
 		assert.match(notes, /^## Install\n\nDownload `browser-nativesaver-0\.10\.0\.json` below and drag it into your wiki/);
+		assert.match(notes, /\n\n`nativesaver-files-0\.10\.0\.json` is the optional companion that moves files out of the wiki: see the README\.\n\n/);
 		assert.match(notes, /Tested in Chrome on a computer \(86\+\)\. Edge 86\+ and Chrome on Android 132\+ should work, untested\./);
 	});
 
@@ -120,9 +121,17 @@ describe('release workflow', () => {
 		assert.doesNotMatch(workflow, /--generate-notes/);
 	});
 
-	test('names the release after the version and the file browser-nativesaver-VERSION.json', () => {
+	test('names the release after the version, and the files browser-nativesaver-VERSION.json and nativesaver-files-VERSION.json', () => {
 		assert.match(workflow, /--title "\$version"/);
 		assert.match(workflow, /cp 'dist\/\$__plugins_slaymaker1907_browser-nativesaver\.json' "browser-nativesaver-\$version\.json"/);
-		assert.match(workflow, /gh release create "v\$version" "browser-nativesaver-\$version\.json"/);
+		assert.match(workflow, /cp 'dist\/\$__plugins_theophile\.dev_nativesaver-files\.json' "nativesaver-files-\$version\.json"/);
+		assert.match(workflow, /gh release create "v\$version" "browser-nativesaver-\$version\.json" "nativesaver-files-\$version\.json" /);
+	});
+
+	test('the files it attaches are the ones the build writes', () => {
+		for (const plugin of PLUGINS) {
+			assert.ok(workflow.includes("cp 'dist/" + plugin.dist + "' \"" + plugin.file + "-$version.json\""), plugin.file);
+			assert.ok(distFile(plugin).endsWith('/dist/' + plugin.dist));
+		}
 	});
 });
