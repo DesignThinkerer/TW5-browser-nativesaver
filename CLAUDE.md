@@ -26,7 +26,7 @@ which the maintainer uses, and over http(s), as the demo.
   `browser.test.mjs` (saving), `docs.test.mjs` (the site) and `library.test.mjs` (the demo as
   plugin library) use Chrome.
 - `.github/workflows/`: `test.yml` on pushes and pull requests, `pages.yml` deploys the site
-  from `main`, `release.yml` publishes a release for a tag.
+  from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
   `browser-nativesaver.json` the download.
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki. It is
@@ -112,9 +112,10 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 2. Describe the changes under `## X` at the top of Changes in `README.md`.
 3. Run `npm run update-docs`, then `npm test`.
 4. Open the pull request and wait for its Tests run.
-5. After the merge, the maintainer tags it: `git tag vX && git push origin vX`. The Release
-   workflow publishes the release with the plugin file. Claude sessions cannot push tags.
-   The merge itself deploys the site, so wikis are offered the new version from then on.
+5. The merge publishes the release: when the version on `main` has no release yet, the
+   Release workflow tags it `vX` and attaches the plugin file. Pushing the tag by hand still
+   works; Claude sessions cannot push tags. The merge also deploys the site, so wikis are
+   offered the new version from then on.
 
 ## Commits and pull requests
 
