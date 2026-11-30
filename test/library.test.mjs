@@ -1,8 +1,10 @@
 // The demo wiki on the project site, which is also the plugin library: TiddlyWiki asks it for
 // new versions of the plugin and of its companion. It is built with the single-file-library
-// plugin, and does not hold it.
+// plugin, and does not hold it. It has the File Uploads plugin, so that moving files out of the
+// wiki can be tried in a copy of it.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +15,7 @@ import { skipWithoutChrome, launchChrome } from './chrome.mjs';
 
 const SITE = 'https://designthinkerer.github.io/TW5-browser-nativesaver/';
 const COMPANION = '$:/plugins/theophile.dev/nativesaver-files';
+const UPLOADS = '$:/plugins/commons/file-uploads';
 // The plugins the library offers, by title.
 const OFFERED = { [PLUGIN]: SAVER, [COMPANION]: FILES };
 const root = name => new URL('../' + name, import.meta.url);
@@ -46,14 +49,39 @@ describe('the demo wiki, which is the plugin library', () => {
 		const oldest = JSON.parse(readFileSync(root('node_modules/tiddlywiki-oldest/package.json'), 'utf8')).version;
 		assert.equal(tiddlers.find(tiddler => tiddler.title === '$:/core').version, oldest);
 		assert.equal(tiddlers.find(tiddler => tiddler.title === PLUGIN).version, buildPlugin().fields.version);
-		assert.equal(tiddlers.find(tiddler => tiddler.title === '$:/DefaultTiddlers').text.trim(), 'InstallingPlugin');
+		assert.deepEqual(tiddlers.find(tiddler => tiddler.title === '$:/DefaultTiddlers').text.trim().split('\n'), ['InstallingPlugin', '[[Files beside the wiki]]']);
 		assert.match(tiddlers.find(tiddler => tiddler.title === 'InstallingPlugin').text, /drag and drop/);
+	});
+
+	test('has File Uploads as its author publishes it, set up for the companion', () => {
+		// File Uploads 0.1.8 by Saq Imtiaz, from https://saqimtiaz.github.io/SQPL/: the same as
+		// plugins/file-uploads in https://github.com/saqimtiaz/tw5-file-uploads (BSD-3-Clause).
+		const file = readFileSync(root('demo/tiddlers/file-uploads.json'));
+		assert.equal(createHash('sha256').update(file).digest('hex'), 'f12221b54d0db23c72940e7cb689fe237317aa48e7fb9e12225c9562e8ec3303', 'the copy was changed');
+		const tiddlers = storeOf(library);
+		const uploads = tiddlers.find(tiddler => tiddler.title === UPLOADS);
+		assert.equal(uploads.version, '0.1.8');
+		assert.equal(uploads.author, 'Saq Imtiaz');
+		// Exactly: File Uploads' button compares the text as it is.
+		const text = title => (tiddlers.find(tiddler => tiddler.title === title) || { text: '' }).text;
+		// The companion's uploader, and no uploads on File Uploads' own initiative: see companion/startup.ts.
+		assert.match(buildPlugin(FILES).tiddlers[COMPANION + '/uploader.js'].text, /exports\.name = "nativesaver";/);
+		assert.equal(text('$:/config/fileUploader'), 'nativesaver');
+		assert.equal(text('$:/config/fileUploads/uploadsEnabled'), 'no');
+	});
+
+	test('says how to try moving files out, in a copy opened from its folder', () => {
+		const note = storeOf(library).find(tiddler => tiddler.title === 'Files beside the wiki').text;
+		assert.match(note, /"Keep backups"/);
+		assert.match(note, /`demo\.html`/);
+		assert.match(note, /File Uploads by Saq Imtiaz/);
+		assert.match(note, /\[\[readme\|\$:\/plugins\/theophile\.dev\/nativesaver-files\]\]/);
 	});
 
 	test('does not hold the plugin that makes it a library, so a copy saved from it is a plain wiki', () => {
 		const titles = storeOf(library).map(tiddler => tiddler.title);
 		assert.deepEqual(titles.filter(title => /single-file-library/.test(title)), []);
-		assert.deepEqual(titles.filter(title => title.startsWith('$:/plugins/')).sort(), [PLUGIN, COMPANION].sort());
+		assert.deepEqual(titles.filter(title => title.startsWith('$:/plugins/')).sort(), [PLUGIN, COMPANION, UPLOADS].sort());
 	});
 
 	test('the plugin points TiddlyWiki at the library on the project site', () => {
@@ -67,6 +95,7 @@ describe('the demo wiki, which is the plugin library', () => {
 
 	test('lists the plugin and its companion only, with their version', () => {
 		const plugins = readIndex(library);
+		// Not File Uploads: its own library has it, and its new versions.
 		assert.deepEqual(plugins.map(plugin => plugin.title).sort(), Object.keys(OFFERED).sort());
 		for (const plugin of plugins) {
 			const { fields } = buildPlugin(OFFERED[plugin.title]);
@@ -189,6 +218,27 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 	test('also from a server that does not send parts of a file', async () => {
 		const result = await updateFrom(origin + '/plain/later.html?twplib');
 		assert.equal(result.tiddlers, Object.keys(buildPlugin().tiddlers).length);
+	});
+
+	test('opened from the website, the demo keeps a large image in the wiki, without an alert', async () => {
+		const page = await (await browser.newContext()).newPage();
+		const problems = [];
+		page.on('pageerror', error => problems.push(error.message));
+		await page.goto(origin + '/demo.html');
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.uploadHandler);
+		// As an imported image: File Uploads' filter takes binary tiddlers of 100 kB and more.
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo' + 'A'.repeat(120000) }));
+		await page.waitForTimeout(1200);
+		const after = await page.evaluate(() => ({
+			text: $tw.wiki.getTiddlerText('photo.png').length,
+			moved: $tw.wiki.getTiddler('photo.png').fields._canonical_uri || null,
+			alerts: $tw.wiki.filterTiddlers('[prefix[$:/temp/alerts/]get[text]]'),
+			uploader: $tw.wiki.getTiddlerText('$:/config/fileUploader'),
+			busy: $tw.uploadHandler.isDirty()
+		}));
+		assert.deepEqual(after, { text: 120011, moved: null, alerts: [], uploader: 'nativesaver', busy: false });
+		assert.deepEqual(problems, []);
+		await page.context().close();
 	});
 
 	test('finds and installs the later version of the companion in the same way', async () => {

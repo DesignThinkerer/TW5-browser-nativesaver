@@ -78,16 +78,19 @@ After the Pages workflow has run:
 
 ## Files beside the wiki
 
-`npm test` does not run the File Uploads plugin, and does not open its plugin library. In a
-wiki that keeps backups, install the companion (`npm run build` writes both plugins), then
-File Uploads from "Get more plugins", "SQ Plugin Library". Select "nativesaver" for "File
-uploader" and disable the automatic uploads with "Toggle file uploads".
+`npm test` runs the saver, the companion and File Uploads together in Chrome, in a copy of the
+demo served from its folder. It cannot open a wiki from disk with Chrome's pickers, and does
+not open File Uploads' plugin library. The demo (`npm run build-site` writes it to
+`dist/site`) has the three plugins, set up.
 
-21. From disk (`file://`): import an image of 100 kB or more. Nothing moves and no alert shows.
-    Save and choose the folder: the image is in `files` beside the wiki, and still shows in the
-    wiki. Save again: the wiki file is smaller. Open it again from disk: the image shows.
+21. Open the demo, enable "Keep backups" in the dialog and choose a folder. Open `demo.html`
+    from that folder (`file://`) and choose the folder again. Import an image of 100 kB or
+    more: it is in `files` beside the wiki, and still shows in the wiki. Save: the wiki file
+    is smaller. Open it again from disk: the image shows.
 22. Served from its folder (`python3 -m http.server --bind 127.0.0.1`): the same.
 23. Import another image under the same title: `files` gets `<name>-2.png`, and the first file
     is unchanged. Delete a tiddler: its file stays.
-24. In a wiki from a website, such as the demo, and on Android: nothing is moved, and no alert
-    shows.
+24. In the demo on the website, and on Android: nothing is moved, and no alert shows.
+25. In a wiki with the companion and without File Uploads: "Get more plugins", then "SQ Plugin
+    Library", lists File Uploads and installs it. Select "nativesaver" for "File uploader"
+    and disable the automatic uploads with "Toggle file uploads": step 21 works there too.

@@ -112,6 +112,10 @@ A file is named after its tiddler's title, such as `files/photo.png`. A tiddler 
 once its file is written. A file is never replaced: beside another file with its name, the new
 one is `photo-2.png`. It is never deleted, even when its tiddler is.
 
+To try it, the
+[demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html) has the three
+plugins, set up: save it into a folder with "Keep backups", then open that copy.
+
 - The wiki has to be opened from disk on a computer, or served from its folder by a web
   server. Elsewhere, such as on Android, nothing is moved.
 - The `files` folder has to move with the wiki file.
@@ -581,28 +585,29 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
 - `browser.test.mjs` saves a real single-file wiki in Chrome (`playwright-core`). Chrome's
   picker cannot be automated, so it returns a file from the browser's private storage
   instead. It uses the Chrome at `CHROME_PATH` or a usual install location, and is skipped
-  without one.
+  without one. It also runs the saver, the companion and File Uploads together: in the demo,
+  saved with backups and then served from its folder, an image is moved beside the wiki.
 - `plugin.test.mjs` checks the tiddlers and the modules of the two plugins, and
   `package.json`.
 - `companion.test.mjs` loads the companion into TiddlyWiki, current and oldest
-  (`companion-oldest.test.mjs`). The File Uploads plugin is not in this repository: the tests
-  call the uploader as it does, with the fake folders of `test/harness.mjs`, and read the
-  messages the companion sends to it.
+  (`companion-oldest.test.mjs`). They do not load File Uploads: they call the uploader as it
+  does, with the fake folders of `test/harness.mjs`, and read the messages the companion
+  sends to it.
 - `release.test.mjs` checks the release notes made from this README and the Release workflow.
 - `docs.test.mjs` checks the project site as it is deployed: the plugin download matches the
   sources, the page's metadata and links are complete, and in Chrome the page loads without
   errors, fits a 320 px screen, and its save example, download and demo link work.
 - `library.test.mjs` checks the demo wiki, which is the plugin library: it is on the oldest
   TiddlyWiki, the bytes its index names are the two plugins, and in Chrome a wiki finds a
-  later version of each in it and installs it.
+  later version of each in it and installs it. The demo has File Uploads, set up for the
+  companion, and opened from the website it moves nothing.
 
 The test files run side by side on what `npm test` compiled, so none of them compiles again.
 
 The tests run on GitHub for every push to `main` and every pull request.
 
 They cannot reach Chrome's real file picker and permission prompt, files on a real disk, Edge
-or Android, and they do not run the File Uploads plugin. [TESTING.md](TESTING.md) lists what to
-check by hand before a release.
+or Android. [TESTING.md](TESTING.md) lists what to check by hand before a release.
 
 ## The project site
 
@@ -616,6 +621,13 @@ library: it is rendered with the
 [single-file-library](https://github.com/DesignThinkerer/inplace-upgrade) plugin, which notes
 at the top of the file where each plugin is, so that a wiki fetches only that part. That plugin
 is left out of the file, so a copy saved from the demo is a plain wiki.
+
+The demo also has the File Uploads plugin, with the companion's uploader selected and its
+automatic uploads disabled, so that a copy of the demo moves files out as it is.
+`demo/tiddlers/file-uploads.json` is File Uploads 0.1.8 by Saq Imtiaz, unchanged, as his
+[plugin library](https://saqimtiaz.github.io/SQPL/) gives it. Its
+[repository](https://github.com/saqimtiaz/tw5-file-uploads) states the BSD-3-Clause licence.
+The plugin library of this project does not offer it.
 
 After changing a plugin, run `npm run update-docs`. It rewrites the two plugin files in
 `docs/`. A test fails if one is out of date.

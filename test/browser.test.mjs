@@ -94,7 +94,8 @@ const PICKER_STUB = `
 describe('in Chrome', { skip: skipWithoutChrome }, () => {
 	let server, url, browser, page, restoresHandles, wikiHtml;
 	// Set by a test to make the server answer as one run in the wiki's folder: the wiki file's
-	// size and time for the page, and the backup's text for anything in backups/.
+	// size and time for the page (`path`, else /wiki.html), and the backup's text for anything
+	// in backups/.
 	let servedFolder = null;
 	const picks = [];
 	const browserDialogs = []; // alert(), confirm() and prompt() boxes the page opened
@@ -102,7 +103,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 	before(async () => {
 		const html = wikiHtml = buildWiki();
 		server = createServer((req, res) => {
-			if (servedFolder && req.method === 'HEAD' && req.url === '/wiki.html') {
+			if (servedFolder && req.method === 'HEAD' && req.url === (servedFolder.path || '/wiki.html')) {
 				res.writeHead(200, {
 					'content-type': 'text/html; charset=utf-8',
 					'content-length': servedFolder.size,
@@ -422,6 +423,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.ok(!saved.includes('id="twplib-index"') && !saved.includes('single-file-library'), 'the saved copy is a library too');
 	});
 
+	// Continues on the page of the test before it, which saved the demo: no test goes between.
 	test('the demo opened again from the website warns on opening, and the copy is untouched', async t => {
 		if (!restoresHandles) {
 			t.skip(NO_RESTORE);
@@ -437,6 +439,72 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.match(await page.textContent('.tc-modal-body'), /Your saved version is in demo\.html\. To carry on from it, open that file/);
 		assert.equal(await readSavedFile('demo.html'), before);
 		assert.deepEqual(browserDialogs, []);
+	});
+
+	test('the demo, saved with backups and then served from its folder, moves a large image beside the wiki', async () => {
+		await newPage();
+		const html = demoHtml();
+		// The page is the demo; what the server says of the file is left to the server.
+		await page.route(demoUrl(), route => route.request().method() === 'HEAD'
+			? route.continue()
+			: route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+		await page.goto(demoUrl());
+		// The demo has File Uploads, with the companion's uploader selected.
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler && $tw.uploadHandler);
+		// What is in the chosen folder, and the wiki as saved there.
+		const folder = () => page.evaluate(async () => {
+			const list = async dir => {
+				const names = [];
+				for await (const [name, handle] of dir.entries()) {
+					names.push(handle.kind === 'file' ? name + ' ' + (await handle.getFile()).size : name + '/');
+				}
+				return names.sort();
+			};
+			try {
+				const notes = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+				const wiki = await (await notes.getFileHandle('demo.html')).getFile();
+				let files = [];
+				try {
+					files = await list(await notes.getDirectoryHandle('files'));
+				} catch {}
+				const store = JSON.parse(/<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/.exec(await wiki.text())[1]);
+				const photo = store.find(tiddler => tiddler.title === 'my photo.png');
+				return { files, size: wiki.size, modified: wiki.lastModified, photo: photo ? { text: (photo.text || '').length, uri: photo._canonical_uri || null } : null };
+			} catch {
+				return null;
+			}
+		});
+		const inWiki = () => page.evaluate(() => ({
+			text: $tw.wiki.getTiddlerText('my photo.png').length,
+			uri: $tw.wiki.getTiddler('my photo.png').fields._canonical_uri || null,
+			alerts: $tw.wiki.filterTiddlers('[prefix[$:/temp/alerts/]get[text]]')
+		}));
+		// As the demo's note says: "Keep backups", then a folder.
+		await pluginDialog();
+		await page.getByLabel('Keep backups').check();
+		await clickInDialog('Choose the wiki folder');
+		await dialogClosed();
+		const saved = await waitFor(async () => await saverState() === 'ready' && await folder(), 'the demo to be saved in the folder');
+		try {
+			// From now on the page is the copy in the folder, served from it.
+			servedFolder = { path: '/demo.html', size: saved.size, modified: saved.modified };
+			// As an imported image: File Uploads' filter takes binary tiddlers of 100 kB and more.
+			await page.evaluate(() => $tw.wiki.addTiddler({ title: 'my photo.png', type: 'image/png', text: 'iVBORw0KGgo' + 'A'.repeat(120000) }));
+			await waitFor(async () => (await inWiki()).uri, 'the image to be moved out of the wiki');
+			assert.deepEqual(await inWiki(), { text: 0, uri: 'files/my%20photo.png', alerts: [] });
+			assert.deepEqual((await folder()).files, ['my photo.png 90008'], 'the whole image, beside the wiki');
+			assert.equal(await page.evaluate(() => $tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki', '{{my photo.png}}')), '<img src="files/my%20photo.png">');
+			// The next save writes the wiki without the image.
+			await startSave('after the image was moved');
+			const smaller = await waitFor(async () => {
+				const now = await folder();
+				return now.photo && now.photo.uri ? now : null;
+			}, 'the wiki to be saved without the image');
+			assert.deepEqual(smaller.photo, { text: 0, uri: 'files/my%20photo.png' });
+			assert.deepEqual(browserDialogs, []);
+		} finally {
+			servedFolder = null;
+		}
 	});
 
 	test('a wiki that takes longer to render than Chrome counts a click can still choose its file', async () => {
