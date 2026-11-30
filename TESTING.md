@@ -78,9 +78,10 @@ After the Pages workflow has run:
 
 ## Files beside the wiki
 
-`npm test` does not run the File Uploads plugin. In a wiki that keeps backups, install it and
-the companion (`npm run build` writes both plugins), select "nativesaver" for "File uploader"
-and disable the automatic uploads with "Toggle file uploads".
+`npm test` does not run the File Uploads plugin, and does not open its plugin library. In a
+wiki that keeps backups, install the companion (`npm run build` writes both plugins), then
+File Uploads from "Get more plugins", "SQ Plugin Library". Select "nativesaver" for "File
+uploader" and disable the automatic uploads with "Toggle file uploads".
 
 21. From disk (`file://`): import an image of 100 kB or more. Nothing moves and no alert shows.
     Save and choose the folder: the image is in `files` beside the wiki, and still shows in the

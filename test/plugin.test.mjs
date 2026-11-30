@@ -118,7 +118,8 @@ describe('the companion plugin', () => {
 		assert.equal(fields.list, 'readme settings');
 		assert.ok(tiddlers[COMPANION + '/readme'].text.length > 500, 'readme short');
 		assert.ok(tiddlers[COMPANION + '/settings']);
-		assert.deepEqual(Object.keys(tiddlers).filter(title => !title.startsWith(COMPANION + '/')).sort(), ['$:/config/nativesaver-files/enabled', '$:/config/nativesaver-files/folder']);
+		// Outside its own titles: its two settings, and the plugin library of File Uploads.
+		assert.deepEqual(Object.keys(tiddlers).filter(title => !title.startsWith(COMPANION + '/')).sort(), ['$:/config/nativesaver-files/enabled', '$:/config/nativesaver-files/folder', 'SQPL']);
 	});
 
 	test('its readme names the two plugins it needs, and what it never does', () => {
@@ -130,6 +131,21 @@ describe('the companion plugin', () => {
 		assert.match(readme, /never replaced/);
 		assert.match(readme, /never deleted/);
 		assert.match(readme, /Backups do not hold/);
+	});
+
+	test('says where File Uploads comes from: in its readme, in README.md and on the site', () => {
+		const library = 'https://saqimtiaz.github.io/SQPL/';
+		assert.ok(companion().tiddlers[COMPANION + '/readme'].text.includes('[[his plugin library|' + library + ']]'), 'the readme');
+		assert.ok(readFileSync(new URL('../README.md', import.meta.url), 'utf8').includes('[SQ Plugin Library](' + library + ')'), 'README.md');
+		assert.ok(readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8').includes('<a href="' + library + '">File Uploads</a>'), 'the site');
+	});
+
+	test('says how to install File Uploads from the library it adds, under the library\'s own name', () => {
+		const { tiddlers } = companion();
+		const name = tiddlers.SQPL.caption;
+		assert.equal(tiddlers.SQPL.tags, '$:/tags/PluginLibrary');
+		assert.ok(tiddlers[COMPANION + '/readme'].text.includes('"Get more plugins" → "' + name + '"'), 'the readme');
+		assert.ok(readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\n/g, ' ').includes('"Get more plugins", then "' + name + '"'), 'README.md');
 	});
 });
 

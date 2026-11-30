@@ -8,8 +8,8 @@ opened from disk, e.g. a file opened on Android (`content://`).
 
 The repository also holds its optional companion, `$:/plugins/theophile.dev/nativesaver-files`
 ("Native Saver Files"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by Saq
-Imtiaz), it moves images out of the wiki into a folder beside it. The two plugins have one
-version and are released together.
+Imtiaz, from his plugin library at https://saqimtiaz.github.io/SQPL/), it moves images out of
+the wiki into a folder beside it. The two plugins have one version and are released together.
 
 ## Layout
 
@@ -29,8 +29,10 @@ version and are released together.
 - `companion/`: the companion plugin, compiled by its own `tsconfig.json` into
   `build/companion/`. `uploader.ts` is the `uploader` module File Uploads calls: it writes a
   tiddler's file into `files` in the folder `wikiFolder()` gives. `startup.ts` sends File
-  Uploads its tiddlers (`tm-upload-tiddlers`) when that folder can be written to. Its
-  `plugin.info` has no version: the build takes the saver's.
+  Uploads its tiddlers (`tm-upload-tiddlers`) when that folder can be written to.
+  `library.tid` is the tiddler `SQPL`, with the title, caption and address that Saq Imtiaz's
+  site gives it: it adds his plugin library to "Get more plugins", once in a wiki that already
+  has that tiddler. Its `plugin.info` has no version: the build takes the saver's.
 - `scripts/plugin-files.mjs`: builds the two plugin files, the demo wiki and the site, updates
   `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins.
 - `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
@@ -45,8 +47,9 @@ version and are released together.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
   `browser-nativesaver.json` the download, `nativesaver-files.json` the companion's.
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki, with
-  the two plugins (the companion does nothing there). It is also the plugin library, and is
-  not committed: the Pages workflow builds it (`npm run build-site`, into `dist/site`).
+  the two plugins (there the companion only adds `SQPL` to "Get more plugins"). It is also
+  the plugin library, and is not committed: the Pages workflow builds it
+  (`npm run build-site`, into `dist/site`).
   `demo/tiddlers/single-file-library.json` is the maintainer's plugin, version 1.1.5 with two
   changes (`core-version`, and an `assetList` of the two plugins only); it writes the
   library's index while the wiki is rendered, and is left out of the file. `src/library.tid`
