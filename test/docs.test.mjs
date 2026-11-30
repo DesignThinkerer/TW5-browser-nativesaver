@@ -31,6 +31,10 @@ describe('docs/ files', () => {
 	test('index.html offers the companion, with no version of its own to set', () => {
 		const html = indexHtml();
 		assert.match(html, /<a href="nativesaver-files\.json" download>/);
+		// It is named where the page says what the plugin does, with a link to its section.
+		const features = html.slice(html.indexOf('<h2 id="features">'), html.indexOf('<section aria-labelledby="browsers">'));
+		assert.match(features, /<dt>[^<]*companion plugin[^<]*<\/dt>/);
+		assert.match(features, /Native Saver Files[^<]*<a href="#files">/);
 		assert.equal(html.split(info.version).length - 1, 3, 'the download\'s name and two "Version"');
 	});
 

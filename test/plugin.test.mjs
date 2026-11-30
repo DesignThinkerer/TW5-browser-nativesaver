@@ -106,6 +106,8 @@ describe('the companion plugin', () => {
 		assert.equal(written.version, undefined, 'the version is written once, in src/plugin.info');
 		assert.equal(fields['core-version'], saver()['core-version']);
 		assert.equal(fields.dependents, PLUGIN);
+		// As File Uploads' own uploaders: a plugin library lists it under File Uploads.
+		assert.equal(fields['parent-plugin'], '$:/plugins/commons/file-uploads');
 		assert.equal(fields['plugin-type'], 'plugin');
 	});
 
@@ -135,17 +137,27 @@ describe('the companion plugin', () => {
 
 	test('says where File Uploads comes from: in its readme, in README.md and on the site', () => {
 		const library = 'https://saqimtiaz.github.io/SQPL/';
-		assert.ok(companion().tiddlers[COMPANION + '/readme'].text.includes('[[his plugin library|' + library + ']]'), 'the readme');
+		assert.ok(companion().tiddlers[COMPANION + '/readme'].text.includes('[[its author\'s plugin library|' + library + ']]'), 'the readme');
 		assert.ok(readFileSync(new URL('../README.md', import.meta.url), 'utf8').includes('[SQ Plugin Library](' + library + ')'), 'README.md');
 		assert.ok(readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8').includes('<a href="' + library + '">File Uploads</a>'), 'the site');
 	});
 
-	test('says how to install File Uploads from the library it adds, under the library\'s own name', () => {
+	test('says that it comes with the two plugins from "Get more plugins", and names the library it adds as its caption does', () => {
 		const { tiddlers } = companion();
 		const name = tiddlers.SQPL.caption;
 		assert.equal(tiddlers.SQPL.tags, '$:/tags/PluginLibrary');
-		assert.ok(tiddlers[COMPANION + '/readme'].text.includes('"Get more plugins" → "' + name + '"'), 'the readme');
-		assert.ok(readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\n/g, ' ').includes('"Get more plugins", then "' + name + '"'), 'README.md');
+		const readme = tiddlers[COMPANION + '/readme'].text;
+		assert.ok(readme.includes('Installed from "Get more plugins", this plugin comes with both.'), 'the readme');
+		assert.ok(readme.includes('which this plugin adds as "' + name + '"'), 'the readme names the library');
+		const docs = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\n/g, ' ');
+		assert.ok(docs.includes('installing it installs the three plugins'), 'README.md');
+	});
+
+	test('writes its readme as TiddlyWiki writes its own interface', () => {
+		const readme = companion().tiddlers[COMPANION + '/readme'].text;
+		assert.doesNotMatch(readme, /Control Panel/, 'the core writes "control panel"');
+		assert.match(readme, /select ''nativesaver'' for "File uploader"/, 'a value to recognise is in bold');
+		assert.doesNotMatch(readme, /\b(can't|don't|doesn't|won't|isn't)\b|\bi\.e\.|\betc\b|…|—/);
 	});
 });
 
