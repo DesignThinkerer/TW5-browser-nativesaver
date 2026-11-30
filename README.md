@@ -24,7 +24,7 @@ and reload. A new version replaces the old one and keeps your settings.
 From 0.23.0, new versions also arrive in TiddlyWiki: Control Panel, Plugins, "Get more
 plugins", then "HTML Native File System Saver". It needs a connection to the project site.
 
-An optional companion plugin moves images out of the wiki: see "Files beside the wiki".
+An optional companion plugin moves images out of the wiki: see "[Files beside the wiki](#files-beside-the-wiki)".
 
 # Using it
 
