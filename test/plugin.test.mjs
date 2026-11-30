@@ -131,6 +131,13 @@ describe('the companion plugin', () => {
 		assert.match(readme, /never deleted/);
 		assert.match(readme, /Backups do not hold/);
 	});
+
+	test('says where File Uploads comes from: in its readme, in README.md and on the site', () => {
+		const library = 'https://saqimtiaz.github.io/SQPL/';
+		assert.ok(companion().tiddlers[COMPANION + '/readme'].text.includes('[[his plugin library|' + library + ']]'), 'the readme');
+		assert.ok(readFileSync(new URL('../README.md', import.meta.url), 'utf8').includes('[SQ Plugin Library](' + library + ')'), 'README.md');
+		assert.ok(readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8').includes('<a href="' + library + '">File Uploads</a>'), 'the site');
+	});
 });
 
 describe('the tests', () => {

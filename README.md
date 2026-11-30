@@ -96,8 +96,9 @@ smaller. It comes from the same places as this plugin: the project site, a relea
 more plugins".
 
 It needs this plugin with "Keep backups", and the File Uploads plugin by Saq Imtiaz
-(`$:/plugins/commons/file-uploads`), which finds the tiddlers to move: by default the binary
-ones of 100 kB and more.
+(`$:/plugins/commons/file-uploads`), from the
+[SQ Plugin Library](https://saqimtiaz.github.io/SQPL/). File Uploads finds the tiddlers to
+move: by default the binary ones of 100 kB and more.
 
 1. In the settings of File Uploads, select "nativesaver" for "File uploader".
 2. Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. The companion
@@ -119,6 +120,11 @@ one is `photo-2.png`. It is never deleted, even when its tiddler is.
 Nothing planned at the moment.
 
 # Changes
+
+## 0.29.1
+
+- **The companion's readme says where File Uploads comes from**: the SQ Plugin Library, with a
+  link. So do this README and the project site.
 
 ## 0.29.0
 

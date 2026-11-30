@@ -5,7 +5,7 @@ Moves images and other files out of the wiki, into a folder beside it. Each tidd
 It needs two other plugins:
 
 * ''HTML Native File System Saver'', with "Keep backups" enabled. It gives the wiki's folder.
-* ''File Uploads'', by Saq Imtiaz. It finds the tiddlers to move, by default the binary ones of 100 kB and more.
+* ''File Uploads'', by Saq Imtiaz, from [[his plugin library|https://saqimtiaz.github.io/SQPL/]]. It finds the tiddlers to move, by default the binary ones of 100 kB and more.
 
 !! Setting up
 

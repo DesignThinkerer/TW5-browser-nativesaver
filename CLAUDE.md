@@ -8,8 +8,8 @@ opened from disk, e.g. a file opened on Android (`content://`).
 
 The repository also holds its optional companion, `$:/plugins/theophile.dev/nativesaver-files`
 ("Native Saver Files"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by Saq
-Imtiaz), it moves images out of the wiki into a folder beside it. The two plugins have one
-version and are released together.
+Imtiaz, from his plugin library at https://saqimtiaz.github.io/SQPL/), it moves images out of
+the wiki into a folder beside it. The two plugins have one version and are released together.
 
 ## Layout
 
