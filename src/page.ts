@@ -10,10 +10,13 @@ import { logDebug, setting, TWWiki, WIKI_FILENAME_FIELD } from "./config";
 
 export const isServedFromFS = () => window.location.protocol === "file:";
 
-// The file name the wiki was opened from, if its address ends with one.
+// The file name the wiki was opened from, if its address ends with one. On Android, a file's
+// address (content://) ends with its whole path as one encoded part, such as
+// "primary:Documents/notes.html", or with a number.
 export function pageFileName(): string | null {
     try {
-        const name = decodeURIComponent(window.location.pathname.split("/").pop() || "");
+        const last = decodeURIComponent(window.location.pathname.split("/").pop() || "");
+        const name = last.split(window.location.protocol === "content:" ? /[\/:]/ : "/").pop() || "";
         return /\.html?$/i.test(name) ? name : null;
     } catch (err) {
         return null;
