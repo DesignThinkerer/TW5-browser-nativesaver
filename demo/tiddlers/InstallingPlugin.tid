@@ -1,6 +1,6 @@
 title: InstallingPlugin
 
-To install, drag and drop plugin icon into wiki.
+To install, drag and drop the plugin below into your wiki.
 
 <$tiddler tiddler="$:/plugins/slaymaker1907/browser-nativesaver">
 <$set name="plugin-type" value="plugin">
