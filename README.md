@@ -528,8 +528,9 @@ After changing the plugin, run `npm run update-docs`. It rewrites
 Set the version in `src/plugin.info`, `package.json` and `docs/index.html` (tests check
 that they match), describe the changes under a `## VERSION` heading in the Changes section of
 this README, and run `npm run update-docs`. Merging that into `main` deploys the site, so wikis
-are offered the new version by the plugin library from then on. Then push a tag named after
-the version, for example `v0.10.0`. The Release workflow runs the tests and publishes a GitHub
-release named after the version, with the plugin file attached as
-`browser-nativesaver-VERSION.json`. Its notes are made from the README section;
+are offered the new version by the plugin library from then on. The merge also publishes the
+release: when the version on `main` has no release yet, the Release workflow runs the tests
+and publishes a GitHub release named after the version and tagged, for example, `v0.10.0`,
+with the plugin file attached as `browser-nativesaver-VERSION.json`. Pushing that tag by hand
+does the same. The notes are made from the README section;
 `node scripts/plugin-files.mjs release-notes VERSION` shows them.

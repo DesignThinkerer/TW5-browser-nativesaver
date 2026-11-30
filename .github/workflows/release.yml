@@ -1,14 +1,21 @@
 name: Release
 
-# Push a tag named after the plugin version (for example v0.10.0) to publish a GitHub
-# release named after the version, with the plugin file attached as
+# Publishes a GitHub release for the plugin version on main when it has none yet: a merge
+# that brings a new version is enough. The release is named after the version and tagged
+# vVERSION (for example v0.10.0), with the plugin file attached as
 # browser-nativesaver-VERSION.json and notes made from that version's section of README.md.
+# Pushing the tag by hand does the same.
 on:
   push:
+    branches: [main]
     tags: ['v*']
 
 permissions:
   contents: write
+
+# A tag pushed for the commit that was just merged waits for the merge's run, and then finds
+# the release made.
+concurrency: release-${{ github.sha }}
 
 jobs:
   release:
@@ -19,21 +26,33 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - name: Check that the tag matches the plugin version
-        run: |
-          version=$(node -p "JSON.parse(require('fs').readFileSync('src/plugin.info', 'utf8')).version")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match plugin version $version" >&2
-            exit 1
-          fi
-      - run: npm test
-      - run: npm run build
-      - name: Create the release
+      - name: Find the version to release
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version=$(node -p "JSON.parse(require('fs').readFileSync('src/plugin.info', 'utf8')).version")
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match plugin version $version" >&2
+            exit 1
+          fi
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Version $version is already released"
+          else
+            echo "new=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - run: npm ci
+        if: steps.version.outputs.new
+      - run: npm test
+        if: steps.version.outputs.new
+      - run: npm run build
+        if: steps.version.outputs.new
+      - name: Create the release
+        if: steps.version.outputs.new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          version: ${{ steps.version.outputs.new }}
+        run: |
           node scripts/plugin-files.mjs release-notes "$version" > release-notes.md
           cp 'dist/$__plugins_slaymaker1907_browser-nativesaver.json' "browser-nativesaver-$version.json"
-          gh release create "$GITHUB_REF_NAME" "browser-nativesaver-$version.json" --title "$version" --notes-file release-notes.md
+          gh release create "v$version" "browser-nativesaver-$version.json" --title "$version" --notes-file release-notes.md --target "$GITHUB_SHA"
