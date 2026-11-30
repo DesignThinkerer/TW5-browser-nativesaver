@@ -47,13 +47,16 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
   `browser-nativesaver.json` the download, `nativesaver-files.json` the companion's.
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki, with
-  the two plugins (there the companion only adds `SQPL` to "Get more plugins"). It is also
-  the plugin library, and is not committed: the Pages workflow builds it
-  (`npm run build-site`, into `dist/site`).
+  the two plugins. It also has File Uploads (`demo/tiddlers/file-uploads.json`, 0.1.8,
+  unchanged: a test has its hash), with the companion's uploader selected and its automatic
+  uploads disabled, and a note on trying it: a copy opened from its folder moves files out,
+  the demo on the website does not. It is also the plugin library, and is not committed: the
+  Pages workflow builds it (`npm run build-site`, into `dist/site`).
   `demo/tiddlers/single-file-library.json` is the maintainer's plugin, version 1.1.5 with two
-  changes (`core-version`, and an `assetList` of the two plugins only); it writes the
-  library's index while the wiki is rendered, and is left out of the file. `src/library.tid`
-  gives wikis the library's address: changing it cuts off the wikis that have the old one.
+  changes (`core-version`, and an `assetList` of the two plugins only, not File Uploads); it
+  writes the library's index while the wiki is rendered, and is left out of the file.
+  `src/library.tid` gives wikis the library's address: changing it cuts off the wikis that
+  have the old one.
 - `README.md`: user docs, the Roadmap, the Changes section (source of the release notes),
   development notes. `TESTING.md`: checks to do by hand.
 
@@ -123,9 +126,12 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   source on top of the compiled code.
 - A new `src/*.ts` file needs that header, with `module-type: library`, and is imported as
   `"./name"`. Each one adds about 1 kB to the plugin; no file is over 600 lines (a test).
-- File Uploads is not in the repository: no licence was found for it. The tests stand in for
-  it, so a change to the companion also needs a run with the real plugin (TESTING.md). Its
-  alerts do not show an uploader's error: the companion logs the reason to the console.
+- File Uploads is only in the demo. Its repository, github.com/saqimtiaz/tw5-file-uploads,
+  states BSD-3-Clause in `package.json` and has no licence file. `companion.test.mjs` stands
+  in for it; `browser.test.mjs` runs the three plugins together in the demo. Its alerts do
+  not show an uploader's error: the companion logs the reason to the console.
+- The settings of File Uploads are compared as they are: a `.tid` file for one must not end
+  with a line break ("no", not "no" and a new line).
 - File Uploads sends files at every change of the wiki, and an uploader that cannot write
   gets an alert each time, or a loop if it skips quietly. So its automatic mode stays
   disabled, and `startup.ts` sends the tiddlers itself.
