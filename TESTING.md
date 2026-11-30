@@ -70,6 +70,6 @@ After the Pages workflow has run:
 ## Other browsers
 
 18. Edge on a computer: steps 1 to 5.
-19. Chrome on Android: steps 1 to 4.
+19. Chrome on Android: steps 1 to 4. Then, with a wiki opened from a file: steps 9, 10 and 12.
 20. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
     wiki as TiddlyWiki does without the plugin.

@@ -8,7 +8,12 @@ What the page's address, and the server it came from, tell about the wiki file.
 \*/
 import { logDebug, setting, TWWiki, WIKI_FILENAME_FIELD } from "./config";
 
-export const isServedFromFS = () => window.location.protocol === "file:";
+// Whether the page came from a web server. Any other page is a file on the device: at a
+// file:// address on a computer, at a content:// one on Android.
+export const isServedFromWeb = () => /^https?:$/.test(window.location.protocol);
+export const isServedFromFS = () => !isServedFromWeb();
+// Whether the page's address is its file's path, so that a file beside it has an address too.
+export const hasFilePath = () => window.location.protocol === "file:";
 
 // The file name the wiki was opened from, if its address ends with one. On Android, a file's
 // address (content://) ends with its whole path as one encoded part, such as
@@ -25,7 +30,7 @@ export function pageFileName(): string | null {
 
 // The folder of a wiki opened from disk, as the page's address gives it, or "".
 export function pageFolder(): string {
-    if (!isServedFromFS()) {
+    if (!hasFilePath()) {
         return "";
     }
     try {

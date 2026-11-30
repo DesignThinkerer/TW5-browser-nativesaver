@@ -1110,6 +1110,53 @@ describe('a wiki opened from a file on Android, at a content:// address', () => 
 		assert.equal(await suggested('content://com.google.android.apps.nbu.files.provider/1/file%3A%2F%2F%2Fstorage%2Femulated%2F0%2FDownload%2Fnotes.html'), 'notes.html');
 		assert.equal(await suggested('content://media/external/downloads/1000224190'), 'My Wiki.html', 'no name in the address: the wiki\'s title');
 	});
+
+	const MEDIA = 'content://media/external/downloads/1000224190'; // no name in this address
+
+	test('a page that is not from a web server counts as opened from disk', async () => {
+		const opened = async url => {
+			const wiki = createWiki();
+			await startSaver(createBrowser({ url }), wiki).saver.ready;
+			return status(wiki);
+		};
+		for (const url of [DOCUMENT, MEDIA, 'app://wiki/notes.html']) {
+			const page = await opened(url);
+			assert.equal(page['opened-from'], 'disk', url);
+			assert.equal(page['page-folder'], '', url + ': only a file:// address is a path');
+		}
+		for (const url of ['https://example.com/wiki.html', 'http://localhost:8080/wiki.html']) {
+			assert.equal((await opened(url))['opened-from'], 'web', url);
+		}
+		assert.equal((await opened('file:///home/me/notes/wiki.html'))['page-folder'], '/home/me/notes');
+	});
+
+	test('with backups, a folder without the wiki file asks before the file is created', async () => {
+		const world = new World();
+		world.confirmAnswer = false;
+		const wiki = createWiki({ 'save-style': 'single-file-version-backup' });
+		const { saver } = startSaver(createBrowser({ world, url: MEDIA }), wiki);
+		await save(saver, 'v1');
+		assert.deepEqual(world.confirms, ['"folder" has no "My Wiki.html".\n\nDo you wish to save the wiki there as a new file?']);
+		assert.deepEqual(world.filesUnder('folder/'), [], 'nothing created');
+	});
+
+	test('the file is remembered between visits only when the user allows it, as for file://', async () => {
+		const first = await savedOnce('v1', { url: DOCUMENT });
+		await save(reopen(first, { url: DOCUMENT }).saver, 'v2');
+		assert.equal(first.world.pickerCalls.length, 2, 'asked for the file again');
+		const allowed = await savedOnce('v1', { url: DOCUMENT, settings: { 'allow-indexedDB?': 'yes' } });
+		assert.equal((await save(reopen(allowed, { url: DOCUMENT }).saver, 'v2')).error, null);
+		assert.equal(allowed.world.pickerCalls.length, 1, 'not asked again');
+	});
+
+	test('a conflict offers "Reload" when the file has the name in the page\'s address', async () => {
+		const url = 'content://com.android.externalstorage.documents/document/primary%3ATW%2Fwiki.html';
+		const { saver, wiki, world } = await savedOnce('v1', { url }); // the picker gives wiki.html
+		world.writeFile('wiki.html', 'saved elsewhere');
+		await save(saver, 'v2');
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki)['can-reload'], 'yes');
+	});
 });
 
 describe('status shown in the settings', () => {

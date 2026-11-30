@@ -43,6 +43,11 @@ const VARIANTS = [
 	{ name: 'choose-disk-remembering', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' }, settings: { 'allow-indexedDB?': 'yes' } },
 	{ name: 'choose-folder-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'demo2.html', 'page-file': 'demo2.html', 'page-folder': '/home/me/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'choose-folder-web', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '' }, settings: { 'save-style': 'single-file-version-backup' } },
+	// A file opened on Android: its address gives no folder, and sometimes no name.
+	{ name: 'choose-disk-nameless', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'Saver.html', 'page-file': '', 'page-folder': '' } },
+	{ name: 'choose-folder-android', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '' }, settings: { 'save-style': 'single-file-version-backup' } },
+	{ name: 'choose-folder-nameless', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'Saver.html', 'page-file': '', 'page-folder': '' }, settings: { 'save-style': 'single-file-version-backup' } },
+	{ name: 'choose-folder-named', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'Saver.html', 'page-file': '', 'page-folder': '' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'mine.html' } },
 	{
 		name: 'backups-listed',
 		status: { ...base, state: 'ready', file: 'folder/wiki.html', 'backup-folder': 'folder/backups/wiki', 'backups-more': '31' },
@@ -360,6 +365,14 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			assert.doesNotMatch(html, /~TiddlyWiki/, name + ' shows the tilde');
 		}
 		assert.match(variant('unsupported').dialog, /^TiddlyWiki uses its other savers\./);
+	});
+
+	test('dialog: a file whose address gives no folder or no name, as on Android', () => {
+		assert.match(variant('choose-disk-nameless').dialog, /^Choose the file you opened\. /);
+		assert.match(variant('choose-folder-android').dialog, /^Choose the folder that holds notes\.html ?\. Backups go in its backups folder\./);
+		assert.match(variant('choose-folder-nameless').dialog, /^Choose the folder that holds the wiki file ?\. Backups go in its backups folder\./);
+		assert.match(variant('choose-folder-named').dialog, /^Choose the folder that holds mine\.html ?\. Backups go in its backups folder\./);
+		assert.match(variant('choose-disk-nameless').settings, /All pages opened from disk share this memory: with it enabled/);
 	});
 
 	test('a note of one sentence ends without a full stop, as hints do in the control panel', () => {

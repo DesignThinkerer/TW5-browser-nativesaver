@@ -3,7 +3,8 @@
 A TiddlyWiki plugin (`$:/plugins/slaymaker1907/browser-nativesaver`) that saves a single-file
 wiki to its HTML file with Chrome's File System Access API. Fork of slaymaker1907/TW5-fsa-saver.
 It needs TiddlyWiki 5.2.2 or later. Two ways of opening a wiki matter: from disk (`file://`),
-which the maintainer uses, and over http(s), as the demo.
+which the maintainer uses, and over http(s), as the demo. A page that is not http(s) counts as
+opened from disk, e.g. a file opened on Android (`content://`).
 
 ## Layout
 
@@ -84,6 +85,8 @@ which the maintainer uses, and over http(s), as the demo.
 
 - `src/*.ts`, `src/*.tid` and `tsconfig.json` have CRLF line endings. Keep them: replace
   exact strings, and never rewrite these files with a tool that turns CRLF into LF.
+- Only a `file://` address is a path (`hasFilePath`). A `content://` one gives no folder, and
+  sometimes no file name: the texts and the code must do without them.
 - `core-version` in `src/plugin.info`, the `tiddlywiki-oldest` dev dependency and the demo's
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older

@@ -46,7 +46,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">Over http(s), the file is always remembered, for this site only</div>""">
 <$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>
 
-<div class="tc-nativesaver-note">All pages opened from disk (`file://`) share this memory: with it enabled, any HTML file you open from disk could write to your wiki, or with backups, to its whole folder. Leave it disabled if you open HTML files you do not trust.</div>
+<div class="tc-nativesaver-note">All pages opened from disk share this memory: with it enabled, any HTML file you open from disk could write to your wiki, or with backups, to its whole folder. Leave it disabled if you open HTML files you do not trust.</div>
 </$list>
 
 <$list filter="[<file>!is[blank]]" variable="ignore">
