@@ -24,7 +24,7 @@ and reload. A new version replaces the old one and keeps your settings.
 From 0.23.0, new versions also arrive in TiddlyWiki: Control Panel, Plugins, "Get more
 plugins", then "HTML Native File System Saver". It needs a connection to the project site.
 
-An optional companion plugin moves images out of the wiki: see "[Files beside the wiki](#files-beside-the-wiki)".
+An optional companion plugin moves images out of the wiki: see "[Moving images out of the wiki](#moving-images-out-of-the-wiki)".
 
 # Using it
 
@@ -87,7 +87,7 @@ and saving downloads the copy as TiddlyWiki does on its own. For a wiki opened f
 served from its folder by a web server, the tab is the backup file itself, and its address
 shows where it is. For a wiki from a website, the backup is read from the folder.
 
-## Files beside the wiki
+## Moving images out of the wiki
 
 An optional companion plugin, Native Saver Files
 (`$:/plugins/theophile.dev/nativesaver-files`), moves images and other files out of the wiki,
