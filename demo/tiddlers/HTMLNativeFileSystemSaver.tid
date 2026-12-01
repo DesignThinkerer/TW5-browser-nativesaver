@@ -1,4 +1,4 @@
-title: InstallingPlugin
+title: HTML Native File System Saver
 
 To install, drag and drop the plugin below into your wiki.
 
@@ -9,3 +9,7 @@ To install, drag and drop the plugin below into your wiki.
 </$set>
 </$set>
 </$tiddler>
+
+!! Settings
+
+{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}
