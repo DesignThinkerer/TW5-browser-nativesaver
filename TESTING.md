@@ -84,8 +84,9 @@ demo served from its folder. It cannot open a wiki from disk with Chrome's picke
 not open File Uploads' plugin library. The demo (`npm run build-site` writes it to
 `dist/site`) has the three plugins, set up.
 
-21. Open the demo, enable "Keep backups" in the dialog and choose a folder. Open `demo.html`
-    from that folder (`file://`) and choose the folder again. Import an image of 100 kB or
+21. Open the demo: no dialog opens. In the settings of its first note, enable "Keep backups"
+    and choose a folder. Open `demo.html` from that folder (`file://`) and choose the folder
+    again. Import an image of 100 kB or
     more: it is in `files` beside the wiki, and still shows in the wiki. Save: the wiki file
     is smaller. Open it again from disk: the image shows.
 22. Served from its folder (`python3 -m http.server --bind 127.0.0.1`): the same.
