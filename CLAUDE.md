@@ -148,6 +148,9 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   gets an alert each time, or a loop if it skips quietly. So its automatic mode stays
   disabled, and `startup.ts` sends the tiddlers itself.
 - Do not add `--test-force-exit` to the test command: Node then drops results.
+- `--test-timeout` applies to each test file as a whole, not only to each test. The Chrome
+  tests take 45 to 60 s on GitHub, so files have 180 s. Playwright's own waits (30 s) still
+  stop a test that hangs.
 - The test files run side by side and load `build/`, which `npm test` compiles once. A test
   never runs `tsc` or `npm run build`: that rewrites the files another test is reading.
 - Three Chrome tests that reload the page are skipped where headless Chrome cannot read a

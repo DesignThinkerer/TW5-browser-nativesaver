@@ -186,7 +186,9 @@ describe('the tests', () => {
 		}
 		const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 		assert.equal(scripts.compile, 'tsc && tsc -p companion', 'the saver, then its companion');
-		assert.equal(scripts.test, 'npm run compile && node --test --test-timeout=60000 test/*.test.mjs');
+		// Node applies --test-timeout to each test file as a whole, not only to each test: the Chrome
+		// tests take up to a minute on GitHub, so a file has three.
+		assert.equal(scripts.test, 'npm run compile && node --test --test-timeout=180000 test/*.test.mjs');
 		assert.equal(scripts.build, 'npm run compile && node scripts/plugin-files.mjs build');
 	});
 
