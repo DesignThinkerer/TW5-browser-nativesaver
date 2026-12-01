@@ -1,6 +1,6 @@
-title: Files beside the wiki
+title: Companion plugin
 
-These plugins move images out of the wiki, into a folder beside it. File Uploads is by Saq Imtiaz.
+The nativesaver-files plugin is optional. It moves images out of the wiki into a folder beside it, keeping backups small. It needs two other plugins: File Uploads, by Saq Imtiaz, and HTML Native File System Saver.
 
 <$set name="plugin-type" value="plugin">
 <$set name="qualified-state" value=<<qualify "$:/state/plugin-info">>>
@@ -8,7 +8,7 @@ These plugins move images out of the wiki, into a folder beside it. File Uploads
 </$set>
 </$set>
 
-To try them in this wiki:
+To try in this wiki:
 
 # In the dialog, enable "Keep backups" and choose a folder. The wiki is saved there as `demo.html`.
 # Open `demo.html` from that folder. A wiki from a website does not move files.
