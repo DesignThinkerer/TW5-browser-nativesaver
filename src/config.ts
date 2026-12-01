@@ -12,12 +12,15 @@ export enum SaverStyle {
 }
 
 interface Tiddler {
+    fields: Record<string, unknown>;
     // Always returns a string, but may be blank.
     getFieldString(field: string): string;
 }
 
 export interface TWWiki {
     getTiddler(name: string): Tiddler|undefined;
+    // A tiddler of a plugin, as the plugin ships it.
+    getSubTiddler(plugin: string, title: string): Tiddler|null;
     addTiddler(tiddler: any): void;
     deleteTiddler(title: string): void;
 }
@@ -35,9 +38,16 @@ export const SHOW_WELCOME_MODAL_FIELD = "show-welcome-modal?";
 export const YES = "yes";
 export const UNIQUE_PLUGIN_ID = "QqiTNHy4qkN9TtIYbd5i";
 
-// A field of the plugin's settings tiddler; "" when it is not set.
+// A field of the plugin's settings tiddler. A settings tiddler of the wiki's own replaces the
+// plugin's whole, and may leave out some settings: those take the plugin's value, as the
+// settings page shows them. One it holds is its own, even empty.
 export function setting(wiki: TWWiki, field: string): string {
-    return wiki.getTiddler(PLUGIN_SETTINGS_DATA)!.getFieldString(field);
+    const own = wiki.getTiddler(PLUGIN_SETTINGS_DATA);
+    if (own && Object.prototype.hasOwnProperty.call(own.fields, field)) {
+        return own.getFieldString(field);
+    }
+    const shipped = wiki.getSubTiddler(BASE_TIDDLER_PATH, PLUGIN_SETTINGS_DATA);
+    return shipped ? shipped.getFieldString(field) : "";
 }
 
 // Debug messages go to the console while "enable-logging?" is on; the setting is read again at
