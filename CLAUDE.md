@@ -26,6 +26,8 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   - `folder.ts`: `wikiFolder()`, the wiki's folder for other plugins. Its conditions and its
     name are a promise to them: see "For other plugins" in `README.md`.
 - `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
+  `settings-data.tid` ships every setting, with the value the settings page shows by default
+  (a test): `setting()` reads one that a wiki's own settings tiddler leaves out from it.
 - `companion/`: the companion plugin, compiled by its own `tsconfig.json` into
   `build/companion/`. `uploader.ts` is the `uploader` module File Uploads calls: it writes a
   tiddler's file into `files` in the folder `wikiFolder()` gives. `startup.ts` sends File

@@ -1902,6 +1902,28 @@ describe('turning the plugin off and on', () => {
 	});
 });
 
+describe('a settings tiddler that leaves out some settings, as a wiki may have', () => {
+	test('those take the plugin\'s value, as the settings page shows them: the saver saves, and the dialog shows', async () => {
+		const world = new World();
+		const wiki = createWiki();
+		delete wiki.settings['enable-saver?'];
+		delete wiki.settings['show-welcome-modal?'];
+		const { saver } = startSaver(createBrowser({ world }), wiki);
+		await saver.ready;
+		assert.deepEqual(world.modals, [DIALOG], 'shipped: show the dialog when the wiki opens');
+		const saved = await save(saver, 'v1');
+		assert.equal(saved.handled, true, 'shipped: save with this plugin');
+		assert.equal(saved.error, null);
+	});
+
+	test('one it holds, even empty, is its own', async () => {
+		const world = new World();
+		const { saver } = startSaver(createBrowser({ world }), createWiki({ 'enable-saver?': '' }));
+		await saver.ready;
+		assert.equal((await save(saver, 'v1')).handled, false);
+	});
+});
+
 describe('needing permission again', () => {
 	test('without a click, the save opens the dialog to allow saving, and the wiki stays unsaved', async () => {
 		const { saver, wiki, world } = await savedOnce('v1');
