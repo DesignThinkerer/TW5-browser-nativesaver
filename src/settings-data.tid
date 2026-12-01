@@ -1,7 +1,6 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/settings-data
 enable-logging?: no
 enable-saver?: yes
-save-style: single-file
 check-consistency?: yes
 allow-indexedDB?: no
 wiki-file-name:
