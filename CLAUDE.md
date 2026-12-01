@@ -51,9 +51,14 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki, with
   the two plugins. It also has File Uploads (`demo/tiddlers/file-uploads.json`, 0.1.8,
   unchanged: a test has its hash), with the companion's uploader selected and its automatic
-  uploads disabled, and a note on trying it: a copy opened from its folder moves files out,
-  the demo on the website does not. It is also the plugin library, and is not committed: the
-  Pages workflow builds it (`npm run build-site`, into `dist/site`).
+  uploads disabled. It opens on two notes, found by the tests from `$:/DefaultTiddlers`, not
+  by their titles: one shows the saver and its settings, the other the companion and how to
+  try it (a copy opened from its folder moves files out, the demo on the website does not).
+  It opens without the dialog: `demo/tiddlers/BrowserNativesaverSettingsData.tid` holds only
+  the settings the demo changes, and `buildDemo` completes it with the plugin's, since a
+  tiddler replaces the plugin's own whole. Every file in `demo/tiddlers` is `.tid` or `.json`:
+  any other becomes a tiddler named after its path. The demo is also the plugin library, and
+  is not committed: the Pages workflow builds it (`npm run build-site`, into `dist/site`).
   `demo/tiddlers/single-file-library.json` is the maintainer's plugin, version 1.1.5 with two
   changes (`core-version`, and an `assetList` of the two plugins and File Uploads); it
   writes the library's index while the wiki is rendered, and is left out of the file.

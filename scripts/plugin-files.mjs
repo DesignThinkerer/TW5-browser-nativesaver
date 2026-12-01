@@ -103,6 +103,21 @@ export function writePluginFile(path, plugin = SAVER) {
 export const distFile = plugin => fileURLToPath(new URL('dist/' + plugin.dist, ROOT));
 export const docsFile = plugin => fileURLToPath(new URL('docs/' + plugin.file + '.json', ROOT));
 
+// A tiddler of the demo replaces the plugin's own whole: a setting it leaves out would be empty,
+// not the plugin's value, and an empty "enable-saver?" disables the saver. So the demo's
+// settings for the saver, in `folder`, are completed with the plugin's.
+function withSaverSettings(folder) {
+	const defaults = readTid(new URL(SAVER.source + 'settings-data.tid', ROOT)).fields;
+	for (const name of readdirSync(folder).filter(name => name.endsWith('.tid'))) {
+		const path = join(folder, name);
+		const { fields, text } = readTid(path);
+		if (fields.title === defaults.title) {
+			const merged = { ...defaults, ...fields };
+			writeFileSync(path, Object.entries(merged).map(([field, value]) => `${field}: ${value}`).join('\n') + (text ? '\n\n' + text : '\n'));
+		}
+	}
+}
+
 // The demo wiki of the site (demo/), on the oldest TiddlyWiki the plugins support. It is also the
 // plugin library: the single-file-library plugin, loaded while TiddlyWiki renders the wiki,
 // writes at the top of the file where each plugin is, and a wiki that asks for one then fetches
@@ -114,6 +129,7 @@ export function buildDemo(file, pluginText = pluginFileText(SAVER), filesText = 
 	const wiki = mkdtempSync(join(tmpdir(), 'nativesaver-demo-'));
 	try {
 		cpSync(new URL('demo/', ROOT), wiki, { recursive: true });
+		withSaverSettings(join(wiki, 'tiddlers'));
 		writeFileSync(join(wiki, 'tiddlers', 'plugin.json'), pluginText);
 		writeFileSync(join(wiki, 'tiddlers', 'companion.json'), filesText);
 		// single-file-library hooks into --rendertiddler, not --render.

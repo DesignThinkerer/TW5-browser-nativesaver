@@ -10,7 +10,7 @@ The nativesaver-files plugin is optional. It moves images out of the wiki into a
 
 To try in this wiki:
 
-# In the dialog, enable "Keep backups" and choose a folder. The wiki is saved there as `demo.html`.
+# In the settings of [[HTML Native File System Saver]], enable "Keep backups", then choose a folder with "Choose the wiki folder". The wiki is saved there as `demo.html`.
 # Open `demo.html` from that folder. A wiki from a website does not move files.
 # Import an image of 100 kB or more, then save. The image is now in `files` in that folder.
 

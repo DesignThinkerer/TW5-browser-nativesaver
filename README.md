@@ -148,7 +148,7 @@ Nothing planned at the moment.
 
 - **A companion plugin moves images out of the wiki.** Native Saver Files is optional. With
   the File Uploads plugin, it writes images and other files into a `files` folder beside the
-  wiki, and the wiki file gets smaller. See "Files beside the wiki".
+  wiki, and the wiki file gets smaller. See "Moving images out of the wiki".
 - **The companion comes with this plugin**: as `nativesaver-files-0.29.0.json` in the release,
   on the project site, and in the plugin library. The demo wiki holds it, where it does
   nothing. The two plugins have one version number.

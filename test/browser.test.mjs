@@ -405,10 +405,11 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await page.goto(demoUrl());
 		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
 		assert.equal(await page.evaluate(() => $tw.version), '5.2.2');
-		await pluginDialog();
+		// The demo opens without the dialog: the file is chosen in the settings its first note shows.
+		const choose = await page.waitForSelector('.tc-tiddler-frame .tc-nativesaver-status button:has-text("Choose the wiki file")');
+		assert.equal(await page.locator('.tc-modal-wrapper').count(), 0, 'no dialog on opening');
 		await page.evaluate(() => { window.__nextPick = 'demo.html'; });
-		await clickInDialog('Choose the wiki file');
-		await dialogClosed();
+		await choose.click();
 		const saved = await waitFor(async () => {
 			const text = await readSavedFile('demo.html');
 			return text && text.length > 100000 ? text : null;
@@ -424,7 +425,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 	});
 
 	// Continues on the page of the test before it, which saved the demo: no test goes between.
-	test('the demo opened again from the website warns on opening, and the copy is untouched', async t => {
+	test('the demo opened again from the website says so in its settings, a save warns, and the copy is untouched', async t => {
 		if (!restoresHandles) {
 			t.skip(NO_RESTORE);
 			return;
@@ -433,6 +434,15 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		browserDialogs.length = 0;
 		await page.goto(demoUrl()); // the original demo, as the website serves it
 		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		// No dialog opens with the demo: the settings in its first note say what the page is.
+		const status = '.tc-tiddler-frame .tc-nativesaver-status-conflict';
+		await page.waitForSelector(status);
+		assert.equal(await saverState(), 'conflict');
+		assert.equal(await page.locator('.tc-modal-wrapper').count(), 0, 'no dialog on opening');
+		assert.match(await page.textContent(status + ' .tc-nativesaver-headline'), /This page is the website's version/);
+		assert.match(await page.textContent(status), /Your saved version is in demo\.html\. To carry on from it, open that file/);
+		// A save stops, and then the dialog says it.
+		await startSave('from the website');
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
 		assert.match(await page.textContent('.tc-modal-header'), /This page is the website's version/);
@@ -479,11 +489,9 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			uri: $tw.wiki.getTiddler('my photo.png').fields._canonical_uri || null,
 			alerts: $tw.wiki.filterTiddlers('[prefix[$:/temp/alerts/]get[text]]')
 		}));
-		// As the demo's note says: "Keep backups", then a folder.
-		await pluginDialog();
+		// As the demo's note says: "Keep backups" in the settings its first note shows, then a folder.
 		await page.getByLabel('Keep backups').check();
-		await clickInDialog('Choose the wiki folder');
-		await dialogClosed();
+		await page.click('.tc-tiddler-frame .tc-nativesaver-status button:has-text("Choose the wiki folder")');
 		const saved = await waitFor(async () => await saverState() === 'ready' && await folder(), 'the demo to be saved in the folder');
 		try {
 			// From now on the page is the copy in the folder, served from it.
