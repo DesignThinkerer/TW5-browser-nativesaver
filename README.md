@@ -127,6 +127,12 @@ Nothing planned at the moment.
 
 # Changes
 
+## 0.31.1
+
+- **A setting left out of a wiki's own settings tiddler takes the plugin's value**, as the
+  settings show it. Such a tiddler replaces the plugin's whole: one without "enable-saver?"
+  disabled the plugin, while "Save with this plugin" showed ticked.
+
 ## 0.31.0
 
 - **Installing the companion installs what it needs.** In "Get more plugins", Native Saver

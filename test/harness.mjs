@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
+import { readTid } from '../scripts/plugin-files.mjs';
 import tiddlywiki from 'tiddlywiki';
 
 // TiddlyWiki's own helpers, as the plugin calls them. Nothing is booted.
@@ -496,6 +497,8 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 	return { window, world, indexedDB };
 }
 
+const SHIPPED_SETTINGS = readTid(new URL('../src/settings-data.tid', import.meta.url)).fields;
+
 // A minimal stand-in for $tw.wiki with the plugin's settings. Tiddlers the plugin adds
 // (such as its status) are kept in `tiddlers`.
 export function createWiki(settings = {}) {
@@ -514,6 +517,10 @@ export function createWiki(settings = {}) {
 		settings: fields,
 		tiddlers,
 		siteTitle: 'My Wiki',
+		// The plugin's own tiddlers, as it ships them: here, its settings.
+		getSubTiddler(plugin, title) {
+			return plugin === PLUGIN && title === SETTINGS ? wrap(SHIPPED_SETTINGS) : null;
+		},
 		getTiddler(title) {
 			if (title === SETTINGS) {
 				return wrap(fields);

@@ -113,6 +113,26 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.deepEqual(wiki.saverExports.sort(), ['canSave', 'create']);
 	});
 
+	test('a settings tiddler that leaves out some settings: those take the plugin\'s value, as the settings page shows them', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.deepEqual(wiki.partialSettings, {
+			fields: {
+				'enable-saver?': 'yes', 'show-welcome-modal?': 'no', 'check-consistency?': 'yes', 'allow-indexedDB?': 'no',
+				'enable-logging?': 'no', 'save-style': 'single-file', 'backups-to-keep': '20', 'wiki-file-name': ''
+			},
+			enabled: true,
+			style: 'single-file'
+		});
+	});
+
+	test('a setting the tiddler holds is its own, even empty: the checkbox shows it unticked', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.equal(wiki.emptySettings.enabled, false);
+		assert.equal(wiki.emptySettings.fields['enable-saver?'], '');
+		assert.equal(wiki.emptySettings.fields['show-welcome-modal?'], '');
+		assert.equal(wiki.emptySettings.fields['check-consistency?'], 'yes', 'one it leaves out');
+	});
+
 	test('the settings page and the dialog render', () => {
 		assert.ok(wiki, 'no plugin file to load');
 		for (const [page, minimum] of [[wiki.settings, 2000], [wiki.dialog, 200]]) {

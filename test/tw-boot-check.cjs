@@ -95,5 +95,19 @@ $tw.boot.boot(() => {
 			$tw.wiki.deleteTiddler(fields.title);
 		}
 	}
+	// What the saver reads from a settings tiddler of the wiki's own that holds only some
+	// settings, as a wiki may: it replaces the plugin's whole.
+	const config = $tw.modules.execute(P + '/config.js');
+	const read = fields => {
+		$tw.wiki.addTiddler(new $tw.Tiddler({ title: P + '/settings-data' }, fields));
+		const fieldsRead = {};
+		for (const field of ['enable-saver?', 'show-welcome-modal?', 'check-consistency?', 'allow-indexedDB?', 'enable-logging?', 'save-style', 'backups-to-keep', 'wiki-file-name']) {
+			fieldsRead[field] = config.setting($tw.wiki, field);
+		}
+		return { fields: fieldsRead, enabled: config.isEnabled($tw.wiki), style: config.getSaverStyle($tw.wiki) };
+	};
+	result.partialSettings = read({ 'show-welcome-modal?': 'no' });
+	result.emptySettings = read({ 'enable-saver?': '', 'show-welcome-modal?': '' });
+	$tw.wiki.deleteTiddler(P + '/settings-data');
 	process.stdout.write(JSON.stringify(result));
 });

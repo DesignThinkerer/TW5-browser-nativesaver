@@ -22,6 +22,20 @@ describe('plugin sources', () => {
 		assert.ok(checkbox, 'checkbox not found');
 		assert.equal(checkbox[1], shipped);
 	});
+
+	test('every setting the settings page and the dialog edit is shipped, with the value they show by default', () => {
+		// The saver reads a setting a settings tiddler leaves out from the shipped one: the page
+		// and the dialog have to show the same.
+		const shipped = readTid(src('settings-data.tid')).fields;
+		const text = ['ui-settings.tid', 'ui-dialog.tid'].map(name => readTid(src(name)).text).join('\n');
+		const edited = [...text.matchAll(/<\$(checkbox|edit-text) tiddler=<<nativeSaverSettings>> field="([^"]+)"[^>]*>/g)];
+		assert.ok(edited.length >= 8, 'found ' + edited.length);
+		for (const [tag, widget, field] of edited) {
+			const shown = (/ default="([^"]*)"/.exec(tag) || [])[1] ?? '';
+			assert.ok(field in shipped, field + ' is not shipped');
+			assert.equal(shown, shipped[field], widget + ' ' + field);
+		}
+	});
 });
 
 // The two plugins, with the modules that are not libraries, and the modules of other plugins
@@ -172,7 +186,9 @@ describe('the tests', () => {
 		}
 		const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 		assert.equal(scripts.compile, 'tsc && tsc -p companion', 'the saver, then its companion');
-		assert.equal(scripts.test, 'npm run compile && node --test --test-timeout=60000 test/*.test.mjs');
+		// Node applies --test-timeout to each test file as a whole, not only to each test: the Chrome
+		// tests take up to a minute on GitHub, so a file has three.
+		assert.equal(scripts.test, 'npm run compile && node --test --test-timeout=180000 test/*.test.mjs');
 		assert.equal(scripts.build, 'npm run compile && node scripts/plugin-files.mjs build');
 	});
 
