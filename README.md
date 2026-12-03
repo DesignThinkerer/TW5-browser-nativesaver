@@ -132,6 +132,8 @@ Nothing planned at the moment.
 - **Disabling "Remember the wiki file between visits" forgets the file.** On a wiki opened
   from disk, it stayed stored, where any page opened from disk could read it. This visit still
   saves to it.
+- **A save after "Replace" that fails no longer leaves the next save unchecked.** "Replace" now
+  applies to the save it starts only, and choosing another file or forgetting it cancels it.
 
 ## 0.32.2
 
