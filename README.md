@@ -790,7 +790,9 @@ does not keep access between visits.
   it are served too, read-only. Only the wiki's own address answers TiddlyWiki's saver for
   http(s) (`OPTIONS` with `DAV`, then `PUT` with `If-Match`), links to the wiki's manifest,
   and gives the folder to the plugin (the message `nativesaver-loader`, protocol 1). While
-  Chrome asks again for access, that address shows "Allow access" instead.
+  Chrome asks again for access, that address shows "Allow access" instead. It also keeps a copy
+  of `index.html` and `icon.svg`, used when the network fails: the loader page opens offline,
+  but a hard reload, which bypasses the service worker, still needs the network.
 - `404.html` brings a hard reload, which bypasses the service worker, back to the wiki.
 
 In the plugin, `src/loader.ts` asks the service worker, once per visit, whether the page is a
@@ -800,8 +802,7 @@ written, and no picker opens. The backups' links and `wikiFolder()` use that fol
 tabs' lock is named after the wiki there.
 
 The tests cannot grant writing to a real folder, nor restart Chrome: see "What Chrome keeps"
-and [TESTING.md](TESTING.md). Not done yet: seeking in a video (see the Roadmap), and the
-loader page offline (the wikis open offline).
+and [TESTING.md](TESTING.md). Not done yet: seeking in a video (see the Roadmap).
 
 ## The project site
 
