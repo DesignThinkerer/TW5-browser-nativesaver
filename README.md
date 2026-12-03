@@ -150,7 +150,8 @@ wiki opened from disk. It needs Chrome or Edge on a computer.
    folder of a wiki and allow saving, then name the wiki, e.g. `notes`, and click "Add".
 4. Open the wiki at its address, e.g. `https://<user>.github.io/wikis/w/notes/notes.html`.
    Bookmark it, or install it from Chrome's menu. When Chrome asks for access again, select
-   "Allow on every visit".
+   "Allow on every visit". The loader's page also shows "Allow access" beside each wiki that
+   needs it: you can allow them all from there.
 
 The wiki saves to its file. With this plugin, it saves through the folder the loader gives it,
 without a picker, and "Keep backups" works there. The settings show that folder and file: they
