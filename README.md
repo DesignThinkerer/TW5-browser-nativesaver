@@ -145,6 +145,7 @@ Nothing planned at the moment.
   so that the check always finds it.
 - **"Replace" downloads a large wiki whole.** In one-file mode, the download of the file's
   version was cancelled when the save replaced the file before the browser had read it.
+- **"Forget the file" during a save** leaves the status at choosing a file, not "ready".
 
 ## 0.32.2
 
