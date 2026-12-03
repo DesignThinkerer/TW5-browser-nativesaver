@@ -149,6 +149,7 @@ Nothing planned at the moment.
 - **The status follows "Keep backups" at once**, instead of showing the file of the other mode
   until the next save.
 - **A failed save deletes no backup.** Old backups are pruned once the wiki file is written.
+- **Messages say "your browser", not "Chrome"**, as Edge and other Chromium browsers save too.
 
 ## 0.32.2
 

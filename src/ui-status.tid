@@ -17,7 +17,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <div class="tc-nativesaver-headline" role="status">
 <$list filter="[<state>match[ready]]" variable="ignore">Saving to <code><$text text=<<file>>/></code></$list>
 <$list filter="[<state>match[choose]]" variable="ignore">No wiki <$text text=<<picker>>/> chosen yet</$list>
-<$list filter="[<state>match[allow]]" variable="ignore">Chrome needs permission to save to <code><$text text=<<file>>/></code></$list>
+<$list filter="[<state>match[allow]]" variable="ignore">Your browser needs permission to save to <code><$text text=<<file>>/></code></$list>
 <$list filter="[<state>match[conflict]]" variable="ignore"><$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="The wiki file was changed elsewhere">This page is the website's version</$list></$list>
 <$list filter="[<state>match[error]]" variable="ignore">The last save failed: <$text text={{{ [<status>get[error]] }}}/></$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">This browser cannot save to files directly</$list>
@@ -38,8 +38,8 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </div>
 </$list>
 <$list filter="[<state>match[allow]]" variable="ignore">
-<$list filter="[<status>get[error]prefix[Chrome did not allow]]" variable="error"><div><$text text=<<error>>/></div></$list>
-<div>Select "Allow on every visit" to stop Chrome asking</div>
+<$list filter="[<status>get[error]prefix[Your browser did not allow]]" variable="error"><div><$text text=<<error>>/></div></$list>
+<div>Select "Allow on every visit" to stop your browser asking</div>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>

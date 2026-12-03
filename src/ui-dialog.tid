@@ -30,8 +30,8 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 </div>
 </$list>
 <$list filter="[<state>match[allow]]" variable="ignore">
-<$list filter="[<status>get[error]prefix[Chrome did not allow]]" variable="error"><p><$text text=<<error>>/></p></$list>
-<p>Chrome needs permission to save to <code><$text text=<<file>>/></code>. Select "Allow on every visit" to stop it asking.</p>
+<$list filter="[<status>get[error]prefix[Your browser did not allow]]" variable="error"><p><$text text=<<error>>/></p></$list>
+<p>Your browser needs permission to save to <code><$text text=<<file>>/></code>. Select "Allow on every visit" to stop it asking.</p>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
