@@ -79,7 +79,8 @@ address. A wiki opened from disk at an address without a name, as on Android, is
 the mark of its last save, whatever its name and the wiki's title. Without that mark, the
 plugin asks before it saves to the only HTML file there, and asks for "Wiki filename" if there
 are several. Only a wiki from a website, which has no file yet, is named after its title.
-A "Wiki filename" that does not end with `.html` or `.htm` is not used.
+A "Wiki filename" that does not end with `.html` or `.htm` is not used. Once the wiki file is
+known, the settings show its name, and "Change" opens the field.
 
 ## Backups
 
@@ -139,6 +140,11 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 Nothing planned at the moment.
 
 # Changes
+
+## 0.36.0
+
+- **The settings show the wiki file in the folder, with "Change"**, instead of an empty "Wiki
+  filename" field. The field shows when the name is not known yet, or is set.
 
 ## 0.35.0
 

@@ -75,6 +75,8 @@ const VARIANTS = [
 	{ name: 'no-html-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'mywiki' } },
 	{ name: 'blank-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': '   ' } },
 	{ name: 'htm-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'MyWiki.HTM' } },
+	{ name: 'folder-editing', status: { ...base, state: 'ready', file: 'folder/wiki.html' }, settings: { 'save-style': 'single-file-folder' }, tiddlers: [{ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name', text: 'yes' }] },
+	{ name: 'choose-folder-website-named', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'page-file': 'demo.html' }, settings: { 'save-style': 'single-file-folder' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'copy', status: { state: 'copy' } },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
@@ -385,7 +387,6 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(dialog, /Choose the folder that holds demo2\.html ?: \/home\/me\/notes ?\./);
 		assert.match(dialog, /Backups go in its backups folder\./);
 		assert.ok(dialogButtons.includes('Choose the wiki folder'), dialogButtons);
-		assert.match(settings, /Empty: this page's filename, demo2\.html ?\. A new name applies from the next save\./);
 		assert.match(settings, /Saving asks for the folder that holds the wiki file \(\/home\/me\/notes\)\. Backups go into a backups folder inside it/);
 		assert.match(settings, /Spread over time: close together for recent saves, further apart for older ones, back to the first\. 0 keeps all\./);
 		assert.doesNotMatch(settings, /The oldest backups are deleted after each save/);
@@ -488,15 +489,38 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	});
 
 	test('settings: a file opened from disk is never said to be named after the wiki\'s title', () => {
-		for (const name of ['choose-folder-nameless', 'ready-folder-nameless']) {
+		for (const name of ['choose-folder-nameless']) {
 			const { settings, settingsHtml } = variant(name);
 			assert.match(settings, /Empty: the file you opened, found in the chosen folder\. A new name applies from the next save\./, name);
 			assert.doesNotMatch(settings + settingsHtml, /Saver\.html|named after the wiki/, name);
 		}
-		assert.match(variant('ready-folder-nameless').settingsHtml, /placeholder="notes\.html"/, 'the file that was found');
-		assert.match(variant('choose-folder-android').settingsHtml, /placeholder="notes\.html"/, 'the name in the address');
+		assert.match(variant('ready-folder-nameless').settings, /Wiki filename notes\.html/, 'the file that was found');
+		assert.match(variant('choose-folder-android').settings, /Wiki filename notes\.html/, 'the name in the address');
 		assert.match(variant('choose-folder-web').settings, /Empty: named after the wiki's title, wiki\.html ?\./);
 		assert.match(variant('choose-folder-web').settingsHtml, /placeholder="wiki\.html"/);
+	});
+
+	// The field of "Wiki filename".
+	const nameField = html => /<span>Wiki filename<\/span><input/.test(html);
+
+	test('settings: in the folder, a known wiki file is shown, and "Change" opens its field', () => {
+		for (const [name, file] of [['folder-only', 'wiki.html'], ['ready-folder-nameless', 'notes.html'], ['choose-folder-disk', 'demo2.html'], ['choose-folder-android', 'notes.html'], ['choose-folder-website-named', 'demo.html']]) {
+			const { settings, settingsHtml, settingsButtons } = variant(name);
+			assert.match(settings, new RegExp('Wiki filename ' + file.replace('.', '\\.') + ' ?Change'), name);
+			assert.ok(settingsButtons.includes('Change'), name);
+			assert.equal(nameField(settingsHtml), false, name);
+			assert.doesNotMatch(settings, /Empty:|A new name applies/, name);
+		}
+		// No name known yet, a name set, or "Change" clicked: the field.
+		for (const name of ['choose-folder-web', 'choose-folder-nameless', 'choose-folder-named', 'no-html-name', 'folder-editing']) {
+			const { settings, settingsHtml, settingsButtons } = variant(name);
+			assert.ok(nameField(settingsHtml), name);
+			assert.match(settings, /Wiki filename/, name);
+			assert.match(settings, /A new name applies from the next save/, name);
+			assert.ok(!settingsButtons.includes('Change'), name);
+		}
+		assert.match(variant('folder-editing').settings, /Empty: named after the wiki's title, wiki\.html ?\./);
+		assert.match(variant('folder-editing').settingsHtml, /placeholder="wiki\.html"/);
 	});
 
 	test('a note of one sentence ends without a full stop, as hints do in the control panel', () => {
