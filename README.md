@@ -134,6 +134,8 @@ Nothing planned at the moment.
   saves to it.
 - **A save after "Replace" that fails no longer leaves the next save unchecked.** "Replace" now
   applies to the save it starts only, and choosing another file or forgetting it cancels it.
+- **Each wiki's pickers open where that wiki was saved last**, not where another wiki opened
+  from disk was. Once, after the update, they open at the browser's default folder.
 
 ## 0.32.2
 
