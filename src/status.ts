@@ -41,10 +41,12 @@ export interface SaverStatus {
     // how many older ones the list leaves out, or "".
     "backup-folder": string;
     "backups-more": string;
+    // The wiki's name in the loader, for a wiki opened there, or "".
+    loader: string;
 }
 
 export const EMPTY_STATUS: SaverStatus = {
-    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": ""
+    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", loader: ""
 };
 
 export function writeStatus(wiki: TWWiki, status: SaverStatus) {

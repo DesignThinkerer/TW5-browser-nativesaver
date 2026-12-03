@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiki loader</title>
+<link rel="icon" href="icon.svg">
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+button, input, select { font: inherit; }
+button { padding: .3rem .9rem; }
+.warning { border-left: 4px solid #d97706; padding-left: .75rem; }
+#wikis { list-style: none; padding: 0; }
+#wikis li { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; padding: .5rem 0; border-bottom: 1px solid #8886; }
+#wikis .where { flex: 1; opacity: .75; }
+label { display: block; margin: .75rem 0 .25rem; }
+#add { margin: 1rem 0; }
+</style>
+
+<h1>Wiki loader</h1>
+<p>Opens wikis from folders on this computer. Each wiki has an address of its own: bookmark it, or install it as an app. The wiki saves to its file, and the files beside it open from it too, e.g. images.</p>
+<p class="warning">Every wiki opened in the loader can read and change the folders of the others. Install only plugins you trust</p>
+<p id="unsupported" hidden>The loader needs Chrome or Edge, at an https address or on localhost</p>
+
+<div id="main" hidden>
+<h2>Wikis</h2>
+<ul id="wikis"></ul>
+<p id="none" hidden>No wiki yet</p>
+
+<h2>Add a wiki</h2>
+<p>Select the folder of the wiki file. Chrome then asks to allow saving to it.</p>
+<p><button id="choose">Select a folder</button></p>
+<form id="add" hidden>
+	<label for="file">Wiki file</label>
+	<select id="file"></select>
+	<label for="name">Name</label>
+	<input id="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off" aria-describedby="address">
+	<p id="address"></p>
+	<button type="submit">Add</button>
+</form>
+<p id="message" role="status"></p>
+</div>
+
+<script>
+'use strict';
+// The loader page: it adds a wiki from a folder, under a name, and lists the wikis added. Each
+// one is kept in IndexedDB as { name, folder, file }, the folder's handle and the wiki's
+// filename, which the service worker (sw.js) reads to serve the wiki at w/<name>/<file>.
+const $ = id => document.getElementById(id);
+const NAME = /^[A-Za-z0-9_-]+$/;
+
+// Runs `action` on the store of wikis, and gives the result of its request.
+function withWikis(mode, action) {
+	return new Promise((resolve, reject) => {
+		const open = indexedDB.open('nativesaver-loader', 1);
+		open.onupgradeneeded = () => open.result.createObjectStore('wikis', { keyPath: 'name' });
+		open.onerror = () => reject(open.error);
+		open.onsuccess = () => {
+			const db = open.result;
+			const transaction = db.transaction('wikis', mode);
+			const request = action(transaction.objectStore('wikis'));
+			transaction.oncomplete = () => resolve(request.result);
+			transaction.onerror = () => reject(transaction.error);
+			db.close();
+		};
+	});
+}
+
+const say = text => { $('message').textContent = text; };
+const addressOf = wiki => `w/${encodeURIComponent(wiki.name)}/${encodeURIComponent(wiki.file)}`;
+
+function button(label, action) {
+	const element = document.createElement('button');
+	element.textContent = label;
+	element.addEventListener('click', action);
+	return element;
+}
+
+async function showWikis() {
+	const wikis = await withWikis('readonly', store => store.getAll());
+	const rows = await Promise.all(wikis.map(async wiki => {
+		const row = document.createElement('li');
+		const link = document.createElement('a');
+		link.href = addressOf(wiki);
+		link.textContent = wiki.name;
+		const where = document.createElement('span');
+		where.className = 'where';
+		where.textContent = `${wiki.file} in the folder "${wiki.folder.name}"`;
+		row.append(link, where);
+		const access = await wiki.folder.queryPermission({ mode: 'readwrite' }).catch(() => 'denied');
+		if (access !== 'granted') {
+			row.append(button('Allow access', async () => {
+				await wiki.folder.requestPermission({ mode: 'readwrite' }).catch(() => {});
+				await showWikis();
+			}));
+		}
+		row.append(button('Remove', async () => {
+			await withWikis('readwrite', store => store.delete(wiki.name));
+			say(`"${wiki.name}" is no longer in the loader. Its folder is unchanged`);
+			await showWikis();
+		}));
+		return row;
+	}));
+	$('wikis').replaceChildren(...rows);
+	$('none').hidden = wikis.length > 0;
+}
+
+let chosen = null;
+
+// The revision mark the plugin writes at the top of every save: the UTC time of the save.
+const MARK = /<meta name="tw-nativesaver-revision" content="([^"]*)">/;
+
+async function markOf(file) {
+	const match = MARK.exec(await file.slice(0, 64 * 1024).text());
+	return match ? match[1] : '';
+}
+
+// The file offered first: the wiki the plugin saved last, from its mark, else the largest one.
+const likelyWiki = files => files.reduce((a, b) => (b.mark || a.mark ? b.mark > a.mark : b.size > a.size) ? b : a);
+
+const nameFor = file => file.replace(/\.html?$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'wiki';
+
+function showAddress() {
+	const name = $('name').value.trim();
+	$('address').textContent = NAME.test(name) ? `Its address: ${addressOf({ name, file: $('file').value })}` : 'A name has only letters, digits, "-" and "_"';
+}
+
+$('choose').addEventListener('click', async () => {
+	say('');
+	let folder;
+	try {
+		folder = await window.showDirectoryPicker({ id: 'wiki', mode: 'readwrite' });
+	} catch (error) {
+		if (error.name !== 'AbortError') {
+			say(error.message);
+		}
+		return;
+	}
+	const files = [];
+	for await (const [name, handle] of folder.entries()) {
+		if (handle.kind === 'file' && /\.html?$/i.test(name)) {
+			const file = await handle.getFile();
+			files.push({ name, size: file.size, mark: await markOf(file) });
+		}
+	}
+	if (!files.length) {
+		$('add').hidden = true;
+		say(`The folder "${folder.name}" has no HTML file`);
+		return;
+	}
+	files.sort((a, b) => a.name.localeCompare(b.name));
+	const offered = likelyWiki(files);
+	$('file').replaceChildren(...files.map(file => new Option(file.name, file.name, false, file === offered)));
+	$('name').value = nameFor(offered.name);
+	chosen = folder;
+	$('add').hidden = false;
+	showAddress();
+});
+
+$('file').addEventListener('change', () => {
+	$('name').value = nameFor($('file').value);
+	showAddress();
+});
+$('name').addEventListener('input', showAddress);
+
+$('add').addEventListener('submit', async event => {
+	event.preventDefault();
+	const name = $('name').value.trim();
+	if (!NAME.test(name)) {
+		return;
+	}
+	if (await withWikis('readonly', store => store.get(name))) {
+		say(`Another wiki has the name "${name}"`);
+		return;
+	}
+	await withWikis('readwrite', store => store.add({ name, folder: chosen, file: $('file').value }));
+	chosen = null;
+	$('add').hidden = true;
+	say(`"${name}" is in the loader. Open it, then bookmark its address`);
+	await showWikis();
+});
+
+if ('serviceWorker' in navigator && 'showDirectoryPicker' in window) {
+	$('main').hidden = false;
+	navigator.serviceWorker.register('sw.js').catch(error => say('The loader cannot start: ' + error.message));
+	showWikis().catch(error => say(error.message));
+} else {
+	$('unsupported').hidden = false;
+}
+</script>

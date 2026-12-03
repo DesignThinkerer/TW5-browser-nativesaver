@@ -72,6 +72,12 @@ export class World {
 		this.locksRefused = false; // Chrome refuses every request, as on a page without an origin
 		this.lockQueues = new Map();
 		this.lockRequests = [];
+		// The site's service worker: null for none, or what it answers to the plugin's handoff, as
+		// the loader does: { wiki: true, name, file, folder } with the folder's path, or
+		// { wiki: false }, after `delayMs` if given. 'silent' never answers, as any other site's.
+		this.serviceWorker = null;
+		this.serviceWorkerChecks = 0; // calls to navigator.serviceWorker.getRegistration()
+		this.loaderMessages = []; // what the page sent to the service worker
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
 		// the moment a page was opened before it.
 		this.clock = Date.UTC(2026, 0, 1);
@@ -383,6 +389,49 @@ class FakeBlob {
 	}
 }
 
+// A MessageChannel whose ports pass anything, file handles included, as Chrome's do.
+class FakeMessageChannel {
+	constructor() {
+		const port = () => ({
+			onmessage: null,
+			closed: false,
+			postMessage(data) {
+				setTimeout(() => this.other.onmessage && !this.other.closed && this.other.onmessage({ data }), 0);
+			},
+			close() { this.closed = true; }
+		});
+		this.port1 = port();
+		this.port2 = port();
+		this.port1.other = this.port2;
+		this.port2.other = this.port1;
+	}
+}
+
+// navigator.serviceWorker, for the service worker described by `world.serviceWorker`.
+function serviceWorkerContainer(world) {
+	const worker = world.serviceWorker;
+	const active = {
+		postMessage(message, [port]) {
+			world.loaderMessages.push(message);
+			if (worker === 'silent') {
+				return;
+			}
+			const reply = worker.wiki
+				? { type: 'nativesaver-loader', protocol: 1, wiki: true, name: worker.name, file: worker.file, folder: new FakeDirectoryHandle(world, worker.folder) }
+				: { type: 'nativesaver-loader', protocol: 1, wiki: false };
+			setTimeout(() => port.postMessage(reply), worker.delayMs || 0);
+		}
+	};
+	return {
+		getRegistration: async () => {
+			world.serviceWorkerChecks++;
+			return worker ? { active } : undefined;
+		},
+		// Never settles without a service worker, as in Chrome.
+		ready: worker ? Promise.resolve({ active }) : new Promise(() => {})
+	};
+}
+
 // One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
 // `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any.
 export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null } = {}) {
@@ -464,8 +513,13 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 				return world.requestDeadlines ? ms => AbortSignal.timeout(world.longestWait === null ? ms : Math.min(ms, world.longestWait)) : undefined;
 			}
 		},
+		MessageChannel: FakeMessageChannel,
 		navigator: {
 			userActivation: { get isActive() { return world.activation; } },
+			// Over http(s) only, as in Chrome.
+			get serviceWorker() {
+				return /^https?:$/.test(location.protocol) ? serviceWorkerContainer(world) : undefined;
+			},
 			get locks() {
 				return world.locksAvailable ? { request: (...args) => world.requestLock(...args) } : undefined;
 			}

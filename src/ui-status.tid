@@ -6,7 +6,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 \define icon(name)
 <span class="tc-nativesaver-icon">{{$:/core/images/$name$}}</span>
 \end
-<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[keeps]] ~[[downloads]] }}} how={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[as a backup]] ~[[first]] }}}>
+<$vars inloader={{{ [<status>get[loader]!is[blank]then[yes]] }}} name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[keeps]] ~[[downloads]] }}} how={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[as a backup]] ~[[first]] }}}>
 <div class={{{ [[tc-nativesaver-status tc-nativesaver-status-]addsuffix<state>] }}}>
 <$list filter="[<state>match[ready]]" variable="ignore"><<icon done-button>></$list>
 <$list filter="[<state>match[choose]]" variable="ignore"><<icon file>></$list>
@@ -25,10 +25,10 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <$list filter="[<state>match[off]]" variable="ignore">Disabled: ~TiddlyWiki uses its other savers</$list>
 </div>
 <$list filter="[<state>match[ready]]" variable="ignore">
-<$list filter="[<status>field:remembered[yes]]" variable="ignore" emptyMessage="""<div>Not remembered: the next visit asks for the file again</div>"""><div>Remembered between visits</div></$list>
+<div><$text text={{{ [<inloader>match[yes]then[Remembered by the loader]] ~[<status>field:remembered[yes]then[Remembered between visits]] ~[[Not remembered: the next visit asks for the file again]] }}}/></div>
 <$list filter="[<status>has[last-saved]]" variable="ignore"><div>Last saved <$view tiddler=<<status>> field="last-saved" format="date" template="YYYY-0MM-0DD 0hh:0mm:0ss"/></div></$list>
 <div class="tc-nativesaver-actions">
-<$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
+<$list filter="[<inloader>!match[yes]]" variable="ignore"><$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/></$list>
 </div>
 </$list>
 <$list filter="[<state>match[choose]]" variable="ignore">
@@ -43,7 +43,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div>Select "Allow on every visit" to stop your browser asking</div>"""><div>Your browser asks again on each visit to a page opened from disk, even after "Allow on every visit"</div></$list>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
-<$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
+<$list filter="[<inloader>!match[yes]]" variable="ignore"><$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/></$list>
 </div>
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
@@ -53,7 +53,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <div>"Replace" <$text text=<<keeps>>/> your saved version <$text text=<<how>>/>.</div>
 </$list>
 <div class="tc-nativesaver-actions">
-<$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/>
+<$list filter="[<inloader>!match[yes]]" variable="ignore"><$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/></$list>
 <$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
 <$macrocall $name="action" message="ns-overwrite" label={{{ [<name>addprefix[Replace ]] }}}/>
 </div>
@@ -61,7 +61,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 <$list filter="[<state>match[error]]" variable="ignore">
 <div class="tc-nativesaver-actions">
 <$button message="tm-save-wiki">Try again</$button>
-<$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>
+<$list filter="[<inloader>!match[yes]]" variable="ignore"><$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/></$list>
 </div>
 </$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">

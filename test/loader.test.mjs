@@ -1,0 +1,479 @@
+// The loader (loader/) in a real Chrome: its page adds wikis from folders, and its service
+// worker serves each one at an address of its own, with the files beside it, and saves it for
+// TiddlyWiki's own saver (PUT). A wiki with the plugin saves through the folder it gets from
+// the service worker.
+//
+// The loader is served as GitHub Pages serves it from a repository of its own, at /loader/ on
+// 127.0.0.1, which Chrome treats as secure. Its folder picker cannot be automated, so the page's
+// showDirectoryPicker() gives a folder of the origin private file system, which is always
+// writable. One test drops a folder of the real disk on the page instead: Chrome then allows
+// reading it, not writing.
+//
+// Uses the Chrome found by test/chrome.mjs. Skipped without one, and where it cannot read a
+// file handle back from IndexedDB, as the service worker does for every request.
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { serveLoader } from '../scripts/serve-loader.mjs';
+import { pluginFileText } from '../scripts/plugin-files.mjs';
+import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
+
+const require = createRequire(import.meta.url);
+
+// An empty wiki from the `tiddlywiki` package given (current or oldest), with the plugin from
+// build/, as `npm test` compiled it, or without any.
+function emptyWiki(tiddlywiki, { plugin = false } = {}) {
+	const folder = mkdtempSync(join(tmpdir(), 'nativesaver-loader-'));
+	writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: ['tiddlywiki/vanilla'] }));
+	if (plugin) {
+		mkdirSync(join(folder, 'tiddlers'));
+		writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText());
+	}
+	execFileSync(process.execPath, [
+		require.resolve(tiddlywiki + '/tiddlywiki.js'), folder,
+		'--output', join(folder, 'output'),
+		'--render', '$:/core/save/all', '[[wiki.html]]', 'text/plain'
+	], { stdio: 'pipe' });
+	return readFileSync(join(folder, 'output', 'wiki.html'), 'utf8');
+}
+
+// A 1×1 PNG, as a file beside the wiki.
+const PNG = [...Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')];
+
+const BACKUP = 'backups/notes/notes.2026-01-01T00-00-00-000Z.html';
+
+// The folder picker gives a folder of the private file system: "notes", or the name set in
+// window.__nextFolder.
+const PICKER_STUB = `
+	window.showDirectoryPicker = async () => {
+		const root = await navigator.storage.getDirectory();
+		return root.getDirectoryHandle(window.__nextFolder || 'notes', { create: true });
+	};
+`;
+
+const hostRequests = []; // what reached the server, past the service worker
+const server = skipWithoutChrome ? null : await serveLoader({ onRequest: (method, path) => hostRequests.push(method + ' ' + path) });
+const origin = server && `http://127.0.0.1:${server.address().port}`;
+const skip = skipWithoutChrome || (!await canRestoreHandles(launchChrome, origin) && 'this Chrome closes the page when reading a file handle from IndexedDB');
+if (skip) {
+	server?.close();
+}
+
+describe('the loader, in Chrome', { skip }, () => {
+	const loader = origin + '/loader/';
+	let browser, context, page;
+	const browserDialogs = [];
+	const wikis = {};
+
+	before(async () => {
+		wikis.oldest = emptyWiki('tiddlywiki-oldest');
+		wikis.current = emptyWiki('tiddlywiki');
+		wikis.plugin = emptyWiki('tiddlywiki-oldest', { plugin: true });
+		browser = await launchChrome();
+		context = await browser.newContext();
+		await context.addInitScript(PICKER_STUB);
+		page = await newPage();
+	}, { timeout: 180000 });
+
+	after(async () => {
+		await browser?.close();
+		server?.close();
+	});
+
+	const newPage = async () => {
+		const opened = await context.newPage();
+		opened.on('dialog', dialog => {
+			// A wiki with changes not saved asks before the page is left: it may be left.
+			if (dialog.type() === 'beforeunload') {
+				dialog.accept().catch(() => {});
+				return;
+			}
+			browserDialogs.push(dialog.message());
+			dialog.dismiss().catch(() => {});
+		});
+		return opened;
+	};
+
+	// Writes a file of the private file system, e.g. "notes/files/photo.png", from text or bytes.
+	const writeFile = (path, content) => page.evaluate(async ({ path, content }) => {
+		let dir = await navigator.storage.getDirectory();
+		const parts = path.split('/');
+		for (const part of parts.slice(0, -1)) {
+			dir = await dir.getDirectoryHandle(part, { create: true });
+		}
+		const writable = await (await dir.getFileHandle(parts.at(-1), { create: true })).createWritable();
+		await writable.write(typeof content === 'string' ? content : new Uint8Array(content));
+		await writable.close();
+	}, { path, content });
+
+	const readFile = path => page.evaluate(async path => {
+		let dir = await navigator.storage.getDirectory();
+		const parts = path.split('/');
+		for (const part of parts.slice(0, -1)) {
+			dir = await dir.getDirectoryHandle(part);
+		}
+		return (await (await dir.getFileHandle(parts.at(-1))).getFile()).text();
+	}, path);
+
+	// Polls until `check()` gives something truthy, and gives it.
+	const waitFor = async (check, what, timeout = 15000) => {
+		const deadline = Date.now() + timeout;
+		for (;;) {
+			const result = await check();
+			if (result) {
+				return result;
+			}
+			if (Date.now() > deadline) {
+				throw new Error('Timed out waiting for ' + what);
+			}
+			await new Promise(resolve => setTimeout(resolve, 100));
+		}
+	};
+
+	// Adds a wiki on the loader page, with the folder picker giving `folder`.
+	const addWiki = async (folder, file, name) => {
+		await page.goto(loader);
+		await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+		await page.evaluate(folder => { window.__nextFolder = folder; }, folder);
+		await page.click('button:has-text("Select a folder")');
+		await page.selectOption('select#file', file);
+		await page.fill('input#name', name);
+		await page.click('button:text-is("Add")');
+		await page.waitForSelector(`#wikis a[href="w/${name}/${file}"]`);
+	};
+
+	const openWiki = async address => {
+		const response = await page.goto(address);
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		return response;
+	};
+
+	// Whether TiddlyWiki's own saver for http(s) found that the page's address takes PUT.
+	const putSaverReady = () => page.waitForFunction(() => {
+		const put = $tw.saverHandler.savers.find(saver => saver.info.name === 'put');
+		return put && put.serverAcceptsPuts && put.etag;
+	});
+
+	const save = text => page.evaluate(text => {
+		$tw.wiki.addTiddler({ title: 'Loader test', text });
+		$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+	}, text);
+
+	const fileContains = (path, text) => waitFor(async () => {
+		const saved = await readFile(path);
+		return saved.includes(text) ? saved : null;
+	}, path + ' to contain: ' + text);
+
+	// A request from the page, and what came back.
+	const request = (path, init = {}) => page.evaluate(async ({ path, init }) => {
+		const response = await fetch(path, init);
+		const body = new Uint8Array(await response.arrayBuffer());
+		return {
+			status: response.status,
+			type: response.headers.get('content-type'),
+			dav: response.headers.get('dav'),
+			etag: response.headers.get('etag'),
+			cache: response.headers.get('cache-control'),
+			text: new TextDecoder().decode(body),
+			bytes: [...body]
+		};
+	}, { path, init });
+
+	// The reply of the loader's service worker to the plugin's handoff, from the current page.
+	const handoff = () => page.evaluate(async () => {
+		const registration = await navigator.serviceWorker.ready;
+		const channel = new MessageChannel();
+		const reply = new Promise(resolve => { channel.port1.onmessage = event => resolve(event.data); });
+		registration.active.postMessage({ type: 'nativesaver-loader', protocol: 1 }, [channel.port2]);
+		const { folder, ...data } = await reply;
+		if (!folder) {
+			return data;
+		}
+		const notes = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+		return { ...data, folder: { kind: folder.kind, name: folder.name, isNotes: await folder.isSameEntry(notes) } };
+	});
+
+	test('the loader page adds a wiki from a folder, under a name of its own', async () => {
+		await page.goto(loader);
+		await writeFile('notes/notes.html', wikis.oldest);
+		await writeFile('notes/files/photo.png', PNG);
+		await writeFile('notes/index.html', '<!doctype html><title>An index</title><p>An index of my own');
+		await writeFile('notes/' + BACKUP, wikis.oldest);
+		await page.reload();
+		await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+		assert.equal(await page.isVisible('text=No wiki yet'), true);
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		// Without a revision mark in any, the largest HTML file of the folder is offered first,
+		// and names the wiki.
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['index.html', 'notes.html']);
+		assert.equal(await page.inputValue('select#file'), 'notes.html');
+		assert.equal(await page.inputValue('input#name'), 'notes');
+		await page.click('button:text-is("Add")');
+		const link = await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		assert.equal(await link.evaluate(a => a.href), loader + 'w/notes/notes.html');
+		assert.match(await page.textContent('body'), /Every wiki opened in the loader can read and change the folders of the others/);
+	});
+
+	test('a wiki saved by the plugin is offered first, from its revision mark', async () => {
+		const mark = time => `<!doctype html>\n<html lang="en">\n<head>\n<meta name="tw-nativesaver-revision" content="${time}">\n<title>A wiki</title>`;
+		await writeFile('marked/older.html', mark('20261129101500000'));
+		await writeFile('marked/journal.html', mark('20261130090000000'));
+		await writeFile('marked/export.html', '<!doctype html><title>An export</title>' + 'x'.repeat(200000));
+		await page.goto(loader);
+		await page.evaluate(() => { window.__nextFolder = 'marked'; });
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		// Of the two with a mark, the one saved last.
+		assert.equal(await page.inputValue('select#file'), 'journal.html');
+		assert.equal(await page.inputValue('input#name'), 'journal');
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html']);
+	});
+
+	test('the folder\'s address opens the wiki at its own, and keeps the permalink', async () => {
+		await openWiki(loader + 'w/notes/#GettingStarted');
+		assert.equal(page.url(), loader + 'w/notes/notes.html#GettingStarted');
+		await openWiki(loader + 'w/notes');
+		assert.equal(page.url(), loader + 'w/notes/notes.html');
+		assert.equal(await page.evaluate(() => document.querySelector('link[rel="manifest"]').href), loader + 'w/notes/manifest.webmanifest');
+	});
+
+	test('each wiki has a manifest of its own', async () => {
+		const response = await request('manifest.webmanifest');
+		assert.equal(response.status, 200);
+		assert.match(response.type, /^application\/manifest\+json/);
+		const manifest = JSON.parse(response.text);
+		assert.equal(manifest.name, 'notes');
+		assert.equal(new URL(manifest.id, loader).href, loader + 'w/notes/');
+		assert.equal(new URL(manifest.start_url, loader).href, loader + 'w/notes/notes.html');
+		assert.equal(new URL(manifest.scope, loader).href, loader + 'w/notes/');
+		assert.equal(manifest.display, 'standalone');
+		assert.equal(new URL(manifest.icons[0].src, loader).href, loader + 'icon.svg');
+	});
+
+	test('the files beside the wiki are served, and only the wiki takes PUT', async () => {
+		const photo = await request('files/photo.png');
+		assert.equal(photo.status, 200);
+		assert.equal(photo.type, 'image/png');
+		assert.deepEqual(photo.bytes, PNG);
+		assert.equal(photo.dav, null);
+		const index = await request('index.html');
+		assert.equal(index.status, 200);
+		assert.match(index.text, /An index of my own/);
+		assert.equal((await request('missing.png')).status, 404);
+		assert.equal((await request('files/')).status, 404);
+		assert.equal((await request('files/..%2Fnotes.html')).status, 404);
+
+		const wikiOptions = await request('notes.html', { method: 'OPTIONS' });
+		assert.equal(wikiOptions.status, 200);
+		assert.ok(wikiOptions.dav, 'the wiki\'s address answers OPTIONS with DAV');
+		for (const path of ['files/photo.png', BACKUP, 'index.html']) {
+			const options = await request(path, { method: 'OPTIONS' });
+			assert.equal(options.dav, null, path + ' has no DAV');
+			const put = await request(path, { method: 'PUT', body: 'replaced' });
+			assert.equal(put.status, 405, path + ' refuses PUT');
+		}
+		assert.deepEqual((await request('files/photo.png')).bytes, PNG);
+		assert.match(await readFile('notes/index.html'), /An index of my own/);
+	});
+
+	test('a wiki without the plugin saves with TiddlyWiki\'s own saver, without the manifest link', async () => {
+		await openWiki(loader + 'w/notes/notes.html');
+		await putSaverReady();
+		await save('first save through the loader');
+		const saved = await fileContains('notes/notes.html', 'first save through the loader');
+		assert.ok(!saved.includes('manifest.webmanifest'), 'the manifest link is not in the file');
+		// The reply to PUT has the new ETag, so the next save does not find a false conflict.
+		await save('second save through the loader');
+		await fileContains('notes/notes.html', 'second save through the loader');
+		assert.deepEqual(browserDialogs, []);
+		// A reload reads the file again.
+		await openWiki(loader + 'w/notes/notes.html');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Loader test')), 'second save through the loader');
+	});
+
+	test('a save over a file changed elsewhere stops with "File changed on server"', async () => {
+		await putSaverReady();
+		const elsewhere = (await readFile('notes/notes.html')) + '<!-- changed elsewhere -->';
+		await writeFile('notes/notes.html', elsewhere);
+		await save('a save that must not replace the other version');
+		await waitFor(() => browserDialogs.length, 'an alert');
+		assert.match(browserDialogs.pop(), /File changed on server/);
+		assert.equal(await readFile('notes/notes.html'), elsewhere);
+	});
+
+	test('the handoff gives the folder at the wiki\'s address only', async () => {
+		const reply = await handoff();
+		assert.deepEqual(reply, {
+			type: 'nativesaver-loader',
+			protocol: 1,
+			wiki: true,
+			name: 'notes',
+			file: 'notes.html',
+			folder: { kind: 'directory', name: 'notes', isNotes: true }
+		});
+		// A backup opened at its address is not the wiki: the plugin must not save over it.
+		await openWiki(loader + 'w/notes/' + BACKUP);
+		assert.equal(await page.evaluate(() => document.querySelector('link[rel="manifest"]')), null);
+		assert.deepEqual(await handoff(), { type: 'nativesaver-loader', protocol: 1, wiki: false });
+		await page.goto(loader);
+		assert.deepEqual(await handoff(), { type: 'nativesaver-loader', protocol: 1, wiki: false });
+	});
+
+	test('a second wiki, on the current TiddlyWiki, has its own address and saves too', async () => {
+		await page.goto(loader);
+		await writeFile('journal/journal.html', wikis.current);
+		await addWiki('journal', 'journal.html', 'journal');
+		await openWiki(loader + 'w/journal/');
+		assert.equal(page.url(), loader + 'w/journal/journal.html');
+		await putSaverReady();
+		await save('saved in the journal');
+		await fileContains('journal/journal.html', 'saved in the journal');
+		assert.ok(!(await readFile('notes/notes.html')).includes('saved in the journal'));
+		assert.equal(new URL(JSON.parse((await request('manifest.webmanifest')).text).id, loader).href, loader + 'w/journal/');
+	});
+
+	test('a hard reload, which bypasses the service worker, comes back to the wiki', async () => {
+		await openWiki(loader + 'w/notes/notes.html#GettingStarted');
+		hostRequests.length = 0;
+		const session = await context.newCDPSession(page);
+		await session.send('Page.reload', { ignoreCache: true });
+		await session.detach();
+		const wikiRequests = () => hostRequests.filter(line => line.includes('/w/'));
+		await waitFor(() => page.url() === loader + 'w/notes/notes.html#GettingStarted' && wikiRequests().length, 'the wiki again');
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget);
+		assert.deepEqual(wikiRequests(), ['GET /loader/w/notes/notes.html'], 'the host answered once, with 404.html');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Loader test')), 'second save through the loader');
+	});
+
+	test('without the loader\'s service worker, 404.html links to the loader', async () => {
+		const other = await (await browser.newContext()).newPage();
+		try {
+			const response = await other.goto(loader + 'w/notes/notes.html');
+			assert.equal(response.status(), 404);
+			await other.waitForSelector('a:has-text("Open the loader")');
+			assert.equal(await other.$eval('a:has-text("Open the loader")', a => a.href), loader);
+			assert.equal(other.url(), loader + 'w/notes/notes.html');
+		} finally {
+			await other.context().close();
+		}
+	});
+
+	test('an address with no wiki gets a page that links to the loader', async () => {
+		const response = await page.goto(loader + 'w/nothing/');
+		assert.equal(response.status(), 404);
+		assert.match(await page.textContent('body'), /"nothing"/);
+		assert.equal(await page.$eval('a:has-text("Open the loader")', a => a.href), loader);
+		assert.equal((await page.goto(loader + 'w/notes/missing.html')).status(), 404);
+	});
+
+	test('with a real folder, the service worker reads its files, and the wiki asks for access', async () => {
+		const realFolder = mkdtempSync(join(tmpdir(), 'nativesaver-real-'));
+		mkdirSync(join(realFolder, 'files'));
+		writeFileSync(join(realFolder, 'real.html'), wikis.oldest);
+		writeFileSync(join(realFolder, 'files', 'note.txt'), 'read from the disk');
+		await page.goto(loader);
+		// Chrome gives a dropped folder with access to read it, as the picker does with "View files".
+		await page.evaluate(() => {
+			document.addEventListener('dragover', event => event.preventDefault());
+			window.__dropped = new Promise(resolve => document.addEventListener('drop', event => {
+				event.preventDefault();
+				resolve(event.dataTransfer.items[0].getAsFileSystemHandle());
+			}));
+		});
+		const session = await context.newCDPSession(page);
+		const data = { items: [], files: [realFolder], dragOperationsMask: 1 };
+		for (const type of ['dragEnter', 'dragOver', 'drop']) {
+			await session.send('Input.dispatchDragEvent', { type, x: 20, y: 20, data });
+		}
+		await session.detach();
+		const access = await page.evaluate(async () => {
+			const folder = await window.__dropped;
+			// Kept as the loader page keeps a folder it adds.
+			const db = await new Promise((resolve, reject) => {
+				const open = indexedDB.open('nativesaver-loader');
+				open.onsuccess = () => resolve(open.result);
+				open.onerror = () => reject(open.error);
+			});
+			await new Promise((resolve, reject) => {
+				const transaction = db.transaction('wikis', 'readwrite');
+				transaction.objectStore('wikis').put({ name: 'real', folder, file: 'real.html' });
+				transaction.oncomplete = resolve;
+				transaction.onerror = () => reject(transaction.error);
+			});
+			return { read: await folder.queryPermission({ mode: 'read' }), readwrite: await folder.queryPermission({ mode: 'readwrite' }) };
+		});
+		assert.deepEqual(access, { read: 'granted', readwrite: 'prompt' });
+		await page.reload();
+		assert.equal(await page.isVisible('#wikis li:has-text("real") button:has-text("Allow access")'), true);
+
+		const note = await request('w/real/files/note.txt');
+		assert.equal(note.status, 200);
+		assert.equal(note.text, 'read from the disk');
+		const put = await request('w/real/real.html', { method: 'PUT', body: 'replaced' });
+		assert.equal(put.status, 403);
+		assert.equal(readFileSync(join(realFolder, 'real.html'), 'utf8'), wikis.oldest);
+
+		const response = await page.goto(loader + 'w/real/real.html#GettingStarted');
+		assert.equal(response.status(), 200);
+		assert.equal(response.headers()['cache-control'], 'no-store');
+		await page.waitForSelector('button:has-text("Allow access")');
+		assert.equal(await page.evaluate(() => window.$tw), undefined);
+		assert.equal(page.url(), loader + 'w/real/real.html#GettingStarted');
+	});
+
+	test('a wiki removed from the loader has no address any more', async () => {
+		await page.goto(loader);
+		await page.click('#wikis li:has-text("journal") button:has-text("Remove")');
+		await page.waitForSelector('#wikis a[href="w/journal/journal.html"]', { state: 'detached' });
+		assert.equal((await page.goto(loader + 'w/journal/journal.html')).status(), 404);
+		assert.match(await readFile('journal/journal.html'), /saved in the journal/);
+	});
+
+	test('a wiki with the plugin saves to the loader\'s folder and file, and links its backups at their addresses', async () => {
+		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+		const status = () => page.evaluate(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields, STATUS);
+		const opened = async () => {
+			await openWiki(loader + 'w/plugged/plugged.html');
+			await page.waitForFunction(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === 'ready', STATUS);
+		};
+		await page.goto(loader);
+		await writeFile('plugged/plugged.html', wikis.plugin);
+		await addWiki('plugged', 'plugged.html', 'plugged');
+		await opened();
+		assert.equal((await status()).loader, 'plugged');
+		assert.equal((await status()).file, 'plugged/plugged.html');
+		await save('saved by the plugin in the loader');
+		const saved = await fileContains('plugged/plugged.html', 'saved by the plugin in the loader');
+		assert.notEqual((await status())['last-saved'] || '', '', 'by the plugin, not TiddlyWiki\'s own saver');
+		assert.ok(!saved.includes('manifest.webmanifest'), 'the manifest link is not in the file');
+		assert.equal(await page.evaluate(async () => {
+			const folder = await $tw.modules.execute('$:/plugins/slaymaker1907/browser-nativesaver/folder.js').wikiFolder();
+			return folder && folder.name;
+		}), 'plugged', 'the folder, for the plugins that write files beside the wiki');
+
+		// Opened again, the page has the file's revision: the next save finds no conflict.
+		await opened();
+		await page.evaluate(() => {
+			const settings = '$:/plugins/slaymaker1907/browser-nativesaver/settings-data';
+			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(settings), { 'save-style': 'single-file-version-backup' }));
+		});
+		await save('saved with a backup');
+		await fileContains('plugged/plugged.html', 'saved with a backup');
+		assert.equal((await status()).state, 'ready');
+		const url = await waitFor(() => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]get[url]]')[0]), 'a backup listed');
+		assert.match(url, /^backups\/plugged\/plugged\.[^/]+\.html$/);
+		const backup = await request(url);
+		assert.equal(backup.status, 200);
+		assert.ok(backup.text.includes('saved with a backup'), 'a dated copy of the save');
+		assert.deepEqual(browserDialogs, []);
+
+		// The backup opens at its address as a copy, which the plugin does not save.
+		await openWiki(loader + 'w/plugged/' + url);
+		assert.equal((await status()).state, 'copy');
+	});
+});

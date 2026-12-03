@@ -1,0 +1,276 @@
+// The loader's service worker. It serves each wiki that the loader page added at an address of
+// its own, w/<name>/<file>, from the wiki's folder, through the handle kept in IndexedDB, and
+// the files beside it at theirs. Only the wiki's own address takes PUT (TiddlyWiki's own saver
+// for http(s)), has the manifest link, and gives the folder to the plugin (a
+// "nativesaver-loader" message). Every other file of the folder is read-only, so that a backup
+// opened at its address is never saved over.
+'use strict';
+
+// The version of the handoff, for a plugin newer or older than this copy of the loader.
+const PROTOCOL = 1;
+// The flag 404.html puts in the address when it reloads a page after a hard reload.
+const RETRY = 'loader-retry';
+const MANIFEST = 'manifest.webmanifest';
+
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+
+// The wiki added under `name`: { name, folder, file }, or null. The loader page writes them.
+function readWiki(name) {
+	return new Promise((resolve, reject) => {
+		const open = indexedDB.open('nativesaver-loader', 1);
+		open.onupgradeneeded = () => open.result.createObjectStore('wikis', { keyPath: 'name' });
+		open.onerror = () => reject(open.error);
+		open.onsuccess = () => {
+			const db = open.result;
+			const get = db.transaction('wikis').objectStore('wikis').get(name);
+			get.onsuccess = () => resolve(get.result || null);
+			get.onerror = () => reject(get.error);
+			db.close();
+		};
+	});
+}
+
+const loaderAddress = () => self.registration.scope;
+const wikisPath = () => new URL(loaderAddress()).pathname + 'w/';
+
+// What an address under w/ is for: the wiki's name, and the path of a file in its folder,
+// decoded, which is empty for the folder itself. Null for any other address.
+function addressOf(url) {
+	if (url.origin !== self.location.origin || !url.pathname.startsWith(wikisPath())) {
+		return null;
+	}
+	const [name, ...path] = url.pathname.slice(wikisPath().length).split('/');
+	try {
+		const parts = path.map(decodeURIComponent);
+		return { name: decodeURIComponent(name), path: parts.length === 1 && !parts[0] ? [] : parts };
+	} catch (error) {
+		return { name: '', path: [] };
+	}
+}
+
+const folderAddress = wiki => new URL(wikisPath() + encodeURIComponent(wiki.name) + '/', self.location.origin).href;
+const wikiAddress = wiki => folderAddress(wiki) + encodeURIComponent(wiki.file);
+const isWikiPath = (wiki, path) => path.length === 1 && path[0] === wiki.file;
+
+self.addEventListener('fetch', event => {
+	const url = new URL(event.request.url);
+	const address = addressOf(url);
+	if (address) {
+		event.respondWith(respond(event.request, url, address).catch(error => text(500, String(error))));
+	}
+});
+
+async function respond(request, url, { name, path }) {
+	if (url.searchParams.has(RETRY)) {
+		url.searchParams.delete(RETRY);
+		return Response.redirect(url.href, 302);
+	}
+	const wiki = name ? await readWiki(name) : null;
+	if (!wiki) {
+		return notFound(request, `No wiki has the name "${name}" in the loader`);
+	}
+	if (path.length === 0) {
+		return Response.redirect(wikiAddress(wiki), 302);
+	}
+	if (path.length === 1 && path[0] === MANIFEST) {
+		return manifest(wiki);
+	}
+	const isWiki = isWikiPath(wiki, path);
+	const allow = isWiki ? 'GET, HEAD, PUT, OPTIONS' : 'GET, HEAD, OPTIONS';
+	if (request.method === 'OPTIONS') {
+		return new Response(null, { headers: isWiki ? { allow, dav: '1' } : { allow } });
+	}
+	if (!allow.split(', ').includes(request.method)) {
+		return text(405, 'Only the wiki\'s own address can be saved', { allow });
+	}
+	// The wiki's page needs to write, so that TiddlyWiki's saver is not refused later.
+	const mode = request.method === 'PUT' || (isWiki && request.mode === 'navigate') ? 'readwrite' : 'read';
+	if (await wiki.folder.queryPermission({ mode }) !== 'granted') {
+		return request.mode === 'navigate'
+			? accessPage(wiki, isWiki)
+			: text(403, `Chrome asks again for access to the folder "${wiki.folder.name}". Reload the wiki to allow it.`);
+	}
+	let handle, file;
+	try {
+		handle = await fileIn(wiki.folder, path);
+		file = await handle.getFile();
+	} catch (error) {
+		return notFound(request, `The folder "${wiki.folder.name}" has no file "${path.join('/')}"`);
+	}
+	if (request.method === 'PUT') {
+		return save(request, wiki, handle);
+	}
+	const headers = {
+		'content-type': typeOf(path[path.length - 1], file),
+		'last-modified': new Date(file.lastModified).toUTCString(),
+		'cache-control': 'no-cache',
+		etag: etagOf(file)
+	};
+	if (request.method === 'HEAD') {
+		return new Response(null, { headers });
+	}
+	return new Response(isWiki ? withManifestLink(await file.text()) : file, { headers });
+}
+
+// The file at `path` in `folder`. Refuses "." and "..", and names with a slash.
+async function fileIn(folder, path) {
+	if (path.some(part => !part || part === '.' || part === '..' || /[\/\\]/.test(part))) {
+		throw new TypeError('Not a file name');
+	}
+	let dir = folder;
+	for (const part of path.slice(0, -1)) {
+		dir = await dir.getDirectoryHandle(part);
+	}
+	return dir.getFileHandle(path[path.length - 1]);
+}
+
+const etagOf = file => `"${file.lastModified}-${file.size}"`;
+
+// Saves for one wiki run one after the other, so that a save checks the file it replaces.
+const saving = new Map();
+
+function save(request, wiki, handle) {
+	const previous = saving.get(wiki.name) || Promise.resolve();
+	const next = previous.then(async () => {
+		const match = request.headers.get('if-match');
+		if (match && match.replace(/^W\//, '') !== etagOf(await handle.getFile())) {
+			return text(412, 'The file changed since this page read it');
+		}
+		const writable = await handle.createWritable();
+		await writable.write(await request.blob());
+		await writable.close();
+		// The new ETag: with the old one, the next save would find a false conflict.
+		return new Response(null, { status: 204, headers: { etag: etagOf(await handle.getFile()) } });
+	});
+	saving.set(wiki.name, next.catch(() => {}));
+	return next;
+}
+
+// Lets the wiki be installed as an app of its own: one manifest per wiki, at its folder.
+function manifest(wiki) {
+	const body = {
+		id: folderAddress(wiki),
+		name: wiki.name,
+		short_name: wiki.name,
+		start_url: wikiAddress(wiki),
+		scope: folderAddress(wiki),
+		display: 'standalone',
+		icons: [{ src: new URL('icon.svg', loaderAddress()).href, sizes: 'any', type: 'image/svg+xml' }]
+	};
+	return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' } });
+}
+
+// The page with the link to the wiki's manifest. The link is not saved: TiddlyWiki saves from
+// its templates, not from the page.
+function withManifestLink(html) {
+	const link = `<link rel="manifest" href="${MANIFEST}">`;
+	const head = /<head(\s[^>]*)?>/i.exec(html);
+	const at = head ? head.index + head[0].length : 0;
+	return html.slice(0, at) + link + html.slice(at);
+}
+
+// The answer to the plugin's handoff, from the page that sent it: at the wiki's own address,
+// the folder and the wiki's filename; at any other, that the page is not the wiki.
+self.addEventListener('message', event => {
+	const port = event.ports[0];
+	if (!event.data || event.data.type !== 'nativesaver-loader' || !port) {
+		return;
+	}
+	event.waitUntil(handoff(event.source).catch(() => ({ wiki: false })).then(reply => {
+		port.postMessage({ type: 'nativesaver-loader', protocol: PROTOCOL, ...reply });
+	}));
+});
+
+async function handoff(client) {
+	const address = client && addressOf(new URL(client.url));
+	const wiki = address && address.name ? await readWiki(address.name) : null;
+	if (!wiki || !isWikiPath(wiki, address.path)) {
+		return { wiki: false };
+	}
+	return { wiki: true, name: wiki.name, file: wiki.file, folder: wiki.folder };
+}
+
+const TYPES = {
+	html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
+	js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json',
+	txt: 'text/plain; charset=utf-8', tid: 'text/plain; charset=utf-8', md: 'text/markdown; charset=utf-8',
+	csv: 'text/csv; charset=utf-8', xml: 'application/xml', svg: 'image/svg+xml', png: 'image/png',
+	jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
+	ico: 'image/x-icon', bmp: 'image/bmp', pdf: 'application/pdf', mp3: 'audio/mpeg', m4a: 'audio/mp4',
+	ogg: 'audio/ogg', oga: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', mp4: 'video/mp4',
+	m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime', woff: 'font/woff',
+	woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', wasm: 'application/wasm', zip: 'application/zip'
+};
+
+const typeOf = (name, file) => TYPES[name.split('.').pop().toLowerCase()] || file.type || 'application/octet-stream';
+
+const text = (status, body, headers = {}) =>
+	new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...headers } });
+
+const escape = value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// A small page of the loader, for a person rather than a script.
+function page(status, title, body, { headers = {}, head = '', script = '' } = {}) {
+	const html = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escape(title)}</title>${head}
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+body { max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }
+button { font: inherit; padding: .4rem 1rem; }
+</style>
+<main>
+<h1>${escape(title)}</h1>
+${body}
+<p><a href="${escape(loaderAddress())}">Open the loader</a></p>
+</main>${script ? `\n<script>\n${script}\n</script>` : ''}
+`;
+	return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
+}
+
+const notFound = (request, message) => request.mode === 'navigate'
+	? page(404, 'Not found', `<p>${escape(message)}</p>`)
+	: text(404, message);
+
+// The page at the wiki's address while Chrome asks again for access, e.g. on the first visit
+// after Chrome restarts. A service worker cannot ask: the page asks on a click, then reloads.
+// The address, and its #permalink, stay as they are. Access already allowed to this window, as
+// "Allow on every visit" gives it, needs no click: the page reloads once by itself.
+function accessPage(wiki, isWiki) {
+	const script = `
+const name = ${JSON.stringify(wiki.name)}, key = 'loader-access:' + name;
+const text = document.getElementById('text'), allow = document.getElementById('allow');
+let folder;
+const reload = () => { sessionStorage.setItem(key, String(Date.now())); location.reload(); };
+const open = indexedDB.open('nativesaver-loader', 1);
+open.onsuccess = async () => {
+	const get = open.result.transaction('wikis').objectStore('wikis').get(name);
+	get.onsuccess = async () => {
+		folder = get.result.folder;
+		if (await folder.queryPermission({ mode: 'readwrite' }) === 'granted') {
+			if (Date.now() - Number(sessionStorage.getItem(key) || 0) > 10000) {
+				reload();
+				return;
+			}
+			text.textContent = 'Chrome allows access to the folder, but the loader cannot use it yet';
+		}
+		allow.disabled = false;
+	};
+};
+allow.onclick = async () => {
+	if (await folder.requestPermission({ mode: 'readwrite' }) === 'granted') {
+		reload();
+	} else {
+		text.textContent = 'Chrome did not allow access to the folder';
+	}
+};`;
+	return page(200, wiki.name, `<p id="text">Chrome asks again for access to the folder "${escape(wiki.folder.name)}"</p>
+<p><button id="allow" disabled>Allow access</button></p>`, {
+		headers: { 'cache-control': 'no-store' },
+		head: isWiki ? `\n<link rel="manifest" href="${escape(folderAddress(wiki) + MANIFEST)}">` : '',
+		script
+	});
+}

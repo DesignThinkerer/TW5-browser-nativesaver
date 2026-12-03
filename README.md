@@ -131,16 +131,52 @@ To try it, the
 [demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html) has the three
 plugins, set up: save it into a folder with "Choose the wiki folder", then open that copy.
 
-- The wiki has to be opened from disk on a computer, or served from its folder by a web
-  server. Elsewhere, such as on Android, nothing is moved.
+- The wiki has to be opened from disk on a computer, served from its folder by a web server,
+  or opened in the loader. Elsewhere, such as on Android, nothing is moved.
 - The `files` folder has to move with the wiki file.
 - Backups do not hold the files. A backup opened from the `backups` folder does not show them.
 
+## Opening wikis in the loader
+
+The loader opens wikis from folders on your computer, each at an address of its own: bookmark
+it, or install it as an app. Chrome keeps the access between visits, which it does not do for a
+wiki opened from disk. It needs Chrome or Edge on a computer.
+
+1. Create a GitHub repository for the loader alone, e.g. `wikis`, and publish it with GitHub
+   Pages.
+2. Copy the files of `loader-VERSION.zip`, from a
+   [release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases), into it.
+3. Open its page, e.g. `https://<user>.github.io/wikis/`. Click "Select a folder", select the
+   folder of a wiki and allow saving, then name the wiki, e.g. `notes`, and click "Add".
+4. Open the wiki at its address, e.g. `https://<user>.github.io/wikis/w/notes/notes.html`.
+   Bookmark it, or install it from Chrome's menu. When Chrome asks for access again, select
+   "Allow on every visit".
+
+The wiki saves to its file. With this plugin, it saves through the folder the loader gives it,
+without a picker, and "Keep backups" works there. The settings show that folder and file: they
+cannot be changed there. Without the plugin, TiddlyWiki's own saver for http(s) saves it. The
+files beside the wiki open from it too, e.g. images and the companion's `files`.
+
+Every wiki opened in the loader can read and change the folders of the others, and so can any
+page of its site. Install only plugins you trust. Give the loader a site of its own: an
+organization's site or a custom domain, rather than `<user>.github.io`, which your other
+repositories share.
+
 # Roadmap
 
-Nothing planned at the moment.
+- In the settings, a link that opens the wiki in the loader, and in the loader, seeking in a
+  video beside the wiki
+  ([#110](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/110)).
 
 # Changes
+
+## 0.37.0
+
+- **The loader opens wikis from folders**, each at an address you can bookmark or install as
+  an app, and Chrome keeps the access between visits. It is `loader-0.37.0.zip`, to copy into
+  a GitHub Pages repository: see "Opening wikis in the loader".
+- **In the loader, the plugin saves to the folder and file the loader gives**, without a
+  picker. "Keep backups" and the companion use that folder.
 
 ## 0.36.1
 
@@ -698,6 +734,10 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   does, with the fake folders of `test/harness.mjs`, and read the messages the companion
   sends to it.
 - `release.test.mjs` checks the release notes made from this README and the Release workflow.
+- `loader.test.mjs` runs the loader (`loader/`) in Chrome, served as GitHub Pages serves it:
+  adding a wiki, its address and the files beside it, saving a wiki without the plugin and
+  one with it, the handoff to the plugin, and a hard reload. Its picker gives a folder of the
+  browser's private storage; one test drops a folder of the real disk instead.
 - `docs.test.mjs` checks the project site as it is deployed: the plugin download matches the
   sources, the page's metadata and links are complete, and in Chrome the page loads without
   errors, fits a 320 px screen, and its save example, download and demo link work.
@@ -730,6 +770,36 @@ does not keep access between visits.
   this site": the handle kept in IndexedDB still works, only the access is gone.
 - `requestPermission()` needs a click only when access is "prompt". Otherwise it answers at
   once with the current state, without a prompt. `test/harness.mjs` does the same.
+- The loader's service worker writes through the handle the loader page kept in IndexedDB.
+  After a restart of Chrome, with "Allow on every visit", it opens and saves the wiki at once,
+  in a tab or as an installed app. Android is not checked.
+
+## The loader
+
+`loader/` is the loader of
+[#110](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/110). Run
+`npm run loader`, then open http://localhost:8080/loader/ in Chrome.
+`scripts/serve-loader.mjs` serves it as GitHub Pages serves a repository of its own:
+`404.html` answers any address without a file.
+
+- `index.html` adds a wiki: a folder, its wiki file, and a name, e.g. `notes`. It keeps them
+  in IndexedDB.
+- `sw.js` serves the wiki at `w/notes/notes.html`, and `w/notes/` leads there. The files beside
+  it are served too, read-only. Only the wiki's own address answers TiddlyWiki's saver for
+  http(s) (`OPTIONS` with `DAV`, then `PUT` with `If-Match`), links to the wiki's manifest,
+  and gives the folder to the plugin (the message `nativesaver-loader`, protocol 1). While
+  Chrome asks again for access, that address shows "Allow access" instead.
+- `404.html` brings a hard reload, which bypasses the service worker, back to the wiki.
+
+In the plugin, `src/loader.ts` asks the service worker, once per visit, whether the page is a
+wiki's own address in the loader. It waits up to a second, and saves wait for the answer. In
+the loader, saves go to its folder and file: the plugin's remembered file is neither read nor
+written, and no picker opens. The backups' links and `wikiFolder()` use that folder, and the
+tabs' lock is named after the wiki there.
+
+The tests cannot grant writing to a real folder, nor restart Chrome: see "What Chrome keeps"
+and [TESTING.md](TESTING.md). Not done yet: ranges, for seeking in a video beside the wiki,
+and the loader page offline (the wikis open offline).
 
 ## The project site
 
@@ -767,7 +837,8 @@ are offered the new version by the plugin library from then on. The merge also p
 release: when the version on `main` has no release yet, the Release workflow runs the tests
 and publishes a GitHub release named after the version and tagged, for example, `v0.10.0`,
 with the plugin file attached as `browser-nativesaver-VERSION.json` and the companion as
-`nativesaver-files-VERSION.json`. Pushing that tag by hand does the same. The notes are made
+`nativesaver-files-VERSION.json`, and the loader as `loader-VERSION.zip`. Pushing that tag by
+hand does the same. The notes are made
 from the README section;
 `node scripts/plugin-files.mjs release-notes VERSION` shows them.
 
@@ -783,7 +854,8 @@ const folder = await wikiFolder(); // a FileSystemDirectoryHandle, or null
 
 It is the folder only when a file written there can be opened from the wiki by a relative
 address: this plugin saves to the folder that holds the wiki, with or without backups, Chrome
-already allows writing to the folder, and the page's address reaches it (`file://`, or a web server that serves the folder). It never
+already allows writing to the folder, and the page's address reaches it (`file://`, or a web server that serves the folder).
+In the loader, it is the loader's folder, once Chrome allows writing to it. It never
 opens a picker or a permission prompt: on `null`, call it again later, e.g. when the tiddler
 `$:/temp/plugins/slaymaker1907/browser-nativesaver/status` changes. This plugin writes only
 the wiki file and its `backups` folder there.

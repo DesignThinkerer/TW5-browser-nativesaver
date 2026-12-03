@@ -188,6 +188,8 @@ Download \`${file}\` below and drag it into your wiki, then save and reload. It 
 
 \`${FILES.file}-${version}.json\` is the optional companion that moves files out of the wiki: see the README.
 
+\`loader-${version}.zip\` is the loader, which opens wikis from folders with lasting access: see the README.
+
 Tested in Chrome on a computer (86+). Edge 86+ and Chrome on Android 132+ should work, untested.
 
 ## Changes

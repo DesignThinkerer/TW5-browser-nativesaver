@@ -13,6 +13,7 @@ const info = JSON.parse(readFileSync(join(root, 'src', 'plugin.info'), 'utf8'));
 
 // Statuses the saver writes, to render the settings page and the dialog with.
 const base = { file: 'wiki.html', remembered: 'yes', permission: 'granted', 'last-saved': '20261129101500000', error: '', 'opened-from': 'web', 'suggested-name': 'wiki.html' };
+const inLoader = { ...base, file: 'notes/notes.html', remembered: 'no', 'page-file': 'notes.html', loader: 'notes' };
 const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
 const listedBackup = (time, saved, size, number) => {
 	const name = 'wiki.' + time + '.html';
@@ -78,6 +79,12 @@ const VARIANTS = [
 	{ name: 'htm-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'MyWiki.HTM' } },
 	{ name: 'folder-editing', status: { ...base, state: 'ready', file: 'folder/wiki.html' }, settings: { 'save-style': 'single-file-folder' }, tiddlers: [{ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name', text: 'yes' }] },
 	{ name: 'choose-folder-website-named', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'page-file': 'demo.html' }, settings: { 'save-style': 'single-file-folder' } },
+	// In the loader, which gives the wiki its folder and file.
+	{ name: 'loader', status: { ...inLoader, state: 'ready' } },
+	{ name: 'loader-backups', status: { ...inLoader, state: 'ready', 'backup-folder': 'notes/backups/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
+	{ name: 'loader-allow', status: { ...inLoader, state: 'allow', permission: 'prompt' } },
+	{ name: 'loader-conflict', status: { ...inLoader, state: 'conflict', error: '"notes.html" has changes that this page does not have.', 'can-reload': 'yes' } },
+	{ name: 'loader-error', status: { ...inLoader, state: 'error', error: 'Disk full' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'copy', status: { state: 'copy' } },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
@@ -239,6 +246,45 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			assert.equal(variant(name).folderUndefinedWidget, false, name);
 		}
 		assert.doesNotMatch(variant('off').folder, /Choose/, 'not while the saver is disabled');
+	});
+
+	test('settings, in the loader: the loader\'s folder and file, shown but not chosen here, and "Keep backups" whatever "Save to" says', () => {
+		const { settings, settingsHtml, settingsButtons } = variant('loader');
+		assert.match(settings, /Saving to notes\/notes\.html/);
+		assert.match(settings, /Remembered by the loader(?! ?\.)/);
+		assert.deepEqual(radios(settingsHtml), [[SAVE_TO[0], false], [SAVE_TO[1], true]]);
+		assert.equal([...settingsHtml.matchAll(/<input(?=[^>]*type="radio")(?=[^>]*disabled)[^>]*>/g)].length, 2, 'both disabled');
+		assert.match(settings, /The loader sets where this wiki is saved(?! ?\.)/);
+		assert.match(settings, /Wiki filename notes\.html/);
+		assert.match(settings, /Keep backups/);
+		assert.doesNotMatch(settings, /Backups to keep|Saving asks for the folder|Needed for backups|Over http\(s\)/);
+		assert.match(settings, /Every wiki opened in the loader can read and change the folders of the others\. Install only plugins you trust\./);
+		for (const button of ['Change', 'Choose a different folder', 'Forget the file']) {
+			assert.ok(!settingsButtons.includes(button), button);
+		}
+		const backups = variant('loader-backups');
+		assert.deepEqual(radios(backups.settingsHtml), [[SAVE_TO[0], false], [SAVE_TO[1], true]]);
+		assert.match(backups.settings, /Backups to keep/);
+	});
+
+	test('dialog and settings, in the loader: "Allow saving", "Reload" and "Replace", and no other file or folder', () => {
+		for (const name of ['loader-allow', 'loader-conflict', 'loader-error']) {
+			const { settingsButtons, dialogButtons } = variant(name);
+			for (const buttons of [settingsButtons, dialogButtons]) {
+				assert.deepEqual(buttons.filter(button => /different/.test(button)), [], name);
+			}
+		}
+		assert.ok(variant('loader-allow').dialogButtons.includes('Allow saving'));
+		assert.ok(variant('loader-conflict').dialogButtons.includes('Reload'));
+		assert.ok(variant('loader-conflict').dialogButtons.includes('Replace notes.html'));
+		assert.match(variant('loader-conflict').dialog, /"Reload" opens that version instead\./);
+		assert.ok(variant('loader-error').settingsButtons.includes('Try again'));
+	});
+
+	test('the folder, for other plugins, in the loader: the saver\'s status, whatever "Save to" says', () => {
+		const { folder, folderButtons } = variant('loader');
+		assert.match(folder, /Saving to notes\/notes\.html/);
+		assert.deepEqual(folderButtons, []);
 	});
 
 	test('settings and dialog, choose: one button to choose the file', () => {

@@ -38,6 +38,10 @@ With "Keep backups", shown once the folder is selected, each save also writes a 
 
 The settings show the backups as a tree of folders and files, like the Explorer in the sidebar. Clicking a file opens it in a new tab, as a copy to look at: there the plugin does not save, and saving downloads the copy. For a wiki opened from disk, or served from its folder by a web server, the tab is the backup file itself, and its address shows where it is.
 
+!! In the loader
+
+The loader opens wikis from folders, each at an address Chrome keeps access to: see the README on ~GitHub. There, the wiki saves to the folder and file the loader gives, without a picker, and "Keep backups" works. Every wiki opened in the loader can read and change the folders of the others: install only plugins you trust.
+
 !! About this fork
 
 This fork was made with Claude Fable 5.2 & Opus 5.5, guided and tested by its maintainer. Original plugin by Dyllon Gagnier.

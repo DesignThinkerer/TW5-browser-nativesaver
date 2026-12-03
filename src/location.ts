@@ -8,8 +8,8 @@ Where saves go: the file or folder the user picks, or the one remembered.
 \*/
 import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, wikiFileNameSetting } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
-import { errorName, notAllowedMessage, SaveError } from "./errors";
-import { hasFile } from "./files";
+import { errorName, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
+import { folderExists, hasFile } from "./files";
 import { getIndexedDBKey, pageHash, readRememberedHandle, readStoredHandle, storeHandle, tryCreateHandleStore } from "./remembered";
 
 // The pickers' id. Chrome opens a picker in the folder chosen last with the same id on the same
@@ -306,6 +306,8 @@ export interface SaveLocation {
     remembered: boolean;
     // Whether the user just chose it in a picker.
     picked: boolean;
+    // In the loader: the wiki's name there. The loader gives the folder and the file.
+    loader?: string;
 }
 
 // Whether `file`, read from the location, is as this page last wrote it.
@@ -319,7 +321,7 @@ export function isOwnWrite(location: SaveLocation, file: File): boolean {
 // written; autosaves stop instead, for a save to ask.
 export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, isThisPage: IsThisPage, interactive: boolean): Promise<SaveLocation> {
     const nameSetting = wikiFileNameSetting(wiki);
-    if (location.style === SaverStyle.SingleFile || nameSetting === location.nameSetting) {
+    if (location.style === SaverStyle.SingleFile || location.loader || nameSetting === location.nameSetting) {
         return location;
     }
     const dir = location.dirHandle!;
@@ -341,6 +343,37 @@ export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, i
     // Named by the user, so not checked against this page, or against what it last wrote to
     // the previous file.
     return { ...location, fileHandle, unverified: false, stamp: null, backupFolder: undefined, nameSetting };
+}
+
+// The location remembered for `style`, or, with `skipRemembered` or none remembered, one the
+// user chooses. `forgetGone` forgets the remembered one when it no longer exists.
+export async function findLocation(wiki: TWWiki, isThisPage: IsThisPage, style: SaverStyle, skipRemembered: boolean, startIn: FileSystemHandle | undefined, interactive: boolean, forgetGone: () => Promise<void>): Promise<SaveLocation> {
+    // Whether the remembered folder turned out to be gone. An autosave that stops because
+    // nothing is chosen yet also needs a choice, but must not forget what is remembered.
+    let gone = false;
+    try {
+        if (style === SaverStyle.SingleFile) {
+            const { handle: fileHandle, picked, remembered } = await getFileHandle(wiki, skipRemembered, interactive);
+            return { style, fileHandle, permissionHandle: fileHandle, remembered, picked, unverified: !picked, stamp: null, writtenFiles: new Set(), nameSetting: "" };
+        }
+        const nameSetting = wikiFileNameSetting(wiki);
+        const { handle: dirHandle, picked, remembered, fileName } = await getDirectoryHandle(wiki, isThisPage, skipRemembered, startIn, interactive);
+        if (!picked && !(await folderExists(dirHandle))) {
+            gone = true;
+            throw new SaveError(goneMessage(dirHandle.name), undefined, "choose");
+        }
+        // A remembered folder is asked about its file as a new pick is.
+        const wikiFileName = fileName || await wikiFileNameIn(dirHandle, wiki, isThisPage, interactive, true);
+        logDebug("Filename of wiki is: %o", wikiFileName);
+        const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
+        // The user chose the folder, not the file in it: its first save is checked.
+        return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, picked, unverified: true, stamp: null, writtenFiles: new Set(), nameSetting };
+    } catch (err) {
+        if (gone || errorName(err) === "NotFoundError") {
+            await forgetGone();
+        }
+        throw errorName(err) === "NotFoundError" ? new SaveError(goneMessage(), err, "choose") : locationError(err);
+    }
 }
 
 // The wiki file remembered from an earlier visit: the file, or the one in the folder, when it can
