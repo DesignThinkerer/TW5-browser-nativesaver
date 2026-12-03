@@ -75,8 +75,12 @@ export async function downloadReplaced(handle: FileSystemFileHandle, location: S
         return;
     }
     const link = window.document.createElement("a");
-    // The address lasts as long as the page: Chrome reads it after the click.
-    link.href = window.URL.createObjectURL(file);
+    // A copy in memory: Chrome reads the address after the click, and cannot read a file from
+    // getFile() once the save has replaced it. Freed after a minute, by when the download has it.
+    const copy = new window.Blob([await file.arrayBuffer()], { type: "text/html" });
+    const address = window.URL.createObjectURL(copy);
+    window.setTimeout(() => window.URL.revokeObjectURL(address), 60 * 1000);
+    link.href = address;
     link.download = `${file.name.replace(/\.html?$/i, "")}.replaced-${timeInName(file.lastModified)}.html`;
     link.click();
 }

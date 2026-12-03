@@ -272,18 +272,27 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await clickInDialog('Not now');
 		await dialogClosed();
 		await saveWith('before the conflict');
-		await editFileElsewhere('changed in another tab');
+		// Large enough that Chrome is still reading it for the download when the save replaces it.
+		const changedStart = 'changed in another tab ';
+		const changedSize = changedStart.length + 50e6;
+		await page.evaluate(async start => {
+			const writable = await (await (await navigator.storage.getDirectory()).getFileHandle('wiki.html')).createWritable();
+			await writable.write(start + 'x'.repeat(50e6));
+			await writable.close();
+		}, changedStart);
 		browserDialogs.length = 0;
 		await startSave('after the conflict');
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
-		assert.equal(await readSavedFile(), 'changed in another tab', 'not overwritten without asking');
+		assert.equal(await page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('wiki.html')).getFile()).size), changedSize, 'not overwritten without asking');
 		assert.match(await page.textContent('.tc-modal-header'), /changed elsewhere/);
 		const downloading = page.waitForEvent('download');
 		await clickInDialog('Replace wiki.html');
 		const download = await downloading;
 		assert.match(download.suggestedFilename(), /^wiki\.replaced-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/);
-		assert.equal(readFileSync(await download.path(), 'utf8'), 'changed in another tab', "the file's version is downloaded first");
+		assert.equal(await download.failure(), null, 'the download is not cut off by the save');
+		const downloaded = readFileSync(await download.path(), 'utf8');
+		assert.ok(downloaded.length === changedSize && downloaded.startsWith(changedStart), "the file's version is downloaded first, whole");
 		await fileContains('after the conflict');
 		assert.equal(await saverState(), 'ready');
 		assert.deepEqual(browserDialogs, []);
