@@ -147,6 +147,8 @@ Nothing planned at the moment.
 - **Native Saver Files shows the folder in its settings**: whether files are moved, and
   "Choose the wiki folder", from the saver's new tiddler `ui/folder`.
 - **Choosing a folder says that the browser then asks for access** to the whole folder.
+- **The plugin descriptions and the readmes credit Claude Fable 5.2 & Opus 5.5**, as README.md
+  does.
 
 ## 0.33.0
 

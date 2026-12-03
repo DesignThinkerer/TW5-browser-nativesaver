@@ -126,7 +126,7 @@ describe('the companion plugin', () => {
 	});
 
 	test('its description fits on one line and names the model, as the saver\'s does', () => {
-		assert.equal(companion().fields.description, 'Moves files out of the wiki. Made with Claude Fable 5.2');
+		assert.equal(companion().fields.description, 'Moves files out of the wiki. Made with Claude Fable 5.2 & Opus 5.5');
 	});
 
 	test('has readme and settings tabs, and ships its two settings', () => {
@@ -232,10 +232,10 @@ describe('plugin documentation and settings text', () => {
 		}
 	});
 
-	test('the description fits on one line and, with both readmes, says the fork was made with Claude Fable 5.2', () => {
+	test('the description fits on one line and, with both readmes, says the fork was made with Claude Fable 5.2 & Opus 5.5', () => {
 		const { fields, tiddlers } = built();
-		assert.equal(fields.description, 'Saves to disk. Made with Claude Fable 5.2');
-		const sentence = /This fork was made with Claude Fable 5\.2, guided and tested by its maintainer\./;
+		assert.equal(fields.description, 'Saves to disk. Made with Claude Fable 5.2 & Opus 5.5');
+		const sentence = /This fork was made with Claude Fable 5\.2 & Opus 5\.5, guided and tested by its maintainer\./;
 		assert.match(tiddlers[PLUGIN + '/readme'].text, sentence);
 		assert.match(tiddlers[PLUGIN + '/readme'].text, /Original plugin by Dyllon Gagnier\./);
 		assert.match(readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\n/g, ' '), sentence);

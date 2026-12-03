@@ -1,6 +1,6 @@
 title: $:/plugins/theophile.dev/nativesaver-files/readme
 
-Moves images and other files out of the wiki, into a folder beside it. Each tiddler then points to its file, and the wiki file gets smaller. Made with Claude Fable 5.2.
+Moves images and other files out of the wiki, into a folder beside it. Each tiddler then points to its file, and the wiki file gets smaller. Made with Claude Fable 5.2 & Opus 5.5.
 
 It needs two other plugins:
 
