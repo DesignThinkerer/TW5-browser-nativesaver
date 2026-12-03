@@ -139,6 +139,8 @@ Nothing planned at the moment.
 - **Choosing a folder asks for access once.** The browser asked again at the first save, which
   could take one more click.
 - **"Replace" keeps the file's version with "Backups to keep" at 1.** The same save deleted it.
+- **A wiki no longer waits for another wiki's save.** Each wiki file has its own lock: wikis
+  opened from disk all waited for each other, and failed after 30 seconds.
 
 ## 0.32.2
 
