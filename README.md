@@ -5,7 +5,7 @@ System Access API. It is a fork of
 [slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver) 0.7.1, unchanged
 since February 2022.
 
-This fork was made with Claude Fable 5.2, guided and tested by its maintainer.
+This fork was made with Claude Fable 5.2 & Opus 5.5, guided and tested by its maintainer.
 
 It needs TiddlyWiki 5.2.2 or later, and is tested in Chrome on a computer (86+). Edge 86+ and
 Chrome on Android 132+ have the same file access and should work, but are untested. Other
