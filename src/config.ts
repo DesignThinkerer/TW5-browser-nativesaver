@@ -23,6 +23,7 @@ export interface TWWiki {
     getSubTiddler(plugin: string, title: string): Tiddler|null;
     addTiddler(tiddler: any): void;
     deleteTiddler(title: string): void;
+    addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
 }
 
 export const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";
@@ -48,6 +49,17 @@ export function setting(wiki: TWWiki, field: string): string {
     }
     const shipped = wiki.getSubTiddler(BASE_TIDDLER_PATH, PLUGIN_SETTINGS_DATA);
     return shipped ? shipped.getFieldString(field) : "";
+}
+
+// Calls `changed` each time the setting `field` changes, whatever changes it.
+export function onSettingChange(wiki: TWWiki, field: string, changed: () => void) {
+    let value = setting(wiki, field);
+    wiki.addEventListener("change", changes => {
+        if (changes[PLUGIN_SETTINGS_DATA] && setting(wiki, field) !== value) {
+            value = setting(wiki, field);
+            changed();
+        }
+    });
 }
 
 // Debug messages go to the console while "enable-logging?" is on; the setting is read again at

@@ -512,11 +512,25 @@ export function createWiki(settings = {}) {
 		...settings
 	};
 	const tiddlers = new Map();
+	const listeners = [];
 	const wrap = tiddlerFields => ({ fields: tiddlerFields, getFieldString: name => String(tiddlerFields[name] ?? '') });
 	return {
 		settings: fields,
 		tiddlers,
 		siteTitle: 'My Wiki',
+		addEventListener(type, listener) {
+			if (type === 'change') {
+				listeners.push(listener);
+			}
+		},
+		// Changes one of the plugin's settings, as its settings page does, and sends the change
+		// event TiddlyWiki sends.
+		changeSetting(field, value) {
+			fields[field] = value;
+			for (const listener of listeners) {
+				listener({ [SETTINGS]: { modified: true } });
+			}
+		},
 		// The plugin's own tiddlers, as it ships them: here, its settings.
 		getSubTiddler(plugin, title) {
 			return plugin === PLUGIN && title === SETTINGS ? wrap(SHIPPED_SETTINGS) : null;

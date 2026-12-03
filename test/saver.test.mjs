@@ -2499,3 +2499,58 @@ describe("the buttons' messages, heard at TiddlyWiki's root widget", () => {
 		assert.deepEqual(unhandled, []);
 	});
 });
+
+describe('"Remember the wiki file between visits" turned off, for a wiki opened from disk', () => {
+	const DISK = 'file:///home/me/notes/wiki.html';
+	const remembering = { 'allow-indexedDB?': 'yes' };
+
+	// The keys in the plugin's IndexedDB database, read as any other page opened from disk can:
+	// they all share it.
+	const storedKeys = indexedDB => new Promise((resolve, reject) => {
+		const request = indexedDB.open('FileHandles-QqiTNHy4qkN9TtIYbd5i');
+		request.onupgradeneeded = () => request.result.createObjectStore('FileHandles');
+		request.onerror = () => reject(request.error);
+		request.onsuccess = () => {
+			const db = request.result;
+			const keys = db.transaction('FileHandles').objectStore('FileHandles').getAllKeys();
+			keys.onsuccess = () => { db.close(); resolve(keys.result); };
+			keys.onerror = () => { db.close(); reject(keys.error); };
+		};
+	});
+
+	test('turned off while the wiki is open: the file is forgotten at once, and this visit still saves to it', async () => {
+		const { browser, wiki, saver, world } = await savedOnce('v1', { url: DISK, settings: remembering });
+		assert.equal((await storedKeys(browser.indexedDB)).length, 1, 'remembered while allowed');
+		wiki.changeSetting('allow-indexedDB?', 'no');
+		await saver.idle(); // forgetting goes through the save queue, as "Forget the file" does
+		assert.deepEqual(await storedKeys(browser.indexedDB), [], 'nothing left for other pages to read');
+		assert.equal(status(wiki).remembered, 'no');
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.pickerCalls.length, 1, 'no picker: this visit keeps the file');
+		assert.equal(world.content('wiki.html'), 'v2');
+	});
+
+	test('turned off before the wiki opens: the file is forgotten when it opens', async () => {
+		const first = await savedOnce('v1', { url: DISK, settings: remembering });
+		const second = reopen(first, { url: DISK, settings: { 'allow-indexedDB?': 'no' } });
+		await second.saver.ready;
+		assert.deepEqual(await storedKeys(first.browser.indexedDB), []);
+	});
+
+	test('another wiki opened from disk, still remembering, keeps its file', async () => {
+		const world = new World();
+		world.nextPicks = ['a.html', 'b.html'];
+		const a = await savedOnce('a1', { url: 'file:///home/me/a.html', settings: remembering, world });
+		await savedOnce('b1', { url: 'file:///home/me/b.html', settings: remembering, world, indexedDB: a.browser.indexedDB });
+		a.wiki.changeSetting('allow-indexedDB?', 'no');
+		await a.saver.idle();
+		assert.equal((await storedKeys(a.browser.indexedDB)).length, 1, "b.html's handle stays");
+	});
+
+	test('over http(s), where the file is always remembered, the setting forgets nothing', async () => {
+		const { browser, wiki, saver } = await savedOnce('v1', { settings: remembering });
+		wiki.changeSetting('allow-indexedDB?', 'no');
+		await saver.idle();
+		assert.equal((await storedKeys(browser.indexedDB)).length, 1);
+	});
+});

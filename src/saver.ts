@@ -9,11 +9,11 @@ https://github.com/DesignThinkerer/TW5-browser-nativesaver
 
 \*/
 "use strict";
-import { getSaverStyle, isEnabled, logDebug, PLUGIN_NAME, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, WIKI_FILENAME_FIELD, YES } from "./config";
+import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, WIKI_FILENAME_FIELD, YES } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
 import { errorName, errorText, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
 import { ensurePermission, folderExists, writeFile } from "./files";
-import { forgetRememberedHandle, readRememberedHandle } from "./remembered";
+import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from "./remembered";
 import { provideWikiFolder } from "./folder";
 import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, SaveLocation, wikiFileNameIn } from "./location";
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
@@ -324,6 +324,7 @@ class FileSystemSaver implements TWSaver {
         // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
         this.listenToButtons();
+        onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
         let state: SaverState = "choose";
         // The remembered folder and its wiki file, when the backups can be listed right away.
         let backupsIn: { dir: FileSystemDirectoryHandle, wikiFile: string } | null = null;
@@ -379,6 +380,10 @@ class FileSystemSaver implements TWSaver {
         }
         if (backupsIn && isEnabled(this.wiki)) {
             await this.backups.listRemembered(backupsIn.dir, backupsIn.wikiFile);
+        }
+        // Left by an earlier visit, before the setting was disabled. Nothing stores one meanwhile.
+        if (!canUseIndexedDB(this.wiki)) {
+            await forgetRememberedHandle();
         }
     }
 
@@ -508,6 +513,15 @@ class FileSystemSaver implements TWSaver {
         this.updateStatus({ state: "error", error: message });
         this.refreshPermission();
         return message;
+    }
+
+    // Without "Remember the wiki file between visits", what is remembered is deleted: every page
+    // opened from disk could read it. This visit keeps its file.
+    private forgetIfNotAllowed() {
+        if (!canUseIndexedDB(this.wiki)) {
+            this.queue = this.queue.then(forgetRememberedHandle);
+            this.updateStatus({ remembered: "no" });
+        }
     }
 
     // "Forget the file": forgets the file or folder remembered for this wiki, and the next save
