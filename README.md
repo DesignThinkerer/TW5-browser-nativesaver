@@ -143,6 +143,8 @@ Nothing planned at the moment.
   opened from disk all waited for each other, and failed after 30 seconds.
 - **The revision mark comes first in the page's head**, before other tiddlers placed there,
   so that the check always finds it.
+- **"Replace" downloads a large wiki whole.** In one-file mode, the download of the file's
+  version was cancelled when the save replaced the file before the browser had read it.
 
 ## 0.32.2
 

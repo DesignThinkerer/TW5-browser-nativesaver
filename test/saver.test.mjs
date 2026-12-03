@@ -136,6 +136,17 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal(world.downloads.length, 1);
 	});
 
+	test('one file: the version downloaded is a copy, whole even when the save replaces the file before Chrome has read it', async () => {
+		const { saver, world } = await inConflict();
+		world.longestWait = 20; // the minute the copy is kept
+		await saver.overwrite();
+		const [address] = [...world.blobs.keys()];
+		world.writeFile('wiki.html', 'replaced by the save');
+		assert.equal(world.blobs.get(address).content, wikiPage('changed elsewhere', 'r9'));
+		await new Promise(resolve => setTimeout(resolve, 50));
+		assert.equal(world.blobs.has(address), false, 'then freed');
+	});
+
 	test('a save after "Replace" that fails before writing: the next save is checked again', async () => {
 		const { saver, wiki, world, path } = await inConflict();
 		await saver.overwrite();

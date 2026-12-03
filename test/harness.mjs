@@ -373,6 +373,14 @@ export class FakeDirectoryHandle extends FakeHandle {
 	}
 }
 
+// A Blob made from strings or bytes, which keeps its content whatever happens to the file.
+class FakeBlob {
+	constructor(parts) {
+		this.content = parts.map(part => typeof part === 'string' ? part : new TextDecoder().decode(part)).join('');
+		this.size = this.content.length;
+	}
+}
+
 // One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
 // `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any.
 export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null } = {}) {
@@ -429,6 +437,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			const found = world.served === null || !!file;
 			return { ok: found, status: found ? 200 : 404, headers: { get: header => headers[header.toLowerCase()] ?? null } };
 		},
+		Blob: FakeBlob,
 		URL: {
 			createObjectURL: file => {
 				const address = 'blob:' + location.origin + '/' + (++world.blobCount);
@@ -437,8 +446,16 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			},
 			revokeObjectURL: address => { world.blobs.delete(address); }
 		},
-		// `longestWait` also caps how long the page waits on a timer.
-		setTimeout: (callback, ms) => setTimeout(callback, world.longestWait === null ? ms : Math.min(ms, world.longestWait)),
+		// `longestWait` also caps how long the page waits on a timer. A long one, such as the
+		// minute a download's copy is kept, does not keep the test running.
+		setTimeout: (callback, ms) => {
+			const wait = world.longestWait === null ? ms : Math.min(ms, world.longestWait);
+			const timer = setTimeout(callback, wait);
+			if (wait > 10000) {
+				timer.unref();
+			}
+			return timer;
+		},
 		clearTimeout,
 		AbortSignal: {
 			get timeout() {
@@ -479,8 +496,9 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 				href: '',
 				download: '',
 				click() {
+					// A file from getFile() is read from disk, as it is then; a Blob holds its content.
 					const file = world.blobs.get(this.href);
-					world.downloads.push({ name: this.download, content: world.files.get(file.path)?.content });
+					world.downloads.push({ name: this.download, content: file instanceof FakeBlob ? file.content : world.files.get(file.path)?.content });
 				}
 			}),
 			querySelector: selector => {
