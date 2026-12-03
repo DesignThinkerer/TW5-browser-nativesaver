@@ -30,6 +30,19 @@ export async function folderExists(dir: FileSystemDirectoryHandle): Promise<bool
     }
 }
 
+// Whether the file or folder `handle` still exists. Any other failure leaves it to the next save.
+export async function stillExists(handle: FileSystemHandle): Promise<boolean> {
+    if (handle.kind === "directory") {
+        return folderExists(handle as FileSystemDirectoryHandle);
+    }
+    try {
+        await (handle as FileSystemFileHandle).getFile();
+        return true;
+    } catch (err) {
+        return errorName(err) !== "NotFoundError";
+    }
+}
+
 // Makes sure we may write through `handle`. Chrome can revoke access, for example after the tab
 // has been in the background for a while; asking again needs a recent click, and autosaves
 // don't ask.
