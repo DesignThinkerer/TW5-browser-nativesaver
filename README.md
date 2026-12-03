@@ -127,6 +127,12 @@ Nothing planned at the moment.
 
 # Changes
 
+## 0.33.0
+
+- **Disabling "Remember the wiki file between visits" forgets the file.** On a wiki opened
+  from disk, it stayed stored, where any page opened from disk could read it. This visit still
+  saves to it.
+
 ## 0.32.2
 
 - **"Reload" is not offered for a file older than the page with another version**, even in a

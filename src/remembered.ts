@@ -9,7 +9,9 @@ The file or folder remembered for this wiki between visits, in the browser's Ind
 import { ALLOW_INDEXED_DB_FIELD, logDebug, setting, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
 import { isServedFromFS } from "./page";
 
-function canUseIndexedDB(wiki: TWWiki): boolean {
+// Whether the file may be remembered between visits: always over http(s), and from disk only
+// with "Remember the wiki file between visits".
+export function canUseIndexedDB(wiki: TWWiki): boolean {
     return !isServedFromFS() || setting(wiki, ALLOW_INDEXED_DB_FIELD) === YES;
 }
 
