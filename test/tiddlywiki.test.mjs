@@ -36,6 +36,9 @@ const VARIANTS = [
 	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' } },
 	{ name: 'conflict-folder', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'conflict-reload', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
+	{ name: 'conflict-reload-path', status: { ...base, state: 'conflict', 'opened-from': 'disk', 'page-file': 'wiki.html', 'page-folder': '/home/me/y/notes', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
+	{ name: 'conflict-reload-root', status: { ...base, state: 'conflict', 'opened-from': 'disk', 'page-file': 'wiki.html', 'page-folder': '/', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
+	{ name: 'conflict-reload-windows', status: { ...base, state: 'conflict', 'opened-from': 'disk', 'page-file': 'wiki.html', 'page-folder': 'C:/Users/me', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
 	{ name: 'conflict-website', status: { ...base, state: 'conflict', error: '"wiki.html" has changes that this page does not have.', 'can-reload': 'no', 'website-version': 'yes' } },
 	{ name: 'conflict-website-folder', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" has changes that this page does not have.', 'can-reload': 'no', 'website-version': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'error', status: { ...base, state: 'error', error: 'Disk full' } },
@@ -303,6 +306,16 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			assert.match(text, /"Reload" opens that version instead\./);
 			assert.deepEqual(buttons.filter(label => ['Save to a different file', 'Reload', 'Replace wiki.html'].includes(label)),
 				['Save to a different file', 'Reload', 'Replace wiki.html']);
+		}
+	});
+
+	test('settings and dialog, Reload on a page whose address is a path: the file it opens', () => {
+		for (const [name, path] of [['conflict-reload-path', '/home/me/y/notes/wiki.html'], ['conflict-reload-root', '/wiki.html'], ['conflict-reload-windows', 'C:/Users/me/wiki.html']]) {
+			const { settings, dialog } = variant(name);
+			for (const text of [settings, dialog]) {
+				assert.match(text, new RegExp('"Reload" opens ' + path.replace(/[.\\/]/g, '\\$&') + ' ?again\\.'), name);
+				assert.doesNotMatch(text, /opens that version instead/, name);
+			}
 		}
 	});
 

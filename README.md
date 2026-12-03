@@ -127,6 +127,12 @@ Nothing planned at the moment.
 
 # Changes
 
+## 0.32.2
+
+- **"Reload" is not offered for a file older than the page with another version**, even in a
+  folder with the same name as the page's: the page would hold that version. Where the
+  page's address is a path, the dialog names the file "Reload" opens.
+
 ## 0.32.1
 
 - **The dialog no longer offers "Reload" for a file in another folder.** With backups, when the

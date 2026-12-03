@@ -166,7 +166,7 @@ export class ConflictCheck {
     // the page has not saved to the file, so it may be the website's version of a wiki whose
     // saved version is the file. The server is asked once for each state of the file.
     private async conflictHelp(file: File, where: { fileHandle: FileSystemFileHandle, dirHandle?: FileSystemDirectoryHandle }, fresh: boolean): Promise<ConflictHelp> {
-        if (reloadOpensFile(where.fileHandle.name, where.dirHandle && where.dirHandle.name)) {
+        if (reloadOpensFile(where.fileHandle.name, where.dirHandle && where.dirHandle.name) && !(await this.isNotPageFile(file))) {
             return { reload: true, website: false };
         }
         if (isServedFromFS()) {
@@ -177,6 +177,12 @@ export class ConflictCheck {
             this.servedFile = { stamp, served: await pageIsServedFrom(file) };
         }
         return { reload: this.servedFile.served, website: fresh && !this.servedFile.served };
+    }
+
+    // Whether `file` cannot be the file this page was opened from, whatever its name: it was
+    // changed before the page was opened, so the page would have its mark.
+    private async isNotPageFile(file: File): Promise<boolean> {
+        return file.lastModified < this.pageOpenedAt - CLOCK_TOLERANCE_MS && await fileRevision(file) !== pageRevision();
     }
 
     // Whether `file` has the revision mark of this page's content.
