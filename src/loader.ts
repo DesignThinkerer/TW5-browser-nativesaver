@@ -44,6 +44,7 @@ export function loaderWiki(): Promise<LoaderWiki | null> {
 async function askLoader(): Promise<LoaderWiki | null> {
     const workers = isServedFromWeb() ? window.navigator.serviceWorker : undefined;
     const registration = workers && await workers.getRegistration();
+    // No need to wait for `ready`: a wiki in the loader only loads once that worker is active.
     const worker = registration && registration.active;
     if (!worker) {
         return null;
