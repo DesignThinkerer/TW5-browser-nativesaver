@@ -996,6 +996,23 @@ describe('versioned backups', () => {
 		assert.equal(world.content('folder/custom.html'), 'v1');
 	});
 
+	test('a "Wiki filename" with / or \\ is not used: the default name is', async () => {
+		for (const name of ['sub/custom.html', 'sub\\custom.html']) {
+			const { world } = await savedOnce('v1', { settings: { ...settings, 'wiki-file-name': name } });
+			assert.equal(world.content('folder/wiki.html'), 'v1', name);
+		}
+	});
+
+	test('"Backups to keep" that is not a whole number keeps 20', async () => {
+		for (const keep of ['2.5', '-1', '1e1', 'two']) {
+			const { saver, world } = await savedOnce('v0', { settings: { ...settings, 'backups-to-keep': keep } });
+			for (let i = 1; i <= 25; i++) {
+				assert.equal((await save(saver, 'v' + i)).error, null);
+			}
+			assert.equal(backupContents(world).length, 20, keep);
+		}
+	});
+
 	test('without a file name in the address, the file is named after the wiki\'s title', async () => {
 		const { world } = await savedOnce('v1', { url: 'https://example.com/', settings });
 		assert.equal(world.content('folder/My Wiki.html'), 'v1');

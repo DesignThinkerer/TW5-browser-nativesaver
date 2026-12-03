@@ -7,7 +7,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <!-- The backups are shown with TiddlyWiki's tree macro. It calls this for each file: here the link opens the backup, where the core's opens a tiddler. --><a class="tc-tiddlylink-external" href={{{ [<__full-title__>get[url]] }}} target="_blank" rel="noopener noreferrer" title={{{ [<__full-title__>get[saved]format:date[YYYY-0MM-0DD 0hh:0mm:0ss]addprefix[Saved ]] }}}><$text text=<<__chunk__>>/></a> <span class="tc-nativesaver-backup-size"><$text text={{{ [<__full-title__>get[size]] }}}/></span>
 \end
 <$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
-<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
+<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status" nativeSaverSlash="[/\\]" nativeSaverWholeNumber="^\d+$">
 <$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} folder={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
 {{$:/plugins/slaymaker1907/browser-nativesaver/ui/status}}
 
@@ -26,9 +26,13 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <div class="tc-nativesaver-note"><$list filter="[<status>get[page-file]]" variable="pagefile" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="Empty: named after the wiki's title, <code><$text text={{{ [<status>get[suggested-name]] }}}/></code>.">Empty: the file you opened, found in the chosen folder.</$list>""">Empty: this page's filename, <code><$text text=<<pagefile>>/></code>.</$list> A new name applies from the next save.</div>
 
+<$list filter="[<nativeSaverSettings>get[wiki-file-name]regexp<nativeSaverSlash>]" variable="ignore"><div class="tc-nativesaver-note">A filename cannot contain / or \: the default is used</div></$list>
+
 <label class="tc-nativesaver-field"><span>Backups to keep</span><$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/></label>
 
 <div class="tc-nativesaver-note">Spread over time: close together for recent saves, further apart for older ones, back to the first. 0 keeps all.</div>
+
+<$list filter="[<nativeSaverSettings>get[backups-to-keep]trim[]!regexp<nativeSaverWholeNumber>]" variable="ignore"><div class="tc-nativesaver-note">Not a whole number: 20 are kept</div></$list>
 
 <$list filter="[<status>get[backup-folder]]" variable="where" emptyMessage="""<div class="tc-nativesaver-note">Backups are listed here once the folder is chosen and your browser allows access</div>""">
 <div class="tc-nativesaver-note">This wiki's backups, in the folder you chose. Each opens in a new tab.</div>

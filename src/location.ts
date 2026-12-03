@@ -6,7 +6,7 @@ module-type: library
 Where saves go: the file or folder the user picks, or the one remembered.
 
 \*/
-import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, WIKI_FILENAME_FIELD } from "./config";
+import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, wikiFileNameSetting } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
 import { errorName, notAllowedMessage, SaveError } from "./errors";
 import { hasFile } from "./files";
@@ -81,7 +81,7 @@ async function htmlFilesIn(dir: FileSystemDirectoryHandle, isThisPage: IsThisPag
 // named as TiddlyWiki names downloads, from its title. A page opened from disk has a file,
 // whose name owes nothing to the wiki's title: it is looked for in the folder.
 async function givenWikiFileName(wiki: TWWiki): Promise<string | null> {
-    const named = setting(wiki, WIKI_FILENAME_FIELD).trim() || pageFileName();
+    const named = wikiFileNameSetting(wiki) || pageFileName();
     return named || isServedFromFS() ? named : getWikiFileName(wiki);
 }
 
@@ -318,7 +318,7 @@ export function isOwnWrite(location: SaveLocation, file: File): boolean {
 // saves, such as a new title of the wiki. Asks before replacing a file this page has not
 // written; autosaves stop instead, for a save to ask.
 export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, isThisPage: IsThisPage, interactive: boolean): Promise<SaveLocation> {
-    const nameSetting = setting(wiki, WIKI_FILENAME_FIELD).trim();
+    const nameSetting = wikiFileNameSetting(wiki);
     if (location.style !== SaverStyle.SingleFileVersionBackup || nameSetting === location.nameSetting) {
         return location;
     }

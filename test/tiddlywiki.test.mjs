@@ -64,6 +64,12 @@ const VARIANTS = [
 		settings: { 'save-style': 'single-file-version-backup' },
 		tiddlers: [...listedBackups, folderState('folder/', 'hide'), folderState('folder/backups/', 'show'), folderState('folder/backups/wiki/', 'show')]
 	},
+	{
+		name: 'invalid-settings',
+		status: { ...base, state: 'ready', file: 'folder/wiki.html' },
+		settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'notes/wiki.html', 'backups-to-keep': '2.5' }
+	},
+	{ name: 'backslash-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'notes\\wiki.html' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'copy', status: { state: 'copy' } },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
@@ -371,6 +377,16 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(variant('choose-folder-web').settings, /Backups are listed here once the folder is chosen and your browser allows access(?! ?\.)/);
 		for (const name of ['ready', 'choose']) {
 			assert.doesNotMatch(variant(name).settings, /backups, in the folder you chose|listed here/);
+		}
+	});
+
+	test('a value that is not used says so under its field', () => {
+		const invalid = variant('invalid-settings').settings;
+		assert.match(invalid, /A filename cannot contain \/ or \\: the default is used(?! ?\.)/);
+		assert.match(invalid, /Not a whole number: 20 are kept(?! ?\.)/);
+		assert.match(variant('backslash-name').settings, /A filename cannot contain/);
+		for (const name of ['ready', 'backups-closed']) {
+			assert.doesNotMatch(variant(name).settings, /cannot contain|Not a whole number/, name);
 		}
 	});
 
