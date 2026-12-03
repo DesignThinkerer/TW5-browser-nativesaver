@@ -35,8 +35,8 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
    first save asks for the file again.
 10. Enable "Remember the wiki file between visits", save, close and open again: the save needs
     "Allow saving" at most, not the picker.
-11. Change the file in another tab, then save: the dialog offers "Reload", which opens the file's
-    version.
+11. Change the file in another tab, then save: the dialog offers "Reload", names the file it
+    opens, and opens the file's version.
 
 ## With backups
 

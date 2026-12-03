@@ -1868,6 +1868,32 @@ describe('reloading to keep the changes in the file', () => {
 			assert.equal(await conflictIn(android + 'TW%2Fwiki.html'), 'no');
 		});
 
+		// A folder chosen for a page opened from disk at `url`, holding a wiki file with another
+		// mark, changed `age` ms before the page was opened (negative: after).
+		const otherWikiIn = async (url, age) => {
+			const world = new World();
+			world.dirs.add('folder');
+			if (age >= 0) {
+				world.writeFile('folder/wiki.html', wikiPage('another wiki', 'rA'));
+				world.clock += age;
+			}
+			const wiki = createWiki(backups);
+			const { saver } = startSaver(createBrowser({ world, url, revision: 'rB' }), wiki);
+			if (age < 0) {
+				world.writeFile('folder/wiki.html', wikiPage('another wiki', 'rA'));
+			}
+			await save(saver, wikiPage('this wiki', 'rB2'));
+			assert.equal(status(wiki).state, 'conflict');
+			return status(wiki)['can-reload'];
+		};
+
+		test('a folder named alike elsewhere: not offered when the file is older than the page, with another mark', async () => {
+			const url = 'file:///home/me/y/folder/wiki.html'; // the chosen folder is x/folder
+			assert.equal(await otherWikiIn(url, 10000), 'no', 'the page would hold that file\'s mark');
+			assert.equal(await otherWikiIn(url, 1000), 'yes', 'within the leeway for file times');
+			assert.equal(await otherWikiIn(url, -1), 'yes', 'changed after: it may be this page\'s file, changed in another tab');
+		});
+
 		test('on opening, a remembered folder in another folder', async () => {
 			const settings = { ...backups, 'allow-indexedDB?': 'yes' };
 			for (const [url, reload] of [['file:///home/me/folder/wiki.html', 'yes'], ['file:///home/me/wiki.html', 'no']]) {
@@ -1878,6 +1904,16 @@ describe('reloading to keep the changes in the file', () => {
 				assert.equal(status(second.wiki)['can-reload'], reload, url);
 			}
 		});
+	});
+
+	test('on opening, not offered for a remembered file older than the page, with another mark', async () => {
+		// The page is a copy of another version, opened from elsewhere: a reload opens that copy.
+		const first = await savedOnce(wikiPage('v1', 'r2'), { url: disk, settings: { 'allow-indexedDB?': 'yes' } });
+		first.world.clock += 10000;
+		const second = reopen(first, { url: disk, revision: 'r1' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['can-reload'], 'no');
 	});
 
 	test('is cleared once the conflict is resolved', async () => {
