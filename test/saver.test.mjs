@@ -2966,4 +2966,39 @@ describe('in the loader, which serves the wiki from a folder and gives the plugi
 		assert.equal((await save(saver, wikiPage('saved again', 'r3'))).error, null);
 		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3'));
 	});
+
+	test('a wiki file deleted while the wiki is open is created again by the next save', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		// Before the first save of the visit, and after it.
+		world.files.delete('notes/notes.html');
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		world.files.delete('notes/notes.html');
+		assert.equal((await save(saver, wikiPage('saved again', 'r3'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3'));
+		assert.equal(status(wiki).state, 'ready');
+		assert.deepEqual([world.modals, world.pickerCalls], [[], []]);
+	});
+
+	test('with its folder moved or deleted, saves stop without an alert, and the dialog shows once', async () => {
+		const gone = 'The folder "notes" was moved or deleted. Add it again in the loader.';
+		for (const savedFirst of [true, false]) {
+			const { saver, wiki, world } = open();
+			await saver.ready;
+			if (savedFirst) {
+				assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+			}
+			world.files.delete('notes/notes.html');
+			world.dirs.delete('notes');
+			for (const text of ['v3', 'v4']) {
+				const result = await save(saver, wikiPage(text, 'r9'));
+				assert.equal(result.reported, false, 'no alert');
+				assert.deepEqual([status(wiki).state, status(wiki).error], ['error', gone]);
+			}
+			assert.deepEqual(world.modals, [DIALOG], 'once');
+			assert.deepEqual(world.pickerCalls, []);
+			assert.equal(world.files.has('notes/notes.html'), false);
+		}
+	});
 });
