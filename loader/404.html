@@ -39,7 +39,7 @@ button { font: inherit; padding: .4rem 1rem; }
 	const title = document.getElementById('title'), text = document.getElementById('text');
 	if (registration && inWiki) {
 		title.textContent = 'The loader did not open this wiki';
-		text.textContent = 'Its service worker did not answer';
+		text.textContent = 'It did not start in time';
 		const reload = document.getElementById('reload');
 		reload.hidden = false;
 		reload.addEventListener('click', () => {
