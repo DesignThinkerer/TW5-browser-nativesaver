@@ -9,39 +9,17 @@ https://github.com/DesignThinkerer/TW5-browser-nativesaver
 
 \*/
 "use strict";
-import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SAVER_STYLE_FIELD, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, wikiFileNameSetting, YES } from "./config";
+import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SAVER_STYLE_FIELD, SaverCapability, SaverHandler, SaverInfo, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWSaver, TWSaverCB, TWWiki, usesFolder, wikiFileNameSetting, YES } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
 import { errorName, errorText, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
 import { ensurePermission, folderExists, stillExists, writeFile } from "./files";
 import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from "./remembered";
 import { provideWikiFolder } from "./folder";
-import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, pickerId, SaveLocation, wikiFileNameIn } from "./location";
+import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, pickerId, rememberedWikiFile, SaveLocation, wikiFileNameIn } from "./location";
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
 import { makeDialogAccessible } from "./accessible-dialog";
 import { ConflictCheck, withSaveLock } from "./conflict";
 import { Backups, downloadReplaced, isBackupCopy } from "./backups";
-
-enum SaverCapability {
-    Save = "save",
-    AutoSave = "autosave"
-}
-
-interface SaverInfo {
-    name: string;
-    priority: number;
-    capabilities: SaverCapability[]
-}
-
-type TWSaverCB = (err: string|null, info?: string) => void;
-
-interface TWSaver {
-    info: SaverInfo;
-    save(text: string, method: SaverCapability, callback: TWSaverCB): boolean;
-}
-
-interface SaverHandler {
-    wiki: TWWiki;
-}
 
 // TiddlyWiki gives every module its $tw object.
 declare const $tw: any;
@@ -80,6 +58,8 @@ class FileSystemSaver implements TWSaver {
     private conflicts: ConflictCheck;
     // Whether a file is the one this page was opened from, or last saved.
     private isThisPage = (file: File) => this.conflicts.hasSameRevision(file);
+    // The save style the status shows, until the setting changes.
+    private shownStyle = getSaverStyle(this.wiki);
 
     constructor(private wiki: TWWiki) {
         this.backups = new Backups(wiki, changes => this.updateStatus(changes));
@@ -100,6 +80,8 @@ class FileSystemSaver implements TWSaver {
             this.backups.clear();
         }
         if (this.location) {
+            // With backups or not, in the same folder.
+            this.location.style = style;
             return this.location;
         }
         const location = await this.findLocation(style, this.askForLocation, startIn, interactive);
@@ -107,10 +89,10 @@ class FileSystemSaver implements TWSaver {
         return location;
     }
 
-    // The file in use when it was chosen for another save style than `style`: the picker for the
-    // new style opens next to it.
+    // The file in use when it was chosen as one file and `style` saves to the folder, or the other
+    // way round: the picker for the new style opens next to it.
     private fileOfOtherStyle(style: SaverStyle): FileSystemHandle | undefined {
-        return this.location && this.location.style !== style ? this.location.fileHandle : undefined;
+        return this.location && usesFolder(this.location.style) !== usesFolder(style) ? this.location.fileHandle : undefined;
     }
 
     // For "Choose the wiki folder": the file to open the folder picker next to, in use or
@@ -284,14 +266,14 @@ class FileSystemSaver implements TWSaver {
     }
 
     // "Replace": the next save skips the consistency check once. The file's version is kept: as a
-    // backup, by that save, or in one-file mode downloaded now, on the click. If it cannot be,
+    // backup, by that save, or without backups downloaded now, on the click. If it cannot be,
     // nothing is replaced.
     async overwrite() {
-        if (getSaverStyle(this.wiki) === SaverStyle.SingleFile) {
+        if (getSaverStyle(this.wiki) !== SaverStyle.SingleFileVersionBackup) {
             try {
-                const handle = this.location ? this.location.fileHandle : await readRememberedHandle(this.wiki);
-                if (handle && handle.kind === "file") {
-                    await downloadReplaced(handle as FileSystemFileHandle, this.location);
+                const handle = this.location ? this.location.fileHandle : await rememberedWikiFile(this.wiki, this.isThisPage);
+                if (handle) {
+                    await downloadReplaced(handle, this.location);
                 }
             } catch (err) {
                 const failure = err instanceof SaveError && err.needs ? err
@@ -355,7 +337,7 @@ class FileSystemSaver implements TWSaver {
                 // page doesn't. Once a save is under way in this page, its own checks decide.
                 const checkNow = state === "ready" && !this.location && !this.saveSettled;
                 const gone = checkNow && !(await stillExists(handle));
-                if (checkNow && !gone && wikiFile) {
+                if (checkNow && !gone && wikiFile && style === SaverStyle.SingleFileVersionBackup) {
                     backupsIn = { dir: handle as FileSystemDirectoryHandle, wikiFile };
                 }
                 const conflict = checkNow && !gone && this.conflicts.shouldCheck() ? await this.conflicts.openingConflict(handle, style, wikiFile) : null;
@@ -521,10 +503,20 @@ class FileSystemSaver implements TWSaver {
         }
     }
 
-    // After "Keep backups" is enabled or disabled: the status shows what the next save uses, the
-    // file in use if it suits the new mode, else nothing chosen yet.
+    // After the choice of the file or the folder: the status shows what the next save uses, the
+    // file in use if it suits the new mode, else nothing chosen yet. "Keep backups" changes only
+    // whether the backups are listed.
     private styleChanged() {
-        const location = this.location && this.location.style === getSaverStyle(this.wiki) ? this.location : null;
+        const style = getSaverStyle(this.wiki);
+        const sameKind = usesFolder(style) === usesFolder(this.shownStyle);
+        this.shownStyle = style;
+        if (style !== SaverStyle.SingleFileVersionBackup) {
+            this.backups.clear();
+        }
+        if (sameKind) {
+            return;
+        }
+        const location = this.location && usesFolder(this.location.style) === usesFolder(style) ? this.location : null;
         this.updateStatus(location ? { state: "ready", file: locationName(location) }
             : { state: "choose", file: "", error: "", "can-reload": "", "website-version": "" });
     }

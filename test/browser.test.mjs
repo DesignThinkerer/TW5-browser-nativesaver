@@ -306,16 +306,20 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.deepEqual(browserDialogs, []);
 	});
 
-	test('ticking backups in the dialog changes what it asks for, at once', async () => {
+	test('selecting the folder in the dialog changes what it asks for, at once, and offers backups', async () => {
 		await newPage();
 		await openWiki();
 		await pluginDialog();
 		const mainButton = () => page.textContent('.tc-modal .tc-nativesaver-actions button');
 		assert.equal((await mainButton()).trim(), 'Choose the wiki file');
-		await page.getByLabel('Keep backups').check();
+		assert.equal(await page.getByLabel('Keep backups').count(), 0);
+		await page.getByLabel('The folder that holds it').check();
 		await waitFor(async () => (await mainButton()).trim() === 'Choose the wiki folder', 'the button to ask for the folder');
-		assert.match(await page.textContent('.tc-modal-body'), /Backups go in its backups folder/);
-		await page.getByLabel('Keep backups').uncheck();
+		assert.doesNotMatch(await page.textContent('.tc-modal-body'), /Backups go in/);
+		await page.getByLabel('Keep backups').check();
+		await waitFor(async () => /Backups go in its backups folder/.test(await page.textContent('.tc-modal-body')), 'the backups folder');
+		assert.equal(await page.getByLabel('The folder that holds it').isChecked(), true);
+		await page.getByLabel('The wiki file').check();
 		await waitFor(async () => (await mainButton()).trim() === 'Choose the wiki file', 'the button to ask for the file again');
 	});
 
@@ -468,7 +472,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.deepEqual(browserDialogs, []);
 	});
 
-	test('the demo, saved with backups and then served from its folder, moves a large image beside the wiki', async () => {
+	test('the demo, saved to its folder and then served from it, moves a large image beside the wiki', async () => {
 		await newPage();
 		const html = demoHtml();
 		// The page is the demo; what the server says of the file is left to the server.
@@ -506,8 +510,9 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			uri: $tw.wiki.getTiddler('my photo.png').fields._canonical_uri || null,
 			alerts: $tw.wiki.filterTiddlers('[prefix[$:/temp/alerts/]get[text]]')
 		}));
-		// As the demo's note says: "Keep backups" in the settings its first note shows, then a folder.
-		await page.getByLabel('Keep backups').check();
+		// As the demo's note says: "The folder that holds it" in the settings its first note shows,
+		// then a folder.
+		await page.getByLabel('The folder that holds it').first().check();
 		await page.click('.tc-tiddler-frame .tc-nativesaver-status button:has-text("Choose the wiki folder")');
 		const saved = await waitFor(async () => await saverState() === 'ready' && await folder(), 'the demo to be saved in the folder');
 		try {
@@ -530,6 +535,29 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		} finally {
 			servedFolder = null;
 		}
+	});
+
+	test('the saver\'s "Choose the wiki folder", shown by another plugin, turns to the folder and asks for it in the same click', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await clickInDialog('Not now');
+		await dialogClosed();
+		// As the settings of Native Saver Files show it. Not a system tiddler: those show as code.
+		const SHOWN = 'Browser test folder';
+		await page.evaluate(title => {
+			$tw.wiki.addTiddler({ title, text: '{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}' });
+			new $tw.Story().navigateTiddler(title);
+		}, SHOWN);
+		await page.click(`[data-tiddler-title="${SHOWN}"] button:has-text("Choose the wiki folder")`);
+		await waitFor(async () => await saverState() === 'ready', 'the save in the folder');
+		const after = await page.evaluate(title => ({
+			style: $tw.wiki.getTiddler('$:/plugins/slaymaker1907/browser-nativesaver/settings-data').fields['save-style'],
+			file: $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.file,
+			shown: document.querySelector(`[data-tiddler-title="${title}"] .tc-nativesaver-headline`).textContent.trim()
+		}), SHOWN);
+		assert.deepEqual(after, { style: 'single-file-folder', file: 'notes/wiki.html', shown: 'Saving to notes/wiki.html' });
+		assert.deepEqual(browserDialogs, []);
 	});
 
 	test('a wiki that takes longer to render than Chrome counts a click can still choose its file', async () => {

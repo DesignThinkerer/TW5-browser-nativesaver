@@ -1,0 +1,13 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/ui/save-to
+
+<div class="tc-nativesaver-save-to" role="radiogroup" aria-label="Save to">
+Save to
+<div><$radio tiddler=<<nativeSaverSettings>> field="save-style" value="single-file" default="single-file"> The wiki file</$radio></div>
+<div><$radio tiddler=<<nativeSaverSettings>> field="save-style" value={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]] ~[[single-file-folder]] }}} default="single-file"> The folder that holds it</$radio></div>
+</div>
+
+<div class="tc-nativesaver-note">Needed for backups and for plugins that write files beside the wiki</div>
+
+<$list filter="[<nativeSaverSettings>get[save-style]prefix[single-file-]]" variable="ignore">
+<$checkbox tiddler=<<nativeSaverSettings>> field="save-style" checked="single-file-version-backup" unchecked="single-file-folder" default="single-file"> Keep backups</$checkbox>
+</$list>

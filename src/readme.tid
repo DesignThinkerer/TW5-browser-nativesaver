@@ -16,7 +16,7 @@ Settings and status: the ''settings'' tab, or [[Control Panel|$:/ControlPanel]] 
 
 Over http(s), the file is remembered between visits. When Chrome asks for permission again, click "Allow saving"; select "Allow on every visit" to stop it asking. The memory and the permission belong to the whole site: every page served from `localhost:8000`, for example, can write to the file. Serve the wiki on a port used only for it.
 
-From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between visits", in the dialog that asks for the file or in the settings. The dialog also offers "Keep backups". In Chrome, all pages opened from disk share this memory, so any HTML file you open from disk could then write to your wiki.
+From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between visits", in the dialog that asks for the file or in the settings. The dialog also offers to save to the folder that holds the wiki file, with backups. In Chrome, all pages opened from disk share this memory, so any HTML file you open from disk could then write to your wiki.
 
 !! When the file was changed elsewhere
 
@@ -26,11 +26,15 @@ A wiki from a website, such as the demo, is the website's version again after a 
 
 Each save puts a version mark at the top of the file, from the [[revision mark|$:/plugins/slaymaker1907/browser-nativesaver/revision-mark]] tiddler. Only the start of the file is read to check it. A file with this page's mark, and the same size as this tab's last save, has no other changes, even if a sync tool rewrote it.
 
+!! The wiki's folder
+
+With "The folder that holds it", saving asks for the folder that holds the wiki file: the one in "Wiki filename", else the one in the page's address, else the one with this page's version mark. The wiki's title only names the file of a wiki from a website. Backups need the folder, and so do plugins that write files beside the wiki, such as Native Saver Files.
+
+The wiki can then read and write the whole folder, subfolders included, and so can other plugins in it. Choose a folder that holds only the wiki.
+
 !! Backups
 
-With "Keep backups", saving asks for the folder that holds the wiki file: the one in "Wiki filename", else the one in the page's address, else the one with this page's version mark. The wiki's title only names the file of a wiki from a website. Each save also writes a copy to `backups/<wiki name>/` in it, such as `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The 20 kept are spread over time: close together for recent saves, further apart for older ones, back to the first. The last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never deleted.
-
-With backups, the wiki can read and write the whole folder, subfolders included, and so can other plugins in it. Choose a folder that holds only the wiki.
+With "Keep backups", shown once the folder is selected, each save also writes a copy to `backups/<wiki name>/` in the folder, such as `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The 20 kept are spread over time: close together for recent saves, further apart for older ones, back to the first. The last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never deleted.
 
 The settings show the backups as a tree of folders and files, like the Explorer in the sidebar. Clicking a file opens it in a new tab, as a copy to look at: there the plugin does not save, and saving downloads the copy. For a wiki opened from disk, or served from its folder by a web server, the tab is the backup file itself, and its address shows where it is.
 

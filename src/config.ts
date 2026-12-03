@@ -6,10 +6,15 @@ module-type: library
 The plugin's settings, as the saver reads them, and its debug log.
 
 \*/
+// One file, or the folder that holds it, with or without backups.
 export enum SaverStyle {
     SingleFileVersionBackup = "single-file-version-backup",
+    SingleFileFolder = "single-file-folder",
     SingleFile = "single-file"
 }
+
+// Whether saves go through the wiki's folder.
+export const usesFolder = (style: SaverStyle) => style !== SaverStyle.SingleFile;
 
 interface Tiddler {
     fields: Record<string, unknown>;
@@ -24,6 +29,29 @@ export interface TWWiki {
     addTiddler(tiddler: any): void;
     deleteTiddler(title: string): void;
     addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+}
+
+// What TiddlyWiki asks of a saver, and gives it.
+export enum SaverCapability {
+    Save = "save",
+    AutoSave = "autosave"
+}
+
+export interface SaverInfo {
+    name: string;
+    priority: number;
+    capabilities: SaverCapability[]
+}
+
+export type TWSaverCB = (err: string|null, info?: string) => void;
+
+export interface TWSaver {
+    info: SaverInfo;
+    save(text: string, method: SaverCapability, callback: TWSaverCB): boolean;
+}
+
+export interface SaverHandler {
+    wiki: TWWiki;
 }
 
 export const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";
@@ -78,7 +106,8 @@ export const setupLogging = (wiki: TWWiki) => {
 
 export const isEnabled = (wiki: TWWiki) => setting(wiki, ENABLE_SAVER_FIELD) === YES;
 
-// "One file", unless the setting says "One file, with backups".
+// "One file", unless the setting names the folder, with or without backups.
 export function getSaverStyle(wiki: TWWiki): SaverStyle {
-    return setting(wiki, SAVER_STYLE_FIELD) === SaverStyle.SingleFileVersionBackup ? SaverStyle.SingleFileVersionBackup : SaverStyle.SingleFile;
+    const style = setting(wiki, SAVER_STYLE_FIELD);
+    return style === SaverStyle.SingleFileVersionBackup || style === SaverStyle.SingleFileFolder ? style : SaverStyle.SingleFile;
 }

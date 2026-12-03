@@ -80,6 +80,8 @@ $tw.boot.boot(() => {
 		const settingsHtml = $tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki',
 			'<$importvariables filter="[all[shadows+tiddlers]tag[$:/tags/Macro]!has[draft.of]]">\n\n<$transclude tiddler="' + P + '/settings" mode="block"/>\n\n</$importvariables>\n');
 		const dialogHtml = $tw.wiki.renderTiddler('text/html', P + '/dialog');
+		// As another plugin shows it, outside the saver's settings.
+		const folderHtml = $tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki', '{{' + P + '/ui/folder}}');
 		const titleHtml = renderField(P + '/dialog', 'subtitle');
 		const footerHtml = renderField(P + '/dialog', 'footer');
 		result.variants[name] = {
@@ -93,6 +95,9 @@ $tw.boot.boot(() => {
 			dialogHtml,
 			dialogButtons: buttons(dialogHtml).concat(buttons(footerHtml)),
 			dialogFooter: text(footerHtml),
+			folder: text(folderHtml),
+			folderButtons: buttons(folderHtml),
+			folderUndefinedWidget: /Undefined widget/.test(folderHtml) || !folderHtml.trim(),
 			dialogUndefinedWidget: /Undefined widget/.test(dialogHtml + titleHtml + footerHtml)
 		};
 		for (const fields of tiddlers || []) {

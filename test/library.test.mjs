@@ -121,14 +121,14 @@ describe('the demo wiki, which is the plugin library', () => {
 		const found = companionNote(library);
 		assert.ok(found, 'no note shows the companion');
 		const note = found.text;
-		assert.match(note, /"Keep backups"/);
+		assert.match(note, /"The folder that holds it"/);
 		assert.match(note, /`demo\.html`/);
 		assert.match(note, /Saq Imtiaz/);
 		assert.match(note, /\[\[readme\|\$:\/plugins\/theophile\.dev\/nativesaver-files\]\]/);
 		// It shows the two plugins as the note on installing shows the saver.
 		assert.match(note, /\$:\/core\/ui\/Components\/plugin-info/);
 		assert.ok(note.includes('[[' + COMPANION + ']] [[' + UPLOADS + ']]'), 'the companion, then File Uploads');
-		// "Keep backups" is in the settings the other note shows: no dialog opens with the demo.
+		// The choice of the folder is in the settings the other note shows: no dialog opens with the demo.
 		assert.doesNotMatch(note, /in the dialog/i);
 		assert.ok(note.includes('[[' + saverNote(library).title + ']]'), 'a link to the note with the settings');
 	});
@@ -331,7 +331,8 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 		assert.match(await first.locator('.tc-nativesaver-status .tc-nativesaver-headline').innerText(), /No wiki file chosen yet/);
 		assert.equal(await first.locator('.tc-nativesaver-status button').innerText(), 'Choose the wiki file');
 		assert.equal(await first.getByLabel('Save with this plugin').isChecked(), true);
-		assert.equal(await first.getByLabel('Keep backups').isChecked(), false);
+		assert.equal(await first.getByLabel('The wiki file').isChecked(), true);
+		assert.equal(await first.getByLabel('Keep backups').count(), 0, 'shown for the folder only');
 		assert.equal(await first.getByLabel('Show the dialog when the wiki opens').isChecked(), false);
 		// Each plugin of the second note opens on its own.
 		const second = page.locator('.tc-tiddler-frame').nth(1);

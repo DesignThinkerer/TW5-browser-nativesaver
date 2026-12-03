@@ -142,7 +142,8 @@ describe('the companion plugin', () => {
 		const readme = companion().tiddlers[COMPANION + '/readme'].text;
 		assert.match(readme, /HTML Native File System Saver/);
 		assert.match(readme, /File Uploads/);
-		assert.match(readme, /"Keep backups"/);
+		assert.match(readme, /"Choose the wiki folder"/);
+		assert.doesNotMatch(readme, /"Keep backups"/, 'backups are not needed');
 		assert.match(readme, /"Toggle file uploads"/);
 		assert.match(readme, /never replaced/);
 		assert.match(readme, /never deleted/);
@@ -252,13 +253,28 @@ describe('plugin documentation and settings text', () => {
 		assert.equal(inDialog[1], label[1]);
 	});
 
-	test('the settings and the dialog turn backups on and off with the same checkbox', () => {
-		const box = name => readTid(src(name)).text.match(/field="save-style" checked="([^"]*)" unchecked="([^"]*)" default="([^"]*)">([^<]*)<\/\$checkbox>/);
-		const [settings, dialog] = [box('ui-settings.tid'), box('ui-dialog.tid')];
-		assert.ok(settings, 'checkbox not found in the settings');
-		assert.ok(dialog, 'checkbox not found in the dialog');
-		assert.deepEqual(settings.slice(1), ['single-file-version-backup', 'single-file', 'single-file', ' Keep backups']);
-		assert.deepEqual(dialog.slice(1), settings.slice(1));
+	test('the settings and the dialog show the same choice of the file or the folder, and of backups', () => {
+		const SAVE_TO = '{{$:/plugins/slaymaker1907/browser-nativesaver/ui/save-to}}';
+		for (const name of ['ui-settings.tid', 'ui-dialog.tid']) {
+			assert.ok(readTid(src(name)).text.includes(SAVE_TO), name);
+			assert.doesNotMatch(readTid(src(name)).text, /field="save-style"/, name + ': only through the shared tiddler');
+		}
+		const text = readTid(src('ui-save-to.tid')).text;
+		const radios = text.split('\n').filter(line => line.includes('<$radio ') && line.includes('field="save-style"'));
+		assert.equal(radios.length, 2);
+		assert.match(radios[0], /value="single-file" default="single-file"> The wiki file</);
+		// Selected in both folder modes, with backups or not.
+		assert.ok(radios[1].includes('value={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]] ~[[single-file-folder]] }}} default="single-file"> The folder that holds it<'), radios[1]);
+		const box = text.match(/field="save-style" checked="([^"]*)" unchecked="([^"]*)" default="([^"]*)">([^<]*)<\/\$checkbox>/);
+		assert.ok(box, 'no backups checkbox');
+		assert.deepEqual(box.slice(1), ['single-file-version-backup', 'single-file-folder', 'single-file', ' Keep backups']);
+	});
+
+	test('the folder\'s button, with the file only, turns to the folder before it asks for it', () => {
+		const text = readTid(src('ui-folder.tid')).text;
+		const button = text.match(/<\$button [^>]*actions="""(.*?)"""[^>]*>Choose the wiki folder<\/\$button>/);
+		assert.ok(button, 'button not found');
+		assert.equal(button[1], '<$action-setfield $tiddler=<<nativeSaverSettings>> save-style="single-file-folder"/><$action-sendmessage $message="ns-choose-file"/>');
 	});
 
 	test('warns that versioned backups give access to the whole folder', () => {

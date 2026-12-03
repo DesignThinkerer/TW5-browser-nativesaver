@@ -17,6 +17,8 @@ const core = process.env.COMPANION_CORE || 'tiddlywiki';
 const P = '$:/plugins/theophile.dev/nativesaver-files';
 const SAVER_FOLDER = '$:/plugins/slaymaker1907/browser-nativesaver/folder.js';
 const SAVER_STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+// Whether files can be moved: "yes" or "no", for the settings.
+const CAN_MOVE = '$:/temp/plugins/theophile.dev/nativesaver-files/can-move';
 // File Uploads' own filter: the binary tiddlers of 100 kB and more that are not external yet.
 const FILTER = '[all[tiddlers]is[binary]!is[draft]!has[_canonical_uri]] :filter[get[text]length[]compare:integer:gteq[100000]]';
 
@@ -253,6 +255,18 @@ describe('starting the uploads, on ' + core, () => {
 		assert.equal(sent.length, 3, 'the saver\'s status changed: another folder, or access allowed');
 	});
 
+	test('tells the settings whether files can be moved, at each change of the saver\'s status', async () => {
+		await start();
+		$tw.testWikiFolder = null;
+		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'choose' });
+		await settle();
+		assert.equal($tw.wiki.getTiddlerText(CAN_MOVE), 'no');
+		$tw.testWikiFolder = notesFolder(new World());
+		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready' });
+		await settle();
+		assert.equal($tw.wiki.getTiddlerText(CAN_MOVE), 'yes');
+	});
+
 	test('sends nothing while File Uploads is busy, and then sends', async () => {
 		await start();
 		busy = true;
@@ -319,6 +333,20 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 		}
 		assert.match(render(P + '/settings'), /type="checkbox"/);
 		assert.match(render(P + '/settings'), /Move files out of the wiki/);
+	});
+
+	test('its settings say whether files are moved, and show the saver\'s folder, or that the saver is needed', () => {
+		const text = () => render(P + '/settings').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+		const before = $tw.wiki.getTiddler(CAN_MOVE);
+		try {
+			$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'yes' });
+			assert.match(text(), /Files go into files beside the wiki file(?! ?\.)/);
+			$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'no' });
+			assert.match(text(), /Nothing is moved yet\. The wiki has to save to its folder, and be opened from there(?! ?\.)/);
+			assert.match(text(), /Needs the HTML Native File System Saver(?! ?\.)/, 'the saver is not in this wiki');
+		} finally {
+			before ? $tw.wiki.addTiddler(before) : $tw.wiki.deleteTiddler(CAN_MOVE);
+		}
 	});
 
 	test('adds the library that has File Uploads to "Get more plugins", as the tiddler its site gives', () => {
