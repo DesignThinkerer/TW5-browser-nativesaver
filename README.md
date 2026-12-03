@@ -136,6 +136,8 @@ Nothing planned at the moment.
   applies to the save it starts only, and choosing another file or forgetting it cancels it.
 - **Each wiki's pickers open where that wiki was saved last**, not where another wiki opened
   from disk was. Once, after the update, they open at the browser's default folder.
+- **Choosing a folder asks for access once.** The browser asked again at the first save, which
+  could take one more click.
 
 ## 0.32.2
 

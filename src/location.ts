@@ -46,10 +46,12 @@ const requestFileHandle = async (wiki: TWWiki) => {
 }
 
 // Asks the user for the folder that holds the wiki file. The picker opens in the folder of
-// `startIn` when given (the file chosen before, in one-file mode).
+// `startIn` when given (the file chosen before, in one-file mode). Write access is asked for
+// with the folder: without it, the first save asks again, and needs a click to.
 const requestDirectoryHandle = async (startIn?: FileSystemHandle) => {
     const handle = await window.showDirectoryPicker({
         id: await pickerId(),
+        mode: "readwrite",
         ...(startIn ? { startIn } : {})
     } as any);
     logDebug("Received directory handle: %o", handle)

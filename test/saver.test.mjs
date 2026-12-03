@@ -2597,6 +2597,11 @@ describe('the pickers\' id, by which Chrome opens them in the folder chosen last
 		}
 	});
 
+	test('the folder picker asks for write access at once, so that saving does not ask again', async () => {
+		const { world } = await savedOnce('v1', { settings: { 'save-style': 'single-file-version-backup' } });
+		assert.deepEqual(world.pickerCalls.map(call => [call.kind, call.options.mode]), [['directory', 'readwrite']]);
+	});
+
 	test('the same wiki has the same id on every visit, and for both pickers', async () => {
 		const url = 'file:///home/me/a.html';
 		const [file] = await pickerIds(url);
