@@ -428,6 +428,22 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(page.url(), loader + 'w/real/real.html#GettingStarted');
 	});
 
+	test('the access page waits for a click, even when the page has access', async () => {
+		const opened = await newPage();
+		try {
+			// As if Chrome allowed the page an access its service worker cannot use.
+			await opened.addInitScript(() => {
+				FileSystemHandle.prototype.queryPermission = async () => 'granted';
+			});
+			await opened.goto(loader + 'w/real/real.html');
+			await opened.waitForSelector('button:has-text("Allow access"):enabled');
+			assert.equal(await opened.evaluate(() => performance.getEntriesByType('navigation')[0].type), 'navigate');
+			assert.match(await opened.textContent('#text'), /^Chrome asks again for access to the folder "/);
+		} finally {
+			await opened.close();
+		}
+	});
+
 	test('a wiki is removed from the loader once confirmed, and then has no address any more', async () => {
 		const question = 'Remove "journal" from the loader? Its folder stays as it is. Its bookmark and app stop working.';
 		const remove = '#wikis li:has-text("journal") button:has-text("Remove")';

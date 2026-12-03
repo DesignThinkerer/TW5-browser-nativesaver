@@ -237,32 +237,23 @@ const notFound = (request, message) => request.mode === 'navigate'
 
 // The page at the wiki's address while Chrome asks again for access, e.g. on the first visit
 // after Chrome restarts. A service worker cannot ask: the page asks on a click, then reloads.
-// The address, and its #permalink, stay as they are. Access already allowed to this window, as
-// "Allow on every visit" gives it, needs no click: the page reloads once by itself.
+// The address, and its #permalink, stay as they are.
 function accessPage(wiki, isWiki) {
 	const script = `
-const name = ${JSON.stringify(wiki.name)}, key = 'loader-access:' + name;
+const name = ${JSON.stringify(wiki.name)};
 const text = document.getElementById('text'), allow = document.getElementById('allow');
 let folder;
-const reload = () => { sessionStorage.setItem(key, String(Date.now())); location.reload(); };
 const open = indexedDB.open('nativesaver-loader', 1);
-open.onsuccess = async () => {
+open.onsuccess = () => {
 	const get = open.result.transaction('wikis').objectStore('wikis').get(name);
-	get.onsuccess = async () => {
+	get.onsuccess = () => {
 		folder = get.result.folder;
-		if (await folder.queryPermission({ mode: 'readwrite' }) === 'granted') {
-			if (Date.now() - Number(sessionStorage.getItem(key) || 0) > 10000) {
-				reload();
-				return;
-			}
-			text.textContent = 'Chrome allows access to the folder, but the loader cannot use it yet';
-		}
 		allow.disabled = false;
 	};
 };
 allow.onclick = async () => {
 	if (await folder.requestPermission({ mode: 'readwrite' }) === 'granted') {
-		reload();
+		location.reload();
 	} else {
 		text.textContent = 'Chrome did not allow access to the folder';
 	}
