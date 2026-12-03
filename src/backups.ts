@@ -42,8 +42,7 @@ function isOwnBackup(name: string, prefix: string): boolean {
 // How many dated backups to keep; 0 keeps all.
 function backupsToKeep(wiki: TWWiki): number {
     const value = setting(wiki, BACKUPS_TO_KEEP_FIELD).trim();
-    const count = Number(value);
-    return value !== "" && Number.isInteger(count) && count >= 0 ? count : DEFAULT_BACKUPS_TO_KEEP;
+    return /^\d+$/.test(value) ? Number(value) : DEFAULT_BACKUPS_TO_KEEP;
 }
 
 // The backup file name for a save at `time`: the wiki's name, then the time in UTC, sortable, and
