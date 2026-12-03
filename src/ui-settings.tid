@@ -20,7 +20,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <$checkbox tiddler=<<nativeSaverSettings>> field="save-style" checked="single-file-version-backup" unchecked="single-file" default="single-file"> Keep backups</$checkbox>
 
 <$list filter="[<folder>match[yes]]" variable="ignore">
-<div class="tc-nativesaver-note">Saving asks for the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>. Backups go into a `backups` folder inside it, and Chrome gets access to the whole folder.</div>
+<div class="tc-nativesaver-note">Saving asks for the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>. Backups go into a `backups` folder inside it, and your browser gets access to the whole folder.</div>
 
 <label class="tc-nativesaver-field"><span>Wiki filename</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[page-file]] ~[<status>field:opened-from[disk]get[file]regexp[/]split[/]last[]] ~[<status>!field:opened-from[disk]get[suggested-name]] }}}/></label>
 
@@ -30,7 +30,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <div class="tc-nativesaver-note">Spread over time: close together for recent saves, further apart for older ones, back to the first. 0 keeps all.</div>
 
-<$list filter="[<status>get[backup-folder]]" variable="where" emptyMessage="""<div class="tc-nativesaver-note">Backups are listed here once the folder is chosen and Chrome allows access</div>""">
+<$list filter="[<status>get[backup-folder]]" variable="where" emptyMessage="""<div class="tc-nativesaver-note">Backups are listed here once the folder is chosen and your browser allows access</div>""">
 <div class="tc-nativesaver-note">This wiki's backups, in the folder you chose. Each opens in a new tab.</div>
 <$macrocall $name="tree" prefix="$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/"/>
 <$list filter="[<status>get[backups-more]]" variable="more"><div class="tc-nativesaver-note">And <$text text=<<more>>/> older ones in the folder</div></$list>

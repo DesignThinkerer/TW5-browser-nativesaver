@@ -30,7 +30,7 @@ const VARIANTS = [
 	{ name: 'choose', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '' } },
 	{ name: 'choose-cancelled', status: { ...base, state: 'choose', file: '', 'last-saved': '', error: 'Not saved: no file was chosen.' } },
 	{ name: 'allow', status: { ...base, state: 'allow', permission: 'prompt' } },
-	{ name: 'allow-refused', status: { ...base, state: 'allow', permission: 'denied', error: 'Chrome did not allow saving to "wiki.html".' } },
+	{ name: 'allow-refused', status: { ...base, state: 'allow', permission: 'denied', error: 'Your browser did not allow saving to "wiki.html".' } },
 	{ name: 'conflict-wikitext-name', status: { ...base, state: 'conflict', file: '__My__ WikiNotes.html', error: '"__My__ WikiNotes.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no' } },
 	{ name: 'choose-gone', status: { ...base, state: 'choose', file: '', remembered: 'no', error: '"demo.html" was moved or deleted.' } },
 	{ name: 'conflict', status: { ...base, state: 'conflict', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'no' } },
@@ -230,7 +230,7 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 
 	test('settings and dialog, allow: a button to allow saving, and a way out by choosing another file', () => {
 		const { settings, settingsButtons, dialogTitle, dialog, dialogButtons } = variant('allow');
-		assert.match(settings, /Chrome needs permission to save to wiki\.html/);
+		assert.match(settings, /Your browser needs permission to save to wiki\.html/);
 		assert.equal(dialogTitle, 'Allow saving again');
 		assert.match(dialog, /wiki\.html/);
 		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Allow saving', 'Choose a different file']);
@@ -243,7 +243,7 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	test('settings and dialog, allow after a refusal in Chrome: say so', () => {
 		const { settings, dialog } = variant('allow-refused');
 		for (const text of [settings, dialog]) {
-			assert.match(text, /Chrome did not allow saving to "wiki\.html"\./);
+			assert.match(text, /Your browser did not allow saving to "wiki\.html"\./);
 		}
 	});
 
@@ -368,7 +368,7 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	});
 
 	test('with backups, before any is listed: say when they will be; with one file: no list', () => {
-		assert.match(variant('choose-folder-web').settings, /Backups are listed here once the folder is chosen and Chrome allows access(?! ?\.)/);
+		assert.match(variant('choose-folder-web').settings, /Backups are listed here once the folder is chosen and your browser allows access(?! ?\.)/);
 		for (const name of ['ready', 'choose']) {
 			assert.doesNotMatch(variant(name).settings, /backups, in the folder you chose|listed here/);
 		}
@@ -382,7 +382,12 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			assert.doesNotMatch(text, /turned off|\bticked\b|\bfile name\b/i, name);
 		}
 		assert.match(variant('allow').dialog, /Select "Allow on every visit" to stop it asking\./);
-		assert.match(variant('allow').settings, /Select "Allow on every visit" to stop Chrome asking(?! ?\.)/);
+		assert.match(variant('allow').settings, /Select "Allow on every visit" to stop your browser asking(?! ?\.)/);
+		for (const { name } of VARIANTS) {
+			const { dialogTitle, dialog, settings } = variant(name);
+			// Edge and other Chromium browsers save too: only the advice for other browsers names them.
+			assert.doesNotMatch((dialogTitle + ' ' + dialog + ' ' + settings).replace('in Chrome or Edge', ''), /Chrome/, name);
+		}
 		assert.equal(variant('unsupported').dialogTitle, 'This browser cannot save to files directly');
 		assert.equal(variant('off').dialogTitle, 'Saving to the wiki file is disabled');
 	});

@@ -199,7 +199,7 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
                 // Only ask when needed: requesting needs a click and may show a prompt.
                 let status = await previousHandle.queryPermission({ mode: "readwrite" });
                 if (status !== "granted" && !interactive) {
-                    throw new SaveError(`Chrome needs permission to save to "${previousHandle.name}".`, undefined, "allow");
+                    throw new SaveError(`Your browser needs permission to save to "${previousHandle.name}".`, undefined, "allow");
                 }
                 if (status !== "granted") {
                     status = await previousHandle.requestPermission({ mode: "readwrite" });
@@ -217,7 +217,7 @@ async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheab
                 }
                 if (errorName(err) === "SecurityError") {
                     // Asking needs a click. Ask for permission then, rather than for another file.
-                    throw new SaveError(`Chrome needs permission to save to "${previousHandle.name}".`, err, "allow");
+                    throw new SaveError(`Your browser needs permission to save to "${previousHandle.name}".`, err, "allow");
                 }
             }
         }
