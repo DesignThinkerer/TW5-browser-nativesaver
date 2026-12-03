@@ -46,6 +46,22 @@ describe('two tabs saving at the same moment', () => {
 		assert.equal(status(first.wiki).state, 'ready');
 	});
 
+	test('another wiki, with another filename, does not wait while this one saves', async () => {
+		const world = new World();
+		world.nextPicks = ['a.html', 'b.html'];
+		const a = await savedOnce('a1', { url: 'file:///home/me/a.html', world });
+		const aLock = world.lockRequests.at(-1);
+		const b = await savedOnce('b1', { url: 'file:///home/me/b.html', world });
+		assert.notEqual(world.lockRequests.at(-1), aLock, 'a lock for each wiki file');
+		let release;
+		world.requestLock(aLock, () => new Promise(resolve => { release = resolve; })); // a.html's tab is saving
+		const result = await withTimeout(save(b.saver, 'b2'), 1000, 'b.html waited for a.html');
+		assert.equal(result.error, null);
+		assert.equal(world.content('b.html'), 'b2');
+		release();
+		assert.equal((await save(a.saver, 'a2')).error, null);
+	});
+
 	test('all tabs ask for the same lock, once per save, and not while Chrome asks for permission', async () => {
 		const { first, second, world } = await twoTabs();
 		world.lockRequests.length = 0;

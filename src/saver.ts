@@ -428,7 +428,7 @@ class FileSystemSaver implements TWSaver {
 
     private async writeTo(location: SaveLocation, text: string, interactive: boolean, overwrite: boolean) {
         await ensurePermission(location.permissionHandle, interactive);
-        await withSaveLock(() => this.checkAndWrite(location, text, overwrite));
+        await withSaveLock(location.fileHandle.name, () => this.checkAndWrite(location, text, overwrite));
     }
 
     // Run under the lock shared by the tabs: no prompt, question or picker in here.
