@@ -138,6 +138,7 @@ Nothing planned at the moment.
   from disk was. Once, after the update, they open at the browser's default folder.
 - **Choosing a folder asks for access once.** The browser asked again at the first save, which
   could take one more click.
+- **"Replace" keeps the file's version with "Backups to keep" at 1.** The same save deleted it.
 
 ## 0.32.2
 

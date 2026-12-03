@@ -439,10 +439,8 @@ class FileSystemSaver implements TWSaver {
         }
 
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            if (overwrite) {
-                await this.backups.keepReplaced(location);
-            }
-            await this.backups.save(location, text);
+            const replaced = overwrite ? await this.backups.keepReplaced(location) : undefined;
+            await this.backups.save(location, text, replaced);
         }
 
         await writeFile(location.fileHandle, text);

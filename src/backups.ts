@@ -198,11 +198,12 @@ export class Backups {
     }
 
     // Before "Replace" writes over the wiki file: keeps the file's version as a backup, dated
-    // when it was changed. Nothing to keep when it is empty, or as this page last wrote it.
-    async keepReplaced(location: SaveLocation) {
+    // when it was changed, and gives its name. Nothing to keep when it is empty, or as this page
+    // last wrote it.
+    async keepReplaced(location: SaveLocation): Promise<string | undefined> {
         const file = await location.fileHandle.getFile();
         if (file.size === 0 || isOwnWrite(location, file)) {
-            return;
+            return undefined;
         }
         const { wikiBackupDir, prefix } = await this.folderFor(location);
         let time = file.lastModified;
@@ -211,9 +212,11 @@ export class Backups {
         }
         logDebug("Keeping the replaced version as %o", backupName(time, prefix));
         await writeFile(await wikiBackupDir.getFileHandle(backupName(time, prefix), { create: true }), file);
+        return backupName(time, prefix);
     }
 
-    async save(location: SaveLocation, text: string) {
+    // `replaced`: the backup "Replace" kept in this save, which its pruning leaves alone.
+    async save(location: SaveLocation, text: string, replaced?: string) {
         const { wikiBackupDir, prefix } = await this.folderFor(location);
         // Strictly increasing, so two saves in the same millisecond keep separate backups.
         this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
@@ -223,7 +226,7 @@ export class Backups {
         await writeFile(backupFile, text);
 
         try {
-            await this.prune(wikiBackupDir, prefix);
+            await this.prune(wikiBackupDir, prefix, replaced);
         } catch (err) {
             logDebug("Could not remove old backups: %o", err);
         }
@@ -234,14 +237,14 @@ export class Backups {
         }
     }
 
-    // Deletes dated backups so that the number to keep stay, spread over time. Other files are
-    // left alone.
-    private async prune(wikiBackupDir: FileSystemDirectoryHandle, prefix: string) {
+    // Deletes dated backups so that the number to keep stay, spread over time. Other files, and
+    // `spared`, are left alone.
+    private async prune(wikiBackupDir: FileSystemDirectoryHandle, prefix: string, spared?: string) {
         const keep = backupsToKeep(this.wiki);
         if (keep === 0) {
             return;
         }
-        const names = await datedBackups(wikiBackupDir, prefix);
+        const names = (await datedBackups(wikiBackupDir, prefix)).filter(name => name !== spared);
         for (const name of backupsToRemove(names, keep, Date.now())) {
             logDebug("Removing old backup %o", name);
             await wikiBackupDir.removeEntry(name);
