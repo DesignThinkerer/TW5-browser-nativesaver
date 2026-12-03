@@ -61,9 +61,10 @@ The memory and the permission belong to the whole site: every page served from
 From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between
 visits", in the dialog that asks for the file or in the settings. Otherwise each visit asks for the file again. This has a risk: Chromium
 browsers treat every page opened from disk as the same origin, so an untrusted HTML file you
-open from disk could then write to your wiki (when it saves to the folder, to the whole folder). Serving the
-wiki folder from a local web server (for example `python3 -m http.server --bind 127.0.0.1`)
-avoids it.
+open from disk could then write to your wiki (when it saves to the folder, to the whole folder). Chrome
+also asks for permission again on each visit: it does not keep "Allow on every visit" for a page
+opened from disk. Serving the wiki folder from a local web server (for example
+`python3 -m http.server --bind 127.0.0.1`) avoids both.
 
 ## The wiki's folder
 
@@ -140,6 +141,12 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 Nothing planned at the moment.
 
 # Changes
+
+## 0.36.1
+
+- **"Allow on every visit" is suggested over http(s) only.** Chrome does not keep it for a page
+  opened from disk: access ends with the tab. There, the status and the dialog say that the
+  browser asks again on each visit.
 
 ## 0.36.0
 

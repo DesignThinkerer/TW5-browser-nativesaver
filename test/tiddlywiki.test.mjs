@@ -30,6 +30,7 @@ const VARIANTS = [
 	{ name: 'choose', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '' } },
 	{ name: 'choose-cancelled', status: { ...base, state: 'choose', file: '', 'last-saved': '', error: 'Not saved: no file was chosen.' } },
 	{ name: 'allow', status: { ...base, state: 'allow', permission: 'prompt' } },
+	{ name: 'allow-disk', status: { ...base, state: 'allow', permission: 'prompt', 'opened-from': 'disk', 'page-file': 'wiki.html', 'page-folder': '/home/me' } },
 	{ name: 'allow-refused', status: { ...base, state: 'allow', permission: 'denied', error: 'Your browser did not allow saving to "wiki.html".' } },
 	{ name: 'conflict-wikitext-name', status: { ...base, state: 'conflict', file: '__My__ WikiNotes.html', error: '"__My__ WikiNotes.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no' } },
 	{ name: 'choose-gone', status: { ...base, state: 'choose', file: '', remembered: 'no', error: '"demo.html" was moved or deleted.' } },
@@ -529,6 +530,20 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(variant('ready').settings, /Details in the readme(?! ?\.)/);
 	});
 
+	// Chrome keeps "Allow on every visit" over http(s), but not for a page opened from disk: access
+	// ends with its tab.
+	test('access asked again: "Allow on every visit" is suggested over http(s) only', () => {
+		assert.match(variant('allow').dialog, /Your browser needs permission to save to wiki\.html ?\. Select "Allow on every visit" to stop it asking\./);
+		assert.match(variant('allow').dialogHtml, /<\/code>\. Select/);
+		assert.match(variant('allow-disk').dialogHtml, /<\/code>\. It asks/);
+		assert.match(variant('allow').settings, /Select "Allow on every visit" to stop your browser asking(?! ?\.)/);
+		const disk = variant('allow-disk');
+		assert.doesNotMatch(disk.dialog + disk.settings, /every visit/);
+		assert.match(disk.dialog, /Your browser needs permission to save to wiki\.html ?\. It asks again on each visit to a page opened from disk\./);
+		assert.match(disk.settings, /Your browser asks again on each visit to a page opened from disk(?! ?\.)/);
+		assert.doesNotMatch(variant('allow').dialog + variant('allow').settings, /each visit/);
+	});
+
 	test('settings: the labels are short and use TiddlyWiki\'s words', () => {
 		assert.match(variant('choose-folder-web').settings, /Wiki filename/);
 		assert.match(variant('ready').settings, /Show the dialog when the wiki opens(?! and)/);
@@ -537,6 +552,7 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	test('the readme uses the same verbs as the interface', () => {
 		const readme = wiki.readme.html.replace(/&quot;/g, '"');
 		assert.match(readme, /select "Allow on every visit"/);
+		assert.match(readme, /does not keep "Allow on every visit" for a page opened from disk/);
 		assert.match(readme, /enable "Remember the wiki file between visits"/);
 		assert.doesNotMatch(readme, /\b(tick|pick)\b/);
 		assert.match(readme, /With "The folder that holds it", saving asks for the folder/);
