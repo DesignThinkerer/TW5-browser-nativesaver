@@ -52,6 +52,9 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   checks the tiddlers and modules of both plugins, `release.test.mjs` the release notes and
   workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site) and `library.test.mjs`
   (the demo as plugin library) use Chrome.
+- `loader/`: the prototype of the loader of issue #110 (`index.html`, `sw.js`, `404.html`,
+  `icon.svg`), without the plugin's loader mode. `npm run loader` serves it on localhost with
+  `scripts/serve-loader.mjs`, as GitHub Pages does. `test/loader.test.mjs` runs it in Chrome.
 - `.github/workflows/`: `test.yml` on pushes and pull requests, `pages.yml` deploys the site
   from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,

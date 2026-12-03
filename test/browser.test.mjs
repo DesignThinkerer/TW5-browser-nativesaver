@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { buildDemo, pluginFileText } from '../scripts/plugin-files.mjs';
-import { skipWithoutChrome, launchChrome } from './chrome.mjs';
+import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -36,37 +36,6 @@ function buildWiki() {
 		'--render', '$:/core/save/all', '[[wiki.html]]', 'text/plain'
 	], { stdio: 'pipe' });
 	return readFileSync(join(folder, 'output', 'wiki.html'), 'utf8');
-}
-
-// Whether this Chrome can store a private file's handle in IndexedDB and read it back.
-// Some headless builds crash when reading it, so the probe uses its own browser.
-async function canRestoreHandles(launch, origin) {
-	const browser = await launch();
-	try {
-		const page = await browser.newPage();
-		await page.goto(origin + '/probe');
-		const closed = new Promise(resolve => page.once('close', () => resolve(false)));
-		const restored = page.evaluate(async () => {
-			const db = await new Promise((resolve, reject) => {
-				const request = indexedDB.open('probe', 1);
-				request.onupgradeneeded = () => request.result.createObjectStore('handles');
-				request.onsuccess = () => resolve(request.result);
-				request.onerror = () => reject(request.error);
-			});
-			const run = (mode, action) => new Promise((resolve, reject) => {
-				const transaction = db.transaction('handles', mode);
-				const request = action(transaction.objectStore('handles'));
-				transaction.oncomplete = () => resolve(request.result);
-				transaction.onerror = () => reject(transaction.error);
-			});
-			const handle = await (await navigator.storage.getDirectory()).getFileHandle('probe.html', { create: true });
-			await run('readwrite', store => store.put(handle, 'probe'));
-			return (await run('readonly', store => store.get('probe'))).kind === 'file';
-		}).catch(() => false);
-		return await Promise.race([restored, closed]);
-	} finally {
-		await browser.close().catch(() => {});
-	}
 }
 
 // Replaces the file picker before the page's own scripts run. It picks wiki.html, or the

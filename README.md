@@ -138,7 +138,9 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 
 # Roadmap
 
-Nothing planned at the moment.
+- A loader, to open wikis from a folder with lasting access, as an app
+  ([#110](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/110)). Its
+  prototype is in `loader/`: see "The loader (prototype)" under Development.
 
 # Changes
 
@@ -698,6 +700,10 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   does, with the fake folders of `test/harness.mjs`, and read the messages the companion
   sends to it.
 - `release.test.mjs` checks the release notes made from this README and the Release workflow.
+- `loader.test.mjs` runs the loader prototype (`loader/`) in Chrome, served as GitHub Pages
+  serves it: adding a wiki, its address and the files beside it, saving a wiki without the
+  plugin, the handoff to the plugin, and a hard reload. Its picker gives a folder of the
+  browser's private storage; one test drops a folder of the real disk instead.
 - `docs.test.mjs` checks the project site as it is deployed: the plugin download matches the
   sources, the page's metadata and links are complete, and in Chrome the page loads without
   errors, fits a 320 px screen, and its save example, download and demo link work.
@@ -730,6 +736,38 @@ does not keep access between visits.
   this site": the handle kept in IndexedDB still works, only the access is gone.
 - `requestPermission()` needs a click only when access is "prompt". Otherwise it answers at
   once with the current state, without a prompt. `test/harness.mjs` does the same.
+
+## The loader (prototype)
+
+`loader/` is the first step of
+[#110](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/110): the loader
+alone, without the plugin's loader mode. Run `npm run loader`, then open
+http://localhost:8080/loader/ in Chrome. `scripts/serve-loader.mjs` serves it as GitHub Pages
+serves a repository of its own: `404.html` answers any address without a file.
+
+- `index.html` adds a wiki: a folder, its wiki file, and a name, e.g. `notes`. It keeps them
+  in IndexedDB.
+- `sw.js` serves the wiki at `w/notes/notes.html`, and `w/notes/` leads there. The files beside
+  it are served too, read-only. Only the wiki's own address answers TiddlyWiki's saver for
+  http(s) (`OPTIONS` with `DAV`, then `PUT` with `If-Match`), links to the wiki's manifest,
+  and gives the folder to the plugin (the message `nativesaver-loader`, protocol 1). While
+  Chrome asks again for access, that address shows "Allow access" instead.
+- `404.html` brings a hard reload, which bypasses the service worker, back to the wiki.
+
+The tests answer the first open question: the service worker reads a real folder through the
+handle in IndexedDB, with the access Chrome gave the page. They cannot grant writing to a real
+folder, nor restart Chrome. To check by hand, with a wiki in a real folder:
+
+1. Writing: add the wiki, open it, save. The file changes.
+2. Lasting access: close Chrome, open it, and open the wiki's bookmark. Choose "Allow
+   access", then "Allow on every visit". Restart Chrome and open the bookmark again: the wiki
+   opens. A page that says the loader cannot use the access means that the service worker
+   does not get it on a cold start. The same in a wiki installed as an app.
+3. One app per wiki: install two wikis.
+4. Android: the same, with the loader on an https site.
+
+Not done yet: ranges, for seeking in a video beside the wiki, and the loader page offline
+(the wikis open offline).
 
 ## The project site
 

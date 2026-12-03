@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wiki loader</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+body { max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }
+button { font: inherit; padding: .4rem 1rem; }
+</style>
+<main>
+<h1 id="title">Opening the wiki</h1>
+<p id="text"></p>
+<p><button id="reload" hidden>Reload</button></p>
+<p><a id="loader" href="/">Open the loader</a></p>
+</main>
+<script>
+'use strict';
+// GitHub Pages answers any address of the site that has no file with this page. A wiki's
+// address, under w/, is the service worker's to answer, but a hard reload bypasses it: this page
+// then loads the address again, through the service worker. A flag in the address allows that
+// once, so that it cannot loop, and the service worker takes the flag out again.
+(async () => {
+	const FLAG = 'loader-retry';
+	const url = new URL(location.href);
+	const registration = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration().catch(() => null) : null;
+	// The loader's own address: its service worker's scope, or the address up to w/<name>/.
+	const root = registration ? new URL(registration.scope).pathname : (/^(.*?\/)w\/[^/]+\//.exec(url.pathname) || [null, '/'])[1];
+	document.getElementById('loader').href = root;
+	const inWiki = url.pathname.startsWith(root + 'w/');
+	if (registration && inWiki && !url.searchParams.has(FLAG)) {
+		const ready = await Promise.race([navigator.serviceWorker.ready, new Promise(resolve => setTimeout(resolve, 5000))]);
+		if (ready) {
+			url.searchParams.set(FLAG, '1');
+			location.replace(url.href);
+			return;
+		}
+	}
+	const title = document.getElementById('title'), text = document.getElementById('text');
+	if (registration && inWiki) {
+		title.textContent = 'The loader did not open this wiki';
+		text.textContent = 'Its service worker did not answer';
+		const reload = document.getElementById('reload');
+		reload.hidden = false;
+		reload.addEventListener('click', () => {
+			url.searchParams.delete(FLAG);
+			location.replace(url.href);
+		});
+	} else {
+		title.textContent = 'Not found';
+		text.textContent = inWiki ? 'This browser has not opened the loader yet' : 'The site has no page at this address';
+	}
+})();
+</script>
