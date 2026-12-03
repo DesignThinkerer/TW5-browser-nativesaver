@@ -184,9 +184,9 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 3. Run `npm run update-docs`, then `npm test`.
 4. Open the pull request and wait for its Tests run.
 5. The merge publishes the release: when the version on `main` has no release yet, the
-   Release workflow tags it `vX` and attaches the two plugin files and the loader's zip. Pushing the tag by hand
-   still works; Claude sessions cannot push tags. The merge also deploys the site, so wikis
-   are offered the new version from then on.
+   Release workflow tags it `vX` and attaches the two plugin files and the loader's zip.
+   Pushing the tag by hand still works; Claude sessions cannot push tags. The merge also
+   deploys the site, so wikis are offered the new version from then on.
 
 ## Commits and pull requests
 

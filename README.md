@@ -174,6 +174,15 @@ repositories share.
 
 # Changes
 
+## 0.38.0
+
+- **Each wiki in the loader has its own icon as an app**: its `$:/favicon.ico`, else the
+  loader's.
+- **Wiki names in the loader can have letters of any language**, e.g. `carnet-été`, besides
+  digits, "-" and "_".
+- **In the loader, a deleted wiki file is created again** at the next save. When its folder
+  was moved or deleted, saves stop without an alert, and the dialog says to add it again.
+
 ## 0.37.1
 
 - **The loader asks before removing a wiki.** Its folder stays as it is, but its bookmark and
