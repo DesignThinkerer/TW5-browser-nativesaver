@@ -141,7 +141,7 @@ export class ConflictCheck {
                 logDebug("Expected file stamp %o but found %o", location.stamp, { lastModified: file.lastModified, size: file.size });
                 // This page has saved changes of its own, so it is not just the website's version.
                 throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict",
-                    await this.conflictHelp(file, location.fileHandle.name, false));
+                    await this.conflictHelp(file, location, false));
             }
         } else if (location.unverified) {
             const saved = await fileRevision(file);
@@ -151,22 +151,22 @@ export class ConflictCheck {
             }
             const conflict = revisionConflict(location.fileHandle.name, saved, this.revision);
             if (conflict) {
-                throw new SaveError(conflict, undefined, "conflict", await this.conflictHelp(file, location.fileHandle.name, true));
+                throw new SaveError(conflict, undefined, "conflict", await this.conflictHelp(file, location, true));
             }
             if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
                 logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
                 throw new SaveError(`"${location.fileHandle.name}" was changed after this page was opened.`, undefined, "conflict",
-                    await this.conflictHelp(file, location.fileHandle.name, true));
+                    await this.conflictHelp(file, location, true));
             }
         }
         logDebug("The wiki file is as expected, so saving is safe");
     }
 
-    // What a conflict over `file`, named `name`, means for this page (see ConflictHelp). `fresh`:
+    // What a conflict over `file`, at `where`, means for this page (see ConflictHelp). `fresh`:
     // the page has not saved to the file, so it may be the website's version of a wiki whose
     // saved version is the file. The server is asked once for each state of the file.
-    private async conflictHelp(file: File, name: string, fresh: boolean): Promise<ConflictHelp> {
-        if (reloadOpensFile(name)) {
+    private async conflictHelp(file: File, where: { fileHandle: FileSystemFileHandle, dirHandle?: FileSystemDirectoryHandle }, fresh: boolean): Promise<ConflictHelp> {
+        if (reloadOpensFile(where.fileHandle.name, where.dirHandle && where.dirHandle.name)) {
             return { reload: true, website: false };
         }
         if (isServedFromFS()) {
@@ -193,13 +193,12 @@ export class ConflictCheck {
             if (style !== SaverStyle.SingleFile && !wikiFile) {
                 return null;
             }
-            const fileHandle = style === SaverStyle.SingleFile
-                ? handle as FileSystemFileHandle
-                : await (handle as FileSystemDirectoryHandle).getFileHandle(wikiFile!);
+            const dirHandle = style === SaverStyle.SingleFile ? undefined : handle as FileSystemDirectoryHandle;
+            const fileHandle = dirHandle ? await dirHandle.getFileHandle(wikiFile!) : handle as FileSystemFileHandle;
             const file = await fileHandle.getFile();
             // An empty file has no changes to lose.
             const message = file.size === 0 ? null : revisionConflict(fileHandle.name, await fileRevision(file), this.revision);
-            return message ? { message, help: await this.conflictHelp(file, fileHandle.name, true) } : null;
+            return message ? { message, help: await this.conflictHelp(file, { fileHandle, dirHandle }, true) } : null;
         } catch (err) {
             logDebug("Could not check the remembered file's revision: %o", err);
             return null;

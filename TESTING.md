@@ -73,7 +73,8 @@ After the Pages workflow has run:
 18. Edge on a computer: steps 1 to 5.
 19. Chrome on Android: steps 1 to 4. Then, with a wiki opened from a file: steps 9, 10 and 12.
     With backups, change the wiki's title and save: the same file is written, and a refresh
-    shows the new title.
+    shows the new title. Change the file in another tab and save: the dialog offers "Reload"
+    when the folder chosen is the file's own, and not when it is another folder.
 20. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
     wiki as TiddlyWiki does without the plugin.
 
