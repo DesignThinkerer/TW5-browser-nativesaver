@@ -34,7 +34,7 @@ label { display: block; margin: .75rem 0 .25rem; }
 	<label for="file">Wiki file</label>
 	<select id="file"></select>
 	<label for="name">Name</label>
-	<input id="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off" aria-describedby="address">
+	<input id="name" required pattern="[\p{L}\p{M}\p{N}_\-]+" autocomplete="off" aria-describedby="address">
 	<p id="address"></p>
 	<button type="submit">Add</button>
 </form>
@@ -47,7 +47,10 @@ label { display: block; margin: .75rem 0 .25rem; }
 // one is kept in IndexedDB as { name, folder, file }, the folder's handle and the wiki's
 // filename, which the service worker (sw.js) reads to serve the wiki at w/<name>/<file>.
 const $ = id => document.getElementById(id);
-const NAME = /^[A-Za-z0-9_-]+$/;
+// A name has letters of any language, digits, "-" and "_": no space, "." or "/", which the
+// address would change. The same letter is always written the same way (NFC).
+const NAME = /^[\p{L}\p{M}\p{N}_-]+$/u;
+const typedName = () => $('name').value.trim().normalize('NFC');
 
 // Runs `action` on the store of wikis, and gives the result of its request.
 function withWikis(mode, action) {
@@ -121,11 +124,12 @@ async function markOf(file) {
 // The file offered first: the wiki the plugin saved last, from its mark, else the largest one.
 const likelyWiki = files => files.reduce((a, b) => (b.mark || a.mark ? b.mark > a.mark : b.size > a.size) ? b : a);
 
-const nameFor = file => file.replace(/\.html?$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'wiki';
+const nameFor = file => file.normalize('NFC').replace(/\.html?$/i, '').replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'wiki';
 
 function showAddress() {
-	const name = $('name').value.trim();
-	$('address').textContent = NAME.test(name) ? `Its address: ${addressOf({ name, file: $('file').value })}` : 'A name has only letters, digits, "-" and "_"';
+	const name = typedName();
+	// As Chrome shows it, e.g. "é" rather than "%C3%A9".
+	$('address').textContent = NAME.test(name) ? `Its address: ${decodeURI(addressOf({ name, file: $('file').value }))}` : 'A name has only letters, digits, "-" and "_"';
 }
 
 $('choose').addEventListener('click', async () => {
@@ -168,7 +172,7 @@ $('name').addEventListener('input', showAddress);
 
 $('add').addEventListener('submit', async event => {
 	event.preventDefault();
-	const name = $('name').value.trim();
+	const name = typedName();
 	if (!NAME.test(name)) {
 		return;
 	}
