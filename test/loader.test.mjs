@@ -67,6 +67,8 @@ describe('the loader, in Chrome', { skip }, () => {
 	const loader = origin + '/loader/';
 	let browser, context, page;
 	const browserDialogs = [];
+	// Dialogs are dismissed, e.g. "Cancel" in a confirmation, unless a test accepts them.
+	let acceptDialogs = false;
 	const wikis = {};
 
 	before(async () => {
@@ -93,7 +95,7 @@ describe('the loader, in Chrome', { skip }, () => {
 				return;
 			}
 			browserDialogs.push(dialog.message());
-			dialog.dismiss().catch(() => {});
+			(acceptDialogs ? dialog.accept() : dialog.dismiss()).catch(() => {});
 		});
 		return opened;
 	};
@@ -426,10 +428,28 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(page.url(), loader + 'w/real/real.html#GettingStarted');
 	});
 
-	test('a wiki removed from the loader has no address any more', async () => {
+	test('a wiki is removed from the loader once confirmed, and then has no address any more', async () => {
+		const question = 'Remove "journal" from the loader? Its folder stays as it is. Its bookmark and app stop working.';
+		const remove = '#wikis li:has-text("journal") button:has-text("Remove")';
 		await page.goto(loader);
-		await page.click('#wikis li:has-text("journal") button:has-text("Remove")');
-		await page.waitForSelector('#wikis a[href="w/journal/journal.html"]', { state: 'detached' });
+		await page.click(remove);
+		await waitFor(() => browserDialogs.length, 'the question');
+		assert.equal(browserDialogs.pop(), question);
+		// "Cancel" keeps the wiki.
+		assert.equal((await request('w/journal/journal.html')).status, 200);
+		await page.reload();
+		assert.equal(await page.isVisible('#wikis a[href="w/journal/journal.html"]'), true);
+		assert.equal(await page.textContent('#message'), '');
+
+		acceptDialogs = true;
+		try {
+			await page.click(remove);
+			await page.waitForSelector('#wikis a[href="w/journal/journal.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		assert.equal(browserDialogs.pop(), question);
+		assert.match(await page.textContent('#message'), /"journal" is no longer in the loader/);
 		assert.equal((await page.goto(loader + 'w/journal/journal.html')).status(), 404);
 		assert.match(await readFile('journal/journal.html'), /saved in the journal/);
 	});
