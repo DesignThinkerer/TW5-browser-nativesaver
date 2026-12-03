@@ -26,12 +26,15 @@ const require = createRequire(import.meta.url);
 
 // An empty wiki from the `tiddlywiki` package given (current or oldest), with the plugin from
 // build/, as `npm test` compiled it, or without any.
-function emptyWiki(tiddlywiki, { plugin = false } = {}) {
+function emptyWiki(tiddlywiki, { plugin = false, favicon = null } = {}) {
 	const folder = mkdtempSync(join(tmpdir(), 'nativesaver-loader-'));
 	writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: ['tiddlywiki/vanilla'] }));
+	mkdirSync(join(folder, 'tiddlers'));
 	if (plugin) {
-		mkdirSync(join(folder, 'tiddlers'));
 		writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText());
+	}
+	if (favicon) {
+		writeFileSync(join(folder, 'tiddlers', 'favicon.json'), JSON.stringify([{ title: '$:/favicon.ico', ...favicon }]));
 	}
 	execFileSync(process.execPath, [
 		require.resolve(tiddlywiki + '/tiddlywiki.js'), folder,
@@ -42,7 +45,15 @@ function emptyWiki(tiddlywiki, { plugin = false } = {}) {
 }
 
 // A 1×1 PNG, as a file beside the wiki.
-const PNG = [...Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')];
+const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const PNG = [...Buffer.from(PNG_BASE64, 'base64')];
+
+// An ICO with one image, that PNG, as a favicon.ico beside a wiki.
+const ICO = (() => {
+	const head = Buffer.from([0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 22, 0, 0, 0]);
+	head.writeUInt32LE(PNG.length, 14);
+	return [...head, ...PNG];
+})();
 
 const BACKUP = 'backups/notes/notes.2026-01-01T00-00-00-000Z.html';
 
@@ -75,6 +86,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		wikis.oldest = emptyWiki('tiddlywiki-oldest');
 		wikis.current = emptyWiki('tiddlywiki');
 		wikis.plugin = emptyWiki('tiddlywiki-oldest', { plugin: true });
+		wikis.favicon = emptyWiki('tiddlywiki-oldest', { favicon: { type: 'image/png', text: PNG_BASE64 } });
 		browser = await launchChrome();
 		context = await browser.newContext();
 		await context.addInitScript(PICKER_STUB);
@@ -371,6 +383,34 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.match(await page.textContent('body'), /"nothing"/);
 		assert.equal(await page.$eval('a:has-text("Open the loader")', a => a.href), loader);
 		assert.equal((await page.goto(loader + 'w/notes/missing.html')).status(), 404);
+	});
+
+	test('a wiki\'s app icon is its favicon: a favicon.ico beside it, else its $:/favicon.ico', async () => {
+		await writeFile('iconic/iconic.html', wikis.favicon);
+		await writeFile('iconic/files/icon.png', PNG);
+		await addWiki('iconic', 'iconic.html', 'iconic');
+		await openWiki(loader + 'w/iconic/iconic.html');
+		const icons = async () => JSON.parse((await request('manifest.webmanifest')).text).icons;
+		const favicon = loader + 'w/iconic/favicon.ico';
+		assert.deepEqual(await icons(), [{ src: favicon, type: 'image/png', sizes: '1x1' }]);
+		const icon = await request('favicon.ico');
+		assert.deepEqual([icon.status, icon.type, icon.bytes], [200, 'image/png', PNG]);
+
+		// A favicon with a _canonical_uri is the file at that address.
+		await writeFile('iconic/iconic.html', wikis.favicon.replace(`"text":"${PNG_BASE64}"`, '"_canonical_uri":"files/icon.png"'));
+		assert.deepEqual(await icons(), [{ src: loader + 'w/iconic/files/icon.png', sizes: 'any' }]);
+		const linked = await request('favicon.ico');
+		assert.deepEqual([linked.status, linked.bytes], [200, PNG]);
+
+		// A favicon.ico beside the wiki comes first.
+		await writeFile('iconic/favicon.ico', ICO);
+		assert.deepEqual(await icons(), [{ src: favicon, type: 'image/x-icon', sizes: '1x1' }]);
+		assert.deepEqual((await request('favicon.ico')).bytes, ICO);
+
+		// A wiki without a favicon has the loader's icon, and none at favicon.ico.
+		await openWiki(loader + 'w/notes/notes.html');
+		assert.deepEqual(await icons(), [{ src: loader + 'icon.svg', sizes: 'any', type: 'image/svg+xml' }]);
+		assert.equal((await request('favicon.ico')).status, 404);
 	});
 
 	test('with a real folder, the service worker reads its files, and the wiki asks for access', async () => {

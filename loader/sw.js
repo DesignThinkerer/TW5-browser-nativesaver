@@ -134,6 +134,12 @@ async function respond(request, url, { name, path }) {
 		handle = await fileIn(wiki.folder, path);
 		file = await handle.getFile();
 	} catch (error) {
+		const icon = path.length === 1 && path[0] === FAVICON ? await faviconTiddler(wiki).catch(() => null) : null;
+		if (icon) {
+			return icon.uri
+				? Response.redirect(new URL(icon.uri, wikiAddress(wiki)).href, 302)
+				: new Response(request.method === 'HEAD' ? null : icon.bytes, { headers: { 'content-type': icon.type, 'cache-control': 'no-cache' } });
+		}
 		return notFound(request, `The folder "${wiki.folder.name}" has no file "${path.join('/')}"`);
 	}
 	if (request.method === 'PUT') {
@@ -185,8 +191,10 @@ function save(request, wiki, handle) {
 	return next;
 }
 
-// Lets the wiki be installed as an app of its own: one manifest per wiki, at its folder.
-function manifest(wiki) {
+// Lets the wiki be installed as an app of its own: one manifest per wiki, at its folder. Its
+// icon is the wiki's favicon, else the loader's.
+async function manifest(wiki) {
+	const icon = await faviconOf(wiki).catch(() => null);
 	const body = {
 		id: folderAddress(wiki),
 		name: wiki.name,
@@ -194,9 +202,84 @@ function manifest(wiki) {
 		start_url: wikiAddress(wiki),
 		scope: folderAddress(wiki),
 		display: 'standalone',
-		icons: [{ src: iconAddress(), sizes: 'any', type: 'image/svg+xml' }]
+		icons: [!icon ? { src: iconAddress(), sizes: 'any', type: 'image/svg+xml' }
+			: icon.uri ? { src: new URL(icon.uri, wikiAddress(wiki)).href, sizes: 'any' }
+			: { src: folderAddress(wiki) + FAVICON, type: icon.type, sizes: sizesOf(icon.bytes) }]
 	};
 	return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' } });
+}
+
+const FAVICON = 'favicon.ico';
+
+// The wiki's favicon: the file favicon.ico beside it, else its $:/favicon.ico. Either
+// { type, bytes }, or { uri } for a tiddler with a _canonical_uri. Null for neither.
+async function faviconOf(wiki) {
+	try {
+		const file = await (await wiki.folder.getFileHandle(FAVICON)).getFile();
+		return { type: 'image/x-icon', bytes: new Uint8Array(await file.arrayBuffer()) };
+	} catch (error) {
+		return faviconTiddler(wiki);
+	}
+}
+
+// The tiddler stores of a wiki file, from TiddlyWiki 5.2.0 on: JSON, with "<" escaped.
+const STORE = /<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/g;
+// The $:/favicon.ico of each wiki, read again when the wiki file changes.
+const favicons = new Map();
+
+async function faviconTiddler(wiki) {
+	const file = await (await wiki.folder.getFileHandle(wiki.file)).getFile();
+	const known = favicons.get(wiki.name);
+	if (known && known.etag === etagOf(file)) {
+		return known.icon;
+	}
+	// As TiddlyWiki reads them: a later tiddler replaces an earlier one.
+	let fields = null;
+	for (const [, store] of (await file.text()).matchAll(STORE)) {
+		try {
+			for (const tiddler of [].concat(JSON.parse(store))) {
+				fields = tiddler && tiddler.title === '$:/favicon.ico' ? tiddler : fields;
+			}
+		} catch (error) {
+			// Not a store this loader can read.
+		}
+	}
+	const icon = fields && iconFrom(fields);
+	favicons.set(wiki.name, { etag: etagOf(file), icon });
+	return icon;
+}
+
+// An image tiddler's image. Its text is base64, except for SVG.
+function iconFrom({ type = '', text, _canonical_uri: uri }) {
+	if (uri) {
+		return { uri };
+	}
+	if (!type.startsWith('image/') || !text) {
+		return null;
+	}
+	try {
+		const bytes = type === 'image/svg+xml' ? new TextEncoder().encode(text) : Uint8Array.from(atob(text), c => c.charCodeAt(0));
+		return { type, bytes };
+	} catch (error) {
+		return null;
+	}
+}
+
+// The sizes of an icon, for the manifest: from the header of a PNG, or of each image of an ICO,
+// where 0 stands for 256. "any" for any other image, e.g. an SVG.
+function sizesOf(bytes) {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	if (bytes.length >= 24 && view.getUint32(0) === 0x89504e47) {
+		return `${view.getUint32(16)}x${view.getUint32(20)}`;
+	}
+	if (bytes.length >= 6 && view.getUint32(0) === 0x00000100) {
+		const sizes = [];
+		for (let entry = 6; entry + 16 <= bytes.length && sizes.length < view.getUint16(4, true); entry += 16) {
+			sizes.push(`${bytes[entry] || 256}x${bytes[entry + 1] || 256}`);
+		}
+		return [...new Set(sizes)].join(' ') || 'any';
+	}
+	return 'any';
 }
 
 // The page with the link to the wiki's manifest. The link is not saved: TiddlyWiki saves from

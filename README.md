@@ -149,9 +149,10 @@ wiki opened from disk. It needs Chrome or Edge on a computer.
 3. Open its page, e.g. `https://<user>.github.io/wikis/`. Click "Select a folder", select the
    folder of a wiki and allow saving, then name the wiki, e.g. `notes`, and click "Add".
 4. Open the wiki at its address, e.g. `https://<user>.github.io/wikis/w/notes/notes.html`.
-   Bookmark it, or install it from Chrome's menu. When Chrome asks for access again, select
-   "Allow on every visit". The loader's page also shows "Allow access" beside each wiki that
-   needs it: you can allow them all from there.
+   Bookmark it, or install it from Chrome's menu: as an app, it has the wiki's own icon,
+   `$:/favicon.ico`. When Chrome asks for access again, select "Allow on every visit". The
+   loader's page also shows "Allow access" beside each wiki that needs it: you can allow them
+   all from there.
 
 The wiki saves to its file. With this plugin, it saves through the folder the loader gives it,
 without a picker, and "Keep backups" works there. The settings show that folder and file: they
@@ -799,9 +800,12 @@ does not keep access between visits.
   it are served too, read-only. Only the wiki's own address answers TiddlyWiki's saver for
   http(s) (`OPTIONS` with `DAV`, then `PUT` with `If-Match`), links to the wiki's manifest,
   and gives the folder to the plugin (the message `nativesaver-loader`, protocol 1). While
-  Chrome asks again for access, that address shows "Allow access" instead. It also keeps a copy
-  of `index.html` and `icon.svg`, used when the network fails: the loader page opens offline,
-  but a hard reload, which bypasses the service worker, still needs the network.
+  Chrome asks again for access, that address shows "Allow access" instead. The manifest's icon
+  is the wiki's favicon, which `w/notes/favicon.ico` serves: the file `favicon.ico` beside the
+  wiki, else its `$:/favicon.ico`, read from the tiddler store of TiddlyWiki 5.2.0 and later.
+  Without either, it is `icon.svg`. It also keeps a copy of `index.html` and `icon.svg`, used
+  when the network fails: the loader page opens offline, but a hard reload, which bypasses the
+  service worker, still needs the network.
 - `404.html` brings a hard reload, which bypasses the service worker, back to the wiki.
 
 In the plugin, `src/loader.ts` asks the service worker, once per visit, whether the page is a
