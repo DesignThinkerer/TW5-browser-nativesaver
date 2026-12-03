@@ -150,6 +150,7 @@ Nothing planned at the moment.
   until the next save.
 - **A local web server that compresses pages**, e.g. nginx with gzip, is recognised as serving
   the wiki file: backups open as their files, and a conflict offers "Reload".
+- **A failed save deletes no backup.** Old backups are pruned once the wiki file is written.
 
 ## 0.32.2
 

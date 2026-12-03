@@ -427,12 +427,16 @@ class FileSystemSaver implements TWSaver {
             await this.conflicts.check(location);
         }
 
+        let replaced: string | undefined;
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            const replaced = overwrite ? await this.backups.keepReplaced(location) : undefined;
-            await this.backups.save(location, text, replaced);
+            replaced = overwrite ? await this.backups.keepReplaced(location) : undefined;
+            await this.backups.save(location, text);
         }
 
         await writeFile(location.fileHandle, text);
+        if (location.style === SaverStyle.SingleFileVersionBackup) {
+            await this.backups.saved(location, replaced);
+        }
         // Only remember what the file looks like once the new content is actually on disk.
         location.writtenFiles.add(location.fileHandle.name);
         location.unverified = false;

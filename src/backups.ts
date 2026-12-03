@@ -219,8 +219,8 @@ export class Backups {
         return backupName(time, prefix);
     }
 
-    // `replaced`: the backup "Replace" kept in this save, which its pruning leaves alone.
-    async save(location: SaveLocation, text: string, replaced?: string) {
+    // Before the wiki file is written: a backup of `text`.
+    async save(location: SaveLocation, text: string) {
         const { wikiBackupDir, prefix } = await this.folderFor(location);
         // Strictly increasing, so two saves in the same millisecond keep separate backups.
         this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
@@ -228,7 +228,12 @@ export class Backups {
         logDebug("Backing up wiki file to %o", backupFileName);
         const backupFile = await wikiBackupDir.getFileHandle(backupFileName, { create: true });
         await writeFile(backupFile, text);
+    }
 
+    // Once the wiki file is written: prunes and lists the backups. A save that did not happen
+    // deletes none. `replaced`: the backup "Replace" kept in this save, which is left alone.
+    async saved(location: SaveLocation, replaced?: string) {
+        const { wikiBackupDir, prefix } = await this.folderFor(location);
         try {
             await this.prune(wikiBackupDir, prefix, replaced);
         } catch (err) {

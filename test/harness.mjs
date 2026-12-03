@@ -65,6 +65,7 @@ export class World {
 		this.longestWait = null; // a cap in ms on how long the page waits for it, so that tests need not
 		this.requestDeadlines = true; // AbortSignal.timeout(), which Chrome has from version 103
 		this.failNextWrite = false;
+		this.failWritesTo = new Set(); // paths whose writes fail, e.g. the wiki file and not its backups
 		this.writeDelayMs = 0;
 		// Web Locks, shared by the tabs of a site: for each name, the tabs holding or waiting for it.
 		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
@@ -235,6 +236,7 @@ export class FakeFileHandle extends FakeHandle {
 		if (!world.files.has(this.path)) {
 			throw domError('NotFoundError', 'A requested file or directory could not be found at the time an operation was processed.');
 		}
+		const path = this.path;
 		let buffer = '';
 		let state = 'writable';
 		return {
@@ -242,7 +244,7 @@ export class FakeFileHandle extends FakeHandle {
 				if (state !== 'writable') {
 					throw new TypeError('Stream is ' + state);
 				}
-				if (world.failNextWrite) {
+				if (world.failNextWrite || world.failWritesTo.has(path)) {
 					world.failNextWrite = false;
 					state = 'errored';
 					throw domError('QuotaExceededError', 'Disk full');
