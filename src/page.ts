@@ -15,17 +15,23 @@ export const isServedFromFS = () => !isServedFromWeb();
 // Whether the page's address is its file's path, so that a file beside it has an address too.
 export const hasFilePath = () => window.location.protocol === "file:";
 
-// The file name the wiki was opened from, if its address ends with one. On Android, a file's
-// address (content://) ends with its whole path as one encoded part, such as
+// The parts of the page's path, decoded, the last one first. On Android, a file's address
+// (content://) ends with its whole path as one encoded part, such as
 // "primary:Documents/notes.html", or with a number.
-export function pageFileName(): string | null {
+function pagePath(): string[] {
     try {
-        const last = decodeURIComponent(window.location.pathname.split("/").pop() || "");
-        const name = last.split(window.location.protocol === "content:" ? /[\/:]/ : "/").pop() || "";
-        return /\.html?$/i.test(name) ? name : null;
+        const parts = window.location.pathname.split("/").map(decodeURIComponent);
+        const last = parts.pop() || "";
+        return (window.location.protocol === "content:" ? last.split(/[\/:]/) : parts.concat(last.split("/"))).reverse();
     } catch (err) {
-        return null;
+        return [];
     }
+}
+
+// The file name the wiki was opened from, if its address ends with one.
+export function pageFileName(): string | null {
+    const name = pagePath()[0] || "";
+    return /\.html?$/i.test(name) ? name : null;
 }
 
 // The folder of a wiki opened from disk, as the page's address gives it, or "".
@@ -89,9 +95,10 @@ export async function pageIsServedFrom(wikiFile: File): Promise<boolean> {
     }
 }
 
-// Whether reloading this page opens the file `name`: the page was opened from disk, from a file
-// with that name. The folder cannot be told (Chrome only gives the file's name), so this is a
-// best guess; if it is wrong, the conflict simply shows again when the page opens.
-export function reloadOpensFile(name: string): boolean {
-    return isServedFromFS() && (pageFileName() || "").toLowerCase() === name.toLowerCase();
+// Whether reloading this page opens the file `name`, in the folder named `folder` if it is in
+// a folder: the page was opened from disk, from a file with that name, in a folder with that
+// name. Chrome gives names, not paths, so two folders with the same name cannot be told apart.
+export function reloadOpensFile(name: string, folder?: string): boolean {
+    const same = (a: string | null | undefined, b: string) => (a || "").toLowerCase() === b.toLowerCase();
+    return isServedFromFS() && same(pageFileName(), name) && (folder === undefined || same(pagePath()[1], folder));
 }

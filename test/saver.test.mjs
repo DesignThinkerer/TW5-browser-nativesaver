@@ -1844,6 +1844,42 @@ describe('reloading to keep the changes in the file', () => {
 		assert.equal(status(second.wiki)['can-reload'], 'yes');
 	});
 
+	describe('with backups: only when the folder has the name of the page\'s folder', () => {
+		const backups = { 'save-style': 'single-file-version-backup' };
+		const conflictIn = async url => {
+			const { saver, wiki, world } = await savedOnce('v1', { url, settings: backups }); // the picker gives "folder"
+			world.writeFile('folder/wiki.html', 'saved from another tab');
+			await save(saver, 'v2');
+			assert.equal(status(wiki).state, 'conflict', url);
+			return status(wiki)['can-reload'];
+		};
+
+		test('a page opened from disk, from that folder or another', async () => {
+			assert.equal(await conflictIn('file:///home/me/folder/wiki.html'), 'yes');
+			assert.equal(await conflictIn('file:///home/me/FOLDER/wiki.html'), 'yes', 'whatever the case');
+			assert.equal(await conflictIn('file:///home/me/wiki.html'), 'no', 'the folder "me"');
+			assert.equal(await conflictIn('file:///wiki.html'), 'no', 'no folder in the address');
+		});
+
+		test('a page on Android: the folder is in the encoded path, when there is one', async () => {
+			const android = 'content://com.android.externalstorage.documents/document/primary%3A';
+			assert.equal(await conflictIn(android + 'folder%2Fwiki.html'), 'yes');
+			assert.equal(await conflictIn(android + 'Documents%2Ffolder%2Fwiki.html'), 'yes');
+			assert.equal(await conflictIn(android + 'TW%2Fwiki.html'), 'no');
+		});
+
+		test('on opening, a remembered folder in another folder', async () => {
+			const settings = { ...backups, 'allow-indexedDB?': 'yes' };
+			for (const [url, reload] of [['file:///home/me/folder/wiki.html', 'yes'], ['file:///home/me/wiki.html', 'no']]) {
+				const first = await savedOnce(wikiPage('v1', 'r2'), { url, settings });
+				const second = reopen(first, { url, revision: 'r1' });
+				await second.saver.ready;
+				assert.equal(status(second.wiki).state, 'conflict', url);
+				assert.equal(status(second.wiki)['can-reload'], reload, url);
+			}
+		});
+	});
+
 	test('is cleared once the conflict is resolved', async () => {
 		const { saver, wiki, world } = await savedOnce('v1', { url: disk });
 		world.writeFile('wiki.html', 'saved from another tab');

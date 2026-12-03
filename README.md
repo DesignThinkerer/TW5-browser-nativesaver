@@ -127,6 +127,12 @@ Nothing planned at the moment.
 
 # Changes
 
+## 0.32.1
+
+- **The dialog no longer offers "Reload" for a file in another folder.** With backups, when the
+  chosen folder's name differs from the page's folder, a reload would open the page's own file.
+  The dialog now says to open the wiki file instead.
+
 ## 0.32.0
 
 - **A folder just chosen no longer has its wiki file replaced without the check.** With
