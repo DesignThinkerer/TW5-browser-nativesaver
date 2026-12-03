@@ -61,9 +61,10 @@ The memory and the permission belong to the whole site: every page served from
 From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between
 visits", in the dialog that asks for the file or in the settings. Otherwise each visit asks for the file again. This has a risk: Chromium
 browsers treat every page opened from disk as the same origin, so an untrusted HTML file you
-open from disk could then write to your wiki (when it saves to the folder, to the whole folder). Serving the
-wiki folder from a local web server (for example `python3 -m http.server --bind 127.0.0.1`)
-avoids it.
+open from disk could then write to your wiki (when it saves to the folder, to the whole folder). Chrome
+also asks for permission again on each visit: it does not keep "Allow on every visit" for a page
+opened from disk. Serving the wiki folder from a local web server (for example
+`python3 -m http.server --bind 127.0.0.1`) avoids both.
 
 ## The wiki's folder
 
@@ -140,6 +141,12 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 Nothing planned at the moment.
 
 # Changes
+
+## 0.36.1
+
+- **"Allow on every visit" is suggested over http(s) only.** Chrome offers it to a page opened
+  from disk too, but does not keep it: access ends with the tab. There, the status and the
+  dialog say that the browser asks again on each visit, even after "Allow on every visit".
 
 ## 0.36.0
 
@@ -706,6 +713,23 @@ The tests run on GitHub for every push to `main` and every pull request.
 
 They cannot reach Chrome's real file picker and permission prompt, files on a real disk, Edge
 or Android. [TESTING.md](TESTING.md) lists what to check by hand before a release.
+
+## What Chrome keeps
+
+Found by hand in Chrome on Linux, in December 2026. The tests cannot show it: headless Chrome
+does not keep access between visits.
+
+- Access to a file or folder lasts while a tab of the page is open. A reload keeps it.
+- Over http(s), "Allow on every visit" keeps it between visits, and after a restart. The site
+  stays in `chrome://settings/content/filesystem` once its tabs are closed.
+- From disk (`file://`), Chrome offers "Allow on every visit" but does not keep it. `file:///`
+  leaves that list when its last tab closes, and the next visit asks again. Every page opened
+  from disk shares that one origin, which may be why. No setting, flag or policy that we know
+  of changes it. A local web server avoids it. Android (`content://`) is not checked.
+- On a later visit, Chrome's prompt names the file or folder "from the last time you visited
+  this site": the handle kept in IndexedDB still works, only the access is gone.
+- `requestPermission()` needs a click only when access is "prompt". Otherwise it answers at
+  once with the current state, without a prompt. `test/harness.mjs` does the same.
 
 ## The project site
 

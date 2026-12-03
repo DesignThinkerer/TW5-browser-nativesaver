@@ -30,7 +30,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 </$list>
 <$list filter="[<state>match[allow]]" variable="ignore">
 <$list filter="[<status>get[error]prefix[Your browser did not allow]]" variable="error"><p><$text text=<<error>>/></p></$list>
-<p>Your browser needs permission to save to <code><$text text=<<file>>/></code>. Select "Allow on every visit" to stop it asking.</p>
+<p>Your browser needs permission to save to <code><$text text=<<file>>/></code>. <$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""Select "Allow on every visit" to stop it asking.""">It asks again on each visit to a page opened from disk, even after "Allow on every visit".</$list></p>
 <div class="tc-nativesaver-actions">
 <<action "ns-allow-access" "Allow saving" "tc-btn-big-green">>
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose a different ]] }}}/>

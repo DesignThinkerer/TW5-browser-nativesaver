@@ -34,7 +34,8 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 9. Open the wiki from disk, save and choose its file. After closing and opening it again, the
    first save asks for the file again.
 10. Enable "Remember the wiki file between visits", save, close and open again: the save needs
-    "Allow saving" at most, not the picker.
+    "Allow saving" at most, not the picker. The status says that the browser asks again on each
+    visit, even after "Allow on every visit": Chrome offers it here, but does not keep it.
 11. Change the file in another tab, then save: the dialog offers "Reload", names the file it
     opens, and opens the file's version.
 
