@@ -277,6 +277,12 @@ describe('plugin documentation and settings text', () => {
 		assert.equal(button[1], '<$action-setfield $tiddler=<<nativeSaverSettings>> save-style="single-file-folder"/><$action-sendmessage $message="ns-choose-file"/>');
 	});
 
+	test('"Change" beside the wiki file opens its field', () => {
+		const button = settingsText().match(/<\$button [^>]*actions="""(.*?)"""[^>]*>Change<\/\$button>/);
+		assert.ok(button, 'button not found');
+		assert.equal(button[1], '<$action-setfield $tiddler="$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name" text="yes"/>');
+	});
+
 	test('warns that versioned backups give access to the whole folder', () => {
 		assert.match(settingsText(), /whole folder/i);
 	});

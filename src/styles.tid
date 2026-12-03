@@ -154,7 +154,7 @@ tags: $:/tags/Stylesheet
 	margin: 0.4em 0;
 }
 
-.tc-nativesaver label.tc-nativesaver-field {
+.tc-nativesaver .tc-nativesaver-field {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
