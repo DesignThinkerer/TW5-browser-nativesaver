@@ -339,6 +339,33 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(new URL(JSON.parse((await request('manifest.webmanifest')).text).id, loader).href, loader + 'w/journal/');
 	});
 
+	test('a name has letters of any language, digits, "-" and "_", but no space', async () => {
+		// The filename as macOS may write it: "é" is an "e" and an accent.
+		const file = 'carnet-e\u0301te\u0301.html';
+		await writeFile('carnet/' + file, wikis.oldest);
+		await page.goto(loader);
+		await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+		await page.evaluate(() => { window.__nextFolder = 'carnet'; });
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		assert.equal(await page.inputValue('input#name'), 'carnet-\u00e9t\u00e9');
+		assert.equal(await page.textContent('#address'), `Its address: w/carnet-\u00e9t\u00e9/${file}`);
+		const mismatch = () => page.$eval('input#name', input => input.validity.patternMismatch);
+		assert.equal(await mismatch(), false);
+
+		await page.fill('input#name', 'mon carnet');
+		assert.equal(await page.textContent('#address'), 'A name has only letters, digits, "-" and "_"');
+		assert.equal(await mismatch(), true);
+		await page.click('button:text-is("Add")');
+		await page.fill('input#name', 'carnet-\u00e9t\u00e9');
+		await page.click('button:text-is("Add")');
+		const address = `w/carnet-%C3%A9t%C3%A9/${encodeURIComponent(file)}`;
+		await page.waitForSelector(`#wikis a[href="${address}"]`);
+		assert.equal(await page.$('#wikis a:has-text("mon carnet")'), null);
+		await openWiki(loader + address);
+		assert.equal(page.url(), loader + address);
+	});
+
 	test('a hard reload, which bypasses the service worker, comes back to the wiki', async () => {
 		await openWiki(loader + 'w/notes/notes.html#GettingStarted');
 		hostRequests.length = 0;
