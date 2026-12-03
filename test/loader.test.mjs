@@ -512,4 +512,50 @@ describe('the loader, in Chrome', { skip }, () => {
 		await openWiki(loader + 'w/plugged/' + url);
 		assert.equal((await status()).state, 'copy');
 	});
+
+	// Last: it stops the server.
+	test('offline, the loader page opens from the copy its service worker keeps', async () => {
+		await page.goto(loader);
+		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		// A first visit is enough: the service worker keeps the copies when it installs.
+		const first = await browser.newContext();
+		const firstPage = await first.newPage();
+		await firstPage.goto(loader);
+		await firstPage.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+		server.close();
+		server.closeAllConnections();
+
+		try {
+			await firstPage.goto(loader);
+			await firstPage.waitForSelector('#none:not([hidden])');
+		} finally {
+			await first.close();
+		}
+		await page.goto(loader);
+		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		assert.equal((await request('index.html')).status, 200);
+		const icon = await request('icon.svg');
+		assert.deepEqual([icon.status, icon.type], [200, 'image/svg+xml']);
+		acceptDialogs = true;
+		try {
+			await page.click('#wikis li:has-text("plugged") button:has-text("Remove")');
+			await page.waitForSelector('#wikis a[href="w/plugged/plugged.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		assert.match(browserDialogs.pop(), /^Remove "plugged" from the loader\?/);
+		// The wikis open offline too.
+		await openWiki(loader + 'w/notes/notes.html');
+
+		// A hard reload bypasses the service worker, so it fails. A normal reload comes back.
+		await page.goto(loader);
+		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		const session = await context.newCDPSession(page);
+		await session.send('Page.reload', { ignoreCache: true });
+		await session.detach();
+		await page.waitForFunction(() => !document.getElementById('wikis'));
+		await page.reload();
+		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		assert.deepEqual(browserDialogs, []);
+	});
 });

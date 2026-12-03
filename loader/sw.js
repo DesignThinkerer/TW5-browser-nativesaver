@@ -12,7 +12,15 @@ const PROTOCOL = 1;
 const RETRY = 'loader-retry';
 const MANIFEST = 'manifest.webmanifest';
 
-self.addEventListener('install', () => self.skipWaiting());
+// The loader page and its icon are kept, for when the network fails. The network comes first,
+// so that the files of a new release show at once.
+const COPIES = 'nativesaver-loader-page';
+
+self.addEventListener('install', event => {
+	self.skipWaiting();
+	// The first copies. Without them, the service worker still installs.
+	event.waitUntil(caches.open(COPIES).then(cache => cache.addAll([loaderAddress(), iconAddress()])).catch(() => {}));
+});
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
 // The wiki added under `name`: { name, folder, file }, or null. The loader page writes them.
@@ -32,6 +40,7 @@ function readWiki(name) {
 }
 
 const loaderAddress = () => self.registration.scope;
+const iconAddress = () => new URL('icon.svg', loaderAddress()).href;
 const wikisPath = () => new URL(loaderAddress()).pathname + 'w/';
 
 // What an address under w/ is for: the wiki's name, and the path of a file in its folder,
@@ -58,8 +67,37 @@ self.addEventListener('fetch', event => {
 	const address = addressOf(url);
 	if (address) {
 		event.respondWith(respond(event.request, url, address).catch(error => text(500, String(error))));
+		return;
+	}
+	const kept = keptAddress(url);
+	if (kept && event.request.method === 'GET') {
+		event.respondWith(networkElseCopy(event, kept));
 	}
 });
+
+// The address of the copy kept for the loader page, with or without index.html, or for its
+// icon. Null for any other address.
+function keptAddress(url) {
+	const at = url.origin + url.pathname;
+	return at === loaderAddress() || at === loaderAddress() + 'index.html' ? loaderAddress() : at === iconAddress() ? at : null;
+}
+
+async function networkElseCopy(event, kept) {
+	try {
+		const response = await fetch(event.request);
+		if (response.ok) {
+			const copy = response.clone();
+			event.waitUntil(caches.open(COPIES).then(cache => cache.put(kept, copy)));
+		}
+		return response;
+	} catch (error) {
+		const copy = await caches.open(COPIES).then(cache => cache.match(kept));
+		if (copy) {
+			return copy;
+		}
+		throw error;
+	}
+}
 
 async function respond(request, url, { name, path }) {
 	if (url.searchParams.has(RETRY)) {
@@ -156,7 +194,7 @@ function manifest(wiki) {
 		start_url: wikiAddress(wiki),
 		scope: folderAddress(wiki),
 		display: 'standalone',
-		icons: [{ src: new URL('icon.svg', loaderAddress()).href, sizes: 'any', type: 'image/svg+xml' }]
+		icons: [{ src: iconAddress(), sizes: 'any', type: 'image/svg+xml' }]
 	};
 	return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' } });
 }
