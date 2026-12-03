@@ -393,6 +393,24 @@ describe('the loader, in Chrome', { skip }, () => {
 		}
 	});
 
+	test('when its reload does not reach the service worker, 404.html says so and offers "Reload"', async () => {
+		// As when the service worker does not answer: the address comes back to 404.html, with
+		// the flag of its reload.
+		const session = await context.newCDPSession(page);
+		await session.send('Network.enable');
+		await session.send('Network.setBypassServiceWorker', { bypass: true });
+		try {
+			const response = await page.goto(loader + 'w/notes/notes.html?loader-retry=1');
+			assert.equal(response.status(), 404);
+			await page.waitForSelector('#reload:not([hidden])');
+			assert.equal(await page.textContent('h1'), 'The loader did not open this wiki');
+			assert.equal(await page.textContent('#text'), 'It did not start in time');
+		} finally {
+			await session.send('Network.setBypassServiceWorker', { bypass: false });
+			await session.detach();
+		}
+	});
+
 	test('an address with no wiki gets a page that links to the loader', async () => {
 		const response = await page.goto(loader + 'w/nothing/');
 		assert.equal(response.status(), 404);
