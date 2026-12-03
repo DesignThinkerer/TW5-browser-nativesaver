@@ -12,7 +12,7 @@ https://github.com/DesignThinkerer/TW5-browser-nativesaver
 import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, WIKI_FILENAME_FIELD, YES } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
 import { errorName, errorText, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
-import { ensurePermission, folderExists, writeFile } from "./files";
+import { ensurePermission, folderExists, stillExists, writeFile } from "./files";
 import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from "./remembered";
 import { provideWikiFolder } from "./folder";
 import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, pickerId, SaveLocation, wikiFileNameIn } from "./location";
@@ -353,7 +353,7 @@ class FileSystemSaver implements TWSaver {
                 // With access already allowed, tell now if the file is gone, or has changes this
                 // page doesn't. Once a save is under way in this page, its own checks decide.
                 const checkNow = state === "ready" && !this.location && !this.saveSettled;
-                const gone = checkNow && !(await this.stillThere(handle, style));
+                const gone = checkNow && !(await stillExists(handle));
                 if (checkNow && !gone && wikiFile) {
                     backupsIn = { dir: handle as FileSystemDirectoryHandle, wikiFile };
                 }
@@ -389,20 +389,6 @@ class FileSystemSaver implements TWSaver {
         // Left by an earlier visit, before the setting was disabled. Nothing stores one meanwhile.
         if (!canUseIndexedDB(this.wiki)) {
             await forgetRememberedHandle();
-        }
-    }
-
-    // On opening the wiki: whether the remembered file, or folder, still exists. Any other failure
-    // leaves it to the first save.
-    private async stillThere(handle: FileSystemHandle, style: SaverStyle): Promise<boolean> {
-        if (style !== SaverStyle.SingleFile) {
-            return folderExists(handle as FileSystemDirectoryHandle);
-        }
-        try {
-            await (handle as FileSystemFileHandle).getFile();
-            return true;
-        } catch (err) {
-            return errorName(err) !== "NotFoundError";
         }
     }
 
