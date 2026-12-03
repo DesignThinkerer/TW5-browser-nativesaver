@@ -719,10 +719,14 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await pluginDialog();
 		await clickInDialog('Not now');
 		await dialogClosed();
+		// Backups enabled first: the saver hears the change after a moment, and sets the status.
+		await page.evaluate(P => {
+			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(P + '/settings-data'), { 'save-style': 'single-file-version-backup' }));
+			return new Promise(resolve => setTimeout(resolve, 100));
+		}, P);
 		await page.evaluate(({ P, backup }) => {
 			const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
 			const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
-			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(P + '/settings-data'), { 'save-style': 'single-file-version-backup' }));
 			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(STATUS), { state: 'ready', file: 'notes/wiki.html', 'backup-folder': 'notes/backups/wiki' }));
 			$tw.wiki.addTiddler({ title: LISTED + 'notes/backups/wiki/' + backup, name: backup, saved: '20261129081818664', size: '2.4 MB', url: 'backups/wiki/' + backup });
 			for (const path of ['notes/', 'notes/backups/', 'notes/backups/wiki/']) {
