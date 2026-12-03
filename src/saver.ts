@@ -15,7 +15,7 @@ import { errorName, errorText, goneMessage, locationError, notAllowedMessage, Sa
 import { ensurePermission, folderExists, writeFile } from "./files";
 import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from "./remembered";
 import { provideWikiFolder } from "./folder";
-import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, SaveLocation, wikiFileNameIn } from "./location";
+import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, pickerId, SaveLocation, wikiFileNameIn } from "./location";
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
 import { makeDialogAccessible } from "./accessible-dialog";
 import { ConflictCheck, withSaveLock } from "./conflict";
@@ -323,6 +323,7 @@ class FileSystemSaver implements TWSaver {
     // On opening the wiki: show whether a file is remembered and whether Chrome will ask for
     // permission, and show the dialog only when the first save will need a click.
     async startup() {
+        pickerId();
         // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
         this.listenToButtons();

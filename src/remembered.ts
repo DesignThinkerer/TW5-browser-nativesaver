@@ -69,11 +69,11 @@ const openHandleStore = async () => {
     return db;
 };
 
-export const getIndexedDBKey = async () => {
-    // Ignore the #fragment: it changes with permalinks and navigation, not with the wiki file.
-    const wikiUrl = window.location.href.split("#")[0];
-    return CURRENT_FILE_HANDLE_NAME + (await hashToString(wikiUrl));
-}
+export const getIndexedDBKey = async () => CURRENT_FILE_HANDLE_NAME + (await pageHash());
+
+// The hash of the page's address, without the #fragment: it changes with permalinks and
+// navigation, not with the wiki file.
+export const pageHash = () => hashToString(window.location.href.split("#")[0]);
 
 // The SHA-256 hash of `text`, in hex.
 async function hashToString(text: string): Promise<string> {

@@ -2580,3 +2580,28 @@ describe('"Remember the wiki file between visits" turned off, for a wiki opened 
 		assert.equal((await storedKeys(browser.indexedDB)).length, 1);
 	});
 });
+
+describe('the pickers\' id, by which Chrome opens them in the folder chosen last', () => {
+	// The id of each picker opened by a first save of the wiki at `url`.
+	const pickerIds = async (url, settings) => {
+		const { world } = await savedOnce('v1', { url, settings });
+		return world.pickerCalls.map(call => call.options.id);
+	};
+
+	test('each wiki has its own, from its address, valid for Chrome', async () => {
+		const [a] = await pickerIds('file:///home/me/a.html');
+		const [b] = await pickerIds('file:///home/me/b.html');
+		assert.notEqual(a, b, 'all pages opened from disk are one site: one id would open B where A was saved');
+		for (const id of [a, b]) {
+			assert.match(id, /^[A-Za-z0-9_-]{1,32}$/);
+		}
+	});
+
+	test('the same wiki has the same id on every visit, and for both pickers', async () => {
+		const url = 'file:///home/me/a.html';
+		const [file] = await pickerIds(url);
+		assert.deepEqual(await pickerIds(url), [file]);
+		assert.deepEqual(await pickerIds(url, { 'save-style': 'single-file-version-backup' }), [file]);
+		assert.deepEqual(await pickerIds(url + '#Some%20tiddler'), [file], 'whatever tiddler the address opens');
+	});
+});
