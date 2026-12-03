@@ -150,6 +150,8 @@ Nothing planned at the moment.
   until the next save.
 - **A failed save deletes no backup.** Old backups are pruned once the wiki file is written.
 - **Messages say "your browser", not "Chrome"**, as Edge and other Chromium browsers save too.
+- **The settings say when a value is not used**: a "Wiki filename" with `/` or `\`, or "Backups
+  to keep" that is not a whole number. Such a filename is ignored, not an error at the save.
 
 ## 0.32.2
 

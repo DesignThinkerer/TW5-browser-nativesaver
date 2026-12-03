@@ -9,7 +9,7 @@ https://github.com/DesignThinkerer/TW5-browser-nativesaver
 
 \*/
 "use strict";
-import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SAVER_STYLE_FIELD, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, WIKI_FILENAME_FIELD, YES } from "./config";
+import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SAVER_STYLE_FIELD, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, wikiFileNameSetting, YES } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
 import { errorName, errorText, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
 import { ensurePermission, folderExists, stillExists, writeFile } from "./files";
@@ -151,7 +151,7 @@ class FileSystemSaver implements TWSaver {
                 const { handle: fileHandle, picked, remembered } = await getFileHandle(this.wiki, skipRemembered, interactive);
                 return { style, fileHandle, permissionHandle: fileHandle, remembered, picked, unverified: !picked, stamp: null, writtenFiles: new Set(), nameSetting: "" };
             }
-            const nameSetting = setting(this.wiki, WIKI_FILENAME_FIELD).trim();
+            const nameSetting = wikiFileNameSetting(this.wiki);
             const { handle: dirHandle, picked, remembered, fileName } = await getDirectoryHandle(this.wiki, this.isThisPage, skipRemembered, startIn, interactive);
             if (!picked && !(await folderExists(dirHandle))) {
                 gone = true;
