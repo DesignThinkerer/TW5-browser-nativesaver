@@ -153,6 +153,9 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - File Uploads sends files at every change of the wiki, and an uploader that cannot write
   gets an alert each time, or a loop if it skips quietly. So its automatic mode stays
   disabled, and `startup.ts` sends the tiddlers itself.
+- Chrome offers "Allow on every visit" to a page opened from disk, but does not keep it: access
+  ends with the last tab of `file:///`. Over http(s) it keeps it. See "What Chrome keeps" in
+  `README.md`.
 - Do not add `--test-force-exit` to the test command: Node then drops results.
 - `--test-timeout` applies to each test file as a whole, not only to each test. The Chrome
   tests take 45 to 60 s on GitHub, so files have 180 s. Playwright's own waits (30 s) still

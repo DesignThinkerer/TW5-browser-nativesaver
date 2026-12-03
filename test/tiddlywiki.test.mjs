@@ -538,9 +538,9 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(variant('allow-disk').dialogHtml, /<\/code>\. It asks/);
 		assert.match(variant('allow').settings, /Select "Allow on every visit" to stop your browser asking(?! ?\.)/);
 		const disk = variant('allow-disk');
-		assert.doesNotMatch(disk.dialog + disk.settings, /every visit/);
-		assert.match(disk.dialog, /Your browser needs permission to save to wiki\.html ?\. It asks again on each visit to a page opened from disk\./);
-		assert.match(disk.settings, /Your browser asks again on each visit to a page opened from disk(?! ?\.)/);
+		assert.doesNotMatch(disk.dialog + disk.settings, /Select "Allow on every visit"/);
+		assert.match(disk.dialog, /Your browser needs permission to save to wiki\.html ?\. It asks again on each visit to a page opened from disk, even after "Allow on every visit"\./);
+		assert.match(disk.settings, /Your browser asks again on each visit to a page opened from disk, even after "Allow on every visit"(?! ?\.)/);
 		assert.doesNotMatch(variant('allow').dialog + variant('allow').settings, /each visit/);
 	});
 

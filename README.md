@@ -144,9 +144,9 @@ Nothing planned at the moment.
 
 ## 0.36.1
 
-- **"Allow on every visit" is suggested over http(s) only.** Chrome does not keep it for a page
-  opened from disk: access ends with the tab. There, the status and the dialog say that the
-  browser asks again on each visit.
+- **"Allow on every visit" is suggested over http(s) only.** Chrome offers it to a page opened
+  from disk too, but does not keep it: access ends with the tab. There, the status and the
+  dialog say that the browser asks again on each visit, even after "Allow on every visit".
 
 ## 0.36.0
 
@@ -713,6 +713,23 @@ The tests run on GitHub for every push to `main` and every pull request.
 
 They cannot reach Chrome's real file picker and permission prompt, files on a real disk, Edge
 or Android. [TESTING.md](TESTING.md) lists what to check by hand before a release.
+
+## What Chrome keeps
+
+Found by hand in Chrome on Linux, in December 2026. The tests cannot show it: headless Chrome
+does not keep access between visits.
+
+- Access to a file or folder lasts while a tab of the page is open. A reload keeps it.
+- Over http(s), "Allow on every visit" keeps it between visits, and after a restart. The site
+  stays in `chrome://settings/content/filesystem` once its tabs are closed.
+- From disk (`file://`), Chrome offers "Allow on every visit" but does not keep it. `file:///`
+  leaves that list when its last tab closes, and the next visit asks again. Every page opened
+  from disk shares that one origin, which may be why. No setting, flag or policy that we know
+  of changes it. A local web server avoids it. Android (`content://`) is not checked.
+- On a later visit, Chrome's prompt names the file or folder "from the last time you visited
+  this site": the handle kept in IndexedDB still works, only the access is gone.
+- `requestPermission()` needs a click only when access is "prompt". Otherwise it answers at
+  once with the current state, without a prompt. `test/harness.mjs` does the same.
 
 ## The project site
 
