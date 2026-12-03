@@ -7,8 +7,6 @@ since February 2022.
 
 This fork was made with Claude Fable 5.2, guided and tested by its maintainer.
 
-> Please use caution if handling sensitive data with this plugin, as the code is not reviewed yet!
-
 It needs TiddlyWiki 5.2.2 or later, and is tested in Chrome on a computer (86+). Edge 86+ and
 Chrome on Android 132+ have the same file access and should work, but are untested. Other
 browsers use TiddlyWiki's other savers.
