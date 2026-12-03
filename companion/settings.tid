@@ -2,4 +2,14 @@ title: $:/plugins/theophile.dev/nativesaver-files/settings
 
 <$checkbox tiddler="$:/config/nativesaver-files/enabled" field="text" checked="yes" unchecked="no" default="yes"> Move files out of the wiki</$checkbox>
 
+<$list filter="[[$:/config/nativesaver-files/enabled]get[text]else[yes]match[yes]]" variable="ignore">
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[yes]]" variable="ignore" emptyMessage="<p>Nothing is moved yet. The wiki has to save to its folder, and be opened from there</p>">
+<p>Files go into <code><$text text={{$:/config/nativesaver-files/folder}}/></code> beside the wiki file</p>
+</$list>
+</$list>
+
+<$list filter="[[$:/plugins/slaymaker1907/browser-nativesaver/ui/folder]is[shadow]]" variable="ignore" emptyMessage="<p>Needs the HTML Native File System Saver</p>">
+{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}
+</$list>
+
 <label>Folder beside the wiki file <$edit-text tiddler="$:/config/nativesaver-files/folder" field="text" tag="input" default="files" placeholder="files"/></label>

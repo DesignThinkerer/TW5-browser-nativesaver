@@ -69,6 +69,8 @@ const VARIANTS = [
 		status: { ...base, state: 'ready', file: 'folder/wiki.html' },
 		settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'notes/wiki.html', 'backups-to-keep': '2.5' }
 	},
+	{ name: 'folder-only', status: { ...base, state: 'ready', file: 'folder/wiki.html' }, settings: { 'save-style': 'single-file-folder' } },
+	{ name: 'choose-folder-only', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '' }, settings: { 'save-style': 'single-file-folder' } },
 	{ name: 'backslash-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'notes\\wiki.html' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'copy', status: { state: 'copy' } },
@@ -174,7 +176,63 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		const { settings } = variant('ready-disk');
 		assert.match(settings, /Not remembered: the next visit asks for the file again(?! ?\.)/);
 		assert.match(settings, /Remember the wiki file between visits/);
-		assert.match(settings, /with it enabled, any HTML file you open from disk could write to your wiki, or with backups, to its whole folder\. Leave it disabled if you open HTML files you do not trust\./);
+		assert.match(settings, /with it enabled, any HTML file you open from disk could write to your wiki, or to its whole folder when it saves there\. Leave it disabled if you open HTML files you do not trust\./);
+	});
+
+	// The radio buttons of the save mode, in order: [label, selected].
+	const radios = html => [...html.matchAll(/<label class="(tc-radio[^"]*)"><input[^>]*><span>([^<]*)/g)].map(match => [match[2].trim(), /tc-radio-selected/.test(match[1])]);
+	const SAVE_TO = ['The wiki file', 'The folder that holds it'];
+
+	test('settings: saves to the wiki file or to the folder that holds it, with backups only in the folder', () => {
+		const ready = variant('ready');
+		assert.deepEqual(radios(ready.settingsHtml), [[SAVE_TO[0], true], [SAVE_TO[1], false]]);
+		assert.match(ready.settings, /Needed for backups and for plugins that write files beside the wiki(?! ?\.)/);
+		assert.doesNotMatch(ready.settings, /Keep backups|Backups to keep|Wiki filename/, 'shown in the folder only');
+		const folder = variant('folder-only');
+		assert.deepEqual(radios(folder.settingsHtml), [[SAVE_TO[0], false], [SAVE_TO[1], true]]);
+		assert.match(folder.settings, /Keep backups/);
+		assert.match(folder.settings, /Wiki filename/);
+		assert.doesNotMatch(folder.settings, /Backups to keep|Backups go into/, 'without backups');
+		assert.match(folder.settings, /Saving to folder\/wiki\.html/);
+		assert.ok(folder.settingsButtons.includes('Choose a different folder'), folder.settingsButtons);
+		const backups = variant('conflict-folder');
+		assert.deepEqual(radios(backups.settingsHtml), [[SAVE_TO[0], false], [SAVE_TO[1], true]]);
+		assert.match(backups.settings, /Backups to keep/);
+	});
+
+	test('dialog, choose: where to save before the button, and backups only for the folder', () => {
+		assert.deepEqual(radios(variant('choose').dialogHtml), [[SAVE_TO[0], true], [SAVE_TO[1], false]]);
+		assert.doesNotMatch(variant('choose').dialog, /Keep backups/);
+		for (const name of ['choose-folder-only', 'choose-folder-web']) {
+			const { dialog, dialogHtml, dialogButtons } = variant(name);
+			assert.deepEqual(radios(dialogHtml), [[SAVE_TO[0], false], [SAVE_TO[1], true]], name);
+			assert.ok(dialog.indexOf('Keep backups') < dialog.indexOf('Choose the wiki folder'), name + ': read before the click');
+			assert.ok(dialogButtons.includes('Choose the wiki folder'), name);
+		}
+		assert.doesNotMatch(variant('choose-folder-only').dialog, /Backups go in/);
+		assert.match(variant('choose-folder-web').dialog, /Backups go in its backups folder/);
+	});
+
+	test('the folder, for other plugins: with the file only, a button that also turns to the folder, and what the browser asks', () => {
+		const { folder, folderButtons } = variant('ready');
+		assert.deepEqual(folderButtons, ['Choose the wiki folder']);
+		assert.match(folder, /Your browser then asks for access to the whole folder(?! ?\.)/);
+		assert.doesNotMatch(folder, /Saving to/);
+	});
+
+	test('the folder, for other plugins: in the folder, the saver\'s status', () => {
+		const ready = variant('folder-only');
+		assert.match(ready.folder, /Saving to folder\/wiki\.html/);
+		assert.deepEqual(ready.folderButtons, ['Choose a different folder']);
+		const choose = variant('choose-folder-only');
+		assert.match(choose.folder, /No wiki folder chosen yet/);
+		assert.match(choose.folder, /Your browser then asks for access to the whole folder/);
+		assert.deepEqual(choose.folderButtons, ['Choose the wiki folder']);
+		assert.deepEqual(variant('allow').folderButtons.slice(0, 1), ['Choose the wiki folder'], 'with the file only, whatever its state');
+		for (const name of ['ready', 'folder-only', 'choose-folder-only', 'off', 'copy']) {
+			assert.equal(variant(name).folderUndefinedWidget, false, name);
+		}
+		assert.doesNotMatch(variant('off').folder, /Choose/, 'not while the saver is disabled');
 	});
 
 	test('settings and dialog, choose: one button to choose the file', () => {
@@ -196,24 +254,18 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.deepEqual(dialogButtons.filter(label => label !== 'Not now'), ['Choose the wiki file']);
 		// The same setting as in the settings page, not ticked until the user ticks it.
 		const boxes = [...dialogHtml.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map(match => /\bchecked\b/.test(match[0]));
-		assert.deepEqual(boxes, [false, false, true], 'backups: off; remember: off; show this when the wiki opens: on');
+		assert.deepEqual(boxes, [false, true], 'remember: off; show this when the wiki opens: on');
 		const ticked = [...variant('choose-disk-remembering').dialogHtml.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map(match => /\bchecked\b/.test(match[0]));
-		assert.deepEqual(ticked, [false, true, true]);
+		assert.deepEqual(ticked, [true, true]);
 		assert.match(variant('choose-folder-disk').dialog, /Any HTML file you open from disk could then write to that folder\./);
 	});
 
-	test('dialog, choose: offers backups before the button, ticked when they are on', () => {
+	test('dialog, choose: "Keep backups" is ticked when they are on', () => {
 		const ticks = name => [...variant(name).dialogHtml.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map(match => /\bchecked\b/.test(match[0]));
-		for (const name of ['choose', 'choose-disk', 'choose-folder-web', 'choose-folder-disk']) {
-			const { dialog } = variant(name);
-			const at = dialog.indexOf('Keep backups');
-			assert.ok(at !== -1, name + ': no backups option');
-			assert.ok(at < dialog.indexOf('Choose the wiki f', at), name + ': read before the click');
-		}
-		assert.deepEqual(ticks('choose'), [false, true], 'backups: off; show this when the wiki opens: on');
+		assert.deepEqual(ticks('choose'), [true], 'show this when the wiki opens: on');
 		assert.deepEqual(ticks('choose-folder-web'), [true, true]);
+		assert.deepEqual(ticks('choose-folder-only'), [false, true]);
 		assert.deepEqual(ticks('choose-folder-disk'), [true, false, true], 'backups, remember, show');
-		assert.ok(variant('choose-folder-web').dialogButtons.includes('Choose the wiki folder'));
 	});
 
 	test('dialog, choose, over http(s): no such option, the file is always remembered', () => {
@@ -458,7 +510,8 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(readme, /select "Allow on every visit"/);
 		assert.match(readme, /enable "Remember the wiki file between visits"/);
 		assert.doesNotMatch(readme, /\b(tick|pick)\b/);
-		assert.match(readme, /With "Keep backups", saving asks for the folder/);
+		assert.match(readme, /With "The folder that holds it", saving asks for the folder/);
+		assert.match(readme, /With "Keep backups", shown once the folder is selected/);
 	});
 
 	test('settings, error: the error and a way to try again', () => {
@@ -494,18 +547,19 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(wiki.stylesheet.css, /\.tc-nativesaver-status/);
 	});
 
-	test('settings: saving options are grouped, and backups are the same checkbox as in the dialog', () => {
+	test('settings: saving options are grouped, and backups are the same checkbox as in the dialog, in the folder', () => {
 		const headings = html => [...html.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map(match => match[1]);
 		assert.deepEqual(headings(variant('ready').settingsHtml), ['Saving', 'Remembered File', 'Help']);
 		const backups = name => /<input[^>]*type="checkbox"[^>]*>(?=\s*<span[^>]*>\s*Keep backups)/.exec(variant(name).settingsHtml);
-		for (const [name, checked] of [['ready', false], ['choose-folder-web', true]]) {
+		for (const [name, checked] of [['folder-only', false], ['choose-folder-web', true]]) {
 			const box = backups(name);
 			assert.ok(box, name + ': no "Keep backups" checkbox');
 			assert.equal(/\bchecked\b/.test(box[0]), checked, name);
-			assert.doesNotMatch(variant(name).settingsHtml, /type="radio"|<select|<fieldset/, name);
+			assert.equal(variant(name).settingsHtml.match(/type="radio"/g).length, 2, name + ': the file or the folder');
+			assert.doesNotMatch(variant(name).settingsHtml, /<select|<fieldset/, name);
 			assert.doesNotMatch(variant(name).settings, /Save as|One file/, name);
 		}
-		assert.match(variant('choose').dialog, /Keep backups/, 'the same label in the dialog');
+		assert.match(variant('choose-folder-web').dialog, /Keep backups/, 'the same label in the dialog');
 	});
 
 	test('every save of the wiki carries a new revision mark, added the TiddlyWiki way', () => {

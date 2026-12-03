@@ -61,29 +61,34 @@ The memory and the permission belong to the whole site: every page served from
 From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between
 visits", in the dialog that asks for the file or in the settings. Otherwise each visit asks for the file again. This has a risk: Chromium
 browsers treat every page opened from disk as the same origin, so an untrusted HTML file you
-open from disk could then write to your wiki (with backups, to its whole folder). Serving the
+open from disk could then write to your wiki (when it saves to the folder, to the whole folder). Serving the
 wiki folder from a local web server (for example `python3 -m http.server --bind 127.0.0.1`)
 avoids it.
 
-## Backups
+## The wiki's folder
 
-With "Keep backups", in the settings or in the dialog that asks for the file, saving asks
-for the folder that holds the wiki file, and each save also writes a
-copy to `backups/{wiki name}/` in it, such as
-`backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). 20 are kept, spread over time:
-close together for recent saves, further apart for older ones, back to the first. When there
-are too many, the backup whose neighbours are closest together for their age goes first, so
-the last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
-deleted.
+With "The folder that holds it", in the settings or in the dialog that asks for the file,
+saving asks for the folder that holds the wiki file instead of the file. Backups need the
+folder, and so do plugins that write files beside the wiki, such as Native Saver Files.
 
-With backups, the wiki can read and write the whole folder, subfolders included, and so can
-other plugins in it (see "For other plugins"). Choose a folder that holds only the wiki.
+The wiki can then read and write the whole folder, subfolders included, and so can other
+plugins in it (see "For other plugins"). Choose a folder that holds only the wiki.
 
 The wiki file in that folder is the one named in "Wiki filename", else the one in the page's
 address. A wiki opened from disk at an address without a name, as on Android, is the file with
 the mark of its last save, whatever its name and the wiki's title. Without that mark, the
 plugin asks before it saves to the only HTML file there, and asks for "Wiki filename" if there
 are several. Only a wiki from a website, which has no file yet, is named after its title.
+
+## Backups
+
+With "Keep backups", shown once the folder is selected, each save also writes a copy to
+`backups/{wiki name}/` in the folder, such as
+`backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). 20 are kept, spread over time:
+close together for recent saves, further apart for older ones, back to the first. When there
+are too many, the backup whose neighbours are closest together for their age goes first, so
+the last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
+deleted.
 
 The settings show the backups as a tree, like the Explorer in TiddlyWiki's sidebar: the
 folders from the one you chose down to the backups, then the files, with their size. Clicking
@@ -100,7 +105,7 @@ into a `files` folder beside it. Each tiddler then points to its file, and the w
 smaller. It comes from the same places as this plugin: the project site, a release, or "Get
 more plugins".
 
-It needs this plugin with "Keep backups", and the File Uploads plugin by Saq Imtiaz
+It needs this plugin, saving to the wiki's folder, and the File Uploads plugin by Saq Imtiaz
 (`$:/plugins/commons/file-uploads`), which finds the tiddlers to move: by default the binary
 ones of 100 kB and more. In "Get more plugins", then "HTML Native File System Saver", the
 companion is listed under File Uploads, and installing it installs the three plugins. File
@@ -109,8 +114,10 @@ the companion adds to "Get more plugins".
 
 1. In the settings of File Uploads, select "nativesaver" for "File uploader".
 2. Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. The companion
-   starts the uploads when the folder can be written to.
-3. Save the wiki. Chrome then allows writing to the folder, and the files are moved.
+   starts the uploads when the folder can be written to. File Uploads calls them uploads:
+   here, the files are moved out of the wiki.
+3. In the companion's settings, click "Choose the wiki folder", then allow access. The wiki is
+   saved there, and the files are moved.
 4. Save again. The wiki file is now smaller.
 
 A file is named after its tiddler's title, such as `files/photo.png`. A tiddler is emptied only
@@ -119,7 +126,7 @@ one is `photo-2.png`. It is never deleted, even when its tiddler is.
 
 To try it, the
 [demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html) has the three
-plugins, set up: save it into a folder with "Keep backups", then open that copy.
+plugins, set up: save it into a folder with "Choose the wiki folder", then open that copy.
 
 - The wiki has to be opened from disk on a computer, or served from its folder by a web
   server. Elsewhere, such as on Android, nothing is moved.
@@ -131,6 +138,15 @@ plugins, set up: save it into a folder with "Keep backups", then open that copy.
 Nothing planned at the moment.
 
 # Changes
+
+## 0.34.0
+
+- **The wiki's folder without backups.** "The folder that holds it" saves through the folder,
+  with "Keep backups" as an option. Native Saver Files no longer needs backups. Without
+  backups, "Replace" downloads the file's version first. Wikis that keep backups do not change.
+- **Native Saver Files shows the folder in its settings**: whether files are moved, and
+  "Choose the wiki folder", from the saver's new tiddler `ui/folder`.
+- **Choosing a folder says that the browser then asks for access** to the whole folder.
 
 ## 0.33.0
 
@@ -727,8 +743,13 @@ const folder = await wikiFolder(); // a FileSystemDirectoryHandle, or null
 ```
 
 It is the folder only when a file written there can be opened from the wiki by a relative
-address: this plugin saves with "Keep backups", Chrome already allows writing to the folder,
-and the page's address reaches it (`file://`, or a web server that serves the folder). It never
+address: this plugin saves to the folder that holds the wiki, with or without backups, Chrome
+already allows writing to the folder, and the page's address reaches it (`file://`, or a web server that serves the folder). It never
 opens a picker or a permission prompt: on `null`, call it again later, e.g. when the tiddler
 `$:/temp/plugins/slaymaker1907/browser-nativesaver/status` changes. This plugin writes only
 the wiki file and its `backups` folder there.
+
+To let the user choose that folder, transclude
+`{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}`. It shows the folder's status. When
+the plugin saves to the file only, it shows "Choose the wiki folder" instead, which switches to
+the folder and opens the picker. That title does not change.

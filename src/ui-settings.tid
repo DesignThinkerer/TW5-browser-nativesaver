@@ -8,7 +8,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 \end
 <$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
 <$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status" nativeSaverSlash="[/\\]" nativeSaverWholeNumber="^\d+$">
-<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} folder={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
+<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} folder={{{ [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] }}} backups={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
 {{$:/plugins/slaymaker1907/browser-nativesaver/ui/status}}
 
 <$list filter="[<state>!match[unsupported]!match[copy]]" variable="ignore">
@@ -17,10 +17,10 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <$checkbox tiddler=<<nativeSaverSettings>> field="enable-saver?" checked="yes" unchecked="no" default="yes"> Save with this plugin</$checkbox>
 
 <$list filter="[<state>!match[off]]" variable="ignore">
-<$checkbox tiddler=<<nativeSaverSettings>> field="save-style" checked="single-file-version-backup" unchecked="single-file" default="single-file"> Keep backups</$checkbox>
+{{$:/plugins/slaymaker1907/browser-nativesaver/ui/save-to}}
 
 <$list filter="[<folder>match[yes]]" variable="ignore">
-<div class="tc-nativesaver-note">Saving asks for the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>. Backups go into a `backups` folder inside it, and your browser gets access to the whole folder.</div>
+<div class="tc-nativesaver-note">Saving asks for the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>.<$list filter="[<backups>match[yes]]" variable="ignore"> Backups go into a `backups` folder inside it.</$list> Your browser gets access to the whole folder.</div>
 
 <label class="tc-nativesaver-field"><span>Wiki filename</span><$edit-text tiddler=<<nativeSaverSettings>> field="wiki-file-name" tag="input" placeholder={{{ [<status>get[page-file]] ~[<status>field:opened-from[disk]get[file]regexp[/]split[/]last[]] ~[<status>!field:opened-from[disk]get[suggested-name]] }}}/></label>
 
@@ -28,6 +28,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <$list filter="[<nativeSaverSettings>get[wiki-file-name]regexp<nativeSaverSlash>]" variable="ignore"><div class="tc-nativesaver-note">A filename cannot contain / or \: the default is used</div></$list>
 
+<$list filter="[<backups>match[yes]]" variable="ignore">
 <label class="tc-nativesaver-field"><span>Backups to keep</span><$edit-text tiddler=<<nativeSaverSettings>> field="backups-to-keep" tag="input" type="number" size="4" default="20"/></label>
 
 <div class="tc-nativesaver-note">Spread over time: close together for recent saves, further apart for older ones, back to the first. 0 keeps all.</div>
@@ -40,6 +41,8 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <$list filter="[<status>get[backups-more]]" variable="more"><div class="tc-nativesaver-note">And <$text text=<<more>>/> older ones in the folder</div></$list>
 </$list>
 </$list>
+</$list>
+
 
 <$checkbox tiddler=<<nativeSaverSettings>> field="check-consistency?" checked="yes" unchecked="no" default="yes"> Ask before replacing a file changed elsewhere</$checkbox>
 
@@ -50,7 +53,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">Over http(s), the file is always remembered, for this site only</div>""">
 <$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>
 
-<div class="tc-nativesaver-note">All pages opened from disk share this memory: with it enabled, any HTML file you open from disk could write to your wiki, or with backups, to its whole folder. Leave it disabled if you open HTML files you do not trust.</div>
+<div class="tc-nativesaver-note">All pages opened from disk share this memory: with it enabled, any HTML file you open from disk could write to your wiki, or to its whole folder when it saves there. Leave it disabled if you open HTML files you do not trust.</div>
 </$list>
 
 <$list filter="[<file>!is[blank]]" variable="ignore">

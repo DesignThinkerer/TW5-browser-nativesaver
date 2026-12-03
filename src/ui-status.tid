@@ -6,7 +6,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 \define icon(name)
 <span class="tc-nativesaver-icon">{{$:/core/images/$name$}}</span>
 \end
-<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<folder>match[yes]then[keeps]] ~[[downloads]] }}} how={{{ [<folder>match[yes]then[as a backup]] ~[[first]] }}}>
+<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[keeps]] ~[[downloads]] }}} how={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[as a backup]] ~[[first]] }}}>
 <div class={{{ [[tc-nativesaver-status tc-nativesaver-status-]addsuffix<state>] }}}>
 <$list filter="[<state>match[ready]]" variable="ignore"><<icon done-button>></$list>
 <$list filter="[<state>match[choose]]" variable="ignore"><<icon file>></$list>
@@ -33,6 +33,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </$list>
 <$list filter="[<state>match[choose]]" variable="ignore">
 <$list filter="[<status>get[error]]" variable="error" emptyMessage="""<div>The first save asks for it</div>"""><div><$text text=<<error>>/></div></$list>
+<$list filter="[<folder>match[yes]]" variable="ignore"><div>Your browser then asks for access to the whole folder</div></$list>
 <div class="tc-nativesaver-actions">
 <$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Choose the wiki ]] }}} class="tc-btn-big-green"/>
 </div>

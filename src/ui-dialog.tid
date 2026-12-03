@@ -5,20 +5,19 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 \end
 <$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
 <$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
-<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} suggested={{{ [<status>get[suggested-name]] ~[[wiki.html]] }}} folder={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
-<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<folder>match[yes]then[keeps]] ~[[downloads]] }}} how={{{ [<folder>match[yes]then[as a backup]] ~[[first]] }}}>
+<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} suggested={{{ [<status>get[suggested-name]] ~[[wiki.html]] }}} folder={{{ [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] }}} backups={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
+<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<backups>match[yes]then[keeps]] ~[[downloads]] }}} how={{{ [<backups>match[yes]then[as a backup]] ~[[first]] }}}>
 <$list filter="[<state>match[choose]]" variable="ignore">
 <$list filter="[<status>get[error]]" variable="error"><p><$text text=<<error>>/></p></$list>
 <$list filter="[<folder>match[yes]]" variable="ignore" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="<p>Choose a file for this wiki, e.g. <code><$text text=<<suggested>>/></code>.</p>"><p>Choose <$list filter="[<status>get[page-file]]" variable="pagefile"><code><$text text=<<pagefile>>/></code>, </$list>the file you opened.</p></$list>""">
 <$vars wikifile={{{ [<nativeSaverSettings>get[wiki-file-name]trim[]] ~[<suggested>] }}}>
-<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<p>Choose a folder for <code><$text text=<<wikifile>>/></code>. Backups go in its <code>backups</code> folder.</p>""">
-<p>Choose the folder that holds <$list filter="[<nativeSaverSettings>get[wiki-file-name]trim[]!is[blank]] ~[<status>get[page-file]]" variable="known" emptyMessage="the wiki file"><code><$text text=<<known>>/></code></$list><$list filter="[<status>get[page-folder]]" variable="where">: <code><$text text=<<where>>/></code></$list>. Backups go in its <code>backups</code> folder.</p>
+<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<p>Choose a folder for <code><$text text=<<wikifile>>/></code>.<$list filter="[<backups>match[yes]]" variable="ignore"> Backups go in its <code>backups</code> folder.</$list></p>""">
+<p>Choose the folder that holds <$list filter="[<nativeSaverSettings>get[wiki-file-name]trim[]!is[blank]] ~[<status>get[page-file]]" variable="known" emptyMessage="the wiki file"><code><$text text=<<known>>/></code></$list><$list filter="[<status>get[page-folder]]" variable="where">: <code><$text text=<<where>>/></code></$list>.<$list filter="[<backups>match[yes]]" variable="ignore"> Backups go in its <code>backups</code> folder.</$list></p>
 </$list>
 </$vars>
 </$list>
-<div class="tc-nativesaver-note">
-<$checkbox tiddler=<<nativeSaverSettings>> field="save-style" checked="single-file-version-backup" unchecked="single-file" default="single-file"> Keep backups</$checkbox>
-</div>
+{{$:/plugins/slaymaker1907/browser-nativesaver/ui/save-to}}
+
 <$list filter="[<status>field:opened-from[disk]]" variable="ignore">
 <div class="tc-nativesaver-note">
 <$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>

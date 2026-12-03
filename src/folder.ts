@@ -6,7 +6,7 @@ module-type: library
 For other plugins: the folder the wiki is saved in, when they may write files beside it.
 
 \*/
-import { getSaverStyle, isEnabled, logDebug, SaverStyle, TWWiki } from "./config";
+import { getSaverStyle, isEnabled, logDebug, TWWiki, usesFolder } from "./config";
 import { IsThisPage, knownWikiFileName, SaveLocation } from "./location";
 import { readRememberedHandle } from "./remembered";
 
@@ -30,7 +30,7 @@ export function provideWikiFolder(from: Source) {
 // The folder the wiki is saved in, for a plugin that writes files beside it, such as the images
 // it takes out of the wiki. Gives the folder only when a file written there can be opened from
 // the wiki by a relative address:
-// - the plugin saves, with "Keep backups": only then does it have the folder;
+// - the plugin saves to the folder that holds the wiki, with or without backups;
 // - the folder is chosen, in this visit or a remembered one, and Chrome already allows writing;
 // - the page's address reaches the folder: a file:// address, or a web server that serves it.
 // Otherwise gives null. Never opens a picker or a permission prompt: call it again later, e.g.
@@ -41,7 +41,7 @@ export async function wikiFolder(): Promise<FileSystemDirectoryHandle | null> {
     }
     const { wiki } = source;
     try {
-        if (!isEnabled(wiki) || getSaverStyle(wiki) !== SaverStyle.SingleFileVersionBackup) {
+        if (!isEnabled(wiki) || !usesFolder(getSaverStyle(wiki))) {
             return null;
         }
         const location = source.location();

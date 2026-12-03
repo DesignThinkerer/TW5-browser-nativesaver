@@ -3,7 +3,7 @@ title: $:/plugins/theophile.dev/nativesaver-files/startup.js
 type: application/javascript
 module-type: startup
 
-Starts File Uploads when the wiki's folder can be written to.
+Starts File Uploads when the wiki's folder can be written to, and tells the settings whether it can.
 
 \*/
 import { name as UPLOADER, wikiFolder } from "./uploader";
@@ -17,6 +17,8 @@ const ENABLED_CONFIG = "$:/config/nativesaver-files/enabled";
 const UPLOADER_CONFIG = "$:/config/fileUploader";
 const FILTER_CONFIG = "$:/config/fileUploadFilter";
 const SAVER_STATUS = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
+// "yes" when files can be moved, else "no": the settings say so.
+const CAN_MOVE = "$:/temp/plugins/theophile.dev/nativesaver-files/can-move";
 // How long the wiki is left alone before a look: changes come in bursts, e.g. while typing.
 const DELAY_MS = 300;
 
@@ -58,9 +60,17 @@ export function startup() {
         }
     };
 
+    const tell = async () => {
+        const text = await wikiFolder() ? "yes" : "no";
+        if ($tw.wiki.getTiddlerText(CAN_MOVE) !== text) {
+            $tw.wiki.addTiddler({ title: CAN_MOVE, text });
+        }
+    };
+
     $tw.wiki.addEventListener("change", (changes: Record<string, unknown>) => {
         if (changes[SAVER_STATUS]) {
             sent.clear();
+            tell();
         }
         clearTimeout(timer);
         timer = setTimeout(look, DELAY_MS);

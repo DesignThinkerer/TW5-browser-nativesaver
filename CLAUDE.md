@@ -16,7 +16,8 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - `src/*.ts`: the plugin's JavaScript, one TiddlyWiki module per file. `saver.ts` is the saver
   (what TiddlyWiki calls, the buttons, the save itself); it imports the others, which ship as
   libraries. Each file's header says what it holds:
-  - `config.ts`: settings and the debug log. `status.ts`: the status tiddler.
+  - `config.ts`: settings, the debug log, what TiddlyWiki asks of a saver. `status.ts`: the
+    status tiddler.
   - `page.ts`: what the page's address and its server tell. `errors.ts`: `SaveError`, messages.
   - `files.ts`: reading, writing and permission through handles.
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
@@ -24,14 +25,19 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   - `backups.ts`: backup names, pruning, the list in the settings.
   - `accessible-dialog.ts`: keyboard and screen reader support for the dialog.
   - `folder.ts`: `wikiFolder()`, the wiki's folder for other plugins. Its conditions and its
-    name are a promise to them: see "For other plugins" in `README.md`.
+    name are a promise to them: see "For other plugins" in `README.md`. So is the title of
+    `ui-folder.tid`, which they transclude to let the user choose the folder.
 - `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
+  `save-style` is `single-file`, `single-file-folder` or `single-file-version-backup` (the
+  folder with backups). `ui-save-to.tid` is the choice of the file or the folder, and of
+  backups, in the settings and the dialog.
   `settings-data.tid` ships every setting, with the value the settings page shows by default
   (a test): `setting()` reads one that a wiki's own settings tiddler leaves out from it.
 - `companion/`: the companion plugin, compiled by its own `tsconfig.json` into
   `build/companion/`. `uploader.ts` is the `uploader` module File Uploads calls: it writes a
   tiddler's file into `files` in the folder `wikiFolder()` gives. `startup.ts` sends File
-  Uploads its tiddlers (`tm-upload-tiddlers`) when that folder can be written to.
+  Uploads its tiddlers (`tm-upload-tiddlers`) when that folder can be written to, and tells
+  the settings whether it can. The settings transclude the saver's `ui/folder`.
   `library.tid` is the tiddler `SQPL`, with the title, caption and address that Saq Imtiaz's
   site gives it: it adds his plugin library to "Get more plugins", once in a wiki that already
   has that tiddler. Its `plugin.info` has no version: the build takes the saver's. Its
@@ -108,7 +114,7 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - Chrome opens pickers and prompts only within a few seconds of a click, so buttons ask on
   the click, before the wiki is rendered for saving.
 - Only this wiki's dated backups are ever deleted.
-- With backups, the wiki file in the folder is "Wiki filename", else the name in the page's
+- In the folder, the wiki file is "Wiki filename", else the name in the page's
   address, else, for a page opened from disk, the file with the page's revision mark
   (`wikiFileNameIn`). The wiki's title only names a file that does not exist yet, and a page
   opened from disk is asked before that file is created.
@@ -126,7 +132,7 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 560 of its 600 lines: a new feature there starts by moving code out.
+- `saver.ts` is at 574 of its 600 lines: a new feature there starts by moving code out.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
 - The site is deployed by the Pages workflow; in the repository's settings, Pages has

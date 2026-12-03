@@ -10,7 +10,7 @@ import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, wikiFileNameSe
 import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
 import { errorName, notAllowedMessage, SaveError } from "./errors";
 import { hasFile } from "./files";
-import { getIndexedDBKey, pageHash, readStoredHandle, storeHandle, tryCreateHandleStore } from "./remembered";
+import { getIndexedDBKey, pageHash, readRememberedHandle, readStoredHandle, storeHandle, tryCreateHandleStore } from "./remembered";
 
 // The pickers' id. Chrome opens a picker in the folder chosen last with the same id on the same
 // site, and all pages opened from disk are one site: each wiki has its own, from its address.
@@ -284,7 +284,7 @@ export interface SaveLocation {
     style: SaverStyle;
     fileHandle: FileSystemFileHandle;
     dirHandle?: FileSystemDirectoryHandle;
-    // The handle the permission was granted on (the folder in versioned-backup mode).
+    // The handle the permission was granted on (the folder, when saves go through it).
     permissionHandle: FileSystemHandle;
     // What this page knows of the file, for the check before each save:
     // - unverified: a file this page has not written yet, remembered or in a folder. Its first
@@ -294,12 +294,12 @@ export interface SaveLocation {
     //   Later saves compare against it, without reading the file.
     unverified: boolean;
     stamp: FileStamp | null;
-    // In versioned-backup mode: the files in the folder this page has written, which it may go
+    // In the folder: the files in the folder this page has written, which it may go
     // back to without asking.
     writtenFiles: Set<string>;
-    // In versioned-backup mode: the folder in backups/ (also the start of backup names), once known.
+    // With backups: the folder in backups/ (also the start of backup names), once known.
     backupFolder?: string;
-    // In versioned-backup mode: "Wiki filename" as it was when the file was found. Only a change
+    // In the folder: "Wiki filename" as it was when the file was found. Only a change
     // of that setting moves the saves to another file; a new title of the wiki does not.
     nameSetting: string;
     // Whether it is stored for the next visits.
@@ -313,13 +313,13 @@ export function isOwnWrite(location: SaveLocation, file: File): boolean {
     return !!location.stamp && location.stamp.size === file.size && location.stamp.lastModified === file.lastModified;
 }
 
-// In versioned-backup mode, follows a change of "Wiki filename" made while the page is open:
+// In the folder, follows a change of "Wiki filename" made while the page is open:
 // gives the location for the next save, which goes to the new file. Nothing else moves the
 // saves, such as a new title of the wiki. Asks before replacing a file this page has not
 // written; autosaves stop instead, for a save to ask.
 export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, isThisPage: IsThisPage, interactive: boolean): Promise<SaveLocation> {
     const nameSetting = wikiFileNameSetting(wiki);
-    if (location.style !== SaverStyle.SingleFileVersionBackup || nameSetting === location.nameSetting) {
+    if (location.style === SaverStyle.SingleFile || nameSetting === location.nameSetting) {
         return location;
     }
     const dir = location.dirHandle!;
@@ -341,6 +341,17 @@ export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, i
     // Named by the user, so not checked against this page, or against what it last wrote to
     // the previous file.
     return { ...location, fileHandle, unverified: false, stamp: null, backupFolder: undefined, nameSetting };
+}
+
+// The wiki file remembered from an earlier visit: the file, or the one in the folder, when it can
+// be told. Asks nothing.
+export async function rememberedWikiFile(wiki: TWWiki, isThisPage: IsThisPage): Promise<FileSystemFileHandle | null> {
+    const handle = await readRememberedHandle(wiki);
+    if (!handle || handle.kind === "file") {
+        return handle as FileSystemFileHandle | null;
+    }
+    const name = await knownWikiFileName(handle as FileSystemDirectoryHandle, wiki, isThisPage);
+    return name ? await (handle as FileSystemDirectoryHandle).getFileHandle(name) : null;
 }
 
 export function locationName(location: SaveLocation): string {

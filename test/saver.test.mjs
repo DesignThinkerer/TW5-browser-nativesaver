@@ -2699,3 +2699,90 @@ describe('the pickers\' id, by which Chrome opens them in the folder chosen last
 		assert.deepEqual(await pickerIds(url + '#Some%20tiddler'), [file], 'whatever tiddler the address opens');
 	});
 });
+
+describe('the wiki\'s folder without backups', () => {
+	const FOLDER = { 'save-style': 'single-file-folder' };
+	const DISK = 'file:///home/me/folder/wiki.html';
+	// The wiki opened from "folder/wiki.html". `wikiFolder` is the function as another plugin gets it.
+	const open = ({ settings = FOLDER, world = new World(), indexedDB, revision = null } = {}) => {
+		world.dirs.add('folder');
+		if (!world.files.has('folder/wiki.html')) {
+			world.writeFile('folder/wiki.html', 'as opened');
+		}
+		const browser = createBrowser({ url: DISK, world, indexedDB, revision });
+		const wiki = createWiki(settings);
+		const { saver, load } = startSaver(browser, wiki);
+		return { browser, wiki, saver, world, wikiFolder: () => load('folder.js').wikiFolder() };
+	};
+
+	test('saves to the wiki file in the chosen folder, and writes no backup', async () => {
+		const { saver, wiki, world } = open();
+		assert.equal((await save(saver, 'v1')).error, null);
+		assert.equal(world.content('folder/wiki.html'), 'v1');
+		assert.deepEqual(world.filesUnder('folder/backups/'), []);
+		assert.equal(status(wiki).file, 'folder/wiki.html');
+		assert.equal(status(wiki)['backup-folder'], '');
+	});
+
+	test('gives other plugins the folder', async () => {
+		const page = open();
+		assert.equal(await page.wikiFolder(), null, 'no folder chosen yet');
+		await save(page.saver, 'v1');
+		const folder = await page.wikiFolder();
+		assert.equal(folder && folder.name, 'folder');
+	});
+
+	test('enabling or disabling "Keep backups" keeps the folder, without a picker', async () => {
+		const { saver, wiki, world } = open();
+		await save(saver, 'v1');
+		const picks = world.pickerCalls.length;
+		wiki.changeSetting('save-style', 'single-file-version-backup');
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal(status(wiki).file, 'folder/wiki.html');
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.filesUnder('folder/backups/wiki/').length, 1);
+		assert.notEqual(status(wiki)['backup-folder'], '');
+		wiki.changeSetting('save-style', 'single-file-folder');
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal(status(wiki)['backup-folder'], '', 'the backups are no longer listed');
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.equal(world.filesUnder('folder/backups/wiki/').length, 1, 'no backup without backups');
+		assert.equal(world.content('folder/wiki.html'), 'v3');
+		assert.equal(world.pickerCalls.length, picks);
+	});
+
+	test('"Wiki filename" applies, as with backups', async () => {
+		const { saver, wiki, world } = open();
+		await save(saver, 'v1');
+		wiki.changeSetting('wiki-file-name', 'notes.html');
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.content('folder/notes.html'), 'v2');
+	});
+
+	test('"Replace" downloads the file\'s version first, as with one file', async () => {
+		const { saver, wiki, world } = open();
+		await save(saver, wikiPage('v1', 'r1'));
+		world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		await saver.overwrite();
+		assert.deepEqual(world.downloads.map(download => download.content), [wikiPage('changed elsewhere', 'r9')]);
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
+		assert.deepEqual(world.filesUnder('folder/backups/'), []);
+	});
+
+	test('..., also for a conflict found when the wiki opens', async () => {
+		const settings = { ...FOLDER, 'allow-indexedDB?': 'yes' };
+		const first = open({ settings });
+		await save(first.saver, wikiPage('v1', 'r1'));
+		first.world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
+		const second = open({ settings, world: first.world, indexedDB: first.browser.indexedDB, revision: 'r1' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		await second.saver.overwrite();
+		assert.deepEqual(first.world.downloads.map(download => download.content), [wikiPage('changed elsewhere', 'r9')]);
+		assert.equal((await save(second.saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(first.world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
+	});
+});
