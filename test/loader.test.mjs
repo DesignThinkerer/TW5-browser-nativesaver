@@ -218,7 +218,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.click('button:text-is("Add")');
 		const link = await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
 		assert.equal(await link.evaluate(a => a.href), loader + 'w/notes/notes.html');
-		assert.match(await page.textContent('body'), /Every wiki opened in the loader can read and change the folders of the others/);
+		assert.equal(await page.textContent('#message'), '"notes" is in the loader. Open it, then bookmark its address.');
+		assert.equal(await page.textContent('.warning'), 'Every wiki opened in the loader can read and change the folders of the others. Install only plugins you trust.');
 	});
 
 	test('a wiki saved by the plugin is offered first, from its revision mark', async () => {
@@ -467,7 +468,7 @@ describe('the loader, in Chrome', { skip }, () => {
 			acceptDialogs = false;
 		}
 		assert.equal(browserDialogs.pop(), question);
-		assert.match(await page.textContent('#message'), /"journal" is no longer in the loader/);
+		assert.equal(await page.textContent('#message'), '"journal" is no longer in the loader');
 		assert.equal((await page.goto(loader + 'w/journal/journal.html')).status(), 404);
 		assert.match(await readFile('journal/journal.html'), /saved in the journal/);
 	});
