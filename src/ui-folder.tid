@@ -3,7 +3,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/folder
 <!-- For other plugins that write files beside the wiki: the wiki's folder, and a button to choose it. Its title does not change. -->
 <$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
 <$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
-<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} folder={{{ [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] }}}>
+<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} inloader={{{ [<status>get[loader]!is[blank]then[yes]] }}} folder={{{ [<status>get[loader]!is[blank]then[yes]] [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] +[limit[1]] }}}>
 <$vars show={{{ [<folder>match[yes]] [<state>match[off]] [<state>match[unsupported]] [<state>match[copy]] +[limit[1]then[status]] ~[[button]] }}}>
 <div class="tc-nativesaver">
 <$list filter="[<show>match[status]]" variable="ignore">

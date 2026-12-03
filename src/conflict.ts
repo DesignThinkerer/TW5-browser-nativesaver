@@ -10,6 +10,7 @@ import { CHECK_CONSISTENCY_FIELD, logDebug, SaverStyle, setting, TWWiki, UNIQUE_
 import { isServedFromFS, pageIsServedFrom, reloadOpensFile } from "./page";
 import { ConflictHelp, errorName, SaveError } from "./errors";
 import { SaveLocation } from "./location";
+import { loaderWiki } from "./loader";
 
 // Leeway for file times that are rounded or come from a slightly different clock.
 const CLOCK_TOLERANCE_MS = 2000;
@@ -61,15 +62,16 @@ function revisionConflict(name: string, saved: string | null, page: string | nul
 // file as they expect it, and the second write would replace the first without asking. The
 // lock is named after the wiki file, not the page: pages saving the same file take turns, and
 // other wikis on the site, such as all pages opened from disk, do not wait. Two wikis whose
-// files have the same name share a lock, which is the safe side.
-const saveLockName = (fileName: string) => `browser-nativesaver-${UNIQUE_PLUGIN_ID}-${fileName.toLowerCase()}`;
+// files have the same name share a lock, which is the safe side. In the loader, the lock is
+// named after the wiki there too.
+const saveLockName = (location: SaveLocation) => `browser-nativesaver-${UNIQUE_PLUGIN_ID}-${location.loader ? location.loader + "/" : ""}${location.fileHandle.name.toLowerCase()}`;
 // How long a save waits for the tab that holds the lock.
 const SAVE_LOCK_WAIT_MS = 30 * 1000;
 
-// Runs `save` once no other tab is checking or writing the file `fileName`. Chrome frees the
-// lock when `save` is over, or its tab is closed. Where the browser has no locks, or refuses
+// Runs `save` once no other tab is checking or writing the wiki file of `location`. Chrome frees
+// the lock when `save` is over, or its tab is closed. Where the browser has no locks, or refuses
 // them, `save` runs right away.
-export async function withSaveLock(fileName: string, save: () => Promise<void>): Promise<void> {
+export async function withSaveLock(location: SaveLocation, save: () => Promise<void>): Promise<void> {
     const locks = window.navigator && window.navigator.locks;
     if (!locks) {
         return save();
@@ -78,7 +80,7 @@ export async function withSaveLock(fileName: string, save: () => Promise<void>):
     const waiting = new AbortController();
     const timer = window.setTimeout(() => waiting.abort(), SAVE_LOCK_WAIT_MS);
     try {
-        await locks.request(saveLockName(fileName), { signal: waiting.signal }, () => {
+        await locks.request(saveLockName(location), { signal: waiting.signal }, () => {
             started = true;
             window.clearTimeout(timer);
             return save();
@@ -169,6 +171,10 @@ export class ConflictCheck {
     // the page has not saved to the file, so it may be the website's version of a wiki whose
     // saved version is the file. The server is asked once for each state of the file.
     private async conflictHelp(file: File, where: { fileHandle: FileSystemFileHandle, dirHandle?: FileSystemDirectoryHandle }, fresh: boolean): Promise<ConflictHelp> {
+        // The loader serves the page from the file.
+        if (await loaderWiki()) {
+            return { reload: true, website: false };
+        }
         if (reloadOpensFile(where.fileHandle.name, where.dirHandle && where.dirHandle.name) && !(await this.isNotPageFile(file))) {
             return { reload: true, website: false };
         }

@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { releaseNotes, distFile, PLUGINS } from '../scripts/plugin-files.mjs';
+import { LOADER_FILES } from '../scripts/serve-loader.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const readme = read('README.md');
@@ -17,6 +18,7 @@ describe('release notes', () => {
 	test('tell how to install the file attached to the release', () => {
 		assert.match(notes, /^## Install\n\nDownload `browser-nativesaver-0\.10\.0\.json` below and drag it into your wiki/);
 		assert.match(notes, /\n\n`nativesaver-files-0\.10\.0\.json` is the optional companion that moves files out of the wiki: see the README\.\n\n/);
+		assert.match(notes, /\n\n`loader-0\.10\.0\.zip` is the loader, which opens wikis from folders with lasting access: see the README\.\n\n/);
 		assert.match(notes, /Tested in Chrome on a computer \(86\+\)\. Edge 86\+ and Chrome on Android 132\+ should work, untested\./);
 	});
 
@@ -126,6 +128,13 @@ describe('release workflow', () => {
 		assert.match(workflow, /cp 'dist\/\$__plugins_slaymaker1907_browser-nativesaver\.json' "browser-nativesaver-\$version\.json"/);
 		assert.match(workflow, /cp 'dist\/\$__plugins_theophile\.dev_nativesaver-files\.json' "nativesaver-files-\$version\.json"/);
 		assert.match(workflow, /gh release create "v\$version" "browser-nativesaver-\$version\.json" "nativesaver-files-\$version\.json" /);
+	});
+
+	test('attaches the loader as loader-VERSION.zip, with its files at the top', () => {
+		const zip = /\n\(cd loader && zip -X "\.\.\/loader-\$version\.zip" ([^)\n]*)\)\n/.exec(stepScript('Create the release'));
+		assert.ok(zip, 'no zip of the loader');
+		assert.deepEqual(zip[1].split(' '), LOADER_FILES);
+		assert.match(workflow, /gh release create "v\$version" "browser-nativesaver-\$version\.json" "nativesaver-files-\$version\.json" "loader-\$version\.zip" /);
 	});
 
 	test('the files it attaches are the ones the build writes', () => {

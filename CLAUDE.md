@@ -23,6 +23,7 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
   - `conflict.ts`: the check before a save, the revision mark.
   - `backups.ts`: backup names, pruning, the list in the settings.
+  - `loader.ts`: the loader's answer, asked of the service worker, and where it saves there.
   - `accessible-dialog.ts`: keyboard and screen reader support for the dialog.
   - `folder.ts`: `wikiFolder()`, the wiki's folder for other plugins. Its conditions and its
     name are a promise to them: see "For other plugins" in `README.md`. So is the title of
@@ -52,9 +53,11 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   checks the tiddlers and modules of both plugins, `release.test.mjs` the release notes and
   workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site) and `library.test.mjs`
   (the demo as plugin library) use Chrome.
-- `loader/`: the prototype of the loader of issue #110 (`index.html`, `sw.js`, `404.html`,
-  `icon.svg`), without the plugin's loader mode. `npm run loader` serves it on localhost with
-  `scripts/serve-loader.mjs`, as GitHub Pages does. `test/loader.test.mjs` runs it in Chrome.
+- `loader/`: the loader of issue #110 (`index.html`, `sw.js`, `404.html`, `icon.svg`): its
+  service worker serves wikis from folders, and hands the folder to the plugin
+  (`src/loader.ts`). `npm run loader` serves it on localhost with `scripts/serve-loader.mjs`,
+  as GitHub Pages does. `test/loader.test.mjs` runs it in Chrome, with and without the
+  plugin. A release attaches its files as `loader-X.zip`.
 - `.github/workflows/`: `test.yml` on pushes and pull requests, `pages.yml` deploys the site
   from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
@@ -123,6 +126,8 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   opened from disk is asked before that file is created.
 - The check and the write run in one tab at a time, under a lock shared by the tabs
   (`withSaveLock`). Nothing in there waits for the user.
+- In the loader, saves go to the folder and file it gives, whatever "Save to" says. The
+  page's remembered file is neither read nor written there, and no picker opens.
 
 ## Things that bite
 
@@ -135,7 +140,7 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 574 of its 600 lines: a new feature there starts by moving code out.
+- `saver.ts` is at 561 of its 600 lines: a new feature there starts by moving code out.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
 - The site is deployed by the Pages workflow; in the repository's settings, Pages has
@@ -179,7 +184,7 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 3. Run `npm run update-docs`, then `npm test`.
 4. Open the pull request and wait for its Tests run.
 5. The merge publishes the release: when the version on `main` has no release yet, the
-   Release workflow tags it `vX` and attaches the two plugin files. Pushing the tag by hand
+   Release workflow tags it `vX` and attaches the two plugin files and the loader's zip. Pushing the tag by hand
    still works; Claude sessions cannot push tags. The merge also deploys the site, so wikis
    are offered the new version from then on.
 

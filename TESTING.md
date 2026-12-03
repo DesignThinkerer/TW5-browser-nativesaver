@@ -100,3 +100,21 @@ not open File Uploads' plugin library. The demo (`npm run build-site` writes it 
     Uploads with the version of `demo/tiddlers/file-uploads.json`. In a wiki that got the
     three plugins from "Get more plugins", select "nativesaver" for "File uploader" and
     disable the automatic uploads with "Toggle file uploads": step 21 works there too.
+
+## The loader
+
+`npm test` runs the loader in Chrome with folders of the browser's private storage. It cannot
+grant writing to a real folder, restart Chrome or install an app. Serve the loader with
+`npm run loader`, or copy the files of `loader-VERSION.zip` into a GitHub Pages repository.
+
+26. On the loader's page, select the folder of a wiki with the plugin, allow saving, and add
+    it. Open it: no dialog opens, and the settings show "Remembered by the loader", the
+    loader's file, and "Save to" disabled. Save: the file changes, without a picker.
+27. Enable "Keep backups" and save: `backups/<wiki name>/` gets a copy, and the settings list
+    it. Click it: it opens in a new tab at its address in the loader, as a copy.
+28. Close Chrome, open it, and open the wiki's bookmark. Select "Allow access", then "Allow on
+    every visit". Restart Chrome and open the bookmark again: the wiki opens and saves without
+    asking.
+29. Install two wikis as apps from Chrome's menu: each opens in its own window, and saves.
+30. With the companion, in step 26's wiki: import an image of 100 kB or more. It is in `files`
+    beside the wiki, and shows from its address in the loader.

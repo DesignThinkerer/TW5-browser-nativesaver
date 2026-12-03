@@ -8,7 +8,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 \end
 <$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
 <$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status" nativeSaverSlash="[/\\]" nativeSaverHtml="(?i)\.html?$" nativeSaverWholeNumber="^\d+$">
-<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} folder={{{ [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] }}} backups={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
+<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} inloader={{{ [<status>get[loader]!is[blank]then[yes]] }}} folder={{{ [<status>get[loader]!is[blank]then[yes]] [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] +[limit[1]] }}} backups={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
 {{$:/plugins/slaymaker1907/browser-nativesaver/ui/status}}
 
 <$list filter="[<state>!match[unsupported]!match[copy]]" variable="ignore">
@@ -20,12 +20,14 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 {{$:/plugins/slaymaker1907/browser-nativesaver/ui/save-to}}
 
 <$list filter="[<folder>match[yes]]" variable="ignore">
+<$list filter="[<inloader>!match[yes]]" variable="ignore">
 <div class="tc-nativesaver-note">Saving asks for the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>.<$list filter="[<backups>match[yes]]" variable="ignore"> Backups go into a `backups` folder inside it.</$list> Your browser gets access to the whole folder.</div>
+</$list>
 
 <$vars knownname={{{ [<status>get[page-file]] ~[<status>get[file]split[/]last[]] }}}>
-<$vars editname={{{ [<nativeSaverSettings>get[wiki-file-name]trim[]!is[blank]then[yes]] ~[[$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name]get[text]] ~[<knownname>is[blank]then[yes]] }}}>
+<$vars editname={{{ [<inloader>match[yes]then[no]] ~[<nativeSaverSettings>get[wiki-file-name]trim[]!is[blank]then[yes]] ~[[$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name]get[text]] ~[<knownname>is[blank]then[yes]] }}}>
 <$list filter="[<editname>!match[yes]]" variable="ignore">
-<div class="tc-nativesaver-field"><span>Wiki filename</span><code><$text text=<<knownname>>/></code><$button actions="""<$action-setfield $tiddler="$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name" text="yes"/>""">Change</$button></div>
+<div class="tc-nativesaver-field"><span>Wiki filename</span><code><$text text=<<knownname>>/></code><$list filter="[<inloader>!match[yes]]" variable="ignore"><$button actions="""<$action-setfield $tiddler="$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name" text="yes"/>""">Change</$button></$list></div>
 </$list>
 
 <$list filter="[<editname>match[yes]]" variable="ignore">
@@ -60,6 +62,11 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <h3 class="tc-nativesaver-heading">Remembered File</h3>
 
+<$list filter="[<inloader>match[yes]]" variable="ignore">
+<div class="tc-nativesaver-note">Every wiki opened in the loader can read and change the folders of the others. Install only plugins you trust.</div>
+</$list>
+
+<$list filter="[<inloader>!match[yes]]" variable="ignore">
 <$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">Over http(s), the file is always remembered, for this site only</div>""">
 <$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>
 
@@ -71,6 +78,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <<action "ns-forget-file" "Forget the file">>
 <span class="tc-nativesaver-note">The next save asks again</span>
 </div>
+</$list>
 </$list>
 </$list>
 </$list>

@@ -12,6 +12,7 @@ import { errorName } from "./errors";
 import { ensurePermission, hasFile, writeFile } from "./files";
 import { isOwnWrite, SaveLocation } from "./location";
 import { SaverStatus } from "./status";
+import { loaderWiki } from "./loader";
 
 declare const $tw: any;
 
@@ -333,6 +334,10 @@ export class Backups {
     // - for a wiki from a web server, when the server serves the folder.
     // A wiki from a website, or from a file whose address is not a path (Android), does not.
     async pageIsIn(top: FileSystemDirectoryHandle, wikiFileName: string | null): Promise<boolean> {
+        // The loader serves the files beside the wiki.
+        if (await loaderWiki()) {
+            return true;
+        }
         if (hasFilePath()) {
             const pageFile = pageFileName();
             return !!pageFile && await hasFile(top, pageFile);

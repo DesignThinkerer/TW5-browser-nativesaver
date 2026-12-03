@@ -1,6 +1,7 @@
 // The loader (loader/) in a real Chrome: its page adds wikis from folders, and its service
 // worker serves each one at an address of its own, with the files beside it, and saves it for
-// TiddlyWiki's own saver (PUT).
+// TiddlyWiki's own saver (PUT). A wiki with the plugin saves through the folder it gets from
+// the service worker.
 //
 // The loader is served as GitHub Pages serves it from a repository of its own, at /loader/ on
 // 127.0.0.1, which Chrome treats as secure. Its folder picker cannot be automated, so the page's
@@ -18,14 +19,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { serveLoader } from '../scripts/serve-loader.mjs';
+import { pluginFileText } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
 const require = createRequire(import.meta.url);
 
-// An empty wiki without any plugin, from the `tiddlywiki` package given (current or oldest).
-function plainWiki(tiddlywiki) {
+// An empty wiki from the `tiddlywiki` package given (current or oldest), with the plugin from
+// build/, as `npm test` compiled it, or without any.
+function emptyWiki(tiddlywiki, { plugin = false } = {}) {
 	const folder = mkdtempSync(join(tmpdir(), 'nativesaver-loader-'));
 	writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: ['tiddlywiki/vanilla'] }));
+	if (plugin) {
+		mkdirSync(join(folder, 'tiddlers'));
+		writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText());
+	}
 	execFileSync(process.execPath, [
 		require.resolve(tiddlywiki + '/tiddlywiki.js'), folder,
 		'--output', join(folder, 'output'),
@@ -63,8 +70,9 @@ describe('the loader, in Chrome', { skip }, () => {
 	const wikis = {};
 
 	before(async () => {
-		wikis.oldest = plainWiki('tiddlywiki-oldest');
-		wikis.current = plainWiki('tiddlywiki');
+		wikis.oldest = emptyWiki('tiddlywiki-oldest');
+		wikis.current = emptyWiki('tiddlywiki');
+		wikis.plugin = emptyWiki('tiddlywiki-oldest', { plugin: true });
 		browser = await launchChrome();
 		context = await browser.newContext();
 		await context.addInitScript(PICKER_STUB);
@@ -424,5 +432,48 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.waitForSelector('#wikis a[href="w/journal/journal.html"]', { state: 'detached' });
 		assert.equal((await page.goto(loader + 'w/journal/journal.html')).status(), 404);
 		assert.match(await readFile('journal/journal.html'), /saved in the journal/);
+	});
+
+	test('a wiki with the plugin saves to the loader\'s folder and file, and links its backups at their addresses', async () => {
+		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+		const status = () => page.evaluate(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields, STATUS);
+		const opened = async () => {
+			await openWiki(loader + 'w/plugged/plugged.html');
+			await page.waitForFunction(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === 'ready', STATUS);
+		};
+		await page.goto(loader);
+		await writeFile('plugged/plugged.html', wikis.plugin);
+		await addWiki('plugged', 'plugged.html', 'plugged');
+		await opened();
+		assert.equal((await status()).loader, 'plugged');
+		assert.equal((await status()).file, 'plugged/plugged.html');
+		await save('saved by the plugin in the loader');
+		const saved = await fileContains('plugged/plugged.html', 'saved by the plugin in the loader');
+		assert.notEqual((await status())['last-saved'] || '', '', 'by the plugin, not TiddlyWiki\'s own saver');
+		assert.ok(!saved.includes('manifest.webmanifest'), 'the manifest link is not in the file');
+		assert.equal(await page.evaluate(async () => {
+			const folder = await $tw.modules.execute('$:/plugins/slaymaker1907/browser-nativesaver/folder.js').wikiFolder();
+			return folder && folder.name;
+		}), 'plugged', 'the folder, for the plugins that write files beside the wiki');
+
+		// Opened again, the page has the file's revision: the next save finds no conflict.
+		await opened();
+		await page.evaluate(() => {
+			const settings = '$:/plugins/slaymaker1907/browser-nativesaver/settings-data';
+			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(settings), { 'save-style': 'single-file-version-backup' }));
+		});
+		await save('saved with a backup');
+		await fileContains('plugged/plugged.html', 'saved with a backup');
+		assert.equal((await status()).state, 'ready');
+		const url = await waitFor(() => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]get[url]]')[0]), 'a backup listed');
+		assert.match(url, /^backups\/plugged\/plugged\.[^/]+\.html$/);
+		const backup = await request(url);
+		assert.equal(backup.status, 200);
+		assert.ok(backup.text.includes('saved with a backup'), 'a dated copy of the save');
+		assert.deepEqual(browserDialogs, []);
+
+		// The backup opens at its address as a copy, which the plugin does not save.
+		await openWiki(loader + 'w/plugged/' + url);
+		assert.equal((await status()).state, 'copy');
 	});
 });
