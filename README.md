@@ -55,6 +55,8 @@ An optional companion plugin moves images out of the wiki: see "[Moving images o
 
 Over http(s), the file is remembered between visits. Chrome may ask for permission again;
 "Allow on every visit" stops it asking.
+The memory and the permission belong to the whole site: every page served from
+`localhost:8000`, for example, can write to the file. Serve the wiki on a port used only for it.
 
 From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between
 visits", in the dialog that asks for the file or in the settings. Otherwise each visit asks for the file again. This has a risk: Chromium
@@ -73,6 +75,9 @@ close together for recent saves, further apart for older ones, back to the first
 are too many, the backup whose neighbours are closest together for their age goes first, so
 the last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
 deleted.
+
+With backups, the wiki can read and write the whole folder, subfolders included, and so can
+other plugins in it (see "For other plugins"). Choose a folder that holds only the wiki.
 
 The wiki file in that folder is the one named in "Wiki filename", else the one in the page's
 address. A wiki opened from disk at an address without a name, as on Android, is the file with
@@ -150,6 +155,8 @@ Nothing planned at the moment.
   until the next save.
 - **A failed save deletes no backup.** Old backups are pruned once the wiki file is written.
 - **Messages say "your browser", not "Chrome"**, as Edge and other Chromium browsers save too.
+- **The readme says what the browser's access covers**: with backups, the whole folder; over
+  http(s), every page of the site.
 - **The settings say when a value is not used**: a "Wiki filename" with `/` or `\`, or "Backups
   to keep" that is not a whole number. Such a filename is ignored, not an error at the save.
 
