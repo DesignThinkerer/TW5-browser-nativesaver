@@ -119,3 +119,5 @@ grant writing to a real folder, restart Chrome or install an app. Serve the load
     menu: each opens in its own window, with its own icon, and saves.
 30. With the companion, in step 26's wiki: import an image of 100 kB or more. It is in `files`
     beside the wiki, and shows from its address in the loader.
+31. In step 26's wiki, delete the wiki file and save: it is back. Move the folder elsewhere and
+    save: the dialog says to add it again, without an alert.

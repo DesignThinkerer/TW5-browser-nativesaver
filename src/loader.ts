@@ -8,7 +8,8 @@ wiki there, and where that wiki saves.
 
 \*/
 import { logDebug, SaverStyle } from "./config";
-import { ensurePermission } from "./files";
+import { SaveError } from "./errors";
+import { ensurePermission, folderExists } from "./files";
 import { isServedFromWeb } from "./page";
 import { SaveLocation } from "./location";
 
@@ -71,8 +72,11 @@ export const loaderStyle = (style: SaverStyle) => style === SaverStyle.SingleFil
 // Where the wiki in the loader saves, once Chrome allows writing to the folder.
 export async function loaderLocation(loader: LoaderWiki, style: SaverStyle, interactive: boolean): Promise<SaveLocation> {
     await ensurePermission(loader.folder, interactive);
-    // Created again if it was deleted, as the wiki file of a chosen folder is.
-    const fileHandle = await loader.folder.getFileHandle(loader.file, { create: true });
+    // Created again if it was deleted, as the wiki file of a chosen folder is. Without the folder,
+    // saves stop: in the loader, no picker opens to choose another one.
+    const fileHandle = await loader.folder.getFileHandle(loader.file, { create: true }).catch(async err => {
+        throw await folderExists(loader.folder) ? err : new SaveError(`The folder "${loader.folder.name}" was moved or deleted. Add it again in the loader.`, err, "ask");
+    });
     // The user did not choose the file: its first save is checked.
     return { style, fileHandle, dirHandle: loader.folder, permissionHandle: loader.folder, remembered: false, picked: false, unverified: true, stamp: null, writtenFiles: new Set(), nameSetting: "", loader: loader.name };
 }

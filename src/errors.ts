@@ -12,7 +12,8 @@ Errors with a message for the user, and what a failed save needs from them.
 // - allow: a click to give Chrome's permission again;
 // - conflict: a decision, because the file was changed elsewhere;
 // - declined: nothing, the user said no to a question; the save failed, the location stays;
-// - ask: a save, to ask a question that an autosave doesn't ask.
+// - ask: a save, to ask a question that an autosave doesn't ask, or once the user has acted
+//   elsewhere, e.g. added the folder again in the loader.
 type NeedsUser = "cancelled" | "choose" | "allow" | "conflict" | "declined" | "ask";
 
 // An error whose message is written for the user and shown as is.

@@ -140,7 +140,7 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 563 of its 600 lines: a new feature there starts by moving code out.
+- `saver.ts` is at 567 of its 600 lines: a new feature there starts by moving code out.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
 - The site is deployed by the Pages workflow; in the repository's settings, Pages has

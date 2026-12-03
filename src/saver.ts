@@ -374,13 +374,17 @@ class FileSystemSaver implements TWSaver {
             }
             await this.writeTo(location, text, interactive, overwrite);
         } catch (err) {
-            // The file or its folder was moved or deleted: ask for a new one, without an alert.
-            if (errorName(err) === "NotFoundError" && !location.loader) {
-                this.location = null;
-                await this.forgetGone();
-                throw new SaveError(goneMessage(locationName(location)), err, "choose");
+            if (errorName(err) !== "NotFoundError") {
+                throw err;
             }
-            throw err;
+            this.location = null;
+            // In the loader, the file is created again in its folder, and saved once more.
+            if (location.loader) {
+                return this.writeTo(await this.getLocation(interactive), text, interactive, overwrite);
+            }
+            // The file or its folder was moved or deleted: ask for a new one, without an alert.
+            await this.forgetGone();
+            throw new SaveError(goneMessage(locationName(location)), err, "choose");
         }
     }
 
