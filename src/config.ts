@@ -67,10 +67,11 @@ export const SHOW_WELCOME_MODAL_FIELD = "show-welcome-modal?";
 export const YES = "yes";
 export const UNIQUE_PLUGIN_ID = "QqiTNHy4qkN9TtIYbd5i";
 
-// "Wiki filename", or "" when it is empty or names no file in the folder (it has / or \).
+// "Wiki filename", or "" when it is empty, names no file in the folder (it has / or \), or does
+// not end with .html or .htm.
 export function wikiFileNameSetting(wiki: TWWiki): string {
     const name = setting(wiki, WIKI_FILENAME_FIELD).trim();
-    return /[\/\\]/.test(name) ? "" : name;
+    return /[\/\\]/.test(name) || !/\.html?$/i.test(name) ? "" : name;
 }
 
 // A field of the plugin's settings tiddler. A settings tiddler of the wiki's own replaces the

@@ -79,6 +79,7 @@ address. A wiki opened from disk at an address without a name, as on Android, is
 the mark of its last save, whatever its name and the wiki's title. Without that mark, the
 plugin asks before it saves to the only HTML file there, and asks for "Wiki filename" if there
 are several. Only a wiki from a website, which has no file yet, is named after its title.
+A "Wiki filename" that does not end with `.html` or `.htm` is not used.
 
 ## Backups
 
@@ -138,6 +139,12 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 Nothing planned at the moment.
 
 # Changes
+
+## 0.35.0
+
+- **A "Wiki filename" has to end with `.html` or `.htm`.** Without it, the browser could not
+  open the file as a page. Such a name is not used, and its settings say so. A wiki that saved
+  to such a file saves to the default name: opened from disk, it asks before creating it.
 
 ## 0.34.0
 

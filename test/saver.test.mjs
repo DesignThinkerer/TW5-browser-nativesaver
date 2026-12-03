@@ -1003,6 +1003,18 @@ describe('versioned backups', () => {
 		}
 	});
 
+	test('a "Wiki filename" that does not end with .html or .htm is not used: the default name is', async () => {
+		for (const name of ['mywiki', 'my.wiki', 'notes.txt', 'wiki.html.bak']) {
+			const { world } = await savedOnce('v1', { settings: { ...settings, 'wiki-file-name': name } });
+			assert.equal(world.content('folder/wiki.html'), 'v1', name);
+			assert.equal(world.content('folder/' + name), undefined, name);
+		}
+		for (const name of ['Custom.HTML', 'custom.htm']) {
+			const { world } = await savedOnce('v1', { settings: { ...settings, 'wiki-file-name': name } });
+			assert.equal(world.content('folder/' + name), 'v1', name);
+		}
+	});
+
 	test('"Backups to keep" that is not a whole number keeps 20', async () => {
 		for (const keep of ['2.5', '-1', '1e1', 'two']) {
 			const { saver, world } = await savedOnce('v0', { settings: { ...settings, 'backups-to-keep': keep } });

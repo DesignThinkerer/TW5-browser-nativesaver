@@ -72,6 +72,9 @@ const VARIANTS = [
 	{ name: 'folder-only', status: { ...base, state: 'ready', file: 'folder/wiki.html' }, settings: { 'save-style': 'single-file-folder' } },
 	{ name: 'choose-folder-only', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '' }, settings: { 'save-style': 'single-file-folder' } },
 	{ name: 'backslash-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'notes\\wiki.html' } },
+	{ name: 'no-html-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'mywiki' } },
+	{ name: 'blank-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': '   ' } },
+	{ name: 'htm-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'MyWiki.HTM' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'copy', status: { state: 'copy' } },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
@@ -437,8 +440,10 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(invalid, /A filename cannot contain \/ or \\: the default is used(?! ?\.)/);
 		assert.match(invalid, /Not a whole number: 20 are kept(?! ?\.)/);
 		assert.match(variant('backslash-name').settings, /A filename cannot contain/);
-		for (const name of ['ready', 'backups-closed']) {
-			assert.doesNotMatch(variant(name).settings, /cannot contain|Not a whole number/, name);
+		assert.match(variant('no-html-name').settings, /A filename has to end with \.html or \.htm: the default is used(?! ?\.)/);
+		assert.doesNotMatch(variant('invalid-settings').settings, /has to end with/, 'one note for one reason');
+		for (const name of ['ready', 'backups-closed', 'htm-name', 'blank-name']) {
+			assert.doesNotMatch(variant(name).settings, /cannot contain|has to end with|Not a whole number/, name);
 		}
 	});
 
