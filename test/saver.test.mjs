@@ -2432,7 +2432,7 @@ describe('actions from the dialog and the settings', () => {
 		assert.deepEqual(world.events, [], 'no save');
 		assert.equal(world.pickerCalls.length, 1);
 		assert.equal(status(wiki).state, 'allow');
-		assert.match(status(wiki).error, /Chrome did not allow saving to "wiki\.html"/);
+		assert.match(status(wiki).error, /Your browser did not allow saving to "wiki\.html"/);
 		assert.deepEqual(world.modals, [], 'they just answered Chrome: no dialog on top');
 	});
 
@@ -2446,7 +2446,7 @@ describe('actions from the dialog and the settings', () => {
 		assert.equal(result.reported, false);
 		assert.equal(first.world.pickerCalls.length, 1, 'no picker');
 		assert.equal(status(second.wiki).state, 'allow');
-		assert.match(status(second.wiki).error, /Chrome did not allow saving to "wiki\.html"/);
+		assert.match(status(second.wiki).error, /Your browser did not allow saving to "wiki\.html"/);
 		assert.deepEqual(first.world.modals, [DIALOG], 'the dialog offers to allow, or to choose another file');
 		assert.equal(first.world.content('wiki.html'), 'v1');
 	});

@@ -59,7 +59,7 @@ export function locationError(err: unknown): SaveError {
 
 // The message when the user refused Chrome's permission prompt, or Chrome blocks it.
 export function notAllowedMessage(name: string): string {
-    return `Chrome did not allow saving to "${name}".`;
+    return `Your browser did not allow saving to "${name}".`;
 }
 
 // The message when the remembered file or folder `name` no longer exists.

@@ -51,7 +51,7 @@ export async function ensurePermission(handle: FileSystemHandle, interactive: bo
         return;
     }
     if (!interactive) {
-        throw new SaveError(`Chrome needs permission to save to "${handle.name}".`, undefined, "allow");
+        throw new SaveError(`Your browser needs permission to save to "${handle.name}".`, undefined, "allow");
     }
 
     let status: PermissionState;
@@ -59,7 +59,7 @@ export async function ensurePermission(handle: FileSystemHandle, interactive: bo
         status = await handle.requestPermission({ mode: "readwrite" });
     } catch (err) {
         if (errorName(err) === "SecurityError") {
-            throw new SaveError(`Chrome needs permission to save to "${handle.name}".`, err, "allow");
+            throw new SaveError(`Your browser needs permission to save to "${handle.name}".`, err, "allow");
         }
         throw err;
     }
