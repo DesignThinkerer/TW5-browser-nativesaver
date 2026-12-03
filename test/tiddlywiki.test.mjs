@@ -499,6 +499,13 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.ok(second.match && second.match[1] !== first.match[1], 'a new value on each save');
 	});
 
+	test('the mark comes first in <head>, before other tiddlers added there', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		const head = wiki.savedHeadWithOther;
+		assert.ok(head.includes('<meta name="aaa-first">'), 'the other tiddler is in the saved HTML');
+		assert.ok(head.indexOf('tw-nativesaver-revision') < head.indexOf('<meta name="aaa-first">'), head.slice(0, 600));
+	});
+
 	test('the settings tab of the plugin page shows the status and the settings', () => {
 		assert.ok(wiki, 'no plugin file to load');
 		const { html, undefinedWidget } = wiki.settingsTab;

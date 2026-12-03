@@ -141,6 +141,8 @@ Nothing planned at the moment.
 - **"Replace" keeps the file's version with "Backups to keep" at 1.** The same save deleted it.
 - **A wiki no longer waits for another wiki's save.** Each wiki file has its own lock: wikis
   opened from disk all waited for each other, and failed after 30 seconds.
+- **The revision mark comes first in the page's head**, before other tiddlers placed there,
+  so that the check always finds it.
 
 ## 0.32.2
 
