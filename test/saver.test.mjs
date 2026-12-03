@@ -639,15 +639,15 @@ describe('versioned backups', () => {
 		const world = new World();
 		world.served = 'folder'; // such as python3 -m http.server in the wiki's folder
 		const { saver, wiki } = await savedOnce('v1', { url: 'http://localhost:8000/wiki.html', world, settings });
-		// The first save has nothing to compare yet: the wiki file in the folder is new.
-		assert.deepEqual(world.fetches, []);
-		await save(saver, 'v2');
+		// The backups are listed once the wiki file is written: the first save already compares it.
 		// The server answers for this page with the size and time of the file in the folder: it serves that folder.
 		assert.deepEqual(world.fetches, [{ url: 'http://localhost:8000/wiki.html', method: 'HEAD' }]);
+		assert.equal(listed(wiki)[0].url, 'backups/wiki/' + listed(wiki)[0].name);
+		await save(saver, 'v2');
 		const list = listed(wiki);
 		assert.equal(list.length, 2);
 		for (const backup of list) {
-			assert.equal(backup.url, 'backups/wiki/' + backup.name, 'also the backup listed before the server was asked');
+			assert.equal(backup.url, 'backups/wiki/' + backup.name);
 		}
 		assert.equal(world.blobs.size, 0);
 		await save(saver, 'v3');
@@ -761,6 +761,20 @@ describe('versioned backups', () => {
 		assert.equal(result.error, null);
 		assert.equal(world.content('folder/wiki.html'), 'v2');
 		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('a save whose write of the wiki file fails deletes no backup', async () => {
+		const { saver, world } = await savedOnce('v1', { settings: { ...settings, 'backups-to-keep': '1' } });
+		const before = world.filesUnder('folder/backups/wiki/');
+		world.failWritesTo.add('folder/wiki.html');
+		assert.notEqual((await save(saver, 'v2')).error, null);
+		assert.equal(world.content('folder/wiki.html'), 'v1');
+		for (const path of before) {
+			assert.equal(world.content(path), 'v1', 'the backup of the last save that happened is kept');
+		}
+		world.failWritesTo.clear();
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.deepEqual(world.filesUnder('folder/backups/wiki/').map(path => world.content(path)), ['v3'], 'then pruned as usual');
 	});
 
 	test('with one file, nothing is listed', async () => {

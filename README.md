@@ -148,6 +148,7 @@ Nothing planned at the moment.
 - **"Forget the file" during a save** leaves the status at choosing a file, not "ready".
 - **The status follows "Keep backups" at once**, instead of showing the file of the other mode
   until the next save.
+- **A failed save deletes no backup.** Old backups are pruned once the wiki file is written.
 
 ## 0.32.2
 

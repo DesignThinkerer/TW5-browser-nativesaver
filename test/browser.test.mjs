@@ -102,8 +102,16 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 
 	before(async () => {
 		const html = wikiHtml = buildWiki();
-		server = createServer((req, res) => {
+		server = createServer(async (req, res) => {
 			if (servedFolder && req.method === 'HEAD' && req.url === (servedFolder.path || '/wiki.html')) {
+				if (servedFolder.live) {
+					// The file in the folder as it is now, as a server run in the folder gives it.
+					Object.assign(servedFolder, await page.evaluate(async () => {
+						const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+						const file = await (await folder.getFileHandle('wiki.html')).getFile();
+						return { size: file.size, modified: file.lastModified };
+					}));
+				}
 				res.writeHead(200, {
 					'content-type': 'text/html; charset=utf-8',
 					'content-length': servedFolder.size,
@@ -656,15 +664,14 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		const addresses = () => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]get[url]]'));
 		await startSave('first version');
 		await waitFor(async () => (await addresses()).length === 1, 'the first backup to be listed');
-		assert.match((await addresses())[0], /^blob:/, 'nothing says yet that the server serves the folder');
-		// The backup is listed before the wiki file is written: wait for the save to end.
+		assert.match((await addresses())[0], /^blob:/, 'the server does not serve the folder');
 		await waitFor(async () => (await saverState()) === 'ready', 'the first save to finish');
 		try {
 			// From now on the server answers as python3 -m http.server run in the folder would.
 			servedFolder = await page.evaluate(async () => {
 				const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
 				const file = await (await folder.getFileHandle('wiki.html')).getFile();
-				return { size: file.size, modified: file.lastModified, backup: await file.text() };
+				return { live: true, backup: await file.text() };
 			});
 			await startSave('second version');
 			await waitFor(async () => (await addresses()).length === 2, 'the second backup to be listed');
