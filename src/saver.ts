@@ -63,7 +63,8 @@ class FileSystemSaver implements TWSaver {
     private status: SaverStatus = { ...EMPTY_STATUS };
     // Settles once the startup check (status and dialog) is done.
     public ready: Promise<void> = Promise.resolve();
-    // Set by "Replace": the next save skips the check before saving, once.
+    // Set by "Replace": the save it starts skips the check before saving. Taken by the next save,
+    // whatever its result, and cleared by choosing another file or forgetting it.
     private overwriteNext = false;
     // Set when the remembered file or folder must not be used: after "Forget the file", or when
     // it no longer exists. Saves ask for one, without trying it again, until one is chosen.
@@ -258,6 +259,7 @@ class FileSystemSaver implements TWSaver {
     // "Choose the wiki file", "Choose a different file": asks for it, even if one is remembered,
     // then saves. Asked now, not during the save, for the same reason as in allowAccess.
     async chooseFile() {
+        this.overwriteNext = false;
         const style = getSaverStyle(this.wiki);
         let location: SaveLocation;
         try {
@@ -403,7 +405,7 @@ class FileSystemSaver implements TWSaver {
 
     // `interactive` is false for autosaves: they never open a picker, a permission prompt or a
     // question, so that declining one doesn't bring it back after every edit.
-    async saveToDisk(text: string, interactive = true) {
+    async saveToDisk(text: string, interactive = true, overwrite = false) {
         let location = await this.getLocation(interactive);
         try {
             const followed = await followWikiFileName(location, this.wiki, this.isThisPage, interactive);
@@ -411,7 +413,7 @@ class FileSystemSaver implements TWSaver {
                 this.location = location = followed;
                 this.updateStatus({ file: locationName(location) });
             }
-            await this.writeTo(location, text, interactive);
+            await this.writeTo(location, text, interactive, overwrite);
         } catch (err) {
             // The file or its folder was moved or deleted: ask for a new one, without an alert.
             if (errorName(err) === "NotFoundError") {
@@ -423,16 +425,14 @@ class FileSystemSaver implements TWSaver {
         }
     }
 
-    private async writeTo(location: SaveLocation, text: string, interactive: boolean) {
+    private async writeTo(location: SaveLocation, text: string, interactive: boolean, overwrite: boolean) {
         await ensurePermission(location.permissionHandle, interactive);
-        await withSaveLock(() => this.checkAndWrite(location, text));
+        await withSaveLock(() => this.checkAndWrite(location, text, overwrite));
     }
 
     // Run under the lock shared by the tabs: no prompt, question or picker in here.
-    private async checkAndWrite(location: SaveLocation, text: string) {
+    private async checkAndWrite(location: SaveLocation, text: string, overwrite: boolean) {
         const checkConsistency = this.conflicts.shouldCheck();
-        const overwrite = this.overwriteNext;
-        this.overwriteNext = false;
         if (checkConsistency && !overwrite) {
             await this.conflicts.check(location);
         }
@@ -459,6 +459,8 @@ class FileSystemSaver implements TWSaver {
 
     save(text: string, method: SaverCapability, callback: TWSaverCB) {
         setupLogging(this.wiki);
+        const overwrite = this.overwriteNext;
+        this.overwriteNext = false;
         if (!isEnabled(this.wiki)) {
             logDebug("Not saving since this saver is not enabled.");
             return false;
@@ -466,7 +468,7 @@ class FileSystemSaver implements TWSaver {
 
         logDebug("Saving with method %o", method);
         const interactive = method !== SaverCapability.AutoSave;
-        const run = () => this.saveToDisk(text, interactive);
+        const run = () => this.saveToDisk(text, interactive, overwrite);
         const result = this.queue.then(run, run);
         this.queue = result.catch(() => {});
 
@@ -529,6 +531,7 @@ class FileSystemSaver implements TWSaver {
     reset() {
         setupLogging(this.wiki);
         logDebug("Forgetting the file...");
+        this.overwriteNext = false;
         this.queue = this.queue.then(forgetRememberedHandle);
         this.location = null;
         this.askForLocation = true;

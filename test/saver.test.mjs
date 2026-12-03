@@ -120,6 +120,32 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal(world.downloads.length, 1);
 	});
 
+	test('a save after "Replace" that fails before writing: the next save is checked again', async () => {
+		const { saver, wiki, world, path } = await inConflict();
+		await saver.overwrite();
+		world.permission = 'denied';
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(world.content(path), wikiPage('changed elsewhere', 'r9'), 'not written');
+		world.permission = 'granted';
+		world.writeFile(path, wikiPage('changed again', 'r10'));
+		await save(saver, wikiPage('v3', 'r3'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content(path), wikiPage('changed again', 'r10'));
+	});
+
+	test('with backups, "Replace", then "Forget the file" or "Choose a different folder": the folder\'s file is checked', async () => {
+		for (const next of ['reset', 'chooseFile']) {
+			const { saver, wiki, world, path } = await inConflict({ settings: backupMode });
+			await saver.overwrite(); // its save has not run yet
+			await saver[next]();
+			await saver.idle();
+			world.writeFile(path, wikiPage('changed again', 'r10'));
+			await save(saver, wikiPage('v3', 'r3'));
+			assert.equal(status(wiki).state, 'conflict', next);
+			assert.equal(world.content(path), wikiPage('changed again', 'r10'), next);
+		}
+	});
+
 	test('one file: also for a conflict found when the wiki opens, before this page has saved', async () => {
 		const first = await savedOnce(wikiPage('v2', 'r2'));
 		const second = reopen(first, { revision: 'r1' }); // an older copy of the page
