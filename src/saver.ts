@@ -9,7 +9,7 @@ https://github.com/DesignThinkerer/TW5-browser-nativesaver
 
 \*/
 "use strict";
-import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, WIKI_FILENAME_FIELD, YES } from "./config";
+import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SAVER_STYLE_FIELD, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, WIKI_FILENAME_FIELD, YES } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
 import { errorName, errorText, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
 import { ensurePermission, folderExists, stillExists, writeFile } from "./files";
@@ -330,6 +330,7 @@ class FileSystemSaver implements TWSaver {
         await new Promise(resolve => window.setTimeout(resolve, 0));
         this.listenToButtons();
         onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
+        onSettingChange(this.wiki, SAVER_STYLE_FIELD, () => this.styleChanged());
         let state: SaverState = "choose";
         // The remembered folder and its wiki file, when the backups can be listed right away.
         let backupsIn: { dir: FileSystemDirectoryHandle, wikiFile: string } | null = null;
@@ -514,6 +515,14 @@ class FileSystemSaver implements TWSaver {
             this.queue = this.queue.then(forgetRememberedHandle);
             this.updateStatus({ remembered: "no" });
         }
+    }
+
+    // After "Keep backups" is enabled or disabled: the status shows what the next save uses, the
+    // file in use if it suits the new mode, else nothing chosen yet.
+    private styleChanged() {
+        const location = this.location && this.location.style === getSaverStyle(this.wiki) ? this.location : null;
+        this.updateStatus(location ? { state: "ready", file: locationName(location) }
+            : { state: "choose", file: "", error: "", "can-reload": "", "website-version": "" });
     }
 
     // "Forget the file": forgets the file or folder remembered for this wiki, and the next save

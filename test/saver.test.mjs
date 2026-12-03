@@ -1542,6 +1542,17 @@ describe('status shown in the settings', () => {
 		assert.equal(status(wiki).error, '');
 	});
 
+	test('a change of "Keep backups" shows at once: nothing chosen for the new mode, then the file again', async () => {
+		const { saver, wiki } = await savedOnce('v1');
+		wiki.changeSetting('save-style', 'single-file-version-backup');
+		assert.equal(status(wiki).state, 'choose', 'the next save asks for a folder');
+		assert.equal(status(wiki).file, '');
+		wiki.changeSetting('save-style', 'single-file');
+		assert.equal(status(wiki).state, 'ready', 'back to the file in use');
+		assert.equal(status(wiki).file, 'wiki.html');
+		assert.equal((await save(saver, 'v2')).error, null);
+	});
+
 	test('over file:// without the IndexedDB option, the file is shown as not remembered', async () => {
 		const { wiki } = await savedOnce('v1', { url: 'file:///home/me/wiki.html' });
 		assert.equal(status(wiki).remembered, 'no');
