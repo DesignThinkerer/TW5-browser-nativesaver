@@ -164,9 +164,11 @@ repositories share.
 
 # Roadmap
 
-- In the settings, a link that opens the wiki in the loader, and in the loader, seeking in a
-  video beside the wiki
+- In the settings, a link that opens the wiki in the loader
   ([#110](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/110)).
+- In the loader, seeking in a video beside the wiki, e.g. one in `files`. To jump ahead,
+  Chrome asks for part of the file (a range request), but the loader sends the whole file.
+  Seeking may then fail, or wait for the whole file: not checked yet.
 
 # Changes
 
@@ -798,8 +800,8 @@ written, and no picker opens. The backups' links and `wikiFolder()` use that fol
 tabs' lock is named after the wiki there.
 
 The tests cannot grant writing to a real folder, nor restart Chrome: see "What Chrome keeps"
-and [TESTING.md](TESTING.md). Not done yet: ranges, for seeking in a video beside the wiki,
-and the loader page offline (the wikis open offline).
+and [TESTING.md](TESTING.md). Not done yet: seeking in a video (see the Roadmap), and the
+loader page offline (the wikis open offline).
 
 ## The project site
 
