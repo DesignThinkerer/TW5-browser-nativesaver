@@ -1833,6 +1833,37 @@ describe('a page from a website, when the version the user saved is in the file 
 		assert.equal(status(second.wiki)['can-reload'], 'yes');
 	});
 
+	test('...also when the server compresses the page, and sends another size or none', async () => {
+		for (const compresses of ['no length', 'other length']) {
+			const world = new World();
+			world.served = '';
+			world.compresses = compresses; // such as nginx with gzip, or Caddy with encode
+			const url = 'http://localhost:8000/wiki.html';
+			const first = await savedOnce(wikiPage('v1', 'r1'), { url, world });
+			const second = reopen(first, { url, revision: 'r1' });
+			await second.saver.ready;
+			world.writeFile('wiki.html', wikiPage('saved from another tab', 'r2'));
+			await save(second.saver, wikiPage('v2'));
+			assert.equal(status(second.wiki).state, 'conflict', compresses);
+			assert.equal(status(second.wiki)['website-version'], '', compresses);
+			assert.equal(status(second.wiki)['can-reload'], 'yes', compresses);
+		}
+	});
+
+	test('a compressing server that serves another copy of the wiki does not serve the file', async () => {
+		const world = new World();
+		world.served = 'site';
+		world.compresses = 'no length';
+		const url = 'http://localhost:8000/wiki.html';
+		const first = await savedOnce(wikiPage('v1', 'r1'), { url, world });
+		world.writeFile('site/wiki.html', wikiPage('the copy on the server', 'r0'));
+		const second = reopen(first, { url, revision: 'r0' }); // the server's copy
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki)['website-version'], 'yes');
+		assert.equal(status(second.wiki)['can-reload'], 'no');
+	});
+
 	test('a file changed elsewhere after this tab saved to it keeps the usual message', async () => {
 		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
 		world.writeFile('wiki.html', wikiPage('saved from another tab', 'r9'));

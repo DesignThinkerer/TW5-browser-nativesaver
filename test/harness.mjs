@@ -434,8 +434,24 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			const headers = world.served === null
 				? { 'content-length': '2400000', 'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT' }
 				: file ? { 'content-length': String(file.content.length), 'last-modified': new Date(file.mtime).toUTCString() } : {};
+			// A server that compresses HTML sends the compressed size, or none.
+			if (file && world.compresses) {
+				headers['content-length'] = world.compresses === 'no length' ? undefined : String(Math.ceil(file.content.length / 3));
+				headers['content-encoding'] = 'gzip';
+			}
 			const found = world.served === null || !!file;
-			return { ok: found, status: found ? 200 : 404, headers: { get: header => headers[header.toLowerCase()] ?? null } };
+			const content = world.served === null ? '<!doctype html>\n<p>The website\'s copy</p>' : file ? file.content : '';
+			// The body of a GET, uncompressed as fetch() gives it, in one chunk.
+			const body = options.method === 'HEAD' ? null : {
+				getReader() {
+					let sent = false;
+					return {
+						read: async () => sent ? { done: true } : (sent = true, { done: false, value: new TextEncoder().encode(content) }),
+						cancel: async () => {}
+					};
+				}
+			};
+			return { ok: found, status: found ? 200 : 404, headers: { get: header => headers[header.toLowerCase()] ?? null }, body };
 		},
 		Blob: FakeBlob,
 		URL: {

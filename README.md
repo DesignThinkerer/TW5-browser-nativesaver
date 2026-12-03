@@ -148,6 +148,8 @@ Nothing planned at the moment.
 - **"Forget the file" during a save** leaves the status at choosing a file, not "ready".
 - **The status follows "Keep backups" at once**, instead of showing the file of the other mode
   until the next save.
+- **A local web server that compresses pages**, e.g. nginx with gzip, is recognised as serving
+  the wiki file: backups open as their files, and a conflict offers "Reload".
 
 ## 0.32.2
 

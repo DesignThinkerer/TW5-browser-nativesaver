@@ -75,24 +75,67 @@ export async function getWikiFileName(wiki: TWWiki): Promise<string> {
 // How long the server gets to answer about this page.
 const SERVER_ANSWER_MS = 3000;
 
+// How much of the page and the file is compared when the server's headers cannot tell.
+const START_BYTES = 64 * 1024;
+
 // Whether the web server that sent this page serves `wikiFile`, the wiki file in the chosen
 // folder, as a local server run in that folder does. Its answer for this page's address then
 // has that file's size and time, which the answer of a website with a copy of its own does not.
-// Only this page's headers are asked for, so the server learns nothing new.
+// A server that compresses the page sends another size, or none: then the start of the page is
+// compared with the file's, which holds the revision mark. Only this page is asked for, so the
+// server learns nothing new.
 export async function pageIsServedFrom(wikiFile: File): Promise<boolean> {
     try {
-        // A save that finds a conflict waits for the answer, so the request gives up after a
-        // while (Chrome 103 and later).
-        const signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(SERVER_ANSWER_MS) : undefined;
-        const response = await window.fetch(window.location.href.split("#")[0], { method: "HEAD", cache: "no-store", signal });
+        const response = await askForPage("HEAD");
         const size = response.headers.get("content-length");
         // HTTP gives the time to the second.
         const modified = Date.parse(response.headers.get("last-modified") || "");
-        return response.ok && size !== null && Number(size) === wikiFile.size && Math.abs(modified - wikiFile.lastModified) < 2000;
+        if (!response.ok || (size !== null && Number(size) === wikiFile.size)) {
+            return response.ok && Math.abs(modified - wikiFile.lastModified) < 2000;
+        }
+        // Another size, uncompressed: another content.
+        if (size !== null && !response.headers.get("content-encoding")) {
+            return false;
+        }
+        const start = await pageStart(await askForPage("GET"));
+        return start.length > 0 && start === await wikiFile.slice(0, START_BYTES).text() && start.indexOf("tw-nativesaver-revision") !== -1;
     } catch (err) {
         logDebug("Could not ask the server about this page: %o", err);
         return false;
     }
+}
+
+// This page as the server gives it now. A save that finds a conflict waits for the answer, so
+// the request gives up after a while (Chrome 103 and later).
+function askForPage(method: string): Promise<Response> {
+    const signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(SERVER_ANSWER_MS) : undefined;
+    return window.fetch(window.location.href.split("#")[0], { method, cache: "no-store", signal });
+}
+
+// The first START_BYTES of a response's body, or all of a shorter one; the rest is not read.
+async function pageStart(response: Response): Promise<string> {
+    if (!response.ok || !response.body) {
+        return "";
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    while (length < START_BYTES) {
+        const { done, value } = await reader.read();
+        if (done || !value) {
+            break;
+        }
+        chunks.push(value);
+        length += value.length;
+    }
+    reader.cancel().catch(() => {});
+    const bytes = new Uint8Array(length);
+    let at = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, at);
+        at += chunk.length;
+    }
+    return new TextDecoder().decode(bytes.subarray(0, START_BYTES));
 }
 
 // Whether reloading this page opens the file `name`, in the folder named `folder` if it is in
