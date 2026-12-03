@@ -10,7 +10,19 @@ import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, WIKI_FILENAME_
 import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
 import { errorName, notAllowedMessage, SaveError } from "./errors";
 import { hasFile } from "./files";
-import { getIndexedDBKey, readStoredHandle, storeHandle, tryCreateHandleStore } from "./remembered";
+import { getIndexedDBKey, pageHash, readStoredHandle, storeHandle, tryCreateHandleStore } from "./remembered";
+
+// The pickers' id. Chrome opens a picker in the folder chosen last with the same id on the same
+// site, and all pages opened from disk are one site: each wiki has its own, from its address.
+// Made when the wiki opens (see the saver's startup), so that a click opens the picker at once.
+let pickerIdMade: Promise<string> | null = null;
+export function pickerId(): Promise<string> {
+    if (!pickerIdMade) {
+        // Letters, digits, "_" and "-", at most 32 characters, or Chrome throws.
+        pickerIdMade = pageHash().then(hash => hash.slice(0, 32), () => UNIQUE_PLUGIN_ID);
+    }
+    return pickerIdMade;
+}
 
 // Asks for the wiki file. The picker starts in the folder used last time (same id) with the
 // page's own file name filled in. Whatever file is chosen is used without asking again: the picker
@@ -26,7 +38,7 @@ const requestFileHandle = async (wiki: TWWiki) => {
                 ]
             }
         }],
-        id: UNIQUE_PLUGIN_ID,
+        id: await pickerId(),
         suggestedName: pageFileName() || await getWikiFileName(wiki)
     } as any);
     logDebug("Received file handle: %o", handle)
@@ -34,10 +46,12 @@ const requestFileHandle = async (wiki: TWWiki) => {
 }
 
 // Asks the user for the folder that holds the wiki file. The picker opens in the folder of
-// `startIn` when given (the file chosen before, in one-file mode).
+// `startIn` when given (the file chosen before, in one-file mode). Write access is asked for
+// with the folder: without it, the first save asks again, and needs a click to.
 const requestDirectoryHandle = async (startIn?: FileSystemHandle) => {
     const handle = await window.showDirectoryPicker({
-        id: UNIQUE_PLUGIN_ID,
+        id: await pickerId(),
+        mode: "readwrite",
         ...(startIn ? { startIn } : {})
     } as any);
     logDebug("Received directory handle: %o", handle)

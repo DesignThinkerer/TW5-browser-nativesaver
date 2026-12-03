@@ -40,8 +40,9 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 
 ## With backups
 
-12. Enable "Keep backups" and save: Chrome asks for a folder. Choosing a folder without
-    the wiki file asks before creating it there (wiki opened from disk).
+12. Enable "Keep backups" and save: Chrome asks for a folder, with a single prompt for access
+    that allows editing. Choosing a folder without the wiki file asks before creating it there
+    (wiki opened from disk).
 13. Save a few times: `backups/<wiki name>/` gets one dated copy per save, and no more than
     "Backups to keep".
 14. Change "Wiki filename": the next save writes the new file, and backups go to a folder named
@@ -49,7 +50,7 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 15. The settings show the backups as a tree: folders that open and close, then the files, oldest
     first. Click a file: it opens in a new tab, its settings say it is a copy, and saving there
     downloads it. For a wiki opened from disk, or served from its folder as in steps 1 to 7, the
-    tab's address is the backup file, from the second save on for a new folder. For the demo on
+    tab's address is the backup file. For the demo on
     the project site, the address starts with `blob:`; leave the wiki's tab in the background
     until Chrome asks for permission again, then click a backup: it still opens.
 

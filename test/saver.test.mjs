@@ -46,6 +46,22 @@ describe('two tabs saving at the same moment', () => {
 		assert.equal(status(first.wiki).state, 'ready');
 	});
 
+	test('another wiki, with another filename, does not wait while this one saves', async () => {
+		const world = new World();
+		world.nextPicks = ['a.html', 'b.html'];
+		const a = await savedOnce('a1', { url: 'file:///home/me/a.html', world });
+		const aLock = world.lockRequests.at(-1);
+		const b = await savedOnce('b1', { url: 'file:///home/me/b.html', world });
+		assert.notEqual(world.lockRequests.at(-1), aLock, 'a lock for each wiki file');
+		let release;
+		world.requestLock(aLock, () => new Promise(resolve => { release = resolve; })); // a.html's tab is saving
+		const result = await withTimeout(save(b.saver, 'b2'), 1000, 'b.html waited for a.html');
+		assert.equal(result.error, null);
+		assert.equal(world.content('b.html'), 'b2');
+		release();
+		assert.equal((await save(a.saver, 'a2')).error, null);
+	});
+
 	test('all tabs ask for the same lock, once per save, and not while Chrome asks for permission', async () => {
 		const { first, second, world } = await twoTabs();
 		world.lockRequests.length = 0;
@@ -120,6 +136,43 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal(world.downloads.length, 1);
 	});
 
+	test('one file: the version downloaded is a copy, whole even when the save replaces the file before Chrome has read it', async () => {
+		const { saver, world } = await inConflict();
+		world.longestWait = 20; // the minute the copy is kept
+		await saver.overwrite();
+		const [address] = [...world.blobs.keys()];
+		world.writeFile('wiki.html', 'replaced by the save');
+		assert.equal(world.blobs.get(address).content, wikiPage('changed elsewhere', 'r9'));
+		await new Promise(resolve => setTimeout(resolve, 50));
+		assert.equal(world.blobs.has(address), false, 'then freed');
+	});
+
+	test('a save after "Replace" that fails before writing: the next save is checked again', async () => {
+		const { saver, wiki, world, path } = await inConflict();
+		await saver.overwrite();
+		world.permission = 'denied';
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(world.content(path), wikiPage('changed elsewhere', 'r9'), 'not written');
+		world.permission = 'granted';
+		world.writeFile(path, wikiPage('changed again', 'r10'));
+		await save(saver, wikiPage('v3', 'r3'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content(path), wikiPage('changed again', 'r10'));
+	});
+
+	test('with backups, "Replace", then "Forget the file" or "Choose a different folder": the folder\'s file is checked', async () => {
+		for (const next of ['reset', 'chooseFile']) {
+			const { saver, wiki, world, path } = await inConflict({ settings: backupMode });
+			await saver.overwrite(); // its save has not run yet
+			await saver[next]();
+			await saver.idle();
+			world.writeFile(path, wikiPage('changed again', 'r10'));
+			await save(saver, wikiPage('v3', 'r3'));
+			assert.equal(status(wiki).state, 'conflict', next);
+			assert.equal(world.content(path), wikiPage('changed again', 'r10'), next);
+		}
+	});
+
 	test('one file: also for a conflict found when the wiki opens, before this page has saved', async () => {
 		const first = await savedOnce(wikiPage('v2', 'r2'));
 		const second = reopen(first, { revision: 'r1' }); // an older copy of the page
@@ -181,6 +234,15 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal(backups(world).length, 3, 'the first save, the replaced version, this save');
 		const listed = [...wiki.tiddlers.keys()].filter(title => title.endsWith('/' + kept.split('/').pop()));
 		assert.equal(listed.length, 1, 'and the settings list it');
+	});
+
+	test('with backups and "Backups to keep" at 1: the version kept is not deleted by the same save', async () => {
+		const { saver, world } = await inConflict({ settings: { ...backupMode, 'backups-to-keep': '1' } });
+		await saver.overwrite();
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.deepEqual(backups(world).map(path => world.content(path)).sort(), [wikiPage('changed elsewhere', 'r9'), wikiPage('v2', 'r2')].sort());
+		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
+		assert.deepEqual(backups(world).map(path => world.content(path)), [wikiPage('v3', 'r3')], 'the next save prunes as usual');
 	});
 
 	test('with backups: a backup already dated that moment is left as it is', async () => {
@@ -440,6 +502,17 @@ describe('"Forget the file"', () => {
 		assert.equal(world.content('other.html'), 'v2');
 	});
 
+	test('during a save: the status stays at choosing a file when the save ends', async () => {
+		const { saver, wiki, world } = await savedOnce('v1');
+		world.writeDelayMs = 30;
+		const saving = save(saver, 'v2');
+		await new Promise(resolve => setTimeout(resolve, 10)); // the write has started
+		saver.reset();
+		assert.equal((await saving).error, null, 'the save still ends, in the file it started with');
+		assert.equal(status(wiki).state, 'choose');
+		assert.equal(status(wiki).file, '');
+	});
+
 	test('forgets only this wiki: another wiki on the same site keeps its file', async () => {
 		const settings = { 'allow-indexedDB?': 'yes' };
 		const world = new World();
@@ -566,15 +639,15 @@ describe('versioned backups', () => {
 		const world = new World();
 		world.served = 'folder'; // such as python3 -m http.server in the wiki's folder
 		const { saver, wiki } = await savedOnce('v1', { url: 'http://localhost:8000/wiki.html', world, settings });
-		// The first save has nothing to compare yet: the wiki file in the folder is new.
-		assert.deepEqual(world.fetches, []);
-		await save(saver, 'v2');
+		// The backups are listed once the wiki file is written: the first save already compares it.
 		// The server answers for this page with the size and time of the file in the folder: it serves that folder.
 		assert.deepEqual(world.fetches, [{ url: 'http://localhost:8000/wiki.html', method: 'HEAD' }]);
+		assert.equal(listed(wiki)[0].url, 'backups/wiki/' + listed(wiki)[0].name);
+		await save(saver, 'v2');
 		const list = listed(wiki);
 		assert.equal(list.length, 2);
 		for (const backup of list) {
-			assert.equal(backup.url, 'backups/wiki/' + backup.name, 'also the backup listed before the server was asked');
+			assert.equal(backup.url, 'backups/wiki/' + backup.name);
 		}
 		assert.equal(world.blobs.size, 0);
 		await save(saver, 'v3');
@@ -688,6 +761,20 @@ describe('versioned backups', () => {
 		assert.equal(result.error, null);
 		assert.equal(world.content('folder/wiki.html'), 'v2');
 		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('a save whose write of the wiki file fails deletes no backup', async () => {
+		const { saver, world } = await savedOnce('v1', { settings: { ...settings, 'backups-to-keep': '1' } });
+		const before = world.filesUnder('folder/backups/wiki/');
+		world.failWritesTo.add('folder/wiki.html');
+		assert.notEqual((await save(saver, 'v2')).error, null);
+		assert.equal(world.content('folder/wiki.html'), 'v1');
+		for (const path of before) {
+			assert.equal(world.content(path), 'v1', 'the backup of the last save that happened is kept');
+		}
+		world.failWritesTo.clear();
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.deepEqual(world.filesUnder('folder/backups/wiki/').map(path => world.content(path)), ['v3'], 'then pruned as usual');
 	});
 
 	test('with one file, nothing is listed', async () => {
@@ -1467,6 +1554,17 @@ describe('status shown in the settings', () => {
 		assert.equal(status(wiki).permission, 'granted');
 		assert.match(status(wiki)['last-saved'], /^\d{17}$/, 'a TiddlyWiki date');
 		assert.equal(status(wiki).error, '');
+	});
+
+	test('a change of "Keep backups" shows at once: nothing chosen for the new mode, then the file again', async () => {
+		const { saver, wiki } = await savedOnce('v1');
+		wiki.changeSetting('save-style', 'single-file-version-backup');
+		assert.equal(status(wiki).state, 'choose', 'the next save asks for a folder');
+		assert.equal(status(wiki).file, '');
+		wiki.changeSetting('save-style', 'single-file');
+		assert.equal(status(wiki).state, 'ready', 'back to the file in use');
+		assert.equal(status(wiki).file, 'wiki.html');
+		assert.equal((await save(saver, 'v2')).error, null);
 	});
 
 	test('over file:// without the IndexedDB option, the file is shown as not remembered', async () => {
@@ -2497,5 +2595,90 @@ describe("the buttons' messages, heard at TiddlyWiki's root widget", () => {
 			process.off('unhandledRejection', onUnhandled);
 		}
 		assert.deepEqual(unhandled, []);
+	});
+});
+
+describe('"Remember the wiki file between visits" turned off, for a wiki opened from disk', () => {
+	const DISK = 'file:///home/me/notes/wiki.html';
+	const remembering = { 'allow-indexedDB?': 'yes' };
+
+	// The keys in the plugin's IndexedDB database, read as any other page opened from disk can:
+	// they all share it.
+	const storedKeys = indexedDB => new Promise((resolve, reject) => {
+		const request = indexedDB.open('FileHandles-QqiTNHy4qkN9TtIYbd5i');
+		request.onupgradeneeded = () => request.result.createObjectStore('FileHandles');
+		request.onerror = () => reject(request.error);
+		request.onsuccess = () => {
+			const db = request.result;
+			const keys = db.transaction('FileHandles').objectStore('FileHandles').getAllKeys();
+			keys.onsuccess = () => { db.close(); resolve(keys.result); };
+			keys.onerror = () => { db.close(); reject(keys.error); };
+		};
+	});
+
+	test('turned off while the wiki is open: the file is forgotten at once, and this visit still saves to it', async () => {
+		const { browser, wiki, saver, world } = await savedOnce('v1', { url: DISK, settings: remembering });
+		assert.equal((await storedKeys(browser.indexedDB)).length, 1, 'remembered while allowed');
+		wiki.changeSetting('allow-indexedDB?', 'no');
+		await saver.idle(); // forgetting goes through the save queue, as "Forget the file" does
+		assert.deepEqual(await storedKeys(browser.indexedDB), [], 'nothing left for other pages to read');
+		assert.equal(status(wiki).remembered, 'no');
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.pickerCalls.length, 1, 'no picker: this visit keeps the file');
+		assert.equal(world.content('wiki.html'), 'v2');
+	});
+
+	test('turned off before the wiki opens: the file is forgotten when it opens', async () => {
+		const first = await savedOnce('v1', { url: DISK, settings: remembering });
+		const second = reopen(first, { url: DISK, settings: { 'allow-indexedDB?': 'no' } });
+		await second.saver.ready;
+		assert.deepEqual(await storedKeys(first.browser.indexedDB), []);
+	});
+
+	test('another wiki opened from disk, still remembering, keeps its file', async () => {
+		const world = new World();
+		world.nextPicks = ['a.html', 'b.html'];
+		const a = await savedOnce('a1', { url: 'file:///home/me/a.html', settings: remembering, world });
+		await savedOnce('b1', { url: 'file:///home/me/b.html', settings: remembering, world, indexedDB: a.browser.indexedDB });
+		a.wiki.changeSetting('allow-indexedDB?', 'no');
+		await a.saver.idle();
+		assert.equal((await storedKeys(a.browser.indexedDB)).length, 1, "b.html's handle stays");
+	});
+
+	test('over http(s), where the file is always remembered, the setting forgets nothing', async () => {
+		const { browser, wiki, saver } = await savedOnce('v1', { settings: remembering });
+		wiki.changeSetting('allow-indexedDB?', 'no');
+		await saver.idle();
+		assert.equal((await storedKeys(browser.indexedDB)).length, 1);
+	});
+});
+
+describe('the pickers\' id, by which Chrome opens them in the folder chosen last', () => {
+	// The id of each picker opened by a first save of the wiki at `url`.
+	const pickerIds = async (url, settings) => {
+		const { world } = await savedOnce('v1', { url, settings });
+		return world.pickerCalls.map(call => call.options.id);
+	};
+
+	test('each wiki has its own, from its address, valid for Chrome', async () => {
+		const [a] = await pickerIds('file:///home/me/a.html');
+		const [b] = await pickerIds('file:///home/me/b.html');
+		assert.notEqual(a, b, 'all pages opened from disk are one site: one id would open B where A was saved');
+		for (const id of [a, b]) {
+			assert.match(id, /^[A-Za-z0-9_-]{1,32}$/);
+		}
+	});
+
+	test('the folder picker asks for write access at once, so that saving does not ask again', async () => {
+		const { world } = await savedOnce('v1', { settings: { 'save-style': 'single-file-version-backup' } });
+		assert.deepEqual(world.pickerCalls.map(call => [call.kind, call.options.mode]), [['directory', 'readwrite']]);
+	});
+
+	test('the same wiki has the same id on every visit, and for both pickers', async () => {
+		const url = 'file:///home/me/a.html';
+		const [file] = await pickerIds(url);
+		assert.deepEqual(await pickerIds(url), [file]);
+		assert.deepEqual(await pickerIds(url, { 'save-style': 'single-file-version-backup' }), [file]);
+		assert.deepEqual(await pickerIds(url + '#Some%20tiddler'), [file], 'whatever tiddler the address opens');
 	});
 });

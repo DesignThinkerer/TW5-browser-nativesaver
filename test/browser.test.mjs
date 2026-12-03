@@ -102,8 +102,16 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 
 	before(async () => {
 		const html = wikiHtml = buildWiki();
-		server = createServer((req, res) => {
+		server = createServer(async (req, res) => {
 			if (servedFolder && req.method === 'HEAD' && req.url === (servedFolder.path || '/wiki.html')) {
+				if (servedFolder.live) {
+					// The file in the folder as it is now, as a server run in the folder gives it.
+					Object.assign(servedFolder, await page.evaluate(async () => {
+						const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+						const file = await (await folder.getFileHandle('wiki.html')).getFile();
+						return { size: file.size, modified: file.lastModified };
+					}));
+				}
 				res.writeHead(200, {
 					'content-type': 'text/html; charset=utf-8',
 					'content-length': servedFolder.size,
@@ -272,18 +280,27 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await clickInDialog('Not now');
 		await dialogClosed();
 		await saveWith('before the conflict');
-		await editFileElsewhere('changed in another tab');
+		// Large enough that Chrome is still reading it for the download when the save replaces it.
+		const changedStart = 'changed in another tab ';
+		const changedSize = changedStart.length + 50e6;
+		await page.evaluate(async start => {
+			const writable = await (await (await navigator.storage.getDirectory()).getFileHandle('wiki.html')).createWritable();
+			await writable.write(start + 'x'.repeat(50e6));
+			await writable.close();
+		}, changedStart);
 		browserDialogs.length = 0;
 		await startSave('after the conflict');
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
-		assert.equal(await readSavedFile(), 'changed in another tab', 'not overwritten without asking');
+		assert.equal(await page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('wiki.html')).getFile()).size), changedSize, 'not overwritten without asking');
 		assert.match(await page.textContent('.tc-modal-header'), /changed elsewhere/);
 		const downloading = page.waitForEvent('download');
 		await clickInDialog('Replace wiki.html');
 		const download = await downloading;
 		assert.match(download.suggestedFilename(), /^wiki\.replaced-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/);
-		assert.equal(readFileSync(await download.path(), 'utf8'), 'changed in another tab', "the file's version is downloaded first");
+		assert.equal(await download.failure(), null, 'the download is not cut off by the save');
+		const downloaded = readFileSync(await download.path(), 'utf8');
+		assert.ok(downloaded.length === changedSize && downloaded.startsWith(changedStart), "the file's version is downloaded first, whole");
 		await fileContains('after the conflict');
 		assert.equal(await saverState(), 'ready');
 		assert.deepEqual(browserDialogs, []);
@@ -647,15 +664,14 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		const addresses = () => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]get[url]]'));
 		await startSave('first version');
 		await waitFor(async () => (await addresses()).length === 1, 'the first backup to be listed');
-		assert.match((await addresses())[0], /^blob:/, 'nothing says yet that the server serves the folder');
-		// The backup is listed before the wiki file is written: wait for the save to end.
+		assert.match((await addresses())[0], /^blob:/, 'the server does not serve the folder');
 		await waitFor(async () => (await saverState()) === 'ready', 'the first save to finish');
 		try {
 			// From now on the server answers as python3 -m http.server run in the folder would.
 			servedFolder = await page.evaluate(async () => {
 				const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
 				const file = await (await folder.getFileHandle('wiki.html')).getFile();
-				return { size: file.size, modified: file.lastModified, backup: await file.text() };
+				return { live: true, backup: await file.text() };
 			});
 			await startSave('second version');
 			await waitFor(async () => (await addresses()).length === 2, 'the second backup to be listed');
@@ -710,10 +726,14 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await pluginDialog();
 		await clickInDialog('Not now');
 		await dialogClosed();
+		// Backups enabled first: the saver hears the change after a moment, and sets the status.
+		await page.evaluate(P => {
+			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(P + '/settings-data'), { 'save-style': 'single-file-version-backup' }));
+			return new Promise(resolve => setTimeout(resolve, 100));
+		}, P);
 		await page.evaluate(({ P, backup }) => {
 			const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
 			const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
-			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(P + '/settings-data'), { 'save-style': 'single-file-version-backup' }));
 			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(STATUS), { state: 'ready', file: 'notes/wiki.html', 'backup-folder': 'notes/backups/wiki' }));
 			$tw.wiki.addTiddler({ title: LISTED + 'notes/backups/wiki/' + backup, name: backup, saved: '20261129081818664', size: '2.4 MB', url: 'backups/wiki/' + backup });
 			for (const path of ['notes/', 'notes/backups/', 'notes/backups/wiki/']) {

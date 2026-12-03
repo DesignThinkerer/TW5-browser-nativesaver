@@ -9,13 +9,13 @@ https://github.com/DesignThinkerer/TW5-browser-nativesaver
 
 \*/
 "use strict";
-import { getSaverStyle, isEnabled, logDebug, PLUGIN_NAME, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, WIKI_FILENAME_FIELD, YES } from "./config";
+import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SAVER_STYLE_FIELD, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, WIKI_FILENAME_FIELD, YES } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
 import { errorName, errorText, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
-import { ensurePermission, folderExists, writeFile } from "./files";
-import { forgetRememberedHandle, readRememberedHandle } from "./remembered";
+import { ensurePermission, folderExists, stillExists, writeFile } from "./files";
+import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from "./remembered";
 import { provideWikiFolder } from "./folder";
-import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, SaveLocation, wikiFileNameIn } from "./location";
+import { followWikiFileName, getDirectoryHandle, getFileHandle, knownWikiFileName, locationName, pickerId, SaveLocation, wikiFileNameIn } from "./location";
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
 import { makeDialogAccessible } from "./accessible-dialog";
 import { ConflictCheck, withSaveLock } from "./conflict";
@@ -63,8 +63,11 @@ class FileSystemSaver implements TWSaver {
     private status: SaverStatus = { ...EMPTY_STATUS };
     // Settles once the startup check (status and dialog) is done.
     public ready: Promise<void> = Promise.resolve();
-    // Set by "Replace": the next save skips the check before saving, once.
+    // Set by "Replace": the save it starts skips the check before saving. Taken by the next save,
+    // whatever its result, and cleared by choosing another file or forgetting it.
     private overwriteNext = false;
+    // How many times "Forget the file" was used: a save that started before shows nothing.
+    private resets = 0;
     // Set when the remembered file or folder must not be used: after "Forget the file", or when
     // it no longer exists. Saves ask for one, without trying it again, until one is chosen.
     private askForLocation = false;
@@ -258,6 +261,7 @@ class FileSystemSaver implements TWSaver {
     // "Choose the wiki file", "Choose a different file": asks for it, even if one is remembered,
     // then saves. Asked now, not during the save, for the same reason as in allowAccess.
     async chooseFile() {
+        this.overwriteNext = false;
         const style = getSaverStyle(this.wiki);
         let location: SaveLocation;
         try {
@@ -321,9 +325,12 @@ class FileSystemSaver implements TWSaver {
     // On opening the wiki: show whether a file is remembered and whether Chrome will ask for
     // permission, and show the dialog only when the first save will need a click.
     async startup() {
+        pickerId();
         // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
         this.listenToButtons();
+        onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
+        onSettingChange(this.wiki, SAVER_STYLE_FIELD, () => this.styleChanged());
         let state: SaverState = "choose";
         // The remembered folder and its wiki file, when the backups can be listed right away.
         let backupsIn: { dir: FileSystemDirectoryHandle, wikiFile: string } | null = null;
@@ -347,7 +354,7 @@ class FileSystemSaver implements TWSaver {
                 // With access already allowed, tell now if the file is gone, or has changes this
                 // page doesn't. Once a save is under way in this page, its own checks decide.
                 const checkNow = state === "ready" && !this.location && !this.saveSettled;
-                const gone = checkNow && !(await this.stillThere(handle, style));
+                const gone = checkNow && !(await stillExists(handle));
                 if (checkNow && !gone && wikiFile) {
                     backupsIn = { dir: handle as FileSystemDirectoryHandle, wikiFile };
                 }
@@ -380,25 +387,15 @@ class FileSystemSaver implements TWSaver {
         if (backupsIn && isEnabled(this.wiki)) {
             await this.backups.listRemembered(backupsIn.dir, backupsIn.wikiFile);
         }
-    }
-
-    // On opening the wiki: whether the remembered file, or folder, still exists. Any other failure
-    // leaves it to the first save.
-    private async stillThere(handle: FileSystemHandle, style: SaverStyle): Promise<boolean> {
-        if (style !== SaverStyle.SingleFile) {
-            return folderExists(handle as FileSystemDirectoryHandle);
-        }
-        try {
-            await (handle as FileSystemFileHandle).getFile();
-            return true;
-        } catch (err) {
-            return errorName(err) !== "NotFoundError";
+        // Left by an earlier visit, before the setting was disabled. Nothing stores one meanwhile.
+        if (!canUseIndexedDB(this.wiki)) {
+            await forgetRememberedHandle();
         }
     }
 
     // `interactive` is false for autosaves: they never open a picker, a permission prompt or a
     // question, so that declining one doesn't bring it back after every edit.
-    async saveToDisk(text: string, interactive = true) {
+    async saveToDisk(text: string, interactive = true, overwrite = false) {
         let location = await this.getLocation(interactive);
         try {
             const followed = await followWikiFileName(location, this.wiki, this.isThisPage, interactive);
@@ -406,7 +403,7 @@ class FileSystemSaver implements TWSaver {
                 this.location = location = followed;
                 this.updateStatus({ file: locationName(location) });
             }
-            await this.writeTo(location, text, interactive);
+            await this.writeTo(location, text, interactive, overwrite);
         } catch (err) {
             // The file or its folder was moved or deleted: ask for a new one, without an alert.
             if (errorName(err) === "NotFoundError") {
@@ -418,28 +415,28 @@ class FileSystemSaver implements TWSaver {
         }
     }
 
-    private async writeTo(location: SaveLocation, text: string, interactive: boolean) {
+    private async writeTo(location: SaveLocation, text: string, interactive: boolean, overwrite: boolean) {
         await ensurePermission(location.permissionHandle, interactive);
-        await withSaveLock(() => this.checkAndWrite(location, text));
+        await withSaveLock(location.fileHandle.name, () => this.checkAndWrite(location, text, overwrite));
     }
 
     // Run under the lock shared by the tabs: no prompt, question or picker in here.
-    private async checkAndWrite(location: SaveLocation, text: string) {
+    private async checkAndWrite(location: SaveLocation, text: string, overwrite: boolean) {
         const checkConsistency = this.conflicts.shouldCheck();
-        const overwrite = this.overwriteNext;
-        this.overwriteNext = false;
         if (checkConsistency && !overwrite) {
             await this.conflicts.check(location);
         }
 
+        let replaced: string | undefined;
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            if (overwrite) {
-                await this.backups.keepReplaced(location);
-            }
+            replaced = overwrite ? await this.backups.keepReplaced(location) : undefined;
             await this.backups.save(location, text);
         }
 
         await writeFile(location.fileHandle, text);
+        if (location.style === SaverStyle.SingleFileVersionBackup) {
+            await this.backups.saved(location, replaced);
+        }
         // Only remember what the file looks like once the new content is actually on disk.
         location.writtenFiles.add(location.fileHandle.name);
         location.unverified = false;
@@ -454,6 +451,8 @@ class FileSystemSaver implements TWSaver {
 
     save(text: string, method: SaverCapability, callback: TWSaverCB) {
         setupLogging(this.wiki);
+        const overwrite = this.overwriteNext;
+        this.overwriteNext = false;
         if (!isEnabled(this.wiki)) {
             logDebug("Not saving since this saver is not enabled.");
             return false;
@@ -461,7 +460,8 @@ class FileSystemSaver implements TWSaver {
 
         logDebug("Saving with method %o", method);
         const interactive = method !== SaverCapability.AutoSave;
-        const run = () => this.saveToDisk(text, interactive);
+        const run = () => this.saveToDisk(text, interactive, overwrite);
+        const resets = this.resets;
         const result = this.queue.then(run, run);
         this.queue = result.catch(() => {});
 
@@ -469,7 +469,9 @@ class FileSystemSaver implements TWSaver {
             this.saveSettled = true;
             this.dialogShownFor = null;
             logDebug("Successfully saved to file system");
-            this.updateStatus({ state: "ready", permission: "granted", "last-saved": $tw.utils.stringifyDate(new Date()), error: "", "can-reload": "", "website-version": "" });
+            if (resets === this.resets) {
+                this.updateStatus({ state: "ready", permission: "granted", "last-saved": $tw.utils.stringifyDate(new Date()), error: "", "can-reload": "", "website-version": "" });
+            }
             callback(null);
         }, err => {
             // Not calling back leaves the wiki unsaved, without an alert.
@@ -510,11 +512,30 @@ class FileSystemSaver implements TWSaver {
         return message;
     }
 
+    // Without "Remember the wiki file between visits", what is remembered is deleted: every page
+    // opened from disk could read it. This visit keeps its file.
+    private forgetIfNotAllowed() {
+        if (!canUseIndexedDB(this.wiki)) {
+            this.queue = this.queue.then(forgetRememberedHandle);
+            this.updateStatus({ remembered: "no" });
+        }
+    }
+
+    // After "Keep backups" is enabled or disabled: the status shows what the next save uses, the
+    // file in use if it suits the new mode, else nothing chosen yet.
+    private styleChanged() {
+        const location = this.location && this.location.style === getSaverStyle(this.wiki) ? this.location : null;
+        this.updateStatus(location ? { state: "ready", file: locationName(location) }
+            : { state: "choose", file: "", error: "", "can-reload": "", "website-version": "" });
+    }
+
     // "Forget the file": forgets the file or folder remembered for this wiki, and the next save
     // asks for one, even if forgetting failed. Saves wait until it is forgotten.
     reset() {
         setupLogging(this.wiki);
         logDebug("Forgetting the file...");
+        this.overwriteNext = false;
+        this.resets++;
         this.queue = this.queue.then(forgetRememberedHandle);
         this.location = null;
         this.askForLocation = true;

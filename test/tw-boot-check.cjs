@@ -40,6 +40,10 @@ $tw.boot.boot(() => {
 	result.savedHeads = [firstSave, savedHead()];
 	const markTiddlers = $tw.wiki.filterTiddlers('[all[shadows+tiddlers]tag[$:/tags/RawMarkupWikified/TopHead]prefix[' + P + '/]]');
 	result.markTiddler = markTiddlers.length ? $tw.wiki.getTiddler(markTiddlers[0]).fields : null;
+	// The same with another TopHead tiddler whose title sorts before the mark's.
+	$tw.wiki.addTiddler({ title: '$:/aaa/head', tags: '$:/tags/RawMarkupWikified/TopHead', text: '\\rules only macrocallinline\n<meta name="aaa-first">' });
+	result.savedHeadWithOther = savedHead();
+	$tw.wiki.deleteTiddler('$:/aaa/head');
 	// The plugin page's settings tab, rendered with TiddlyWiki's own tab template.
 	const tabHtml = $tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki',
 		'<$tiddler tiddler="' + P + '">\n\n<$vars currentTab="settings">\n\n<$transclude tiddler="$:/core/ui/PluginInfo" mode="block"/>\n\n</$vars>\n\n</$tiddler>\n');

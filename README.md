@@ -127,6 +127,29 @@ Nothing planned at the moment.
 
 # Changes
 
+## 0.33.0
+
+- **Disabling "Remember the wiki file between visits" forgets the file.** On a wiki opened
+  from disk, it stayed stored, where any page opened from disk could read it. This visit still
+  saves to it.
+- **A save after "Replace" that fails no longer leaves the next save unchecked.** "Replace" now
+  applies to the save it starts only, and choosing another file or forgetting it cancels it.
+- **Each wiki's pickers open where that wiki was saved last**, not where another wiki opened
+  from disk was. Once, after the update, they open at the browser's default folder.
+- **Choosing a folder asks for access once.** The browser asked again at the first save, which
+  could take one more click.
+- **"Replace" keeps the file's version with "Backups to keep" at 1.** The same save deleted it.
+- **A wiki no longer waits for another wiki's save.** Each wiki file has its own lock: wikis
+  opened from disk all waited for each other, and failed after 30 seconds.
+- **The revision mark comes first in the page's head**, before other tiddlers placed there,
+  so that the check always finds it.
+- **"Replace" downloads a large wiki whole.** In one-file mode, the download of the file's
+  version was cancelled when the save replaced the file before the browser had read it.
+- **"Forget the file" during a save** leaves the status at choosing a file, not "ready".
+- **The status follows "Keep backups" at once**, instead of showing the file of the other mode
+  until the next save.
+- **A failed save deletes no backup.** Old backups are pruned once the wiki file is written.
+
 ## 0.32.2
 
 - **"Reload" is not offered for a file older than the page with another version**, even in a

@@ -65,6 +65,7 @@ export class World {
 		this.longestWait = null; // a cap in ms on how long the page waits for it, so that tests need not
 		this.requestDeadlines = true; // AbortSignal.timeout(), which Chrome has from version 103
 		this.failNextWrite = false;
+		this.failWritesTo = new Set(); // paths whose writes fail, e.g. the wiki file and not its backups
 		this.writeDelayMs = 0;
 		// Web Locks, shared by the tabs of a site: for each name, the tabs holding or waiting for it.
 		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
@@ -235,6 +236,7 @@ export class FakeFileHandle extends FakeHandle {
 		if (!world.files.has(this.path)) {
 			throw domError('NotFoundError', 'A requested file or directory could not be found at the time an operation was processed.');
 		}
+		const path = this.path;
 		let buffer = '';
 		let state = 'writable';
 		return {
@@ -242,7 +244,7 @@ export class FakeFileHandle extends FakeHandle {
 				if (state !== 'writable') {
 					throw new TypeError('Stream is ' + state);
 				}
-				if (world.failNextWrite) {
+				if (world.failNextWrite || world.failWritesTo.has(path)) {
 					world.failNextWrite = false;
 					state = 'errored';
 					throw domError('QuotaExceededError', 'Disk full');
@@ -373,6 +375,14 @@ export class FakeDirectoryHandle extends FakeHandle {
 	}
 }
 
+// A Blob made from strings or bytes, which keeps its content whatever happens to the file.
+class FakeBlob {
+	constructor(parts) {
+		this.content = parts.map(part => typeof part === 'string' ? part : new TextDecoder().decode(part)).join('');
+		this.size = this.content.length;
+	}
+}
+
 // One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
 // `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any.
 export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null } = {}) {
@@ -429,6 +439,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			const found = world.served === null || !!file;
 			return { ok: found, status: found ? 200 : 404, headers: { get: header => headers[header.toLowerCase()] ?? null } };
 		},
+		Blob: FakeBlob,
 		URL: {
 			createObjectURL: file => {
 				const address = 'blob:' + location.origin + '/' + (++world.blobCount);
@@ -437,8 +448,16 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			},
 			revokeObjectURL: address => { world.blobs.delete(address); }
 		},
-		// `longestWait` also caps how long the page waits on a timer.
-		setTimeout: (callback, ms) => setTimeout(callback, world.longestWait === null ? ms : Math.min(ms, world.longestWait)),
+		// `longestWait` also caps how long the page waits on a timer. A long one, such as the
+		// minute a download's copy is kept, does not keep the test running.
+		setTimeout: (callback, ms) => {
+			const wait = world.longestWait === null ? ms : Math.min(ms, world.longestWait);
+			const timer = setTimeout(callback, wait);
+			if (wait > 10000) {
+				timer.unref();
+			}
+			return timer;
+		},
 		clearTimeout,
 		AbortSignal: {
 			get timeout() {
@@ -479,8 +498,9 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 				href: '',
 				download: '',
 				click() {
+					// A file from getFile() is read from disk, as it is then; a Blob holds its content.
 					const file = world.blobs.get(this.href);
-					world.downloads.push({ name: this.download, content: world.files.get(file.path)?.content });
+					world.downloads.push({ name: this.download, content: file instanceof FakeBlob ? file.content : world.files.get(file.path)?.content });
 				}
 			}),
 			querySelector: selector => {
@@ -512,11 +532,25 @@ export function createWiki(settings = {}) {
 		...settings
 	};
 	const tiddlers = new Map();
+	const listeners = [];
 	const wrap = tiddlerFields => ({ fields: tiddlerFields, getFieldString: name => String(tiddlerFields[name] ?? '') });
 	return {
 		settings: fields,
 		tiddlers,
 		siteTitle: 'My Wiki',
+		addEventListener(type, listener) {
+			if (type === 'change') {
+				listeners.push(listener);
+			}
+		},
+		// Changes one of the plugin's settings, as its settings page does, and sends the change
+		// event TiddlyWiki sends.
+		changeSetting(field, value) {
+			fields[field] = value;
+			for (const listener of listeners) {
+				listener({ [SETTINGS]: { modified: true } });
+			}
+		},
 		// The plugin's own tiddlers, as it ships them: here, its settings.
 		getSubTiddler(plugin, title) {
 			return plugin === PLUGIN && title === SETTINGS ? wrap(SHIPPED_SETTINGS) : null;

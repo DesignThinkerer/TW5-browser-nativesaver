@@ -23,6 +23,7 @@ export interface TWWiki {
     getSubTiddler(plugin: string, title: string): Tiddler|null;
     addTiddler(tiddler: any): void;
     deleteTiddler(title: string): void;
+    addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
 }
 
 export const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";
@@ -31,7 +32,7 @@ const PLUGIN_SETTINGS_DATA = `${BASE_TIDDLER_PATH}/settings-data`
 const ENABLE_LOGGING_FIELD = "enable-logging?";
 const ENABLE_SAVER_FIELD = "enable-saver?";
 export const CHECK_CONSISTENCY_FIELD = "check-consistency?";
-const SAVER_STYLE_FIELD = "save-style";
+export const SAVER_STYLE_FIELD = "save-style";
 export const ALLOW_INDEXED_DB_FIELD = "allow-indexedDB?";
 export const WIKI_FILENAME_FIELD = "wiki-file-name";
 export const SHOW_WELCOME_MODAL_FIELD = "show-welcome-modal?";
@@ -48,6 +49,17 @@ export function setting(wiki: TWWiki, field: string): string {
     }
     const shipped = wiki.getSubTiddler(BASE_TIDDLER_PATH, PLUGIN_SETTINGS_DATA);
     return shipped ? shipped.getFieldString(field) : "";
+}
+
+// Calls `changed` each time the setting `field` changes, whatever changes it.
+export function onSettingChange(wiki: TWWiki, field: string, changed: () => void) {
+    let value = setting(wiki, field);
+    wiki.addEventListener("change", changes => {
+        if (changes[PLUGIN_SETTINGS_DATA] && setting(wiki, field) !== value) {
+            value = setting(wiki, field);
+            changed();
+        }
+    });
 }
 
 // Debug messages go to the console while "enable-logging?" is on; the setting is read again at
