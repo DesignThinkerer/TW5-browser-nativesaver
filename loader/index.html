@@ -107,6 +107,17 @@ async function showWikis() {
 
 let chosen = null;
 
+// The revision mark the plugin writes at the top of every save: the UTC time of the save.
+const MARK = /<meta name="tw-nativesaver-revision" content="([^"]*)">/;
+
+async function markOf(file) {
+	const match = MARK.exec(await file.slice(0, 64 * 1024).text());
+	return match ? match[1] : '';
+}
+
+// The file offered first: the wiki the plugin saved last, from its mark, else the largest one.
+const likelyWiki = files => files.reduce((a, b) => (b.mark || a.mark ? b.mark > a.mark : b.size > a.size) ? b : a);
+
 const nameFor = file => file.replace(/\.html?$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'wiki';
 
 function showAddress() {
@@ -128,7 +139,8 @@ $('choose').addEventListener('click', async () => {
 	const files = [];
 	for await (const [name, handle] of folder.entries()) {
 		if (handle.kind === 'file' && /\.html?$/i.test(name)) {
-			files.push({ name, size: (await handle.getFile()).size });
+			const file = await handle.getFile();
+			files.push({ name, size: file.size, mark: await markOf(file) });
 		}
 	}
 	if (!files.length) {
@@ -137,10 +149,9 @@ $('choose').addEventListener('click', async () => {
 		return;
 	}
 	files.sort((a, b) => a.name.localeCompare(b.name));
-	// A wiki is the largest HTML file, most of the time.
-	const largest = files.reduce((a, b) => b.size > a.size ? b : a);
-	$('file').replaceChildren(...files.map(file => new Option(file.name, file.name, false, file === largest)));
-	$('name').value = nameFor(largest.name);
+	const offered = likelyWiki(files);
+	$('file').replaceChildren(...files.map(file => new Option(file.name, file.name, false, file === offered)));
+	$('name').value = nameFor(offered.name);
 	chosen = folder;
 	$('add').hidden = false;
 	showAddress();

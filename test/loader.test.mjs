@@ -200,7 +200,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await page.isVisible('text=No wiki yet'), true);
 		await page.click('button:has-text("Select a folder")');
 		await page.waitForSelector('#add', { state: 'visible' });
-		// The largest HTML file at the top of the folder is offered first, and names the wiki.
+		// Without a revision mark in any, the largest HTML file of the folder is offered first,
+		// and names the wiki.
 		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['index.html', 'notes.html']);
 		assert.equal(await page.inputValue('select#file'), 'notes.html');
 		assert.equal(await page.inputValue('input#name'), 'notes');
@@ -208,6 +209,21 @@ describe('the loader, in Chrome', { skip }, () => {
 		const link = await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
 		assert.equal(await link.evaluate(a => a.href), loader + 'w/notes/notes.html');
 		assert.match(await page.textContent('body'), /Every wiki opened in the loader can read and change the folders of the others/);
+	});
+
+	test('a wiki saved by the plugin is offered first, from its revision mark', async () => {
+		const mark = time => `<!doctype html>\n<html lang="en">\n<head>\n<meta name="tw-nativesaver-revision" content="${time}">\n<title>A wiki</title>`;
+		await writeFile('marked/older.html', mark('20261129101500000'));
+		await writeFile('marked/journal.html', mark('20261130090000000'));
+		await writeFile('marked/export.html', '<!doctype html><title>An export</title>' + 'x'.repeat(200000));
+		await page.goto(loader);
+		await page.evaluate(() => { window.__nextFolder = 'marked'; });
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		// Of the two with a mark, the one saved last.
+		assert.equal(await page.inputValue('select#file'), 'journal.html');
+		assert.equal(await page.inputValue('input#name'), 'journal');
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html']);
 	});
 
 	test('the folder\'s address opens the wiki at its own, and keeps the permalink', async () => {
