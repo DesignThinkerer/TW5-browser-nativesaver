@@ -1295,6 +1295,78 @@ describe('with backups, which file in the chosen folder is the wiki', () => {
 	});
 });
 
+describe('with backups, the wiki file in a folder just chosen is checked before the first save', () => {
+	const backups = { 'save-style': 'single-file-version-backup' };
+	const backupsIn = world => world.filesUnder('folder/backups/').map(path => world.content(path));
+	// The page opened at `url` with the mark `revision`; the folder to be chosen holds `files`,
+	// written before the page was opened, unless `later`.
+	const open = (files, { url = 'file:///b/wiki.html', revision = 'rB', later = false } = {}) => {
+		const world = new World();
+		world.dirs.add('folder');
+		const write = () => Object.entries(files).forEach(([name, content]) => world.writeFile('folder/' + name, content));
+		if (!later) write();
+		const browser = createBrowser({ world, url, revision });
+		if (later) write();
+		const wiki = createWiki(backups);
+		return { world, wiki, saver: startSaver(browser, wiki).saver };
+	};
+
+	test('another wiki with the same filename is not replaced: a conflict, and "Replace" keeps it as a backup', async () => {
+		const { world, wiki, saver } = open({ 'wiki.html': wikiPage('wiki A', 'rA') });
+		const result = await save(saver, wikiPage('wiki B', 'rB2'));
+		assert.equal(result.reported, false, 'no alert');
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content('folder/wiki.html'), wikiPage('wiki A', 'rA'));
+		assert.deepEqual(backupsIn(world), [], 'no backup of the wiki that was not saved');
+		assert.deepEqual(world.modals, [DIALOG]);
+		await saver.overwrite(); // "Replace"
+		assert.equal((await save(saver, wikiPage('wiki B', 'rB2'))).error, null);
+		assert.equal(world.content('folder/wiki.html'), wikiPage('wiki B', 'rB2'));
+		assert.deepEqual(backupsIn(world).sort(), [wikiPage('wiki A', 'rA'), wikiPage('wiki B', 'rB2')].sort());
+	});
+
+	test('a page from a website does not replace a newer file saved from it', async () => {
+		const { world, wiki, saver } = open({ 'demo.html': wikiPage('demo + my notes', 'r1') }, { url: 'https://example.com/demo.html', revision: 'demo' });
+		await save(saver, wikiPage('demo + other notes', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content('folder/demo.html'), wikiPage('demo + my notes', 'r1'));
+	});
+
+	test('a file with this page\'s mark is saved without a question', async () => {
+		const { world, saver } = open({ 'wiki.html': wikiPage('v1', 'rB') });
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
+		assert.deepEqual(world.confirms, []);
+	});
+
+	test('a missing or empty file is saved, as before', async () => {
+		for (const files of [{}, { 'wiki.html': '' }]) {
+			const { world, saver } = open(files, { url: 'https://example.com/wiki.html' });
+			assert.equal((await save(saver, wikiPage('v1', 'r1'))).error, null, JSON.stringify(files));
+			assert.equal(world.content('folder/wiki.html'), wikiPage('v1', 'r1'));
+		}
+	});
+
+	test('a page with a mark: a file without one is a conflict, as for a remembered file', async () => {
+		const { world, wiki, saver } = open({ 'wiki.html': wikiPage('saved by another saver') });
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content('folder/wiki.html'), wikiPage('saved by another saver'));
+	});
+
+	test('no mark on either side: saved when the file is older than the page, a conflict when newer', async () => {
+		const older = open({ 'wiki.html': wikiPage('v1') }, { revision: null });
+		assert.equal((await save(older.saver, wikiPage('v2'))).error, null);
+		assert.equal(status(older.wiki).state, 'ready');
+		assert.equal(older.world.content('folder/wiki.html'), wikiPage('v2'));
+		const newer = open({ 'wiki.html': wikiPage('saved later') }, { revision: null, later: true });
+		await save(newer.saver, wikiPage('v2'));
+		assert.equal(status(newer.wiki).state, 'conflict');
+		assert.match(status(newer.wiki).error, /changed after this page was opened/);
+		assert.equal(newer.world.content('folder/wiki.html'), wikiPage('saved later'));
+	});
+});
+
 describe('wikiFolder(), for other plugins: the folder the wiki is saved in', () => {
 	const backups = { 'save-style': 'single-file-version-backup' };
 	const remembering = { ...backups, 'allow-indexedDB?': 'yes' };

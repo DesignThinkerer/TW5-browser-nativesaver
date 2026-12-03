@@ -127,6 +127,12 @@ Nothing planned at the moment.
 
 # Changes
 
+## 0.32.0
+
+- **A folder just chosen no longer has its wiki file replaced without the check.** With
+  backups, a file there named as this wiki, e.g. another wiki or a newer copy, was replaced
+  by the first save. Now the dialog shows when it has changes the page does not have.
+
 ## 0.31.1
 
 - **A setting left out of a wiki's own settings tiddler takes the plugin's value**, as the

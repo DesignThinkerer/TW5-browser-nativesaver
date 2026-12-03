@@ -129,7 +129,7 @@ class FileSystemSaver implements TWSaver {
     private useLocation(location: SaveLocation) {
         // A remembered location keeps the list made when the wiki opened; one just chosen may be
         // another folder.
-        if (!location.unverified) {
+        if (location.picked) {
             this.backups.clear();
         }
         this.location = location;
@@ -146,7 +146,7 @@ class FileSystemSaver implements TWSaver {
         try {
             if (style === SaverStyle.SingleFile) {
                 const { handle: fileHandle, picked, remembered } = await getFileHandle(this.wiki, skipRemembered, interactive);
-                return { style, fileHandle, permissionHandle: fileHandle, remembered, unverified: !picked, stamp: null, writtenFiles: new Set(), nameSetting: "" };
+                return { style, fileHandle, permissionHandle: fileHandle, remembered, picked, unverified: !picked, stamp: null, writtenFiles: new Set(), nameSetting: "" };
             }
             const nameSetting = setting(this.wiki, WIKI_FILENAME_FIELD).trim();
             const { handle: dirHandle, picked, remembered, fileName } = await getDirectoryHandle(this.wiki, this.isThisPage, skipRemembered, startIn, interactive);
@@ -158,7 +158,8 @@ class FileSystemSaver implements TWSaver {
             const wikiFileName = fileName || await wikiFileNameIn(dirHandle, this.wiki, this.isThisPage, interactive, true);
             logDebug("Filename of wiki is: %o", wikiFileName);
             const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
-            return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, unverified: !picked, stamp: null, writtenFiles: new Set(), nameSetting };
+            // The user chose the folder, not the file in it: its first save is checked.
+            return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, picked, unverified: true, stamp: null, writtenFiles: new Set(), nameSetting };
         } catch (err) {
             if (gone || errorName(err) === "NotFoundError") {
                 await this.forgetGone();
