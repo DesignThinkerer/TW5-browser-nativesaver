@@ -209,6 +209,15 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal(listed.length, 1, 'and the settings list it');
 	});
 
+	test('with backups and "Backups to keep" at 1: the version kept is not deleted by the same save', async () => {
+		const { saver, world } = await inConflict({ settings: { ...backupMode, 'backups-to-keep': '1' } });
+		await saver.overwrite();
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.deepEqual(backups(world).map(path => world.content(path)).sort(), [wikiPage('changed elsewhere', 'r9'), wikiPage('v2', 'r2')].sort());
+		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
+		assert.deepEqual(backups(world).map(path => world.content(path)), [wikiPage('v3', 'r3')], 'the next save prunes as usual');
+	});
+
 	test('with backups: a backup already dated that moment is left as it is', async () => {
 		const { saver, world, changedAt } = await inConflict({ settings: backupMode });
 		const taken = 'folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html';
