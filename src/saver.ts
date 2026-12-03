@@ -66,6 +66,8 @@ class FileSystemSaver implements TWSaver {
     // Set by "Replace": the save it starts skips the check before saving. Taken by the next save,
     // whatever its result, and cleared by choosing another file or forgetting it.
     private overwriteNext = false;
+    // How many times "Forget the file" was used: a save that started before shows nothing.
+    private resets = 0;
     // Set when the remembered file or folder must not be used: after "Forget the file", or when
     // it no longer exists. Saves ask for one, without trying it again, until one is chosen.
     private askForLocation = false;
@@ -468,6 +470,7 @@ class FileSystemSaver implements TWSaver {
         logDebug("Saving with method %o", method);
         const interactive = method !== SaverCapability.AutoSave;
         const run = () => this.saveToDisk(text, interactive, overwrite);
+        const resets = this.resets;
         const result = this.queue.then(run, run);
         this.queue = result.catch(() => {});
 
@@ -475,7 +478,9 @@ class FileSystemSaver implements TWSaver {
             this.saveSettled = true;
             this.dialogShownFor = null;
             logDebug("Successfully saved to file system");
-            this.updateStatus({ state: "ready", permission: "granted", "last-saved": $tw.utils.stringifyDate(new Date()), error: "", "can-reload": "", "website-version": "" });
+            if (resets === this.resets) {
+                this.updateStatus({ state: "ready", permission: "granted", "last-saved": $tw.utils.stringifyDate(new Date()), error: "", "can-reload": "", "website-version": "" });
+            }
             callback(null);
         }, err => {
             // Not calling back leaves the wiki unsaved, without an alert.
@@ -531,6 +536,7 @@ class FileSystemSaver implements TWSaver {
         setupLogging(this.wiki);
         logDebug("Forgetting the file...");
         this.overwriteNext = false;
+        this.resets++;
         this.queue = this.queue.then(forgetRememberedHandle);
         this.location = null;
         this.askForLocation = true;

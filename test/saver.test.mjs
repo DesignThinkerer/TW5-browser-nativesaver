@@ -502,6 +502,17 @@ describe('"Forget the file"', () => {
 		assert.equal(world.content('other.html'), 'v2');
 	});
 
+	test('during a save: the status stays at choosing a file when the save ends', async () => {
+		const { saver, wiki, world } = await savedOnce('v1');
+		world.writeDelayMs = 30;
+		const saving = save(saver, 'v2');
+		await new Promise(resolve => setTimeout(resolve, 10)); // the write has started
+		saver.reset();
+		assert.equal((await saving).error, null, 'the save still ends, in the file it started with');
+		assert.equal(status(wiki).state, 'choose');
+		assert.equal(status(wiki).file, '');
+	});
+
 	test('forgets only this wiki: another wiki on the same site keeps its file', async () => {
 		const settings = { 'allow-indexedDB?': 'yes' };
 		const world = new World();
