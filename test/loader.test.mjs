@@ -207,7 +207,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		await writeFile('notes/' + BACKUP, wikis.oldest);
 		await page.reload();
 		await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
-		assert.equal(await page.isVisible('text=No wiki yet'), true);
+		await page.waitForSelector('text=No wiki yet');
 		await page.click('button:has-text("Select a folder")');
 		await page.waitForSelector('#add', { state: 'visible' });
 		// Without a revision mark in any, the largest HTML file of the folder is offered first,
@@ -411,7 +411,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		});
 		assert.deepEqual(access, { read: 'granted', readwrite: 'prompt' });
 		await page.reload();
-		assert.equal(await page.isVisible('#wikis li:has-text("real") button:has-text("Allow access")'), true);
+		await page.waitForSelector('#wikis li:has-text("real") button:has-text("Allow access")');
 
 		const note = await request('w/real/files/note.txt');
 		assert.equal(note.status, 200);
@@ -454,6 +454,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		// "Cancel" keeps the wiki.
 		assert.equal((await request('w/journal/journal.html')).status, 200);
 		await page.reload();
+		// The page lists the wikis once it has read them.
+		await page.waitForSelector('#wikis li');
 		assert.equal(await page.isVisible('#wikis a[href="w/journal/journal.html"]'), true);
 		assert.equal(await page.textContent('#message'), '');
 
