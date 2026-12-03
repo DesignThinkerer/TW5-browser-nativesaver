@@ -273,8 +273,9 @@ export interface SaveLocation {
     // The handle the permission was granted on (the folder in versioned-backup mode).
     permissionHandle: FileSystemHandle;
     // What this page knows of the file, for the check before each save:
-    // - unverified: a remembered file this page has not written yet. Its first save compares the
-    //   file with this page. A file the user just chose is theirs to replace, so it starts false.
+    // - unverified: a file this page has not written yet, remembered or in a folder. Its first
+    //   save compares the file with this page. A file the user just chose is theirs to replace,
+    //   so it starts false; a folder's file was not chosen, only the folder.
     // - stamp: what the file looked like after this page's last write, when that was recorded.
     //   Later saves compare against it, without reading the file.
     unverified: boolean;
@@ -289,6 +290,8 @@ export interface SaveLocation {
     nameSetting: string;
     // Whether it is stored for the next visits.
     remembered: boolean;
+    // Whether the user just chose it in a picker.
+    picked: boolean;
 }
 
 // Whether `file`, read from the location, is as this page last wrote it.

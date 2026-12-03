@@ -120,10 +120,10 @@ export class ConflictCheck {
     }
 
     // Refuses to save over a file that someone else changed: since this tab's last write, or,
-    // for the first save of a remembered file, since this page was opened. A file just chosen
-    // in the picker is not checked: the user picked it to be overwritten. A file with the same
-    // revision mark as this page holds what this page has, even if something rewrote it, such as
-    // a sync tool.
+    // for the first save of a remembered file or of a folder's file, since this page was opened.
+    // A file just chosen in the file picker is not checked: the user picked it to be overwritten.
+    // A file with the same revision mark as this page holds what this page has, even if
+    // something rewrote it, such as a sync tool.
     async check(location: SaveLocation) {
         const file = await location.fileHandle.getFile();
         // An empty file, such as one created for this save, has no changes to lose.
