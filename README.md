@@ -172,6 +172,14 @@ repositories share.
 
 # Changes
 
+## 0.37.1
+
+- **The loader asks before removing a wiki.** Its folder stays as it is, but its bookmark and
+  app stop working.
+- **The loader's access page waits for "Allow access"**: it no longer reloads by itself.
+- **The loader page opens offline**, as the wikis in it do. A hard reload still needs the
+  network.
+
 ## 0.37.0
 
 - **The loader opens wikis from folders**, each at an address you can bookmark or install as
