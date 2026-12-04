@@ -174,7 +174,7 @@ On a site of its own, no other page can read your folders.
 # Roadmap
 
 - In the settings, a link that opens the wiki in the loader
-  ([#110](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/110)).
+  ([#143](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/143)).
 - In the loader, a new empty wiki: select an empty folder, and the loader writes an empty
   TiddlyWiki into it and adds it
   ([#141](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/141)).
