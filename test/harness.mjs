@@ -45,6 +45,7 @@ export class World {
 		this.reads = 0;
 		this.textReads = 0; // whole-file reads
 		this.headReads = 0; // reads of the start of a file only
+		this.listings = []; // the folders the page listed, by path, once for each listing
 		this.permissionRequests = 0;
 		this.confirmAnswer = true; // what the user answers to confirm() dialogs
 		this.confirms = [];
@@ -320,6 +321,7 @@ export class FakeDirectoryHandle extends FakeHandle {
 	async *entries() {
 		this.requestAccessIf(false);
 		this.mustExist();
+		this.world.listings.push(this.path);
 		const prefix = this.path + '/';
 		const childName = path => path.startsWith(prefix) && !path.slice(prefix.length).includes('/') ? path.slice(prefix.length) : null;
 		for (const dir of this.world.dirs) {
