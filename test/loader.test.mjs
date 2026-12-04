@@ -607,6 +607,24 @@ describe('the loader, in Chrome', { skip }, () => {
 	});
 
 	// Last: it stops the server.
+	test('a wiki\'s page is the bytes of its file, with only the manifest link added after <head>', async () => {
+		// Characters outside ASCII before <head>, and a byte that is not UTF-8: é in Latin-1.
+		const before = [...Buffer.from('<!doctype html>\n<!-- Été, 日本語 -->\n<html lang="fr">\n<head data-note="ü">')];
+		const after = [...Buffer.from('\n<title>Carnet</title>\n</head>\n<body>Caf'), 0xe9, ...Buffer.from(' 🎉</body>\n</html>')];
+		await writeFile('bytes/carnet.html', [...before, ...after]);
+		await addWiki('bytes', 'carnet.html', 'bytes');
+		const served = await request(loader + 'w/bytes/carnet.html');
+		assert.deepEqual(served.bytes, [...before, ...Buffer.from('<link rel="manifest" href="manifest.webmanifest">'), ...after]);
+	});
+
+	test('...also when <head> comes after the first 64 kB of the file', async () => {
+		const before = '<!doctype html>\n<!-- ' + 'x'.repeat(70000) + ' -->\n<html>\n<head>';
+		const after = '\n<title>Late head</title>\n</head>\n<body></body>\n</html>';
+		await writeFile('late/late.html', before + after);
+		await addWiki('late', 'late.html', 'late');
+		assert.equal((await request(loader + 'w/late/late.html')).text, before + '<link rel="manifest" href="manifest.webmanifest">' + after);
+	});
+
 	test('offline, the loader page opens from the copy its service worker keeps', async () => {
 		await page.goto(loader);
 		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
