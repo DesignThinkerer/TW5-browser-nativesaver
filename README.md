@@ -181,6 +181,14 @@ On a site of its own, no other page can read your folders.
 - In the loader, seeking in a video beside the wiki, e.g. one in `files`. To jump ahead,
   Chrome asks for part of the file (a range request), but the loader sends the whole file.
   Seeking may then fail, or wait for the whole file: not checked yet.
+- In the loader, storage that Chrome keeps: `navigator.storage.persist()` asks Chrome not to
+  clear it when the disk runs low, which would remove every wiki from the loader
+  ([#151](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/151)).
+- In the loader, adding a wiki by dropping its folder onto the page
+  ([#152](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/152)).
+- In the loader, a wiki whose file was renamed or removed: the list says so, e.g. with
+  `FileSystemObserver`, and offers to select the file again
+  ([#153](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/153)).
 
 # Changes
 
