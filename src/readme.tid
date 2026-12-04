@@ -34,7 +34,7 @@ The wiki can then read and write the whole folder, subfolders included, and so c
 
 !! Backups
 
-With "Keep backups", shown once the folder is selected, each save also writes a copy to `backups/<wiki name>/` in the folder, such as `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The 20 kept are spread over time: close together for recent saves, further apart for older ones, back to the first. The last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never deleted.
+With "Keep backups", shown once the folder is selected, a save also writes a copy to `backups/<wiki name>/` in the folder, such as `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The first save at least 10 minutes after the last backup makes the next one ("Minutes between backups"; 0 makes one at each save). The 20 kept are spread over time: close together for recent saves, further apart for older ones, back to the first. The last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never deleted.
 
 The settings show the backups as a tree of folders and files, like the Explorer in the sidebar. Clicking a file opens it in a new tab, as a copy to look at: there the plugin does not save, and saving downloads the copy. For a wiki opened from disk, or served from its folder by a web server, the tab is the backup file itself, and its address shows where it is.
 

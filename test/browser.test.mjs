@@ -610,7 +610,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await clickInDialog('Not now');
 		await dialogClosed();
 		await page.evaluate(settings => {
-			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(settings), { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0' }));
+			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(settings), { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0', 'minutes-between-backups': '0' }));
 		}, P + '/settings-data');
 		const listed = () => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]]').length);
 		await startSave('first version');
@@ -656,7 +656,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await clickInDialog('Not now');
 		await dialogClosed();
 		await page.evaluate(settings => {
-			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(settings), { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0' }));
+			$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(settings), { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0', 'minutes-between-backups': '0' }));
 		}, P + '/settings-data');
 		const addresses = () => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]get[url]]'));
 		await startSave('first version');

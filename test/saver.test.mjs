@@ -113,7 +113,7 @@ describe('two tabs saving at the same moment', () => {
 });
 
 describe('"Replace" keeps the file\'s version', () => {
-	const backupMode = { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0' };
+	const backupMode = { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0', 'minutes-between-backups': '0' };
 	const timeInName = time => new Date(time).toISOString().replace(/:/g, '-').replace('.', '-');
 	const backups = world => world.filesUnder('folder/backups/wiki/');
 	// A wiki saved once, then changed elsewhere, with the save that finds the conflict.
@@ -234,6 +234,14 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal(backups(world).length, 3, 'the first save, the replaced version, this save');
 		const listed = [...wiki.tiddlers.keys()].filter(title => title.endsWith('/' + kept.split('/').pop()));
 		assert.equal(listed.length, 1, 'and the settings list it');
+	});
+
+	test('with backups, less than 10 minutes after the last backup: the version replaced is still kept', async () => {
+		const { saver, world, changedAt } = await inConflict({ settings: { 'save-style': 'single-file-version-backup' } });
+		await saver.overwrite();
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html'), wikiPage('changed elsewhere', 'r9'));
+		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 	});
 
 	test('with backups and "Backups to keep" at 1: the version kept is not deleted by the same save', async () => {
@@ -534,7 +542,9 @@ describe('"Forget the file"', () => {
 });
 
 describe('versioned backups', () => {
-	const settings = { 'save-style': 'single-file-version-backup' };
+	// A backup at each save, as the tests below count them. `spaced`: as by default.
+	const settings = { 'save-style': 'single-file-version-backup', 'minutes-between-backups': '0' };
+	const spaced = { 'save-style': 'single-file-version-backup' };
 	const keepAll = { ...settings, 'backups-to-keep': '0' };
 
 	const backups = (world, folder = 'folder/backups/wiki/') => world.filesUnder(folder).map(path => path.split('/').pop()).sort();
@@ -817,6 +827,57 @@ describe('versioned backups', () => {
 		const { saver, world } = await savedOnce('v1', { settings: { ...settings, 'check-consistency?': 'no' } });
 		await save(saver, 'v2');
 		assert.equal(listings(world), 2);
+	});
+
+	test('by default, a backup at most every 10 minutes: the saves between write only the wiki file', async () => {
+		await withClock(async advance => {
+			const { saver, world } = await savedOnce('v1', { settings: spaced });
+			const opened = world.lookups.length;
+			advance(9 * MINUTE);
+			assert.equal((await save(saver, 'v2')).error, null);
+			assert.equal(world.content('folder/wiki.html'), 'v2');
+			assert.deepEqual(backupContents(world), ['v1']);
+			assert.deepEqual(world.lookups.slice(opened).filter(path => path.startsWith('folder/backups')), [], 'nothing opened in backups/');
+			advance(MINUTE);
+			assert.equal((await save(saver, 'v3')).error, null);
+			assert.deepEqual(backupContents(world), ['v1', 'v3'], '10 minutes after the last backup');
+		});
+	});
+
+	test('"Minutes between backups" at 0 makes a backup at each save', async () => {
+		const { saver, world } = await savedOnce('v1', { settings: { ...spaced, 'minutes-between-backups': '0' } });
+		await save(saver, 'v2');
+		assert.deepEqual(backupContents(world), ['v1', 'v2']);
+	});
+
+	test('"Minutes between backups" that is not a whole number is 10', async () => {
+		for (const minutes of ['2.5', '-1', 'ten', '']) {
+			await withClock(async advance => {
+				const { saver, world } = await savedOnce('v1', { settings: { ...spaced, 'minutes-between-backups': minutes } });
+				advance(9 * MINUTE);
+				await save(saver, 'v2');
+				assert.deepEqual(backupContents(world), ['v1'], minutes);
+				advance(MINUTE);
+				await save(saver, 'v3');
+				assert.deepEqual(backupContents(world), ['v1', 'v3'], minutes);
+			});
+		}
+	});
+
+	test('the first save of a visit counts the backups already in the folder', async () => {
+		const recent = withBackups([2 * MINUTE]);
+		await savedOnce('v1', { world: recent.world, settings: spaced });
+		assert.equal(recent.world.content('folder/wiki.html'), 'v1');
+		assert.deepEqual(backupContents(recent.world), ['age ' + 2 * MINUTE], 'one from 2 minutes before: none made');
+		const older = withBackups([10 * MINUTE]);
+		await savedOnce('v1', { world: older.world, settings: spaced });
+		assert.deepEqual(backupContents(older.world), ['age ' + 10 * MINUTE, 'v1']);
+	});
+
+	test('a backup dated later than now, e.g. from a device whose clock is ahead, does not stop backups', async () => {
+		const { world } = withBackups([-5 * MINUTE]);
+		await savedOnce('v1', { world, settings: spaced });
+		assert.equal(backupContents(world).length, 2);
 	});
 
 	test('with one file, nothing is listed', async () => {
@@ -2927,7 +2988,7 @@ describe('in the loader, which serves the wiki from a folder and gives the plugi
 	});
 
 	test('with "Keep backups", the backups are in the folder, and each is linked at its address in the loader', async () => {
-		const { saver, wiki, world } = open({ settings: { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0' } });
+		const { saver, wiki, world } = open({ settings: { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0', 'minutes-between-backups': '0' } });
 		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
 		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
 		const names = world.filesUnder('notes/backups/notes/');

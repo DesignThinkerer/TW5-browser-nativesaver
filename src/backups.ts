@@ -19,6 +19,8 @@ declare const $tw: any;
 const BACKUP_FOLDER_NAME = "backups";
 const BACKUPS_TO_KEEP_FIELD = "backups-to-keep";
 const DEFAULT_BACKUPS_TO_KEEP = 20;
+const MINUTES_BETWEEN_BACKUPS_FIELD = "minutes-between-backups";
+const DEFAULT_MINUTES_BETWEEN_BACKUPS = 10;
 // The settings list the wiki's backups, each a tiddler under this prefix: its file name, the time
 // of its save, its size, and an address that opens it. At most this many, the newest.
 const BACKUP_LIST_PREFIX = "$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/";
@@ -40,10 +42,11 @@ function isOwnBackup(name: string, prefix: string): boolean {
     return name.startsWith(prefix + ".") && BACKUP_TIME_AND_EXTENSION.test(name.slice(prefix.length + 1));
 }
 
-// How many dated backups to keep; 0 keeps all.
-function backupsToKeep(wiki: TWWiki): number {
-    const value = setting(wiki, BACKUPS_TO_KEEP_FIELD).trim();
-    return /^\d+$/.test(value) ? Number(value) : DEFAULT_BACKUPS_TO_KEEP;
+// A setting that is a whole number, such as how many dated backups to keep (0 keeps all), or
+// `fallback` when it is not one.
+function wholeNumber(wiki: TWWiki, field: string, fallback: number): number {
+    const value = setting(wiki, field).trim();
+    return /^\d+$/.test(value) ? Number(value) : fallback;
 }
 
 // The backup file name for a save at `time`: the wiki's name, then the time in UTC, sortable, and
@@ -89,6 +92,16 @@ export async function downloadReplaced(handle: FileSystemFileHandle, location: S
 function backupTime(name: string): number {
     const match = /(\d{4}-\d{2}-\d{2})T(\d\d)-(\d\d)-(\d\d)-(\d\d\d)Z\.html$/.exec(name);
     return match ? Date.parse(`${match[1]}T${match[2]}:${match[3]}:${match[4]}.${match[5]}Z`) : NaN;
+}
+
+// Whether one of the dated backups `names` was made less than `minutes` ago. One dated later
+// than now does not count: the clock of the device that made it may be ahead.
+function hasRecent(names: Set<string>, minutes: number): boolean {
+    const now = Date.now();
+    return [...names].some(name => {
+        const age = now - backupTime(name);
+        return age >= 0 && age < minutes * MINUTE_MS;
+    });
 }
 
 // The dated backups in `dir`, the backup folder of the wiki named `prefix`.
@@ -211,16 +224,28 @@ export class Backups {
         return { wikiBackupDir: await backupDir.getDirectoryHandle(prefix, { create: true }), prefix };
     }
 
-    // Saves the wiki file with `write`, after a backup of `text`, then prunes and lists the
-    // backups. `replace`: "Replace", which keeps the file's version first. `untouched`: the file
-    // is as this tab last wrote it, so the backups are as this page knows them.
+    // Saves the wiki file with `write`, after a backup of `text` unless one was made less than
+    // "Minutes between backups" ago, then prunes and lists the backups. `replace`: "Replace",
+    // which keeps the file's version first. `untouched`: the file is as this tab last wrote it,
+    // so the backups are as this page knows them.
     async saveWith(location: SaveLocation, text: string, replace: boolean, untouched: boolean, write: () => Promise<void>) {
         if (!untouched) {
             this.known = null;
         }
+        const minutes = wholeNumber(this.wiki, MINUTES_BETWEEN_BACKUPS_FIELD, DEFAULT_MINUTES_BETWEEN_BACKUPS);
+        // Between backups, only the wiki file is written, and backups/ is not opened: on Android,
+        // opening a file or a folder by its name reads the whole folder.
+        const known = location.backupFolder ? this.knownIn(location, location.backupFolder) : null;
+        if (!replace && known && hasRecent(known, minutes)) {
+            logDebug("No backup: one was made less than %o minutes ago", minutes);
+            await write();
+            return;
+        }
         const folder = await this.folderFor(location);
         const replaced = replace ? await this.keepReplaced(location, folder) : undefined;
-        await this.save(location, folder, text);
+        if (!hasRecent(await this.namesIn(location, folder.wikiBackupDir, folder.prefix), minutes)) {
+            await this.save(location, folder, text);
+        }
         await write();
         await this.saved(location, folder, replaced);
     }
@@ -300,7 +325,7 @@ export class Backups {
     // Deletes dated backups so that the number to keep stay, spread over time. Other files, and
     // `spared`, are left alone.
     private async prune(location: SaveLocation, wikiBackupDir: FileSystemDirectoryHandle, prefix: string, spared?: string) {
-        const keep = backupsToKeep(this.wiki);
+        const keep = wholeNumber(this.wiki, BACKUPS_TO_KEEP_FIELD, DEFAULT_BACKUPS_TO_KEEP);
         if (keep === 0) {
             return;
         }

@@ -86,9 +86,11 @@ known, the settings show its name, and "Change" opens the field.
 
 ## Backups
 
-With "Keep backups", shown once the folder is selected, each save also writes a copy to
+With "Keep backups", shown once the folder is selected, a save also writes a copy to
 `backups/{wiki name}/` in the folder, such as
-`backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). 20 are kept, spread over time:
+`backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The first save at least 10 minutes
+after the last backup makes the next one ("Minutes between backups"; 0 makes one at each
+save): the saves in between write only the wiki file, which is faster. 20 are kept, spread over time:
 close together for recent saves, further apart for older ones, back to the first. When there
 are too many, the backup whose neighbours are closest together for their age goes first, so
 the last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
