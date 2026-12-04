@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { serveLoader } from '../scripts/serve-loader.mjs';
-import { pluginFileText } from '../scripts/plugin-files.mjs';
+import { pluginFileText, SITE } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
 const require = createRequire(import.meta.url);
@@ -232,6 +232,11 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await link.evaluate(a => a.href), loader + 'w/notes/notes.html');
 		assert.equal(await page.textContent('#message'), '"notes" is in the loader. Open it, then bookmark its address.');
 		assert.equal(await page.textContent('.warning'), 'Every wiki opened in the loader can read and change the folders of the others, and so can any page of its site. Install only plugins you trust.');
+		// A TiddlyWiki saves without a plugin; the plugins add backups and files out of the wiki.
+		const intro = await page.$$eval('h1 ~ p:not(.warning)', paragraphs => paragraphs.slice(0, 2).map(p => p.textContent));
+		assert.equal(intro[0], 'Opens wikis from folders on this computer. Each wiki has an address of its own: bookmark it, or install it as an app. A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.');
+		assert.equal(intro[1], 'With the HTML Native File System Saver plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. Its companion, Native Saver Files, moves images out of the wiki file, into a folder beside it.');
+		assert.equal(await page.getByRole('link', { name: 'HTML Native File System Saver' }).getAttribute('href'), SITE);
 	});
 
 	test('a wiki saved by the plugin is offered first, from its revision mark', async () => {
