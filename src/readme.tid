@@ -16,7 +16,7 @@ Settings and status: the ''settings'' tab, or [[Control Panel|$:/ControlPanel]] 
 
 Over http(s), the file is remembered between visits. When Chrome asks for permission again, click "Allow saving"; select "Allow on every visit" to stop it asking. The memory and the permission belong to the whole site: every page served from `localhost:8000`, for example, can write to the file. Serve the wiki on a port used only for it.
 
-From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between visits", in the dialog that asks for the file or in the settings. The dialog also offers to save to the folder that holds the wiki file, with backups. In Chrome, all pages opened from disk share this memory, so any HTML file you open from disk could then write to your wiki. Chrome also asks for permission again on each visit: it does not keep "Allow on every visit" for a page opened from disk. A local web server avoids both.
+From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between visits", in the dialog that asks for the file or in the settings. The dialog also offers to save to the folder that holds the wiki file, with backups. In Chrome, all pages opened from disk share this memory, so any HTML file you open from disk could then write to your wiki. Chrome also asks for permission again on each visit: it does not keep "Allow on every visit" for a page opened from disk. A local web server avoids both, and so does the loader, below.
 
 !! When the file was changed elsewhere
 
