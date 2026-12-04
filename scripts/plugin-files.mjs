@@ -5,13 +5,14 @@
 // Usage:
 //   node scripts/plugin-files.mjs build [FILE]   write the plugin files to dist/ (FILE: the saver's only)
 //   node scripts/plugin-files.mjs update-docs    update the plugin files in docs/
-//   node scripts/plugin-files.mjs build-site     write the project site to dist/site: docs/ and the demo wiki
+//   node scripts/plugin-files.mjs build-site     write the project site to dist/site: docs/, the demo wiki, the loader
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LOADER_FILES, LOADER_FOLDER } from './serve-loader.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 
@@ -144,10 +145,26 @@ export function buildDemo(file, pluginText = pluginFileText(SAVER), filesText = 
 	}
 }
 
-// The project site as GitHub Pages serves it: the pages in docs/, and the demo wiki.
+// The project site's address, where GitHub Pages serves it.
+export const SITE = 'https://designthinkerer.github.io/TW5-browser-nativesaver/';
+
+// The project site as GitHub Pages serves it: the pages in docs/, the demo wiki, and the loader
+// in loader/. GitHub Pages answers any address without a file with the 404.html at the site's
+// root, so the loader's goes there: it brings a hard reload back to a wiki, and its link, for any
+// other address, goes to the loader.
 export function buildSite(folder) {
 	cpSync(new URL('docs/', ROOT), folder, { recursive: true });
 	buildDemo(join(folder, 'demo.html'));
+	mkdirSync(join(folder, 'loader'), { recursive: true });
+	for (const name of LOADER_FILES.filter(name => name !== '404.html')) {
+		cpSync(new URL(name, LOADER_FOLDER), join(folder, 'loader', name));
+	}
+	const link = '<a id="loader" href="/">';
+	const notFound = readFileSync(new URL('404.html', LOADER_FOLDER), 'utf8');
+	if (!notFound.includes(link)) {
+		throw new Error('loader/404.html has no ' + link);
+	}
+	writeFileSync(join(folder, '404.html'), notFound.replace(link, `<a id="loader" href="${new URL('loader/', SITE).pathname}">`));
 }
 
 export const DEFAULT_SITE_FOLDER = fileURLToPath(new URL('dist/site', ROOT));

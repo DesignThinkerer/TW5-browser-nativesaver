@@ -104,8 +104,9 @@ not open File Uploads' plugin library. The demo (`npm run build-site` writes it 
 ## The loader
 
 `npm test` runs the loader in Chrome with folders of the browser's private storage. It cannot
-grant writing to a real folder, restart Chrome or install an app. Serve the loader with
-`npm run loader`, or copy the files of `loader-VERSION.zip` into a GitHub Pages repository.
+grant writing to a real folder, restart Chrome or install an app. Use the loader on the
+project site once it is deployed, serve it with `npm run loader`, or copy the files of
+`loader-VERSION.zip` into a GitHub Pages repository.
 
 26. On the loader's page, select the folder of a wiki with the plugin, allow saving, and add
     it. Open it: no dialog opens, and the settings show "Remembered by the loader", the
