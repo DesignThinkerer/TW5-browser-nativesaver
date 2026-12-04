@@ -46,6 +46,7 @@ export class World {
 		this.textReads = 0; // whole-file reads
 		this.headReads = 0; // reads of the start of a file only
 		this.listings = []; // the folders the page listed, by path, once for each listing
+		this.lookups = []; // the files and folders the page opened by name, by path
 		this.permissionRequests = 0;
 		this.confirmAnswer = true; // what the user answers to confirm() dialogs
 		this.confirms = [];
@@ -294,6 +295,7 @@ export class FakeDirectoryHandle extends FakeHandle {
 		this.requestAccessIf(create);
 		this.mustExist();
 		const path = this.path + '/' + name;
+		this.world.lookups.push(path);
 		if (!this.world.files.has(path)) {
 			if (!create) {
 				throw domError('NotFoundError');
@@ -308,6 +310,7 @@ export class FakeDirectoryHandle extends FakeHandle {
 		this.requestAccessIf(create);
 		this.mustExist();
 		const path = this.path + '/' + name;
+		this.world.lookups.push(path);
 		if (!this.world.dirs.has(path)) {
 			if (!create) {
 				throw domError('NotFoundError');

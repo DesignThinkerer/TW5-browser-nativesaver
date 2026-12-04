@@ -44,7 +44,8 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 12. Enable "Keep backups" and save: Chrome asks for a folder, with a single prompt for access
     that allows editing. Choosing a folder without the wiki file asks before creating it there
     (wiki opened from disk).
-13. Save a few times: `backups/<wiki name>/` gets one dated copy per save, and no more than
+13. Save a few times: `backups/<wiki name>/` gets a dated copy at the first save only. Set
+    "Minutes between backups" to 0 and save a few times: one copy per save, and no more than
     "Backups to keep".
 14. Change "Wiki filename": the next save writes the new file, and backups go to a folder named
     after it.

@@ -47,6 +47,12 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <$list filter="[<nativeSaverSettings>get[backups-to-keep]trim[]!regexp<nativeSaverWholeNumber>]" variable="ignore"><div class="tc-nativesaver-note">Not a whole number: 20 are kept</div></$list>
 
+<label class="tc-nativesaver-field"><span>Minutes between backups</span><$edit-text tiddler=<<nativeSaverSettings>> field="minutes-between-backups" tag="input" type="number" size="4" default="10"/></label>
+
+<div class="tc-nativesaver-note">The first save after that time makes a backup. With 0, each save makes one.</div>
+
+<$list filter="[<nativeSaverSettings>get[minutes-between-backups]trim[]!regexp<nativeSaverWholeNumber>]" variable="ignore"><div class="tc-nativesaver-note">Not a whole number: 10 minutes</div></$list>
+
 <$list filter="[<status>get[backup-folder]]" variable="where" emptyMessage="""<div class="tc-nativesaver-note">Backups are listed here once the folder is chosen and your browser allows access</div>""">
 <div class="tc-nativesaver-note">This wiki's backups, in the folder you chose. Each opens in a new tab.</div>
 <$macrocall $name="tree" prefix="$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/"/>
