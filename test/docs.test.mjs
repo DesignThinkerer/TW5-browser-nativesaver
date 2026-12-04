@@ -47,6 +47,13 @@ describe('docs/ files', () => {
 		assert.match(readFileSync(join(site(), '404.html'), 'utf8'), /<title>Wiki loader<\/title>/);
 	});
 
+	test('index.html points from opening the wiki from disk to the loader\'s section', () => {
+		const html = indexHtml();
+		const fromDisk = html.slice(html.indexOf('<h2 id="from-disk">'), html.indexOf('<section aria-labelledby="loader">'));
+		assert.match(fromDisk, /<a href="#loader">wiki loader<\/a>, below\./);
+		assert.match(html, /<h2 id="loader">/);
+	});
+
 	test('Jekyll is turned off, so GitHub Pages serves every file as is', () => {
 		assert.ok(existsSync(docs('.nojekyll')));
 	});
