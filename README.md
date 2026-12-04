@@ -214,6 +214,12 @@ On a site of its own, no other page can read your folders.
 
 # Changes
 
+## 0.38.1
+
+- **Saves with "Keep backups" are faster, notably on Android**: the plugin reads the folder of
+  backups at the first save of a visit, then keeps its list. A backup added or deleted by hand
+  shows in the settings at the next visit.
+
 ## 0.38.0
 
 - **Each wiki in the loader has its own icon as an app**: its `$:/favicon.ico`, else the
