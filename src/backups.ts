@@ -175,6 +175,12 @@ export function isBackupCopy(): boolean {
     }
 }
 
+// The folder of a wiki's backups, backups/<prefix>, where `prefix` also starts their names.
+interface BackupFolder {
+    wikiBackupDir: FileSystemDirectoryHandle;
+    prefix: string;
+}
+
 // Writes the wiki's backups in the chosen folder, and lists them in the settings.
 export class Backups {
     // Time used for the last backup name; names only ever increase within a session.
@@ -188,11 +194,15 @@ export class Backups {
     // have an address of their own, and how many times it was asked.
     private folderServed = false;
     private servedChecks = 0;
+    // The dated backups in the folder of the wiki's backups, as this page last listed them and
+    // changed them since, so that a save does not list the folder. Null until listed, and when
+    // the folder may have changed elsewhere.
+    private known: { top: FileSystemDirectoryHandle, prefix: string, names: Set<string> } | null = null;
 
     constructor(private wiki: TWWiki, private updateStatus: (changes: Partial<SaverStatus>) => void) {}
 
     // The folder of the wiki's backups, backups/<prefix>, created if needed.
-    private async folderFor(location: SaveLocation): Promise<{ wikiBackupDir: FileSystemDirectoryHandle, prefix: string }> {
+    private async folderFor(location: SaveLocation): Promise<BackupFolder> {
         const backupDir = await location.dirHandle!.getDirectoryHandle(BACKUP_FOLDER_NAME, { create: true });
         if (!location.backupFolder) {
             location.backupFolder = await backupFolderName(location.dirHandle!, location.fileHandle.name);
@@ -201,46 +211,87 @@ export class Backups {
         return { wikiBackupDir: await backupDir.getDirectoryHandle(prefix, { create: true }), prefix };
     }
 
+    // Saves the wiki file with `write`, after a backup of `text`, then prunes and lists the
+    // backups. `replace`: "Replace", which keeps the file's version first. `untouched`: the file
+    // is as this tab last wrote it, so the backups are as this page knows them.
+    async saveWith(location: SaveLocation, text: string, replace: boolean, untouched: boolean, write: () => Promise<void>) {
+        if (!untouched) {
+            this.known = null;
+        }
+        const folder = await this.folderFor(location);
+        const replaced = replace ? await this.keepReplaced(location, folder) : undefined;
+        await this.save(location, folder, text);
+        await write();
+        await this.saved(location, folder, replaced);
+    }
+
+    // The dated backups that this page knows in `location`'s folder of backups, or null.
+    private knownIn(location: SaveLocation, prefix: string): Set<string> | null {
+        const known = this.known;
+        return known && known.top === location.dirHandle && known.prefix === prefix ? known.names : null;
+    }
+
+    // A backup this page creates, from then on among those it knows.
+    private async create(location: SaveLocation, { wikiBackupDir, prefix }: BackupFolder, name: string): Promise<FileSystemFileHandle> {
+        const handle = await wikiBackupDir.getFileHandle(name, { create: true });
+        const names = this.knownIn(location, prefix);
+        if (names) {
+            names.add(name);
+        }
+        return handle;
+    }
+
+    // The dated backups in `dir`, the folder of `location`'s backups: as this page knows them,
+    // or listed, and then known.
+    private async namesIn(location: SaveLocation, dir: FileSystemDirectoryHandle, prefix: string): Promise<Set<string>> {
+        let names = this.knownIn(location, prefix);
+        if (!names) {
+            names = new Set(await datedBackups(dir, prefix));
+            this.known = { top: location.dirHandle!, prefix, names };
+        }
+        return names;
+    }
+
     // Before "Replace" writes over the wiki file: keeps the file's version as a backup, dated
     // when it was changed, and gives its name. Nothing to keep when it is empty, or as this page
     // last wrote it.
-    async keepReplaced(location: SaveLocation): Promise<string | undefined> {
+    private async keepReplaced(location: SaveLocation, folder: BackupFolder): Promise<string | undefined> {
         const file = await location.fileHandle.getFile();
         if (file.size === 0 || isOwnWrite(location, file)) {
             return undefined;
         }
-        const { wikiBackupDir, prefix } = await this.folderFor(location);
+        const { wikiBackupDir, prefix } = folder;
         let time = file.lastModified;
         while (await hasFile(wikiBackupDir, backupName(time, prefix))) {
             time++;
         }
         logDebug("Keeping the replaced version as %o", backupName(time, prefix));
-        await writeFile(await wikiBackupDir.getFileHandle(backupName(time, prefix), { create: true }), file);
+        await writeFile(await this.create(location, folder, backupName(time, prefix)), file);
         return backupName(time, prefix);
     }
 
     // Before the wiki file is written: a backup of `text`.
-    async save(location: SaveLocation, text: string) {
-        const { wikiBackupDir, prefix } = await this.folderFor(location);
+    private async save(location: SaveLocation, folder: BackupFolder, text: string) {
         // Strictly increasing, so two saves in the same millisecond keep separate backups.
         this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
-        const backupFileName = backupName(this.lastBackupTime, prefix);
+        const backupFileName = backupName(this.lastBackupTime, folder.prefix);
         logDebug("Backing up wiki file to %o", backupFileName);
-        const backupFile = await wikiBackupDir.getFileHandle(backupFileName, { create: true });
-        await writeFile(backupFile, text);
+        await writeFile(await this.create(location, folder, backupFileName), text);
     }
 
     // Once the wiki file is written: prunes and lists the backups. A save that did not happen
     // deletes none. `replaced`: the backup "Replace" kept in this save, which is left alone.
-    async saved(location: SaveLocation, replaced?: string) {
-        const { wikiBackupDir, prefix } = await this.folderFor(location);
+    private async saved(location: SaveLocation, { wikiBackupDir, prefix }: BackupFolder, replaced?: string) {
         try {
-            await this.prune(wikiBackupDir, prefix, replaced);
+            await this.prune(location, wikiBackupDir, prefix, replaced);
         } catch (err) {
+            // E.g. a backup deleted elsewhere: the folder is listed again.
+            this.known = null;
             logDebug("Could not remove old backups: %o", err);
         }
         try {
-            await this.list(location.dirHandle!, wikiBackupDir, prefix, location.fileHandle.name);
+            const names = await this.namesIn(location, wikiBackupDir, prefix);
+            await this.list(location.dirHandle!, wikiBackupDir, prefix, location.fileHandle.name, [...names]);
         } catch (err) {
             logDebug("Could not list the backups: %o", err);
         }
@@ -248,15 +299,16 @@ export class Backups {
 
     // Deletes dated backups so that the number to keep stay, spread over time. Other files, and
     // `spared`, are left alone.
-    private async prune(wikiBackupDir: FileSystemDirectoryHandle, prefix: string, spared?: string) {
+    private async prune(location: SaveLocation, wikiBackupDir: FileSystemDirectoryHandle, prefix: string, spared?: string) {
         const keep = backupsToKeep(this.wiki);
         if (keep === 0) {
             return;
         }
-        const names = (await datedBackups(wikiBackupDir, prefix)).filter(name => name !== spared);
-        for (const name of backupsToRemove(names, keep, Date.now())) {
+        const names = await this.namesIn(location, wikiBackupDir, prefix);
+        for (const name of backupsToRemove([...names].filter(name => name !== spared), keep, Date.now())) {
             logDebug("Removing old backup %o", name);
             await wikiBackupDir.removeEntry(name);
+            names.delete(name);
         }
     }
 
@@ -266,7 +318,7 @@ export class Backups {
         try {
             const folder = await backupFolderName(dir, wikiFileName);
             const backups = await (await dir.getDirectoryHandle(BACKUP_FOLDER_NAME)).getDirectoryHandle(folder);
-            await this.list(dir, backups, folder, wikiFileName);
+            await this.list(dir, backups, folder, wikiFileName, await datedBackups(backups, folder));
         } catch (err) {
             logDebug("No backups to list yet: %o", err);
         }
@@ -275,12 +327,13 @@ export class Backups {
     // Lists the wiki's backups for the settings: the newest, each with the time of its save, its
     // size and an address that opens it in a tab. A backup never changes, so those already listed
     // are not read again. `top` is the chosen folder, with the wiki file `wikiFileName`, and
-    // `dir` the folder of the wiki's backups in it, backups/<prefix>.
-    private async list(top: FileSystemDirectoryHandle, dir: FileSystemDirectoryHandle, prefix: string, wikiFileName: string) {
+    // `dir` the folder of the wiki's backups in it, backups/<prefix>, with the dated backups
+    // `dated`.
+    private async list(top: FileSystemDirectoryHandle, dir: FileSystemDirectoryHandle, prefix: string, wikiFileName: string, dated: string[]) {
         const run = ++this.listRun;
         const folder = `${top.name}/${BACKUP_FOLDER_NAME}/${prefix}`;
         const address = await this.backupsAddress(top, prefix, wikiFileName);
-        const all = (await datedBackups(dir, prefix)).sort((a, b) => backupTime(b) - backupTime(a));
+        const all = dated.slice().sort((a, b) => backupTime(b) - backupTime(a));
         const names = all.slice(0, MAX_LISTED_BACKUPS);
         const titleOf = (name: string) => `${BACKUP_LIST_PREFIX}${folder}/${name}`;
         const shown = new Set(names.map(titleOf));

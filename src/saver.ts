@@ -396,19 +396,13 @@ class FileSystemSaver implements TWSaver {
     // Run under the lock shared by the tabs: no prompt, question or picker in here.
     private async checkAndWrite(location: SaveLocation, text: string, overwrite: boolean) {
         const checkConsistency = this.conflicts.shouldCheck();
-        if (checkConsistency && !overwrite) {
-            await this.conflicts.check(location);
-        }
+        const untouched = checkConsistency && !overwrite && await this.conflicts.check(location);
 
-        let replaced: string | undefined;
+        const write = () => writeFile(location.fileHandle, text);
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            replaced = overwrite ? await this.backups.keepReplaced(location) : undefined;
-            await this.backups.save(location, text);
-        }
-
-        await writeFile(location.fileHandle, text);
-        if (location.style === SaverStyle.SingleFileVersionBackup) {
-            await this.backups.saved(location, replaced);
+            await this.backups.saveWith(location, text, overwrite, untouched, write);
+        } else {
+            await write();
         }
         // Only remember what the file looks like once the new content is actually on disk.
         location.writtenFiles.add(location.fileHandle.name);

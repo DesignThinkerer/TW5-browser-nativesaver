@@ -777,6 +777,48 @@ describe('versioned backups', () => {
 		assert.deepEqual(world.filesUnder('folder/backups/wiki/').map(path => world.content(path)), ['v3'], 'then pruned as usual');
 	});
 
+	// How many times the page listed the folder of the wiki's backups.
+	const listings = world => world.listings.filter(path => path === 'folder/backups/wiki').length;
+
+	test('the page keeps the list of backups: only its first save lists their folder, once', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'backups-to-keep': '2' } });
+		assert.equal(listings(world), 1, 'to prune and to list them for the settings');
+		await save(saver, 'v2');
+		await save(saver, 'v3');
+		assert.equal(listings(world), 1);
+		assert.deepEqual(backups(world).map(name => world.content('folder/backups/wiki/' + name)), ['v1', 'v3'], 'pruned as before');
+		assert.deepEqual(listed(wiki).map(backup => backup.name).sort(), backups(world));
+	});
+
+	test('a backup deleted elsewhere: the save that cannot delete it lists the folder again', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'backups-to-keep': '2' } });
+		await save(saver, 'v2');
+		world.files.delete('folder/backups/wiki/' + backups(world)[1]);
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.equal(listings(world), 2);
+		assert.deepEqual(listed(wiki).map(backup => backup.name).sort(), backups(world), 'the list shows the folder as it is');
+		await save(saver, 'v4');
+		assert.equal(listings(world), 2, 'then the page keeps the list again');
+		assert.deepEqual(backups(world).map(name => world.content('folder/backups/wiki/' + name)), ['v1', 'v4']);
+	});
+
+	test('a wiki file written elsewhere since this page saved it: the next save lists the folder again', async () => {
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings });
+		// A backup from another device, which a sync tool brings with the wiki file, unchanged.
+		const elsewhere = backupAt(MINUTE);
+		world.writeFile('folder/backups/wiki/' + elsewhere, 'from another device');
+		world.writeFile('folder/wiki.html', wikiPage('v1', 'r1'));
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(listings(world), 2);
+		assert.ok(listed(wiki).some(backup => backup.name === elsewhere), 'its backup is listed');
+	});
+
+	test('with the check before saving disabled, each save lists the folder, once', async () => {
+		const { saver, world } = await savedOnce('v1', { settings: { ...settings, 'check-consistency?': 'no' } });
+		await save(saver, 'v2');
+		assert.equal(listings(world), 2);
+	});
+
 	test('with one file, nothing is listed', async () => {
 		const { wiki, world } = await savedOnce('v1');
 		assert.deepEqual(listed(wiki), []);

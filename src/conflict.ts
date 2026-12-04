@@ -9,7 +9,7 @@ The check before a save: whether the wiki file has changes this page does not ha
 import { CHECK_CONSISTENCY_FIELD, logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID } from "./config";
 import { isServedFromFS, pageIsServedFrom, reloadOpensFile } from "./page";
 import { ConflictHelp, errorName, SaveError } from "./errors";
-import { SaveLocation } from "./location";
+import { isOwnWrite, SaveLocation } from "./location";
 import { loaderWiki } from "./loader";
 
 // Leeway for file times that are rounded or come from a slightly different clock.
@@ -129,12 +129,13 @@ export class ConflictCheck {
     // A file just chosen in the file picker is not checked: the user picked it to be overwritten.
     // A file with the same revision mark as this page holds what this page has, even if
     // something rewrote it, such as a sync tool.
-    async check(location: SaveLocation) {
+    // Gives whether the file is as this tab last wrote it, untouched since.
+    async check(location: SaveLocation): Promise<boolean> {
         const file = await location.fileHandle.getFile();
         // An empty file, such as one created for this save, has no changes to lose.
         if (file.size === 0) {
             logDebug("The wiki file is empty, so saving is safe");
-            return;
+            return false;
         }
         if (location.stamp) {
             // Another size is another content, whatever the mark says: a text editor or a script
@@ -152,7 +153,7 @@ export class ConflictCheck {
             const saved = await fileRevision(file);
             if (saved !== null && saved === this.revision) {
                 logDebug("The wiki file has this page's revision, so saving is safe");
-                return;
+                return false;
             }
             const conflict = revisionConflict(location.fileHandle.name, saved, this.revision);
             if (conflict) {
@@ -165,6 +166,7 @@ export class ConflictCheck {
             }
         }
         logDebug("The wiki file is as expected, so saving is safe");
+        return isOwnWrite(location, file);
     }
 
     // What a conflict over `file`, at `where`, means for this page (see ConflictHelp). `fresh`:
