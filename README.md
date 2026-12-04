@@ -175,6 +175,9 @@ On a site of its own, no other page can read your folders.
 
 - In the settings, a link that opens the wiki in the loader
   ([#110](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/110)).
+- In the loader, a new empty wiki: select an empty folder, and the loader writes an empty
+  TiddlyWiki into it and adds it
+  ([#141](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/141)).
 - In the loader, seeking in a video beside the wiki, e.g. one in `files`. To jump ahead,
   Chrome asks for part of the file (a range request), but the loader sends the whole file.
   Seeking may then fail, or wait for the whole file: not checked yet.
