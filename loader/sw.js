@@ -11,6 +11,10 @@ const PROTOCOL = 1;
 // The flag 404.html puts in the address when it reloads a page after a hard reload.
 const RETRY = 'loader-retry';
 const MANIFEST = 'manifest.webmanifest';
+// The tag the manifest link goes after, and how much of the wiki's file is read to find it:
+// TiddlyWiki writes it near the top.
+const HEAD_TAG = /<head(\s[^>]*)?>/i;
+const HEAD_SEARCH_BYTES = 64 * 1024;
 
 // The loader page and its icon are kept, for when the network fails. The network comes first,
 // so that the files of a new release show at once.
@@ -154,7 +158,7 @@ async function respond(request, url, { name, path }) {
 	if (request.method === 'HEAD') {
 		return new Response(null, { headers });
 	}
-	return new Response(isWiki ? withManifestLink(await file.text()) : file, { headers });
+	return new Response(isWiki ? await withManifestLink(file) : file, { headers });
 }
 
 // The file at `path` in `folder`. Refuses "." and "..", and names with a slash.
@@ -283,12 +287,19 @@ function sizesOf(bytes) {
 }
 
 // The page with the link to the wiki's manifest. The link is not saved: TiddlyWiki saves from
-// its templates, not from the page.
-function withManifestLink(html) {
+// its templates, not from the page. The page is the file's own bytes around the link, read as
+// they are sent: the file is not decoded. Its start is read as Latin-1, one character for each
+// byte, so that the place of <head> there is its place in bytes; the whole file only when the
+// start has none.
+async function withManifestLink(file) {
 	const link = `<link rel="manifest" href="${MANIFEST}">`;
-	const head = /<head(\s[^>]*)?>/i.exec(html);
+	const latin1 = async blob => new TextDecoder('latin1').decode(await blob.arrayBuffer());
+	let head = HEAD_TAG.exec(await latin1(file.slice(0, HEAD_SEARCH_BYTES)));
+	if (!head && file.size > HEAD_SEARCH_BYTES) {
+		head = HEAD_TAG.exec(await latin1(file));
+	}
 	const at = head ? head.index + head[0].length : 0;
-	return html.slice(0, at) + link + html.slice(at);
+	return new Blob([file.slice(0, at), link, file.slice(at)]);
 }
 
 // The answer to the plugin's handoff, from the page that sent it: at the wiki's own address,

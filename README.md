@@ -196,9 +196,7 @@ On a site of its own, no other page can read your folders.
   ([#155](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/155)).
 - In the loader, an "Install app" button for each wiki, with `navigator.install()`
   ([#156](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/156)).
-- In the loader, a wiki that opens faster: the manifest link added without decoding the whole
-  file ([#158](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/158)), and
-  the file read once for its favicon
+- In the loader, a wiki file read once for its favicon
   ([#159](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/159)).
 - In the loader, small fixes:
   - A failed save leaves no `.crswap` file beside the wiki
