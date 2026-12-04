@@ -189,6 +189,11 @@ On a site of its own, no other page can read your folders.
 - In the loader, a wiki whose file was renamed or removed: the list says so, e.g. with
   `FileSystemObserver`, and offers to select the file again
   ([#153](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/153)).
+- In the loader, a wiki file already in it under another name is refused: at two addresses,
+  saves at the same moment do not wait for each other, and one can replace the other's changes
+  ([#155](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/155)).
+- In the loader, an "Install app" button for each wiki, with `navigator.install()`
+  ([#156](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/156)).
 
 # Changes
 
