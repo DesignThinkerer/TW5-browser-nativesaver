@@ -72,6 +72,7 @@ describe('docs/ files', () => {
 			.flatMap(ref => ref.split(',').map(part => part.trim().split(/\s+/)[0]));
 		assert.ok(refs.length >= 4, 'expected local links to the demo, the plugin, fonts and images');
 		assert.ok(refs.includes('demo.html'), 'no link to the demo');
+		assert.ok(refs.includes('loader/'), 'no link to the loader');
 		for (const ref of refs) {
 			assert.ok(existsSync(join(site(), ref)), ref + ' is not on the site');
 		}
@@ -184,6 +185,16 @@ describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 		const plugin = await page.evaluate(async href => (await fetch(href)).json(), href);
 		assert.equal(plugin[0].title, '$:/plugins/theophile.dev/nativesaver-files');
 		assert.equal(plugin[0].version, info.version);
+		await page.close();
+	});
+
+	test('the page links to the loader, in a section of its own', async () => {
+		const { page, problems } = await open(1280);
+		const section = page.locator('section', { has: page.getByRole('heading', { name: 'Opening wikis from folders' }) });
+		await section.getByRole('link', { name: 'wiki loader' }).click();
+		await page.waitForURL(siteAddress + 'loader/');
+		assert.equal(await page.title(), 'Wiki loader');
+		assert.deepEqual(problems, []);
 		await page.close();
 	});
 
