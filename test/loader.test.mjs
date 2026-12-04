@@ -231,7 +231,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		const link = await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
 		assert.equal(await link.evaluate(a => a.href), loader + 'w/notes/notes.html');
 		assert.equal(await page.textContent('#message'), '"notes" is in the loader. Open it, then bookmark its address.');
-		assert.equal(await page.textContent('.warning'), 'Every wiki opened in the loader can read and change the folders of the others. Install only plugins you trust.');
+		assert.equal(await page.textContent('.warning'), 'Every wiki opened in the loader can read and change the folders of the others, and so can any page of its site. Install only plugins you trust.');
 	});
 
 	test('a wiki saved by the plugin is offered first, from its revision mark', async () => {

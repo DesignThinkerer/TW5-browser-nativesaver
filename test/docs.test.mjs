@@ -1,14 +1,14 @@
-// The GitHub Pages site: the landing page and the plugin download in docs/, and the demo wiki
-// built with them.
+// The GitHub Pages site: the landing page and the plugin download in docs/, the demo wiki built
+// with them, and the loader.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildSite, pluginFileText, FILES } from '../scripts/plugin-files.mjs';
-import { skipWithoutChrome, launchChrome } from './chrome.mjs';
+import { buildSite, pluginFileText, FILES, SITE } from '../scripts/plugin-files.mjs';
+import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
 const docsDir = fileURLToPath(new URL('../docs/', import.meta.url));
 const docs = name => join(docsDir, name);
@@ -38,6 +38,15 @@ describe('docs/ files', () => {
 		assert.equal(html.split(info.version).length - 1, 3, 'the download\'s name and two "Version"');
 	});
 
+	test('the site has the loader at loader/, and its 404.html at the root, the only one GitHub Pages uses', () => {
+		const loader = name => readFileSync(new URL('../loader/' + name, import.meta.url), 'utf8');
+		for (const name of ['index.html', 'sw.js', 'icon.svg']) {
+			assert.equal(readFileSync(join(site(), 'loader', name), 'utf8'), loader(name), name);
+		}
+		assert.equal(existsSync(join(site(), 'loader', '404.html')), false);
+		assert.match(readFileSync(join(site(), '404.html'), 'utf8'), /<title>Wiki loader<\/title>/);
+	});
+
 	test('Jekyll is turned off, so GitHub Pages serves every file as is', () => {
 		assert.ok(existsSync(docs('.nojekyll')));
 	});
@@ -63,6 +72,7 @@ describe('docs/ files', () => {
 			.flatMap(ref => ref.split(',').map(part => part.trim().split(/\s+/)[0]));
 		assert.ok(refs.length >= 4, 'expected local links to the demo, the plugin, fonts and images');
 		assert.ok(refs.includes('demo.html'), 'no link to the demo');
+		assert.ok(refs.includes('loader/'), 'no link to the loader');
 		for (const ref of refs) {
 			assert.ok(existsSync(join(site(), ref)), ref + ' is not on the site');
 		}
@@ -70,27 +80,48 @@ describe('docs/ files', () => {
 });
 
 const TYPES = {
-	'.html': 'text/html; charset=utf-8', '.json': 'application/json', '.woff2': 'font/woff2',
+	'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+	'.json': 'application/json', '.woff2': 'font/woff2',
 	'.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain'
 };
 
+// The site's path, as GitHub Pages serves this repository's site: /TW5-browser-nativesaver/.
+const BASE = new URL(SITE).pathname;
+
 describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
-	let server, origin, browser;
+	let server, origin, siteAddress, browser;
+	const requests = [];
 
 	before(async () => {
 		const folder = site();
+		const isFolder = file => existsSync(file) && statSync(file).isDirectory();
+		// As GitHub Pages serves it: under BASE, a folder's index.html at the folder's address, and
+		// the 404.html at the root, with the status 404, at any address without a file.
 		server = createServer((req, res) => {
-			const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
-			const file = join(folder, path.endsWith('/') ? path + 'index.html' : path);
-			if (!file.startsWith(folder) || !existsSync(file)) {
-				res.writeHead(404).end();
+			const { pathname } = new URL(req.url, 'http://x');
+			requests.push(req.method + ' ' + pathname);
+			if (pathname === BASE.slice(0, -1)) {
+				res.writeHead(301, { location: BASE }).end();
 				return;
 			}
-			res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' });
-			res.end(readFileSync(file));
+			const path = pathname.startsWith(BASE) ? join(folder, normalize('/' + decodeURIComponent(pathname.slice(BASE.length)))) : null;
+			if (path && isFolder(path) && !pathname.endsWith('/')) {
+				res.writeHead(301, { location: pathname + '/' }).end();
+				return;
+			}
+			const file = path && (isFolder(path) ? join(path, 'index.html') : path);
+			const notFound = join(folder, '404.html');
+			const found = file && file.startsWith(folder) && existsSync(file) ? file : path && existsSync(notFound) ? notFound : null;
+			if (!found) {
+				res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
+				return;
+			}
+			res.writeHead(found === file ? 200 : 404, { 'content-type': TYPES[extname(found)] || 'application/octet-stream' });
+			res.end(readFileSync(found));
 		});
 		await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 		origin = `http://127.0.0.1:${server.address().port}`;
+		siteAddress = origin + BASE;
 		browser = await launchChrome();
 	}, { timeout: 120000 });
 
@@ -106,7 +137,7 @@ describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 		page.on('console', message => message.type() === 'error' && problems.push(message.text()));
 		page.on('requestfailed', request => problems.push('failed: ' + request.url()));
 		page.on('response', response => response.status() >= 400 && problems.push(response.status() + ': ' + response.url()));
-		await page.goto(origin + '/');
+		await page.goto(siteAddress);
 		await page.evaluate(() => document.fonts.ready);
 		return { page, problems };
 	};
@@ -154,6 +185,68 @@ describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 		const plugin = await page.evaluate(async href => (await fetch(href)).json(), href);
 		assert.equal(plugin[0].title, '$:/plugins/theophile.dev/nativesaver-files');
 		assert.equal(plugin[0].version, info.version);
+		await page.close();
+	});
+
+	test('the page links to the loader, in a section of its own', async () => {
+		const { page, problems } = await open(1280);
+		const section = page.locator('section', { has: page.getByRole('heading', { name: 'Opening wikis from folders' }) });
+		await section.getByRole('link', { name: 'wiki loader' }).click();
+		await page.waitForURL(siteAddress + 'loader/');
+		assert.equal(await page.title(), 'Wiki loader');
+		assert.deepEqual(problems, []);
+		await page.close();
+	});
+
+	test('an address with no page gets the loader\'s 404.html, which links to the loader', async () => {
+		const page = await browser.newPage();
+		const response = await page.goto(siteAddress + 'nothing.html');
+		assert.equal(response.status(), 404);
+		await page.waitForFunction(() => document.getElementById('title').textContent === 'Not found');
+		assert.equal(await page.textContent('#text'), 'The site has no page at this address');
+		assert.equal(await page.$eval('#loader', link => link.href), siteAddress + 'loader/');
+		await page.close();
+	});
+
+	test('the loader at loader/ opens a wiki, which comes back after a hard reload, and its service worker stays in loader/', async t => {
+		if (!await canRestoreHandles(launchChrome, origin)) {
+			t.skip('this Chrome closes the page when reading a file handle from IndexedDB');
+			return;
+		}
+		const page = await browser.newPage();
+		assert.equal((await page.goto(siteAddress + 'loader/')).status(), 200);
+		await page.evaluate(() => Promise.race([
+			navigator.serviceWorker.ready,
+			new Promise((resolve, reject) => setTimeout(() => reject(new Error('the service worker did not start')), 10000))
+		]).then(() => true));
+		// The folder picker gives a folder of the private file system.
+		await page.evaluate(async () => {
+			const notes = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes', { create: true });
+			const writable = await (await notes.getFileHandle('notes.html', { create: true })).createWritable();
+			await writable.write('<!doctype html><title>Notes</title><p id="note">From the folder</p>');
+			await writable.close();
+			window.showDirectoryPicker = async () => notes;
+		});
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		assert.equal(await page.inputValue('#name'), 'notes');
+		await page.click('#add button[type="submit"]');
+		await page.waitForSelector('#wikis li a');
+		const wiki = siteAddress + 'loader/w/notes/notes.html';
+		assert.equal(await page.$eval('#wikis li a', link => link.href), wiki);
+
+		await page.goto(wiki);
+		assert.equal(await page.textContent('#note'), 'From the folder');
+		requests.length = 0;
+		const session = await page.context().newCDPSession(page);
+		await session.send('Page.reload', { ignoreCache: true });
+		await session.detach();
+		await page.waitForFunction(() => document.getElementById('note'));
+		assert.equal(page.url(), wiki);
+		assert.deepEqual(requests.filter(line => line.includes('/w/')), ['GET ' + new URL(wiki).pathname], 'the host answered once, with 404.html');
+
+		await page.goto(siteAddress);
+		assert.deepEqual(await page.evaluate(async () => [navigator.serviceWorker.controller, (await navigator.serviceWorker.getRegistration()) || null]), [null, null]);
 		await page.close();
 	});
 });

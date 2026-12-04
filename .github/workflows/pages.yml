@@ -1,8 +1,8 @@
 name: Pages
 
-# Publishes the project site: the pages in docs/, and the plugin library, built here because
-# it holds the plugin and changes with every release. In the repository's settings, Pages
-# must have "GitHub Actions" as its source.
+# Publishes the project site: the pages in docs/, the plugin library, built here because it
+# holds the plugin and changes with every release, and the loader in loader/. In the
+# repository's settings, Pages must have "GitHub Actions" as its source.
 on:
   push:
     branches: [main]

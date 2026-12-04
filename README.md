@@ -142,27 +142,33 @@ The loader opens wikis from folders on your computer, each at an address of its 
 it, or install it as an app. Chrome keeps the access between visits, which it does not do for a
 wiki opened from disk. It needs Chrome or Edge on a computer.
 
-1. Create a GitHub repository for the loader alone, e.g. `wikis`, and publish it with GitHub
-   Pages.
-2. Copy the files of `loader-VERSION.zip`, from a
-   [release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases), into it.
-3. Open its page, e.g. `https://<user>.github.io/wikis/`. Click "Select a folder", select the
-   folder of a wiki and allow saving, then name the wiki, e.g. `notes`, and click "Add".
-4. Open the wiki at its address, e.g. `https://<user>.github.io/wikis/w/notes/notes.html`.
-   Bookmark it, or install it from Chrome's menu: as an app, it has the wiki's own icon,
-   `$:/favicon.ico`. When Chrome asks for access again, select "Allow on every visit". The
-   loader's page also shows "Allow access" beside each wiki that needs it: you can allow them
-   all from there.
+1. Open the loader at https://designthinkerer.github.io/TW5-browser-nativesaver/loader/. Click
+   "Select a folder", select the folder of a wiki and allow saving, then name the wiki, e.g.
+   `notes`, and click "Add".
+2. Open the wiki at its address, e.g. `…/loader/w/notes/notes.html`. Bookmark it, or install it
+   from Chrome's menu: as an app, it has the wiki's own icon, `$:/favicon.ico`. When Chrome
+   asks for access again, select "Allow on every visit". The loader's page also shows "Allow
+   access" beside each wiki that needs it: you can allow them all from there.
 
 The wiki saves to its file. With this plugin, it saves through the folder the loader gives it,
 without a picker, and "Keep backups" works there. The settings show that folder and file: they
 cannot be changed there. Without the plugin, TiddlyWiki's own saver for http(s) saves it. The
 files beside the wiki open from it too, e.g. images and the companion's `files`.
 
-Every wiki opened in the loader can read and change the folders of the others, and so can any
-page of its site. Install only plugins you trust. Give the loader a site of its own: an
-organization's site or a custom domain, rather than `<user>.github.io`, which your other
-repositories share.
+Every wiki opened in the loader can read and change the folders of the others. Install only
+plugins you trust. Any page of the loader's site can too: for the loader above, every page of
+`designthinkerer.github.io`, this project's and its maintainer's other ones.
+
+### A loader of your own
+
+On a site of its own, no other page can read your folders.
+
+1. Create a GitHub repository for the loader alone and publish it with GitHub Pages, on a site
+   of its own: an organization's site or a custom domain, rather than `<user>.github.io`, which
+   your other repositories share.
+2. Copy the files of `loader-VERSION.zip`, from a
+   [release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases), into it.
+3. Open its page, e.g. `https://<org>.github.io/`, and add your wikis as above.
 
 # Roadmap
 
@@ -761,7 +767,9 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   browser's private storage; one test drops a folder of the real disk instead.
 - `docs.test.mjs` checks the project site as it is deployed: the plugin download matches the
   sources, the page's metadata and links are complete, and in Chrome the page loads without
-  errors, fits a 320 px screen, and its save example, download and demo link work.
+  errors, fits a 320 px screen, and its save example, download and demo link work. Served as
+  GitHub Pages serves it, the loader at `loader/` opens a wiki, which comes back after a hard
+  reload, and its service worker stays out of the rest of the site.
 - `library.test.mjs` checks the demo wiki, which is the plugin library: it is on the oldest
   TiddlyWiki, the bytes its index names are the two plugins and File Uploads, and in Chrome a
   wiki finds a later version of each plugin in it and installs it. The demo has File Uploads,
@@ -801,7 +809,9 @@ does not keep access between visits.
 [#110](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/110). Run
 `npm run loader`, then open http://localhost:8080/loader/ in Chrome.
 `scripts/serve-loader.mjs` serves it as GitHub Pages serves a repository of its own:
-`404.html` answers any address without a file.
+`404.html` answers any address without a file. The project site serves it at `loader/`:
+`npm run build-site` puts `404.html` at the site's root, the only one GitHub Pages uses, with
+its link to `loader/` for any address that is not a wiki's.
 
 - `index.html` adds a wiki: a folder, its wiki file, and a name, e.g. `notes`. It keeps them
   in IndexedDB.
@@ -831,10 +841,10 @@ and [TESTING.md](TESTING.md). Not done yet: seeking in a video (see the Roadmap)
 `docs/` is the project site: `index.html` is the landing page, `browser-nativesaver.json` the
 plugin file it offers for download, and `nativesaver-files.json` the companion's.
 
-The Pages workflow publishes it on every push to `main`, with one more file, `demo.html`: a
-demo wiki with the two plugins, on the oldest TiddlyWiki they support. `npm run build-site`
-writes the same site to `dist/site`. The demo is built from `demo/`, and is also the plugin
-library: it is rendered with the
+The Pages workflow publishes it on every push to `main`, with the loader in `loader/`, its
+`404.html` at the root, and `demo.html`: a demo wiki with the two plugins, on the oldest
+TiddlyWiki they support. `npm run build-site` writes the same site to `dist/site`. The demo is
+built from `demo/`, and is also the plugin library: it is rendered with the
 [single-file-library](https://github.com/DesignThinkerer/inplace-upgrade) plugin, which notes
 at the top of the file where each plugin is, so that a wiki fetches only that part. That plugin
 is left out of the file, so a copy saved from the demo is a plain wiki.

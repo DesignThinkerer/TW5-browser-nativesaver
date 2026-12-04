@@ -45,19 +45,21 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   `parent-plugin` is File Uploads, as for File Uploads' own uploaders: "Get more plugins"
   lists it under File Uploads and installs File Uploads with it, from the same library.
 - `scripts/plugin-files.mjs`: builds the two plugin files, the demo wiki and the site, updates
-  `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins.
+  `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins, `SITE` gives
+  the site's address.
 - `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
   loads the plugin into TiddlyWiki, current and oldest supported. `companion.test.mjs` does so
   for the companion (`companion-oldest.test.mjs` runs it on the oldest), with a stand-in for
   the saver's `folder.js`, and calls the uploader as File Uploads does. `plugin.test.mjs`
   checks the tiddlers and modules of both plugins, `release.test.mjs` the release notes and
-  workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site) and `library.test.mjs`
-  (the demo as plugin library) use Chrome.
+  workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
+  serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
 - `loader/`: the loader of issue #110 (`index.html`, `sw.js`, `404.html`, `icon.svg`): its
   service worker serves wikis from folders, and hands the folder to the plugin
   (`src/loader.ts`). `npm run loader` serves it on localhost with `scripts/serve-loader.mjs`,
   as GitHub Pages does. `test/loader.test.mjs` runs it in Chrome, with and without the
-  plugin. A release attaches its files as `loader-X.zip`.
+  plugin. A release attaches its files as `loader-X.zip`. The site serves it at `loader/`
+  (`buildSite`), with its `404.html` at the site's root, the only one GitHub Pages uses.
 - `.github/workflows/`: `test.yml` on pushes and pull requests, `pages.yml` deploys the site
   from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
@@ -145,6 +147,8 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   Two builds of it differ, because the revision mark has the time.
 - The site is deployed by the Pages workflow; in the repository's settings, Pages has
   "GitHub Actions" as its source.
+- The loader on the site changes for everyone at each merge to `main`, not at a release: a
+  broken `sw.js` reaches every user's wikis at once.
 - The shipped JavaScript has no comments. `scripts/plugin-files.mjs` puts the header of the
   source on top of the compiled code.
 - A new `src/*.ts` file needs that header, with `module-type: library`, and is imported as
