@@ -216,6 +216,13 @@ On a site of its own, no other page can read your folders.
 
 # Changes
 
+## 0.39.0
+
+- **"Keep backups" makes a backup at most every 10 minutes**, at the first save after that
+  time. The saves in between write only the wiki file, and take about as long as without
+  backups. "Minutes between backups", in the settings, changes the time; 0 makes a backup at
+  each save, as before. "Replace" still keeps the replaced version first.
+
 ## 0.38.1
 
 - **Saves with "Keep backups" are faster, notably on Android**: the plugin reads the folder of
