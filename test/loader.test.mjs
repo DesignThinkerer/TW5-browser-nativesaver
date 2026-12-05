@@ -223,8 +223,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.click('button:has-text("Select a folder")');
 		await page.waitForSelector('#add', { state: 'visible' });
 		// Without a revision mark in any, the largest HTML file of the folder is offered first,
-		// and names the wiki.
-		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['index.html', 'notes.html']);
+		// and names the wiki. A new empty wiki comes last.
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['index.html', 'notes.html', '']);
 		assert.equal(await page.inputValue('select#file'), 'notes.html');
 		assert.equal(await page.inputValue('input#name'), 'notes');
 		await page.click('button:text-is("Add")');
@@ -251,7 +251,122 @@ describe('the loader, in Chrome', { skip }, () => {
 		// Of the two with a mark, the one saved last.
 		assert.equal(await page.inputValue('select#file'), 'journal.html');
 		assert.equal(await page.inputValue('input#name'), 'journal');
-		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html']);
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html', '']);
+	});
+
+	// The loader downloads a new empty wiki from tiddlywiki.com, which the tests replace with
+	// `wiki`, or with a network error for null. `hold`, if given, delays the answer until it
+	// resolves. Gives the number of requests made so far.
+	const EMPTY_WIKI = 'https://tiddlywiki.com/empty.html';
+	const serveEmptyWiki = async (wiki, hold = Promise.resolve()) => {
+		const counted = { downloads: 0 };
+		await context.route(EMPTY_WIKI, async route => {
+			counted.downloads++;
+			await hold;
+			return wiki === null
+				? route.abort('internetdisconnected')
+				: route.fulfill({ headers: { 'content-type': 'text/html; charset=utf-8', 'access-control-allow-origin': '*' }, body: wiki });
+		});
+		return counted;
+	};
+
+	const filesIn = folder => page.evaluate(async folder => {
+		const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+		const names = [];
+		for await (const name of dir.keys()) {
+			names.push(name);
+		}
+		return names.sort();
+	}, folder);
+
+	test('in a folder with no HTML file, "New empty wiki" downloads TiddlyWiki from tiddlywiki.com, as a file named after the wiki', async () => {
+		let release;
+		const counted = await serveEmptyWiki(wikis.current, new Promise(resolve => { release = resolve; }));
+		try {
+			await page.goto(loader);
+			await page.evaluate(() => { window.__nextFolder = 'Trip 2027'; });
+			await page.click('button:has-text("Select a folder")');
+			await page.waitForSelector('#add', { state: 'visible' });
+			// The only choice, with the wiki named after the folder.
+			assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => [option.value, option.textContent])), [['', 'New empty wiki, from tiddlywiki.com']]);
+			assert.equal(await page.inputValue('input#name'), 'Trip-2027');
+			assert.equal(await page.textContent('#address'), 'Its address: w/Trip-2027/Trip-2027.html');
+			await page.fill('input#name', 'trip');
+			assert.equal(await page.textContent('#address'), 'Its address: w/trip/trip.html');
+			assert.equal(counted.downloads, 0);
+			await page.click('button:text-is("Add")');
+			// While it downloads, "Add" waits, so that a second click adds nothing.
+			await page.waitForSelector('#message:text-is("Downloading the empty wiki from tiddlywiki.com")');
+			assert.equal(await page.isDisabled('button:text-is("Add")'), true);
+			release();
+			await page.waitForSelector('#wikis a[href="w/trip/trip.html"]');
+			assert.equal(await page.textContent('#message'), '"trip" is in the loader. Open it, then bookmark its address.');
+			assert.equal(counted.downloads, 1);
+			assert.deepEqual(await filesIn('Trip 2027'), ['trip.html']);
+			assert.equal(await readFile('Trip 2027/trip.html'), wikis.current);
+		} finally {
+			await context.unroute(EMPTY_WIKI);
+		}
+		// It saves with TiddlyWiki's own saver, as any wiki without the plugin.
+		await openWiki(loader + 'w/trip/trip.html');
+		await putSaverReady();
+		await save('A first note');
+		await fileContains('Trip 2027/trip.html', 'A first note');
+	});
+
+	test('in a folder with wikis, "New empty wiki" comes last, and never replaces a file', async () => {
+		const counted = await serveEmptyWiki(wikis.current);
+		try {
+			const older = await readFile('marked/older.html');
+			await page.goto(loader);
+			await page.evaluate(() => { window.__nextFolder = 'marked'; });
+			await page.click('button:has-text("Select a folder")');
+			await page.waitForSelector('#add', { state: 'visible' });
+			assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html', '']);
+			await page.selectOption('select#file', '');
+			assert.equal(await page.inputValue('input#name'), 'marked');
+			await page.fill('input#name', 'older');
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#message:text-is("The folder \\"marked\\" already has a file \\"older.html\\"")');
+			// Nor a file whose name differs only by case: on Windows and macOS, it is the same file.
+			await page.fill('input#name', 'OLDER');
+			await page.$eval('#message', message => { message.textContent = ''; });
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#message:text-is("The folder \\"marked\\" already has a file \\"older.html\\"")');
+			assert.equal(counted.downloads, 0);
+			assert.equal(await readFile('marked/older.html'), older);
+			assert.equal(await page.isVisible('#wikis a[href="w/older/older.html"]'), false);
+			// Under another name, the wiki gets a file of its own.
+			await page.fill('input#name', 'later');
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#wikis a[href="w/later/later.html"]');
+			assert.deepEqual(await filesIn('marked'), ['export.html', 'journal.html', 'later.html', 'older.html']);
+			assert.equal(await readFile('marked/later.html'), wikis.current);
+		} finally {
+			await context.unroute(EMPTY_WIKI);
+		}
+	});
+
+	test('when tiddlywiki.com cannot be reached, "New empty wiki" writes and adds nothing', async () => {
+		await serveEmptyWiki(null);
+		try {
+			await page.goto(loader);
+			await page.evaluate(() => { window.__nextFolder = 'unreached'; });
+			await page.click('button:has-text("Select a folder")');
+			await page.waitForSelector('#add', { state: 'visible' });
+			await page.click('button:text-is("Add")');
+			const message = await waitFor(async () => {
+				const text = await page.textContent('#message');
+				return text.startsWith('The loader cannot') && text;
+			}, 'the message');
+			assert.match(message, /^The loader cannot download the empty wiki from tiddlywiki\.com: .+$/);
+			assert.deepEqual(await filesIn('unreached'), []);
+			assert.equal(await page.isVisible('#wikis a[href="w/unreached/unreached.html"]'), false);
+			// "Add" can be clicked again, e.g. once the network is back.
+			assert.equal(await page.isEnabled('button:text-is("Add")'), true);
+		} finally {
+			await context.unroute(EMPTY_WIKI);
+		}
 	});
 
 	test('the folder\'s address opens the wiki at its own, and keeps the permalink', async () => {

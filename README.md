@@ -147,7 +147,9 @@ wiki opened from disk. It needs Chrome or Edge on a computer.
 
 1. Open the loader at https://designthinkerer.github.io/TW5-browser-nativesaver/loader/. Click
    "Select a folder", select the folder of a wiki and allow saving, then name the wiki, e.g.
-   `notes`, and click "Add".
+   `notes`, and click "Add". For a new wiki, select "New empty wiki, from tiddlywiki.com" as
+   "Wiki file": the loader writes the latest empty TiddlyWiki into the folder, without any
+   plugin, as a file named after the wiki, e.g. `notes.html`. It never replaces a file.
 2. Open the wiki at its address, e.g. `…/loader/w/notes/notes.html`. Bookmark it, or install it
    from Chrome's menu: as an app, it has the wiki's own icon, `$:/favicon.ico`. When Chrome
    asks for access again, select "Allow on every visit". The loader's page also shows "Allow
@@ -177,9 +179,6 @@ On a site of its own, no other page can read your folders.
 
 - In the settings, a link that opens the wiki in the loader
   ([#143](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/143)).
-- In the loader, a new empty wiki: select an empty folder, and the loader writes an empty
-  TiddlyWiki into it and adds it
-  ([#141](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/141)).
 - In the loader, seeking in a video beside the wiki, e.g. one in `files`. To jump ahead,
   Chrome asks for part of the file (a range request), but the loader sends the whole file.
   Seeking may then fail, or wait for the whole file: not checked yet.
