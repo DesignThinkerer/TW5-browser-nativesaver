@@ -236,7 +236,10 @@ describe('the loader, in Chrome', { skip }, () => {
 		const intro = await page.$$eval('h1 ~ p:not(.warning)', paragraphs => paragraphs.slice(0, 2).map(p => p.textContent));
 		assert.equal(intro[0], 'Opens wikis from folders on this computer. Each wiki has an address of its own: bookmark it, or install it as an app. A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.');
 		assert.equal(intro[1], 'With the Native Saver plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. Native Saver Companion moves images out of the wiki file, into a folder beside it.');
-		assert.equal(await page.getByRole('link', { name: 'Native Saver' }).getAttribute('href'), SITE);
+		assert.equal(await page.getByRole('link', { name: 'Native Saver', exact: true }).getAttribute('href'), SITE);
+		// The companion links to its section of the site, which says what it needs and has its file.
+		assert.equal(await page.getByRole('link', { name: 'Native Saver Companion' }).getAttribute('href'), SITE + '#files');
+		assert.match(readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8'), /<h2 id="files">[^<]*<\/h2>\s*<p>An optional plugin, <a href="nativesaver-files\.json" download>Native Saver Companion<\/a>/);
 	});
 
 	test('a wiki saved by the plugin is offered first, from its revision mark', async () => {
