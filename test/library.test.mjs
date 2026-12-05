@@ -144,7 +144,7 @@ describe('the demo wiki, which is the plugin library', () => {
 		const tiddler = buildPlugin().tiddlers[PLUGIN + '/library'];
 		assert.ok(tiddler, 'no library tiddler in the plugin');
 		assert.equal(tiddler.tags, '$:/tags/PluginLibrary');
-		assert.equal(tiddler.caption, 'HTML Native File System Saver');
+		assert.equal(tiddler.caption, 'Native Saver');
 		assert.equal(tiddler.url, SITE + 'demo.html?twplib');
 		assert.equal(JSON.parse(readFileSync(root('package.json'), 'utf8')).homepage.toLowerCase().includes('designthinkerer/tw5-browser-nativesaver'), true);
 	});

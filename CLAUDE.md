@@ -1,13 +1,13 @@
 # TW5-browser-nativesaver
 
-A TiddlyWiki plugin (`$:/plugins/slaymaker1907/browser-nativesaver`) that saves a single-file
-wiki to its HTML file with Chrome's File System Access API. Fork of slaymaker1907/TW5-fsa-saver.
-It needs TiddlyWiki 5.2.2 or later. Two ways of opening a wiki matter: from disk (`file://`),
-which the maintainer uses, and over http(s), as the demo. A page that is not http(s) counts as
-opened from disk, e.g. a file opened on Android (`content://`).
+A TiddlyWiki plugin, "Native Saver" (`$:/plugins/slaymaker1907/browser-nativesaver`), that saves
+a single-file wiki to its HTML file with Chrome's File System Access API. Fork of
+slaymaker1907/TW5-fsa-saver. It needs TiddlyWiki 5.2.2 or later. Two ways of opening a wiki
+matter: from disk (`file://`), which the maintainer uses, and over http(s), as the demo. A page
+that is not http(s) counts as opened from disk, e.g. a file opened on Android (`content://`).
 
 The repository also holds its optional companion, `$:/plugins/theophile.dev/nativesaver-files`
-("Native Saver Files"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by Saq
+("Native Saver Companion"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by Saq
 Imtiaz, from his plugin library at https://saqimtiaz.github.io/SQPL/), it moves images out of
 the wiki into a folder beside it. The two plugins have one version and are released together.
 
@@ -133,6 +133,9 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 
 ## Things that bite
 
+- The names people see, "Native Saver" and "Native Saver Companion" (up to 0.39.0 "HTML Native
+  File System Saver" and "Native Saver Files"), are not the plugins' titles. The titles never
+  change: wikis, their settings, other plugins and the library know the plugins by them.
 - `src/*.ts`, `src/*.tid` and `tsconfig.json` have CRLF line endings. Keep them: replace
   exact strings, and never rewrite these files with a tool that turns CRLF into LF. The files
   in `companion/` have LF.

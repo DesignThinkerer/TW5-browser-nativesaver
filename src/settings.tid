@@ -1,6 +1,6 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/settings
 tags: $:/tags/ControlPanel/Saving
-caption: HTML Native File System Saver
+caption: Native Saver
 
 <div class="tc-nativesaver">
 
