@@ -143,7 +143,8 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 
 The loader opens wikis from folders on your computer, each at an address of its own: bookmark
 it, or install it as an app. Chrome keeps the access between visits, which it does not do for a
-wiki opened from disk. It needs Chrome or Edge on a computer.
+wiki opened from disk. It needs Chrome or Edge on a computer. It is inspired by
+[TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), by btheado.
 
 1. Open the loader at https://designthinkerer.github.io/TW5-browser-nativesaver/loader/. Click
    "Select a folder", select the folder of a wiki and allow saving, then name the wiki, e.g.
@@ -179,6 +180,9 @@ On a site of its own, no other page can read your folders.
 
 - In the settings, a link that opens the wiki in the loader
   ([#143](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/143)).
+- Compatibility with the [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2) loader: in
+  it, the plugin saves through TiddlyStow, as it does in this project's loader. Today it acts
+  there as on any website, and asks for a file.
 - In the loader, seeking in a video beside the wiki, e.g. one in `files`. To jump ahead,
   Chrome asks for part of the file (a range request), but the loader sends the whole file.
   Seeking may then fail, or wait for the whole file: not checked yet.
