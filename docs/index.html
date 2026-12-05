@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Native File System Saver for TiddlyWiki</title>
-<meta name="description" content="A TiddlyWiki plugin that saves your single-file wiki straight back to its HTML file in Chrome and Edge, instead of downloading a new copy every time.">
+<meta name="description" content="Save your single-file TiddlyWiki straight to its HTML file in Chrome and Edge, with the wiki loader or a plugin, instead of downloading a new copy every time.">
 <meta property="og:title" content="Native File System Saver for TiddlyWiki">
-<meta property="og:description" content="Save your single-file TiddlyWiki back to the file you opened, in Chrome and Edge.">
+<meta property="og:description" content="Save your single-file TiddlyWiki to its file, in Chrome and Edge: with the wiki loader, or with a plugin.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -106,21 +106,27 @@ code {
 	text-decoration: none;
 }
 
-/* Hero: the headline and the two folders, side by side on wide screens. */
+/* Hero: the headline, the two ways to save, and the two folders. On wide screens the
+   folders sit beside the headline, and the two ways side by side below. */
 .hero {
 	display: grid;
-	gap: 2.5rem 4rem;
-	padding-block: clamp(2rem, 6vw, 5rem) 1rem;
+	grid-template-areas: "intro" "choices" "folders";
+	gap: 1.5rem 4rem;
+	padding-block: clamp(1.25rem, 4vw, 3rem) 1rem;
 }
+.intro { grid-area: intro; }
+.choices { grid-area: choices; }
+.folders { grid-area: folders; }
 @media (min-width: 62rem) {
 	.hero {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+		grid-template-areas: "intro folders" "choices choices";
 		align-items: center;
 	}
 }
 h1 {
-	margin: 0 0 1.25rem;
-	font-size: clamp(2.25rem, 1.35rem + 3.6vw, 3.75rem);
+	margin: 0 0 1rem;
+	font-size: clamp(2rem, 1.35rem + 3.6vw, 3.5rem);
 	font-weight: 760;
 	line-height: 1.06;
 	letter-spacing: -0.02em;
@@ -128,7 +134,7 @@ h1 {
 }
 .lede {
 	max-width: 34em;
-	margin: 0 0 2rem;
+	margin: 0;
 	font-size: 1.1875rem;
 	color: var(--muted);
 	text-wrap: pretty;
@@ -140,7 +146,7 @@ h1 {
 	margin: 0;
 }
 .reassure {
-	margin: 1rem 0 0;
+	margin: 0.75rem 0 0;
 	font-size: 0.9375rem;
 	color: var(--muted);
 }
@@ -162,6 +168,38 @@ h1 {
 .button.primary {
 	background: var(--link);
 	color: var(--on-link);
+}
+
+/* The two ways to save: the loader, then the plugin. */
+.choices {
+	display: grid;
+	gap: 1rem;
+}
+@media (min-width: 40rem) {
+	.choices {
+		grid-template-columns: 1fr 1fr;
+	}
+}
+.choice {
+	padding: 1rem 1.1rem 1.1rem;
+	border: 1px solid var(--rule);
+	border-radius: 8px;
+	background: var(--panel);
+}
+.choice h2 {
+	margin: 0 0 0.35rem;
+	font-size: 1.3rem;
+}
+.choice h2 small {
+	font-size: 0.95rem;
+	font-weight: 400;
+	color: var(--muted);
+}
+.choice p {
+	margin: 0 0 0.75rem;
+}
+.choice .reassure {
+	margin: 0.75rem 0 0;
 }
 
 /* The two folders. */
@@ -364,14 +402,27 @@ th, td {
 
 	<main>
 		<section class="hero" aria-labelledby="title">
-			<div>
-				<h1 id="title">Save your TiddlyWiki to the file you opened.</h1>
-				<p class="lede">TiddlyWiki usually saves by downloading a new copy of your wiki. In Chrome and Edge, this plugin writes your changes straight back to the original file instead.</p>
-				<p class="actions">
-					<a class="button primary" href="browser-nativesaver.json" download="browser-nativesaver-0.39.0.json">Download the plugin</a>
-					<a class="button" href="demo.html">Try it in a demo wiki</a>
-				</p>
-				<p class="reassure">Version 0.39.0, for TiddlyWiki 5.2.2 and later. The demo saves to a file you choose on your computer; nothing is uploaded. That file is your copy: open it to carry on, since the demo page always starts afresh.</p>
+			<div class="intro">
+				<h1 id="title">Save your TiddlyWiki to its file.</h1>
+				<p class="lede">TiddlyWiki usually saves by downloading a new copy. In Chrome and Edge, your wiki can save straight to its file instead.</p>
+			</div>
+
+			<div class="choices">
+				<div class="choice">
+					<h2 id="loader">Wiki loader <small>Nothing to install</small></h2>
+					<p>Select the folder of your wiki. It opens at an address of its own, and Chrome keeps the access between visits.</p>
+					<p class="actions"><a class="button primary" href="loader/">Open the loader</a></p>
+					<p class="reassure">Every wiki in the loader can read the folders of the others. Install only plugins you trust.</p>
+				</div>
+				<div class="choice">
+					<h2 id="plugin">Plugin <small>Inside your wiki</small></h2>
+					<p>It also saves a wiki opened from disk. It keeps dated backups, in the loader too.</p>
+					<p class="actions">
+						<a class="button primary" href="browser-nativesaver.json" download="browser-nativesaver-0.39.0.json">Download the plugin</a>
+						<a class="button" href="demo.html">Try it in a demo wiki</a>
+					</p>
+					<p class="reassure">Version 0.39.0, for TiddlyWiki 5.2.2 and later. The demo saves to a file you choose; nothing is uploaded.</p>
+				</div>
 			</div>
 
 			<figure class="folders" aria-label="What one save does with each saver">
@@ -385,7 +436,7 @@ th, td {
 						</ul>
 					</div>
 					<div class="folder" data-folder="plugin">
-						<p class="folder-name">Notes <small>with this plugin</small></p>
+						<p class="folder-name">Notes <small>with the loader or the plugin</small></p>
 						<ul>
 							<li><span class="file">wiki.html</span> <span class="time">10 minutes ago</span></li>
 						</ul>
@@ -401,33 +452,36 @@ th, td {
 
 		<section aria-labelledby="install">
 			<div class="prose">
-				<h2 id="install">Install</h2>
+				<h2 id="install">Install the plugin</h2>
 				<ol class="steps">
-					<li><strong>Download the plugin</strong> and drag the file onto your wiki in the browser. TiddlyWiki lists what it is about to import; click Import.</li>
-					<li><strong>Save and reload the wiki.</strong> The plugin is now active.</li>
-					<li><strong>Choose the wiki file.</strong> When the wiki opens, a dialog offers to choose it (Chrome needs a click for that). From then on, saves go straight to it.</li>
+					<li><strong>Download the plugin</strong> and drag the file onto your wiki. Click "Import".</li>
+					<li><strong>Save and reload the wiki.</strong></li>
+					<li><strong>Choose the wiki file</strong> when the plugin's dialog asks. In the loader, there is nothing to choose.</li>
 				</ol>
-				<p>Upgrading works the same way: the new version replaces the old one and keeps your settings.</p>
+				<p>Upgrading works the same way, and keeps your settings.</p>
 			</div>
 		</section>
 
 		<section aria-labelledby="features">
-			<h2 id="features">What it does</h2>
+			<h2 id="features">What the plugin does</h2>
 			<div class="features">
-				<dl class="prose">
-					<dt>Saves in place</dt>
-					<dd>Each save replaces your wiki file, but only once the new version is completely written. A failed save leaves the previous one intact.</dd>
-					<dt>Remembers your file</dt>
-					<dd>When the wiki is opened over http(s), the plugin remembers the file between visits. Chrome may ask once for permission to edit it; choose "Allow on every visit" to stop it asking.</dd>
-					<dt>Protects changes made elsewhere</dt>
-					<dd>If the file has changes the page doesn't, saved from another tab or because the page is an older copy of the wiki, the plugin does not overwrite it. You choose: save to a different file and keep both, or replace it.</dd>
-					<dt>Keeps dated backups, if you want them</dt>
-					<dd>In versioned mode you choose a folder, and a save also writes a copy named after its date and time, at most one every 10 minutes. 20 are kept, spread over time: close together for recent saves, further apart for older ones. The settings show them as a tree of folders and files, and each opens in a new tab.</dd>
-					<dt>Moves images out of the wiki, with a companion plugin</dt>
-					<dd>Native Saver Files, which is optional, writes large images and other files into a folder beside the wiki, so the wiki file stays small. See <a href="#files">Images outside the wiki</a>.</dd>
-					<dt>Tells you when it needs you</dt>
-					<dd>When a save needs a click or a decision, the plugin's dialog says what happened, with the button that fixes it. After an edit it says so once: only the save button opens a file picker or asks a question. The dialog works from the keyboard. The settings, in Control Panel under Saving, show the same status, in your wiki's colours.</dd>
-				</dl>
+				<div class="prose">
+					<dl>
+						<dt>Saves in place</dt>
+						<dd>Only once the new version is completely written.</dd>
+						<dt>Remembers your file</dt>
+						<dd>Over http(s) and in the loader. From disk (<code>file://</code>), each visit asks for it by default.</dd>
+						<dt>Protects changes made elsewhere</dt>
+						<dd>It asks before replacing a file saved from another tab or program.</dd>
+						<dt>Keeps dated backups, if you want them</dt>
+						<dd>At most one every 10 minutes, by default. 20 are kept.</dd>
+						<dt>Moves images out of the wiki, with a companion plugin</dt>
+						<dd>Native Saver Files: see <a href="#files">Images outside the wiki</a>.</dd>
+						<dt>Tells you when it needs you</dt>
+						<dd>Its dialog says what happened, with the button that fixes it.</dd>
+					</dl>
+					<p>The <a href="https://github.com/DesignThinkerer/TW5-browser-nativesaver#readme">readme</a> has the details.</p>
+				</div>
 				<figure class="shot">
 					<img src="settings.webp" width="708" height="526" loading="lazy" alt="The plugin's settings in TiddlyWiki. A green status panel reads: saving to wiki.html, remembered between visits, last saved 2026-11-29 09:15, with a button to choose a different file. The Saving options follow: save with this plugin, save to the wiki file or to the folder that holds it, needed for backups and for plugins that write files beside the wiki, and ask before replacing a file changed elsewhere.">
 					<figcaption>The status and settings, in Control Panel under Saving.</figcaption>
@@ -439,45 +493,28 @@ th, td {
 			<h2 id="browsers">Browsers</h2>
 			<table>
 				<thead>
-					<tr><th scope="col">Browser</th><th scope="col">Saves with this plugin</th></tr>
+					<tr><th scope="col">Browser</th><th scope="col">Saves to its file</th></tr>
 				</thead>
 				<tbody>
-					<tr><td>Chrome on a computer</td><td>Yes, from version 86. This is where it is tested.</td></tr>
-					<tr><td>Edge on a computer</td><td>Should work from version 86: it has the same file access as Chrome. Not tested.</td></tr>
-					<tr><td>Chrome on Android</td><td>Should work from version 132. Not tested.</td></tr>
-					<tr><td>Firefox and Safari</td><td>No. TiddlyWiki uses its other ways of saving instead.</td></tr>
+					<tr><td>Chrome on a computer</td><td>Yes, the plugin from version 86. Tested.</td></tr>
+					<tr><td>Edge on a computer</td><td>Should work. Not tested.</td></tr>
+					<tr><td>Chrome on Android</td><td>The plugin should work from version 132. Not tested. The loader needs a computer.</td></tr>
+					<tr><td>Firefox and Safari</td><td>No. TiddlyWiki uses its other ways of saving.</td></tr>
 				</tbody>
 			</table>
-		</section>
-
-		<section aria-labelledby="from-disk">
-			<div class="prose">
-				<h2 id="from-disk">Opening your wiki from disk</h2>
-				<p>If you open the wiki as a file, with an address starting with <code>file://</code>, the plugin works the same way, but by default it does not remember the file: after you close the tab, the first save asks for it again. The picker suggests your wiki's file name, so this takes a moment.</p>
-				<p>You can enable "Remember the wiki file between visits" in its settings. Chrome lets every page opened from your disk share what the plugin remembers, though, so any HTML file you open from disk could then write to your wiki. To have the file remembered without that risk, serve the wiki's folder from a local web server, for example with <code>python3 -m http.server --bind 127.0.0.1</code>, and open the wiki from there, or open it in the <a href="#loader">wiki loader</a>, below.</p>
-			</div>
-		</section>
-
-		<section aria-labelledby="loader">
-			<div class="prose">
-				<h2 id="loader">Opening wikis from folders</h2>
-				<p>The <a href="loader/">wiki loader</a> opens wikis from folders on your computer, each at an address of its own: bookmark it, or install it as an app. Chrome keeps the access between visits, which it does not do for a wiki opened from disk. The wiki saves to its file, and with this plugin, "Keep backups" works there too. It needs Chrome or Edge on a computer.</p>
-				<p>Every wiki opened in the loader can read and change the folders of the others, and so can every page of <code>designthinkerer.github.io</code>. Install only plugins you trust.</p>
-			</div>
 		</section>
 
 		<section aria-labelledby="files">
 			<div class="prose">
 				<h2 id="files">Images outside the wiki</h2>
-				<p>An optional companion plugin, <a href="nativesaver-files.json" download>Native Saver Files</a>, moves images and other large files out of the wiki, into a folder beside it, so the wiki file stays small. It works when the saver saves to the folder that holds the wiki, and needs the <a href="https://saqimtiaz.github.io/SQPL/">File Uploads</a> plugin by Saq Imtiaz: installed from "Get more plugins" in your wiki, the companion comes with it. Its readme has the steps, and the <a href="demo.html">demo wiki</a> has both installed, to try in a copy.</p>
+				<p>An optional companion plugin, <a href="nativesaver-files.json" download>Native Saver Files</a>, moves large images into a folder beside the wiki, so the wiki file stays small. It needs the plugin to save to the wiki's folder, and the <a href="https://saqimtiaz.github.io/SQPL/">File Uploads</a> plugin by Saq Imtiaz, which "Get more plugins" installs with it. The <a href="demo.html">demo wiki</a> has both.</p>
 			</div>
 		</section>
 
 		<section aria-labelledby="about">
 			<div class="prose">
 				<h2 id="about">About</h2>
-				<p>This plugin is a fork of Dyllon Gagnier's <a href="https://github.com/slaymaker1907/TW5-fsa-saver">TW5-fsa-saver</a>, which stopped at version 0.7.1 in 2022. It adds bug fixes, tests and the features above, and is free software under the MIT license.</p>
-				<p><a href="https://github.com/DesignThinkerer/TW5-browser-nativesaver">Source code, issues and the list of changes</a> are on GitHub.</p>
+				<p>A fork of Dyllon Gagnier's <a href="https://github.com/slaymaker1907/TW5-fsa-saver">TW5-fsa-saver</a>, which stopped at version 0.7.1 in 2022. Free software, under the MIT license. <a href="https://github.com/DesignThinkerer/TW5-browser-nativesaver">Source code, issues and changes</a> are on GitHub.</p>
 			</div>
 		</section>
 	</main>
@@ -489,7 +526,7 @@ th, td {
 </div>
 
 <script>
-// The hero's save button: the download saver adds another copy, the plugin updates the file.
+// The hero's save button: the download saver adds another copy, the loader or the plugin updates the file.
 (() => {
 	const button = document.querySelector("[data-save]");
 	const downloads = document.querySelector('[data-folder="downloads"] ul');
@@ -530,7 +567,7 @@ th, td {
 
 		state.textContent = "All changes saved";
 		state.classList.remove("unsaved");
-		announce.textContent = `Saved. The download saver added ${name}; the plugin updated wiki.html.`;
+		announce.textContent = `Saved. The download saver added ${name}; the loader or the plugin updated wiki.html.`;
 	});
 })();
 </script>

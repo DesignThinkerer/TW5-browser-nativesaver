@@ -47,11 +47,23 @@ describe('docs/ files', () => {
 		assert.match(readFileSync(join(site(), '404.html'), 'utf8'), /<title>Wiki loader<\/title>/);
 	});
 
-	test('index.html points from opening the wiki from disk to the loader\'s section', () => {
+	test('index.html offers the loader first, then the plugin, each with what sets it apart', () => {
 		const html = indexHtml();
-		const fromDisk = html.slice(html.indexOf('<h2 id="from-disk">'), html.indexOf('<section aria-labelledby="loader">'));
-		assert.match(fromDisk, /<a href="#loader">wiki loader<\/a>, below\./);
-		assert.match(html, /<h2 id="loader">/);
+		const start = html.indexOf('<section class="hero"');
+		const hero = html.slice(start, html.indexOf('</section>', start));
+		const loader = hero.indexOf('href="loader/"');
+		const plugin = hero.indexOf('href="browser-nativesaver.json"');
+		assert.ok(loader > 0 && plugin > loader, 'the loader, then the plugin, at the top of the page');
+		assert.match(hero, /<h2 id="loader">Wiki loader <small>Nothing to install<\/small><\/h2>/);
+		assert.match(hero, /<h2 id="plugin">Plugin <small>Inside your wiki<\/small><\/h2>/);
+		// The loader's warning, beside its button.
+		assert.match(hero.slice(loader, plugin), /Install only plugins you trust/);
+	});
+
+	test('index.html stays short, since people read about a fifth of a page: half its 948 words of 0.39.0', () => {
+		const text = indexHtml().replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ');
+		const words = text.split(/\s+/).filter(Boolean).length;
+		assert.ok(words <= 500, `${words} words`);
 	});
 
 	test('Jekyll is turned off, so GitHub Pages serves every file as is', () => {
@@ -195,10 +207,22 @@ describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 		await page.close();
 	});
 
-	test('the page links to the loader, in a section of its own', async () => {
+	test('the first screen shows "Open the loader" and "Download the plugin", on a laptop and on a phone', async () => {
+		for (const [width, height] of [[1366, 768], [390, 844]]) {
+			const page = await browser.newPage({ viewport: { width, height } });
+			await page.goto(siteAddress);
+			await page.evaluate(() => document.fonts.ready);
+			for (const name of ['Open the loader', 'Download the plugin']) {
+				const bottom = await page.getByRole('link', { name }).first().evaluate(link => link.getBoundingClientRect().bottom);
+				assert.ok(bottom <= height, `"${name}" ends at ${Math.round(bottom)} px, below the first screen of ${width}×${height}`);
+			}
+			await page.close();
+		}
+	});
+
+	test('"Open the loader" opens the loader', async () => {
 		const { page, problems } = await open(1280);
-		const section = page.locator('section', { has: page.getByRole('heading', { name: 'Opening wikis from folders' }) });
-		await section.getByRole('link', { name: 'wiki loader' }).click();
+		await page.getByRole('link', { name: 'Open the loader' }).click();
 		await page.waitForURL(siteAddress + 'loader/');
 		assert.equal(await page.title(), 'Wiki loader');
 		assert.deepEqual(problems, []);
