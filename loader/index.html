@@ -29,7 +29,7 @@ label { display: block; margin: .75rem 0 .25rem; }
 <p id="none" hidden>No wiki yet</p>
 
 <h2>Add a wiki</h2>
-<p>Select the folder of the wiki file. Chrome then asks to allow saving to it.</p>
+<p>Select the folder of the wiki file, or a folder for a new wiki. Chrome then asks to allow saving to it.</p>
 <p><button id="choose">Select a folder</button></p>
 <form id="add" hidden>
 	<label for="file">Wiki file</label>
@@ -127,10 +127,60 @@ const likelyWiki = files => files.reduce((a, b) => (b.mark || a.mark ? b.mark > 
 
 const nameFor = file => file.normalize('NFC').replace(/\.html?$/i, '').replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'wiki';
 
+// The choice of a new wiki under "Wiki file", always the last one. The new wiki is the empty
+// one of the latest TiddlyWiki, without any plugin, and its file is named after it.
+const NEW_WIKI = '';
+const EMPTY_WIKI = 'https://tiddlywiki.com/empty.html';
+const chosenFile = () => $('file').value === NEW_WIKI ? `${typedName()}.html` : $('file').value;
+
 function showAddress() {
 	const name = typedName();
 	// As Chrome shows it, e.g. "é" rather than "%C3%A9".
-	$('address').textContent = NAME.test(name) ? `Its address: ${decodeURI(addressOf({ name, file: $('file').value }))}` : 'A name has only letters, digits, "-" and "_"';
+	$('address').textContent = NAME.test(name) ? `Its address: ${decodeURI(addressOf({ name, file: chosenFile() }))}` : 'A name has only letters, digits, "-" and "_"';
+}
+
+// The name in `folder` that is `file` on a disk that ignores case and how accents are written,
+// as on Windows and macOS, or null.
+async function sameNameIn(folder, file) {
+	const key = name => name.normalize('NFC').toLowerCase();
+	for await (const name of folder.keys()) {
+		if (key(name) === key(file)) {
+			return name;
+		}
+	}
+	return null;
+}
+
+// Writes the empty wiki into `folder` as `file`, unless the folder has something of that name
+// already. Gives whether it did.
+async function createWiki(folder, file) {
+	const existing = await sameNameIn(folder, file);
+	if (existing) {
+		say(`The folder "${folder.name}" already has a file "${existing}"`);
+		return false;
+	}
+	say('Downloading the empty wiki from tiddlywiki.com');
+	let empty;
+	try {
+		const response = await fetch(EMPTY_WIKI, { cache: 'no-cache' });
+		if (!response.ok) {
+			throw new Error(`${response.status} ${response.statusText}`);
+		}
+		empty = await response.blob();
+	} catch (error) {
+		say(`The loader cannot download the empty wiki from tiddlywiki.com: ${error.message}`);
+		return false;
+	}
+	try {
+		const writable = await (await folder.getFileHandle(file, { create: true })).createWritable();
+		await writable.write(empty);
+		await writable.close();
+	} catch (error) {
+		// The file did not exist: an empty one would stop the next try.
+		await folder.removeEntry(file).catch(() => {});
+		throw error;
+	}
+	return true;
 }
 
 $('choose').addEventListener('click', async () => {
@@ -151,25 +201,43 @@ $('choose').addEventListener('click', async () => {
 			files.push({ name, size: file.size, mark: await markOf(file) });
 		}
 	}
-	if (!files.length) {
-		$('add').hidden = true;
-		say(`The folder "${folder.name}" has no HTML file`);
-		return;
-	}
 	files.sort((a, b) => a.name.localeCompare(b.name));
-	const offered = likelyWiki(files);
-	$('file').replaceChildren(...files.map(file => new Option(file.name, file.name, false, file === offered)));
-	$('name').value = nameFor(offered.name);
+	// In a folder with no HTML file, the new wiki, named after the folder.
+	const offered = files.length ? likelyWiki(files) : null;
+	$('file').replaceChildren(
+		...files.map(file => new Option(file.name, file.name, false, file === offered)),
+		new Option('New empty wiki, from tiddlywiki.com', NEW_WIKI, false, !offered)
+	);
 	chosen = folder;
+	$('name').value = nameFor(offered ? offered.name : folder.name);
 	$('add').hidden = false;
 	showAddress();
 });
 
 $('file').addEventListener('change', () => {
-	$('name').value = nameFor($('file').value);
+	$('name').value = nameFor($('file').value || chosen.name);
 	showAddress();
 });
 $('name').addEventListener('input', showAddress);
+
+// Adds the wiki as the form was when "Add" was clicked: another folder may be selected while
+// the new wiki downloads.
+async function add({ folder, name, file, isNew }) {
+	if (await withWikis('readonly', store => store.get(name))) {
+		say(`Another wiki has the name "${name}"`);
+		return;
+	}
+	if (isNew && !await createWiki(folder, file)) {
+		return;
+	}
+	await withWikis('readwrite', store => store.add({ name, folder, file }));
+	if (chosen === folder) {
+		chosen = null;
+		$('add').hidden = true;
+	}
+	say(`"${name}" is in the loader. Open it, then bookmark its address.`);
+	await showWikis();
+}
 
 $('add').addEventListener('submit', async event => {
 	event.preventDefault();
@@ -177,15 +245,16 @@ $('add').addEventListener('submit', async event => {
 	if (!NAME.test(name)) {
 		return;
 	}
-	if (await withWikis('readonly', store => store.get(name))) {
-		say(`Another wiki has the name "${name}"`);
-		return;
+	// "Add" waits until the wiki is added, e.g. while the new one downloads.
+	const submit = $('add').querySelector('button');
+	submit.disabled = true;
+	try {
+		await add({ folder: chosen, name, file: chosenFile(), isNew: $('file').value === NEW_WIKI });
+	} catch (error) {
+		say(error.message);
+	} finally {
+		submit.disabled = false;
 	}
-	await withWikis('readwrite', store => store.add({ name, folder: chosen, file: $('file').value }));
-	chosen = null;
-	$('add').hidden = true;
-	say(`"${name}" is in the loader. Open it, then bookmark its address.`);
-	await showWikis();
 });
 
 if ('serviceWorker' in navigator && 'showDirectoryPicker' in window) {
