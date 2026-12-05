@@ -198,6 +198,9 @@ On a site of its own, no other page can read your folders.
   ([#156](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/156)).
 - In the loader, a wiki file read once for its favicon
   ([#159](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/159)).
+- In the loader, wikis in the browser's private storage, for browsers that cannot open
+  folders, e.g. Firefox. Clearing the site's data deletes them
+  ([#171](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/171)).
 - In the loader, small fixes:
   - A failed save leaves no `.crswap` file beside the wiki
     ([#157](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/157)).
