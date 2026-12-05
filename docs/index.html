@@ -416,7 +416,7 @@ th, td {
 				</div>
 				<div class="choice">
 					<h2 id="plugin">Plugin <small>Inside your wiki</small></h2>
-					<p>It also saves a wiki opened from disk. It keeps dated backups, in the loader too.</p>
+					<p>It also saves a wiki opened from disk. It keeps dated backups, in the loader too. Its companion, <a href="#files">Native Saver Files</a>, moves images out of the wiki file.</p>
 					<p class="actions">
 						<a class="button primary" href="browser-nativesaver.json" download="browser-nativesaver-0.39.0.json">Download the plugin</a>
 						<a class="button" href="demo.html">Try it in a demo wiki</a>
@@ -475,8 +475,6 @@ th, td {
 						<dd>It asks before replacing a file saved from another tab or program.</dd>
 						<dt>Keeps dated backups, if you want them</dt>
 						<dd>At most one every 10 minutes, by default. 20 are kept.</dd>
-						<dt>Moves images out of the wiki, with a companion plugin</dt>
-						<dd>Native Saver Files: see <a href="#files">Images outside the wiki</a>.</dd>
 						<dt>Tells you when it needs you</dt>
 						<dd>Its dialog says what happened, with the button that fixes it.</dd>
 					</dl>
@@ -486,6 +484,13 @@ th, td {
 					<img src="settings.webp" width="708" height="526" loading="lazy" alt="The plugin's settings in TiddlyWiki. A green status panel reads: saving to wiki.html, remembered between visits, last saved 2026-11-29 09:15, with a button to choose a different file. The Saving options follow: save with this plugin, save to the wiki file or to the folder that holds it, needed for backups and for plugins that write files beside the wiki, and ask before replacing a file changed elsewhere.">
 					<figcaption>The status and settings, in Control Panel under Saving.</figcaption>
 				</figure>
+			</div>
+		</section>
+
+		<section aria-labelledby="files">
+			<div class="prose">
+				<h2 id="files">Images outside the wiki</h2>
+				<p>An optional companion plugin, <a href="nativesaver-files.json" download>Native Saver Files</a>, moves large images into a folder beside the wiki, so the wiki file stays small. It needs the plugin to save to the wiki's folder, and the <a href="https://saqimtiaz.github.io/SQPL/">File Uploads</a> plugin by Saq Imtiaz, which "Get more plugins" installs with it. The <a href="demo.html">demo wiki</a> has both.</p>
 			</div>
 		</section>
 
@@ -502,13 +507,6 @@ th, td {
 					<tr><td>Firefox and Safari</td><td>No. TiddlyWiki uses its other ways of saving.</td></tr>
 				</tbody>
 			</table>
-		</section>
-
-		<section aria-labelledby="files">
-			<div class="prose">
-				<h2 id="files">Images outside the wiki</h2>
-				<p>An optional companion plugin, <a href="nativesaver-files.json" download>Native Saver Files</a>, moves large images into a folder beside the wiki, so the wiki file stays small. It needs the plugin to save to the wiki's folder, and the <a href="https://saqimtiaz.github.io/SQPL/">File Uploads</a> plugin by Saq Imtiaz, which "Get more plugins" installs with it. The <a href="demo.html">demo wiki</a> has both.</p>
-			</div>
 		</section>
 
 		<section aria-labelledby="about">

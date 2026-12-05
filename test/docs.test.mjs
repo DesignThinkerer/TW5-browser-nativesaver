@@ -31,10 +31,12 @@ describe('docs/ files', () => {
 	test('index.html offers the companion, with no version of its own to set', () => {
 		const html = indexHtml();
 		assert.match(html, /<a href="nativesaver-files\.json" download>/);
-		// It is named where the page says what the plugin does, with a link to its section.
-		const features = html.slice(html.indexOf('<h2 id="features">'), html.indexOf('<section aria-labelledby="browsers">'));
-		assert.match(features, /<dt>[^<]*companion plugin[^<]*<\/dt>/);
-		assert.match(features, /Native Saver Files[^<]*<a href="#files">/);
+		// It is named in the plugin's choice, at the top, with a link to its section, which comes
+		// right after what the plugin does.
+		const plugin = html.slice(html.indexOf('<h2 id="plugin">'), html.indexOf('href="browser-nativesaver.json"'));
+		assert.match(plugin, /Its companion, <a href="#files">Native Saver Files<\/a>, moves images out of the wiki file\./);
+		const at = section => html.indexOf(`<section aria-labelledby="${section}">`);
+		assert.ok(at('features') < at('files') && at('files') < at('browsers'), 'the companion\'s section, after what the plugin does');
 		assert.equal(html.split(info.version).length - 1, 3, 'the download\'s name and two "Version"');
 	});
 
@@ -200,20 +202,21 @@ describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 
 	test('the companion\'s link gets its plugin file, of the same version', async () => {
 		const { page } = await open(1280);
-		const href = await page.getByRole('link', { name: 'Native Saver Files' }).getAttribute('href');
+		const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images outside the wiki' }) });
+		const href = await section.getByRole('link', { name: 'Native Saver Files' }).getAttribute('href');
 		const plugin = await page.evaluate(async href => (await fetch(href)).json(), href);
 		assert.equal(plugin[0].title, '$:/plugins/theophile.dev/nativesaver-files');
 		assert.equal(plugin[0].version, info.version);
 		await page.close();
 	});
 
-	test('the first screen shows "Open the loader" and "Download the plugin", on a laptop and on a phone', async () => {
+	test('the first screen shows "Open the loader", "Download the plugin" and the companion, on a laptop and on a phone', async () => {
 		for (const [width, height] of [[1366, 768], [390, 844]]) {
 			const page = await browser.newPage({ viewport: { width, height } });
 			await page.goto(siteAddress);
 			await page.evaluate(() => document.fonts.ready);
-			for (const name of ['Open the loader', 'Download the plugin']) {
-				const bottom = await page.getByRole('link', { name }).first().evaluate(link => link.getBoundingClientRect().bottom);
+			for (const name of ['Open the loader', 'Download the plugin', 'Native Saver Files']) {
+				const bottom = await page.locator('.hero').getByRole('link', { name }).evaluate(link => link.getBoundingClientRect().bottom);
 				assert.ok(bottom <= height, `"${name}" ends at ${Math.round(bottom)} px, below the first screen of ${width}×${height}`);
 			}
 			await page.close();
