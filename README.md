@@ -148,10 +148,11 @@ wiki opened from disk. It needs Chrome or Edge on a computer. It is inspired by
 [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), by btheado.
 
 1. Open the loader at https://designthinkerer.github.io/TW5-browser-nativesaver/loader/. Click
-   "Select a folder", select the folder of a wiki and allow saving, then name the wiki, e.g.
-   `notes`, and click "Add". For a new wiki, select "New empty wiki, from tiddlywiki.com" as
-   "Wiki file": the loader writes the latest empty TiddlyWiki into the folder, without any
-   plugin, as a file named after the wiki, e.g. `notes.html`. It never replaces a file.
+   "Select a folder", select the folder of a wiki and allow saving. The form shows the folder's
+   name, with "Change" to select another. Name the wiki, e.g. `notes`, and click "Add". For a
+   new wiki, select "New empty wiki, from tiddlywiki.com" as "Wiki file": the loader writes the
+   latest empty TiddlyWiki into the folder, without any plugin, as a file named after the wiki,
+   e.g. `notes.html`. It never replaces a file.
 2. Open the wiki at its address, e.g. `…/loader/w/notes/notes.html`. Bookmark it, or install it
    from Chrome's menu: as an app, it has the wiki's own icon, `$:/favicon.ico`. When Chrome
    asks for access again, select "Allow on every visit". The loader's page also shows "Allow

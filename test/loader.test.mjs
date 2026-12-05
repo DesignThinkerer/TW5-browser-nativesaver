@@ -222,6 +222,15 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.waitForSelector('text=No wiki yet');
 		await page.click('button:has-text("Select a folder")');
 		await page.waitForSelector('#add', { state: 'visible' });
+		// The form names the folder first, as Chrome gives it, with "Change" beside it in place of
+		// "Select a folder". "Change" has the focus, and says which folder it changes.
+		assert.deepEqual(await page.$$eval('#add :is(label, .label)', labels => labels.map(label => label.textContent)), ['Folder', 'Wiki file', 'Name']);
+		assert.equal(await page.textContent('#folder'), 'notes');
+		assert.equal(await page.isHidden('button:has-text("Select a folder")'), true);
+		const change = page.getByRole('button', { name: 'Change the folder' });
+		assert.equal(await change.textContent(), 'Change');
+		assert.equal(await change.evaluate(button => button === document.activeElement), true, 'the focus is on "Change"');
+		assert.equal(await change.evaluate(button => document.getElementById(button.getAttribute('aria-describedby')).textContent), 'notes');
 		// Without a revision mark in any, the largest HTML file of the folder is offered first,
 		// and names the wiki. A new empty wiki comes last.
 		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['index.html', 'notes.html', '']);
@@ -231,6 +240,9 @@ describe('the loader, in Chrome', { skip }, () => {
 		const link = await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
 		assert.equal(await link.evaluate(a => a.href), loader + 'w/notes/notes.html');
 		assert.equal(await page.textContent('#message'), '"notes" is in the loader. Open it, then bookmark its address.');
+		// The form is gone, and "Select a folder" is back, with the focus.
+		assert.equal(await page.isHidden('#add'), true);
+		assert.equal(await page.locator('button:has-text("Select a folder")').evaluate(button => button === document.activeElement), true);
 		assert.equal(await page.textContent('.warning'), 'Every wiki opened in the loader can read and change the folders of the others, and so can any page of its site. Install only plugins you trust.');
 		// A TiddlyWiki saves without a plugin; the plugins add backups and files out of the wiki.
 		const intro = await page.$$eval('h1 ~ p:not(.warning)', paragraphs => paragraphs.slice(0, 2).map(p => p.textContent));
@@ -252,6 +264,36 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await page.inputValue('select#file'), 'journal.html');
 		assert.equal(await page.inputValue('input#name'), 'journal');
 		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html', '']);
+	});
+
+	test('"Change" beside the folder selects another one, and a cancelled picker keeps the first', async () => {
+		await writeFile('first/one.html', wikis.oldest);
+		await writeFile('second/two.html', wikis.oldest);
+		await page.goto(loader);
+		await page.evaluate(() => { window.__nextFolder = 'first'; });
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		const form = () => page.evaluate(() => ({
+			folder: document.getElementById('folder').textContent,
+			files: [...document.querySelectorAll('select#file option')].map(option => option.value),
+			name: document.getElementById('name').value
+		}));
+		assert.deepEqual(await form(), { folder: 'first', files: ['one.html', ''], name: 'one' });
+		await page.evaluate(() => { window.__nextFolder = 'second'; });
+		await page.click('button:text-is("Change")');
+		await waitFor(async () => (await form()).folder === 'second', 'the second folder');
+		assert.deepEqual(await form(), { folder: 'second', files: ['two.html', ''], name: 'two' });
+		await page.evaluate(() => {
+			window.showDirectoryPicker = async () => {
+				window.__cancelled = true;
+				throw new DOMException('The user aborted a request.', 'AbortError');
+			};
+		});
+		await page.click('button:text-is("Change")');
+		await page.waitForFunction(() => window.__cancelled);
+		assert.deepEqual(await form(), { folder: 'second', files: ['two.html', ''], name: 'two' });
+		assert.equal(await page.isVisible('#add'), true);
+		assert.equal(await page.textContent('#message'), '');
 	});
 
 	// The loader downloads a new empty wiki from tiddlywiki.com, which the tests replace with

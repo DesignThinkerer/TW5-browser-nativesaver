@@ -13,7 +13,9 @@ button { padding: .3rem .9rem; }
 #wikis { list-style: none; padding: 0; }
 #wikis li { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; padding: .5rem 0; border-bottom: 1px solid #8886; }
 #wikis .where { flex: 1; opacity: .75; }
-label { display: block; margin: .75rem 0 .25rem; }
+label, .label { display: block; margin: .75rem 0 .25rem; }
+#folder-row { margin: 0; }
+#change { margin-left: .5rem; }
 #add { margin: 1rem 0; }
 </style>
 
@@ -32,6 +34,8 @@ label { display: block; margin: .75rem 0 .25rem; }
 <p>Select the folder of the wiki file, or a folder for a new wiki. Chrome then asks to allow saving to it.</p>
 <p><button id="choose">Select a folder</button></p>
 <form id="add" hidden>
+	<span class="label" id="folder-label">Folder</span>
+	<p id="folder-row" role="group" aria-labelledby="folder-label"><strong id="folder"></strong><button type="button" id="change" aria-label="Change the folder" aria-describedby="folder">Change</button></p>
 	<label for="file">Wiki file</label>
 	<select id="file"></select>
 	<label for="name">Name</label>
@@ -183,7 +187,15 @@ async function createWiki(folder, file) {
 	return true;
 }
 
-$('choose').addEventListener('click', async () => {
+// The form, with the folder it adds the wiki from, in place of "Select a folder".
+function showForm(shown) {
+	$('add').hidden = !shown;
+	$('choose').parentElement.hidden = shown;
+}
+
+// Selects the folder, from "Select a folder", or from "Change" beside the folder in the form. A
+// cancelled picker leaves the form as it was.
+async function selectFolder() {
 	say('');
 	let folder;
 	try {
@@ -209,10 +221,15 @@ $('choose').addEventListener('click', async () => {
 		new Option('New empty wiki, from tiddlywiki.com', NEW_WIKI, false, !offered)
 	);
 	chosen = folder;
+	$('folder').textContent = folder.name;
 	$('name').value = nameFor(offered ? offered.name : folder.name);
-	$('add').hidden = false;
+	showForm(true);
+	$('change').focus();
 	showAddress();
-});
+}
+
+$('choose').addEventListener('click', selectFolder);
+$('change').addEventListener('click', selectFolder);
 
 $('file').addEventListener('change', () => {
 	$('name').value = nameFor($('file').value || chosen.name);
@@ -233,7 +250,12 @@ async function add({ folder, name, file, isNew }) {
 	await withWikis('readwrite', store => store.add({ name, folder, file }));
 	if (chosen === folder) {
 		chosen = null;
-		$('add').hidden = true;
+		// The focus was on "Add", unless it moved elsewhere while the wiki was added.
+		const inForm = document.activeElement === document.body || $('add').contains(document.activeElement);
+		showForm(false);
+		if (inForm) {
+			$('choose').focus();
+		}
 	}
 	say(`"${name}" is in the loader. Open it, then bookmark its address.`);
 	await showWikis();
@@ -246,7 +268,7 @@ $('add').addEventListener('submit', async event => {
 		return;
 	}
 	// "Add" waits until the wiki is added, e.g. while the new one downloads.
-	const submit = $('add').querySelector('button');
+	const submit = $('add').querySelector('button[type="submit"]');
 	submit.disabled = true;
 	try {
 		await add({ folder: chosen, name, file: chosenFile(), isNew: $('file').value === NEW_WIKI });

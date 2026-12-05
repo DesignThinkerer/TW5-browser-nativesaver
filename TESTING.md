@@ -124,6 +124,6 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     beside the wiki, and shows from its address in the loader.
 31. In step 26's wiki, delete the wiki file and save: it is back. Move the folder elsewhere and
     save: the dialog says to add it again, without an alert.
-32. On the loader's page, select an empty folder: "Wiki file" offers "New empty wiki, from
-    tiddlywiki.com". Click "Add": the folder gets the latest TiddlyWiki, named after the wiki,
-    and the wiki opens and saves.
+32. On the loader's page, select an empty folder: the form shows its name under "Folder", and
+    "Wiki file" offers "New empty wiki, from tiddlywiki.com". Click "Add": the folder gets the
+    latest TiddlyWiki, named after the wiki, and the wiki opens and saves.
