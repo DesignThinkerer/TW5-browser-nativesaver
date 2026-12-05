@@ -1,7 +1,7 @@
 {
 	"title": "$:/plugins/theophile.dev/nativesaver-files",
-	"name": "Native Saver Files",
-	"description": "Moves files out of the wiki. Made with Claude Fable 5.2 & Opus 5.5",
+	"name": "Native Saver Companion",
+	"description": "Moves images into a folder beside the wiki. Made with Claude Fable 5.2 & Opus 5.5",
 	"author": "theophile.dev",
 	"dependents": ["$:/plugins/slaymaker1907/browser-nativesaver"],
 	"parent-plugin": "$:/plugins/commons/file-uploads",

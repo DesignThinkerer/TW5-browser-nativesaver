@@ -235,8 +235,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		// A TiddlyWiki saves without a plugin; the plugins add backups and files out of the wiki.
 		const intro = await page.$$eval('h1 ~ p:not(.warning)', paragraphs => paragraphs.slice(0, 2).map(p => p.textContent));
 		assert.equal(intro[0], 'Opens wikis from folders on this computer. Each wiki has an address of its own: bookmark it, or install it as an app. A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.');
-		assert.equal(intro[1], 'With the HTML Native File System Saver plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. Its companion, Native Saver Files, moves images out of the wiki file, into a folder beside it.');
-		assert.equal(await page.getByRole('link', { name: 'HTML Native File System Saver' }).getAttribute('href'), SITE);
+		assert.equal(intro[1], 'With the Native Saver plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. Native Saver Companion moves images out of the wiki file, into a folder beside it.');
+		assert.equal(await page.getByRole('link', { name: 'Native Saver' }).getAttribute('href'), SITE);
 	});
 
 	test('a wiki saved by the plugin is offered first, from its revision mark', async () => {

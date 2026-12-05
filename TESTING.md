@@ -67,9 +67,10 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 After the Pages workflow has run:
 
 17. In a wiki with an earlier version (0.23.0 or later), open Control Panel, Plugins, "Get more
-    plugins", then "HTML Native File System Saver". The plugin is listed with the new version;
-    "update" installs it, and the wiki asks to be saved and reloaded. File Uploads is listed
-    "With 1 sub-plugins available": Native Saver Files, which installs with File Uploads.
+    plugins", then "Native Saver" ("HTML Native File System Saver" up to 0.39.0). The plugin is
+    listed with the new version; "update" installs it, and the wiki asks to be saved and
+    reloaded. File Uploads is listed "With 1 sub-plugins available": Native Saver Companion,
+    which installs with File Uploads.
 
 ## Other browsers
 

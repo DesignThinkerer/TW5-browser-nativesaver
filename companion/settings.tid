@@ -8,7 +8,7 @@ title: $:/plugins/theophile.dev/nativesaver-files/settings
 </$list>
 </$list>
 
-<$list filter="[[$:/plugins/slaymaker1907/browser-nativesaver/ui/folder]is[shadow]]" variable="ignore" emptyMessage="<p>Needs the HTML Native File System Saver</p>">
+<$list filter="[[$:/plugins/slaymaker1907/browser-nativesaver/ui/folder]is[shadow]]" variable="ignore" emptyMessage="<p>Needs the Native Saver plugin</p>">
 {{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}
 </$list>
 

@@ -28,7 +28,7 @@ Each save puts a version mark at the top of the file, from the [[revision mark|$
 
 !! The wiki's folder
 
-With "The folder that holds it", saving asks for the folder that holds the wiki file: the one in "Wiki filename", else the one in the page's address, else the one with this page's version mark. The wiki's title only names the file of a wiki from a website. Backups need the folder, and so do plugins that write files beside the wiki, such as Native Saver Files.
+With "The folder that holds it", saving asks for the folder that holds the wiki file: the one in "Wiki filename", else the one in the page's address, else the one with this page's version mark. The wiki's title only names the file of a wiki from a website. Backups need the folder, and so do plugins that write files beside the wiki, such as Native Saver Companion.
 
 The wiki can then read and write the whole folder, subfolders included, and so can other plugins in it. Choose a folder that holds only the wiki.
 

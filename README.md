@@ -1,7 +1,7 @@
 # TW5-browser-nativesaver
 
-A TiddlyWiki plugin that saves a single-file wiki straight to its HTML file, with Chrome's File
-System Access API. It is a fork of
+Native Saver is a TiddlyWiki plugin that saves a single-file wiki straight to its HTML file,
+with Chrome's File System Access API. It is a fork of
 [slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver) 0.7.1, unchanged
 since February 2022.
 
@@ -22,9 +22,10 @@ Drag the plugin into your wiki, from the
 and reload. A new version replaces the old one and keeps your settings.
 
 From 0.23.0, new versions also arrive in TiddlyWiki: Control Panel, Plugins, "Get more
-plugins", then "HTML Native File System Saver". It needs a connection to the project site.
+plugins", then "Native Saver" ("HTML Native File System Saver" up to 0.39.0). It needs a
+connection to the project site.
 
-An optional companion plugin moves images out of the wiki: see "[Moving images out of the wiki](#moving-images-out-of-the-wiki)".
+An optional plugin, Native Saver Companion, moves images out of the wiki: see "[Moving images out of the wiki](#moving-images-out-of-the-wiki)".
 
 # Using it
 
@@ -71,7 +72,7 @@ server: see "Opening wikis in the loader".
 
 With "The folder that holds it", in the settings or in the dialog that asks for the file,
 saving asks for the folder that holds the wiki file instead of the file. Backups need the
-folder, and so do plugins that write files beside the wiki, such as Native Saver Files.
+folder, and so do plugins that write files beside the wiki, such as Native Saver Companion.
 
 The wiki can then read and write the whole folder, subfolders included, and so can other
 plugins in it (see "For other plugins"). Choose a folder that holds only the wiki.
@@ -105,7 +106,7 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 
 ## Moving images out of the wiki
 
-An optional companion plugin, Native Saver Files
+An optional plugin, Native Saver Companion
 (`$:/plugins/theophile.dev/nativesaver-files`), moves images and other files out of the wiki,
 into a `files` folder beside it. Each tiddler then points to its file, and the wiki file gets
 smaller. It comes from the same places as this plugin: the project site, a release, or "Get
@@ -113,7 +114,7 @@ more plugins".
 
 It needs this plugin, saving to the wiki's folder, and the File Uploads plugin by Saq Imtiaz
 (`$:/plugins/commons/file-uploads`), which finds the tiddlers to move: by default the binary
-ones of 100 kB and more. In "Get more plugins", then "HTML Native File System Saver", the
+ones of 100 kB and more. In "Get more plugins", then "Native Saver", the
 companion is listed under File Uploads, and installing it installs the three plugins. File
 Uploads is also in its author's [SQ Plugin Library](https://saqimtiaz.github.io/SQPL/), which
 the companion adds to "Get more plugins".
@@ -785,7 +786,7 @@ comments, and writes the two plugins to `dist/`:
 Each file in `src/` is one TiddlyWiki module: `saver.ts` is the saver, and the others are the
 libraries it requires. The header of each says what it holds.
 
-`companion/` is the companion plugin, Native Saver Files: `uploader.ts` writes the files for
+`companion/` is the companion plugin, Native Saver Companion: `uploader.ts` writes the files for
 the File Uploads plugin, and `startup.ts` starts its uploads when the wiki's folder can be
 written to. `library.tid` adds the plugin library that has File Uploads. Its version is this
 plugin's, from `src/plugin.info`.

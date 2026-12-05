@@ -108,6 +108,35 @@ describe('the saver module', () => {
 	});
 });
 
+// TiddlyWiki shows a plugin as "name: description". Their titles stay: wikis and plugins know them.
+describe('the names of the two plugins', () => {
+	test('say which one saves, and which one goes with it', () => {
+		assert.equal(buildPlugin(SAVER).fields.name, 'Native Saver');
+		assert.equal(buildPlugin(FILES).fields.name, 'Native Saver Companion');
+	});
+
+	test('the saver\'s settings, in the control panel, and its plugin library, in "Get more plugins", have its name', () => {
+		const { fields, tiddlers } = buildPlugin(SAVER);
+		assert.equal(tiddlers[PLUGIN + '/settings'].caption, fields.name);
+		assert.equal(tiddlers[PLUGIN + '/library'].caption, fields.name);
+	});
+
+	test('the old names are gone from the plugins, the site, the loader and the demo', () => {
+		const file = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+		const texts = {
+			'the plugins': [SAVER, FILES].map(plugin => JSON.stringify(buildPlugin(plugin))).join('\n'),
+			'the site': file('docs/index.html'),
+			'the loader': file('loader/index.html'),
+			'the demo': readdirSync(new URL('../demo/tiddlers', import.meta.url)).filter(name => name.endsWith('.tid')).map(name => file('demo/tiddlers/' + name)).join('\n')
+		};
+		for (const [where, text] of Object.entries(texts)) {
+			for (const old of ['Native File System Saver', 'Native Saver Files', 'nativesaver-files plugin']) {
+				assert.ok(!text.includes(old), where + ' still name ' + old);
+			}
+		}
+	});
+});
+
 describe('the companion plugin', () => {
 	const saver = () => buildPlugin(SAVER).fields;
 	const companion = () => buildPlugin(FILES);
@@ -126,7 +155,7 @@ describe('the companion plugin', () => {
 	});
 
 	test('its description fits on one line and names the model, as the saver\'s does', () => {
-		assert.equal(companion().fields.description, 'Moves files out of the wiki. Made with Claude Fable 5.2 & Opus 5.5');
+		assert.equal(companion().fields.description, 'Moves images into a folder beside the wiki. Made with Claude Fable 5.2 & Opus 5.5');
 	});
 
 	test('has readme and settings tabs, and ships its two settings', () => {
@@ -140,7 +169,7 @@ describe('the companion plugin', () => {
 
 	test('its readme names the two plugins it needs, and what it never does', () => {
 		const readme = companion().tiddlers[COMPANION + '/readme'].text;
-		assert.match(readme, /HTML Native File System Saver/);
+		assert.match(readme, /''Native Saver''/);
 		assert.match(readme, /File Uploads/);
 		assert.match(readme, /"Choose the wiki folder"/);
 		assert.doesNotMatch(readme, /"Keep backups"/, 'backups are not needed');
@@ -234,7 +263,7 @@ describe('plugin documentation and settings text', () => {
 
 	test('the description fits on one line and, with both readmes, says the fork was made with Claude Fable 5.2 & Opus 5.5', () => {
 		const { fields, tiddlers } = built();
-		assert.equal(fields.description, 'Saves to disk. Made with Claude Fable 5.2 & Opus 5.5');
+		assert.equal(fields.description, 'Saves the wiki to its file, in Chrome and Edge. Made with Claude Fable 5.2 & Opus 5.5');
 		const sentence = /This fork was made with Claude Fable 5\.2 & Opus 5\.5, guided and tested by its maintainer\./;
 		assert.match(tiddlers[PLUGIN + '/readme'].text, sentence);
 		assert.match(tiddlers[PLUGIN + '/readme'].text, /Original plugin by Dyllon Gagnier\./);

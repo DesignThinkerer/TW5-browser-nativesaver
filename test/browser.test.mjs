@@ -512,7 +512,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await pluginDialog();
 		await clickInDialog('Not now');
 		await dialogClosed();
-		// As the settings of Native Saver Files show it. Not a system tiddler: those show as code.
+		// As the settings of Native Saver Companion show it. Not a system tiddler: those show as code.
 		const SHOWN = 'Browser test folder';
 		await page.evaluate(title => {
 			$tw.wiki.addTiddler({ title, text: '{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}' });

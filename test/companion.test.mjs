@@ -343,7 +343,7 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 			assert.match(text(), /Files go into files beside the wiki file(?! ?\.)/);
 			$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'no' });
 			assert.match(text(), /Nothing is moved yet\. The wiki has to save to its folder, and be opened from there(?! ?\.)/);
-			assert.match(text(), /Needs the HTML Native File System Saver(?! ?\.)/, 'the saver is not in this wiki');
+			assert.match(text(), /Needs the Native Saver plugin(?! ?\.)/, 'the saver is not in this wiki');
 		} finally {
 			before ? $tw.wiki.addTiddler(before) : $tw.wiki.deleteTiddler(CAN_MOVE);
 		}

@@ -3,8 +3,8 @@ title: $:/plugins/theophile.dev/nativesaver-files/uploader.js
 type: application/javascript
 module-type: uploader
 
-For the File Uploads plugin: writes a tiddler's file into a folder beside the wiki, which the
-HTML Native File System Saver gives.
+For the File Uploads plugin: writes a tiddler's file into a folder beside the wiki, which Native
+Saver gives.
 
 \*/
 
