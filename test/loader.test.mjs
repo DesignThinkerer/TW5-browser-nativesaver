@@ -57,6 +57,12 @@ const ICO = (() => {
 
 const BACKUP = 'backups/notes/notes.2026-01-01T00-00-00-000Z.html';
 
+// The new empty wikis "Wiki file" offers last, by their address: TiddlyWiki's release, then its
+// prerelease.
+const EMPTY_WIKI = 'https://tiddlywiki.com/empty.html';
+const PRERELEASE = 'https://tiddlywiki.com/prerelease/empty.html';
+const NEW_WIKIS = [EMPTY_WIKI, PRERELEASE];
+
 // The folder picker gives a folder of the private file system: "notes", or the name set in
 // window.__nextFolder.
 const PICKER_STUB = `
@@ -233,7 +239,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await change.evaluate(button => document.getElementById(button.getAttribute('aria-describedby')).textContent), 'notes');
 		// Without a revision mark in any, the largest HTML file of the folder is offered first,
 		// and names the wiki. A new empty wiki comes last.
-		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['index.html', 'notes.html', '']);
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['index.html', 'notes.html', ...NEW_WIKIS]);
 		assert.equal(await page.inputValue('select#file'), 'notes.html');
 		assert.equal(await page.inputValue('input#name'), 'notes');
 		await page.click('button:text-is("Add")');
@@ -266,7 +272,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		// Of the two with a mark, the one saved last.
 		assert.equal(await page.inputValue('select#file'), 'journal.html');
 		assert.equal(await page.inputValue('input#name'), 'journal');
-		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html', '']);
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html', ...NEW_WIKIS]);
 	});
 
 	test('"Change" beside the folder selects another one, and a cancelled picker keeps the first', async () => {
@@ -281,11 +287,11 @@ describe('the loader, in Chrome', { skip }, () => {
 			files: [...document.querySelectorAll('select#file option')].map(option => option.value),
 			name: document.getElementById('name').value
 		}));
-		assert.deepEqual(await form(), { folder: 'first', files: ['one.html', ''], name: 'one' });
+		assert.deepEqual(await form(), { folder: 'first', files: ['one.html', ...NEW_WIKIS], name: 'one' });
 		await page.evaluate(() => { window.__nextFolder = 'second'; });
 		await page.click('button:text-is("Change")');
 		await waitFor(async () => (await form()).folder === 'second', 'the second folder');
-		assert.deepEqual(await form(), { folder: 'second', files: ['two.html', ''], name: 'two' });
+		assert.deepEqual(await form(), { folder: 'second', files: ['two.html', ...NEW_WIKIS], name: 'two' });
 		await page.evaluate(() => {
 			window.showDirectoryPicker = async () => {
 				window.__cancelled = true;
@@ -294,18 +300,17 @@ describe('the loader, in Chrome', { skip }, () => {
 		});
 		await page.click('button:text-is("Change")');
 		await page.waitForFunction(() => window.__cancelled);
-		assert.deepEqual(await form(), { folder: 'second', files: ['two.html', ''], name: 'two' });
+		assert.deepEqual(await form(), { folder: 'second', files: ['two.html', ...NEW_WIKIS], name: 'two' });
 		assert.equal(await page.isVisible('#add'), true);
 		assert.equal(await page.textContent('#message'), '');
 	});
 
-	// The loader downloads a new empty wiki from tiddlywiki.com, which the tests replace with
-	// `wiki`, or with a network error for null. `hold`, if given, delays the answer until it
-	// resolves. Gives the number of requests made so far.
-	const EMPTY_WIKI = 'https://tiddlywiki.com/empty.html';
-	const serveEmptyWiki = async (wiki, hold = Promise.resolve()) => {
+	// The loader downloads a new empty wiki from tiddlywiki.com, at `address`, which the tests
+	// replace with `wiki`, or with a network error for null. `hold`, if given, delays the answer
+	// until it resolves. Gives the number of requests made so far.
+	const serveEmptyWiki = async (wiki, hold = Promise.resolve(), address = EMPTY_WIKI) => {
 		const counted = { downloads: 0 };
-		await context.route(EMPTY_WIKI, async route => {
+		await context.route(address, async route => {
 			counted.downloads++;
 			await hold;
 			return wiki === null
@@ -332,8 +337,13 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.evaluate(() => { window.__nextFolder = 'Trip 2027'; });
 			await page.click('button:has-text("Select a folder")');
 			await page.waitForSelector('#add', { state: 'visible' });
-			// The only choice, with the wiki named after the folder.
-			assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => [option.value, option.textContent])), [['', 'New empty wiki, from tiddlywiki.com']]);
+			// The only choices: the release, selected, then the prerelease. The wiki is named after
+			// the folder.
+			assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => [option.value, option.textContent])), [
+				[EMPTY_WIKI, 'New empty wiki, from tiddlywiki.com'],
+				[PRERELEASE, 'New empty wiki, prerelease from tiddlywiki.com']
+			]);
+			assert.equal(await page.inputValue('select#file'), EMPTY_WIKI);
 			assert.equal(await page.inputValue('input#name'), 'Trip-2027');
 			assert.equal(await page.textContent('#address'), 'Its address: w/Trip-2027/Trip-2027.html');
 			await page.fill('input#name', 'trip');
@@ -359,7 +369,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		await fileContains('Trip 2027/trip.html', 'A first note');
 	});
 
-	test('in a folder with wikis, "New empty wiki" comes last, and never replaces a file', async () => {
+	test('in a folder with wikis, the new empty wikis come last, and never replace a file', async () => {
 		const counted = await serveEmptyWiki(wikis.current);
 		try {
 			const older = await readFile('marked/older.html');
@@ -367,8 +377,8 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.evaluate(() => { window.__nextFolder = 'marked'; });
 			await page.click('button:has-text("Select a folder")');
 			await page.waitForSelector('#add', { state: 'visible' });
-			assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html', '']);
-			await page.selectOption('select#file', '');
+			assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html', ...NEW_WIKIS]);
+			await page.selectOption('select#file', EMPTY_WIKI);
 			assert.equal(await page.inputValue('input#name'), 'marked');
 			await page.fill('input#name', 'older');
 			await page.click('button:text-is("Add")');
@@ -410,6 +420,27 @@ describe('the loader, in Chrome', { skip }, () => {
 			// "Add" can be clicked again, e.g. once the network is back.
 			assert.equal(await page.isEnabled('button:text-is("Add")'), true);
 		} finally {
+			await context.unroute(EMPTY_WIKI);
+		}
+	});
+
+	test('"New empty wiki, prerelease" downloads the prerelease of tiddlywiki.com, and not the release', async () => {
+		const prerelease = await serveEmptyWiki(wikis.oldest, undefined, PRERELEASE);
+		const release = await serveEmptyWiki(wikis.current);
+		try {
+			await page.goto(loader);
+			await page.evaluate(() => { window.__nextFolder = 'beta'; });
+			await page.click('button:has-text("Select a folder")');
+			await page.waitForSelector('#add', { state: 'visible' });
+			await page.selectOption('select#file', PRERELEASE);
+			assert.equal(await page.inputValue('input#name'), 'beta');
+			assert.equal(await page.textContent('#address'), 'Its address: w/beta/beta.html');
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#wikis a[href="w/beta/beta.html"]');
+			assert.deepEqual([prerelease.downloads, release.downloads], [1, 0]);
+			assert.equal(await readFile('beta/beta.html'), wikis.oldest);
+		} finally {
+			await context.unroute(PRERELEASE);
 			await context.unroute(EMPTY_WIKI);
 		}
 	});

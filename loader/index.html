@@ -131,11 +131,15 @@ const likelyWiki = files => files.reduce((a, b) => (b.mark || a.mark ? b.mark > 
 
 const nameFor = file => file.normalize('NFC').replace(/\.html?$/i, '').replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'wiki';
 
-// The choice of a new wiki under "Wiki file", always the last one. The new wiki is the empty
-// one of the latest TiddlyWiki, without any plugin, and its file is named after it.
-const NEW_WIKI = '';
-const EMPTY_WIKI = 'https://tiddlywiki.com/empty.html';
-const chosenFile = () => $('file').value === NEW_WIKI ? `${typedName()}.html` : $('file').value;
+// The choices of a new wiki under "Wiki file", always the last ones: the empty wiki of the
+// latest TiddlyWiki, then of its prerelease, without any plugin. The value of each is that
+// wiki's address, which has a "/", as no filename has. The new wiki's file is named after it.
+const EMPTY_WIKIS = [
+	['https://tiddlywiki.com/empty.html', 'New empty wiki, from tiddlywiki.com'],
+	['https://tiddlywiki.com/prerelease/empty.html', 'New empty wiki, prerelease from tiddlywiki.com']
+];
+const isEmptyWiki = value => value.includes('/');
+const chosenFile = () => isEmptyWiki($('file').value) ? `${typedName()}.html` : $('file').value;
 
 function showAddress() {
 	const name = typedName();
@@ -155,9 +159,9 @@ async function sameNameIn(folder, file) {
 	return null;
 }
 
-// Writes the empty wiki into `folder` as `file`, unless the folder has something of that name
-// already. Gives whether it did.
-async function createWiki(folder, file) {
+// Writes the empty wiki at `address` into `folder` as `file`, unless the folder has something of
+// that name already. Gives whether it did.
+async function createWiki(folder, file, address) {
 	const existing = await sameNameIn(folder, file);
 	if (existing) {
 		say(`The folder "${folder.name}" already has a file "${existing}"`);
@@ -166,7 +170,7 @@ async function createWiki(folder, file) {
 	say('Downloading the empty wiki from tiddlywiki.com');
 	let empty;
 	try {
-		const response = await fetch(EMPTY_WIKI, { cache: 'no-cache' });
+		const response = await fetch(address, { cache: 'no-cache' });
 		if (!response.ok) {
 			throw new Error(`${response.status} ${response.statusText}`);
 		}
@@ -218,7 +222,7 @@ async function selectFolder() {
 	const offered = files.length ? likelyWiki(files) : null;
 	$('file').replaceChildren(
 		...files.map(file => new Option(file.name, file.name, false, file === offered)),
-		new Option('New empty wiki, from tiddlywiki.com', NEW_WIKI, false, !offered)
+		...EMPTY_WIKIS.map(([address, label], index) => new Option(label, address, false, !offered && index === 0))
 	);
 	chosen = folder;
 	$('folder').textContent = folder.name;
@@ -232,19 +236,19 @@ $('choose').addEventListener('click', selectFolder);
 $('change').addEventListener('click', selectFolder);
 
 $('file').addEventListener('change', () => {
-	$('name').value = nameFor($('file').value || chosen.name);
+	$('name').value = nameFor(isEmptyWiki($('file').value) ? chosen.name : $('file').value);
 	showAddress();
 });
 $('name').addEventListener('input', showAddress);
 
 // Adds the wiki as the form was when "Add" was clicked: another folder may be selected while
 // the new wiki downloads.
-async function add({ folder, name, file, isNew }) {
+async function add({ folder, name, file, emptyWiki }) {
 	if (await withWikis('readonly', store => store.get(name))) {
 		say(`Another wiki has the name "${name}"`);
 		return;
 	}
-	if (isNew && !await createWiki(folder, file)) {
+	if (emptyWiki && !await createWiki(folder, file, emptyWiki)) {
 		return;
 	}
 	await withWikis('readwrite', store => store.add({ name, folder, file }));
@@ -271,7 +275,8 @@ $('add').addEventListener('submit', async event => {
 	const submit = $('add').querySelector('button[type="submit"]');
 	submit.disabled = true;
 	try {
-		await add({ folder: chosen, name, file: chosenFile(), isNew: $('file').value === NEW_WIKI });
+		const value = $('file').value;
+		await add({ folder: chosen, name, file: chosenFile(), emptyWiki: isEmptyWiki(value) ? value : null });
 	} catch (error) {
 		say(error.message);
 	} finally {
