@@ -63,6 +63,24 @@ function fakeHandle(file, fails = null) {
 	};
 }
 
+// A folder of files: `getFileHandle` gives a handle for each, and NotFoundError for any other.
+function fakeFolder(files) {
+	return {
+		name: 'folder',
+		getFileHandle: async name => {
+			if (!(name in files)) {
+				throw new DOMException(`No file "${name}"`, 'NotFoundError');
+			}
+			return fakeHandle(files[name]);
+		}
+	};
+}
+
+// A wiki file whose $:/favicon.ico is `text`, an SVG, in the store as TiddlyWiki writes it.
+const wikiWithIcon = text => `<html><script class="tiddlywiki-tiddler-store" type="application/json">${
+	JSON.stringify([{ title: '$:/favicon.ico', type: 'image/svg+xml', text }]).replace(/</g, '\\u003C')
+}</script></html>`;
+
 const put = (body, headers = {}) => new Request(SCOPE + 'w/notes/notes.html', { method: 'PUT', body, headers, duplex: 'half' });
 const wiki = { name: 'notes', file: 'notes.html' };
 
@@ -99,5 +117,41 @@ describe('save() of the service worker', () => {
 		const response = await call('save', put('new', { 'if-match': '"999-3"' }), wiki, handle);
 		assert.equal(response.status, 412);
 		assert.deepEqual(handle.log, []);
+	});
+});
+
+describe('faviconOf() of the service worker', () => {
+	test('reads the wiki file once for requests that come together, e.g. the manifest and favicon.ico', async () => {
+		const { call } = serviceWorker();
+		const file = fakeFile(wikiWithIcon('<svg/>'));
+		const wiki = { name: 'notes', file: 'notes.html', folder: fakeFolder({ 'notes.html': file }) };
+		const icons = await Promise.all([call('faviconOf', wiki), call('faviconOf', wiki)]);
+		assert.equal(new TextDecoder().decode(icons[0].bytes), '<svg/>');
+		assert.deepEqual(icons[1], icons[0]);
+		assert.equal(file.reads, 1);
+	});
+
+	test('reads the file again after a read that failed, and when the file changed', async () => {
+		const { call } = serviceWorker();
+		const file = fakeFile(wikiWithIcon('<svg/>'));
+		const wiki = { name: 'notes', file: 'notes.html', folder: fakeFolder({ 'notes.html': file }) };
+		const text = file.text;
+		file.text = async () => { throw new Error('The disk went away'); };
+		await assert.rejects(call('faviconOf', wiki), { message: 'The disk went away' });
+		file.text = text;
+		assert.equal(new TextDecoder().decode((await call('faviconOf', wiki)).bytes), '<svg/>');
+		assert.equal(file.reads, 1);
+		wiki.folder = fakeFolder({ 'notes.html': fakeFile(wikiWithIcon('<svg>2</svg>'), 2000) });
+		assert.equal(new TextDecoder().decode((await call('faviconOf', wiki)).bytes), '<svg>2</svg>');
+	});
+
+	test('prefers the file favicon.ico beside the wiki, without reading the wiki', async () => {
+		const { call } = serviceWorker();
+		const file = fakeFile(wikiWithIcon('<svg/>'));
+		const wiki = { name: 'notes', file: 'notes.html', folder: fakeFolder({ 'notes.html': file, 'favicon.ico': fakeFile('ICO') }) };
+		const icon = await call('faviconOf', wiki);
+		assert.equal(icon.type, 'image/x-icon');
+		assert.equal(new TextDecoder().decode(icon.bytes), 'ICO');
+		assert.equal(file.reads, 0);
 	});
 });

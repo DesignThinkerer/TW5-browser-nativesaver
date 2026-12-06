@@ -235,15 +235,28 @@ async function faviconOf(wiki) {
 
 // The tiddler stores of a wiki file, from TiddlyWiki 5.2.0 on: JSON, with "<" escaped.
 const STORE = /<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/g;
-// The $:/favicon.ico of each wiki, read again when the wiki file changes.
+// The $:/favicon.ico of each wiki, as a promise kept from the first request on, so that the
+// requests that come together read the file once. Read again when the wiki file changes.
 const favicons = new Map();
 
 async function faviconTiddler(wiki) {
 	const file = await (await wiki.folder.getFileHandle(wiki.file)).getFile();
+	const etag = etagOf(file);
 	const known = favicons.get(wiki.name);
-	if (known && known.etag === etagOf(file)) {
+	if (known && known.etag === etag) {
 		return known.icon;
 	}
+	const icon = faviconIn(file);
+	favicons.set(wiki.name, { etag, icon });
+	icon.catch(() => {
+		if (favicons.get(wiki.name).icon === icon) {
+			favicons.delete(wiki.name);
+		}
+	});
+	return icon;
+}
+
+async function faviconIn(file) {
 	// As TiddlyWiki reads them: a later tiddler replaces an earlier one.
 	let fields = null;
 	for (const [, store] of (await file.text()).matchAll(STORE)) {
@@ -255,9 +268,7 @@ async function faviconTiddler(wiki) {
 			// Not a store this loader can read.
 		}
 	}
-	const icon = fields && iconFrom(fields);
-	favicons.set(wiki.name, { etag: etagOf(file), icon });
-	return icon;
+	return fields && iconFrom(fields);
 }
 
 // An image tiddler's image. Its text is base64, except for SVG.
