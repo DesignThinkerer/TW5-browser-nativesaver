@@ -185,9 +185,16 @@ function save(request, wiki, handle) {
 		if (match && match.replace(/^W\//, '') !== etagOf(await handle.getFile())) {
 			return text(412, 'The file changed since this page read it');
 		}
+		// The body first: an open writable is a swap file beside the wiki until it is closed.
+		const body = await request.blob();
 		const writable = await handle.createWritable();
-		await writable.write(await request.blob());
-		await writable.close();
+		try {
+			await writable.write(body);
+			await writable.close();
+		} catch (error) {
+			await writable.abort().catch(() => {});
+			throw error;
+		}
 		// The new ETag: with the old one, the next save would find a false conflict.
 		return new Response(null, { status: 204, headers: { etag: etagOf(await handle.getFile()) } });
 	});

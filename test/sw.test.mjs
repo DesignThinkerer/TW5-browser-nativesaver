@@ -1,0 +1,103 @@
+// Runs functions of the loader's service worker (loader/sw.js) in Node, with fakes for what the
+// Chrome tests cannot see: the writable a save opens and closes, and how often a file is read.
+// The script runs in a context of its own, with the browser globals it uses; its functions are
+// called by name from that context.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const SOURCE = readFileSync(new URL('../loader/sw.js', import.meta.url), 'utf8');
+const SCOPE = 'https://example.test/loader/';
+
+// The service worker, loaded afresh: `call(name, ...args)` runs one of its functions.
+function serviceWorker() {
+	const context = vm.createContext({
+		self: {
+			addEventListener() {},
+			skipWaiting() {},
+			registration: { scope: SCOPE },
+			location: new URL(SCOPE + 'sw.js'),
+			clients: { claim: async () => {} }
+		},
+		caches: { open: async () => ({ addAll: async () => {}, put: async () => {}, match: async () => undefined }) },
+		indexedDB: {},
+		fetch: () => Promise.reject(new Error('No network in the test')),
+		Response, Request, Blob, TextDecoder, TextEncoder, URL, atob
+	});
+	vm.runInContext(SOURCE, context, { filename: 'sw.js' });
+	return { call: (name, ...args) => vm.runInContext(name, context)(...args) };
+}
+
+// A file as a handle gives it: its text, read as a whole or in part, and the reads counted.
+function fakeFile(text, lastModified = 1000) {
+	const bytes = new TextEncoder().encode(text);
+	const file = {
+		lastModified,
+		size: bytes.length,
+		reads: 0,
+		text: async () => { file.reads++; return text; },
+		arrayBuffer: async () => { file.reads++; return bytes.buffer.slice(0); },
+		slice: (start, end) => ({ arrayBuffer: async () => { file.reads++; return bytes.slice(start, end).buffer; } })
+	};
+	return file;
+}
+
+// A file's handle whose writable records what the save does with it. `fails` names the step
+// that fails: "write" or "close".
+function fakeHandle(file, fails = null) {
+	const log = [];
+	return {
+		log,
+		getFile: async () => file,
+		createWritable: async () => {
+			log.push('open');
+			const step = name => async () => {
+				log.push(name);
+				if (fails === name) {
+					throw new Error(`The ${name} failed`);
+				}
+			};
+			return { write: step('write'), close: step('close'), abort: step('abort') };
+		}
+	};
+}
+
+const put = (body, headers = {}) => new Request(SCOPE + 'w/notes/notes.html', { method: 'PUT', body, headers, duplex: 'half' });
+const wiki = { name: 'notes', file: 'notes.html' };
+
+describe('save() of the service worker', () => {
+	test('writes the body, then closes the writable, and answers with the new ETag', async () => {
+		const { call } = serviceWorker();
+		const handle = fakeHandle(fakeFile('old'));
+		const response = await call('save', put('new'), wiki, handle);
+		assert.equal(response.status, 204);
+		assert.equal(response.headers.get('etag'), '"1000-3"');
+		assert.deepEqual(handle.log, ['open', 'write', 'close']);
+	});
+
+	test('opens no writable for a body that cannot be read: an open writable keeps a swap file beside the wiki', async () => {
+		const { call } = serviceWorker();
+		const handle = fakeHandle(fakeFile('old'));
+		const cutOff = new ReadableStream({ start: controller => controller.error(new Error('The request was cut off')) });
+		await assert.rejects(call('save', put(cutOff), wiki, handle), { message: 'The request was cut off' });
+		assert.deepEqual(handle.log, []);
+	});
+
+	test('aborts the writable when the write fails, and when the close fails', async () => {
+		for (const [fails, log] of [['write', ['open', 'write', 'abort']], ['close', ['open', 'write', 'close', 'abort']]]) {
+			const { call } = serviceWorker();
+			const handle = fakeHandle(fakeFile('old'), fails);
+			await assert.rejects(call('save', put('new'), wiki, handle), { message: `The ${fails} failed` });
+			assert.deepEqual(handle.log, log, fails);
+		}
+	});
+
+	test('refuses a save whose If-Match is not the file\'s ETag, before any write', async () => {
+		const { call } = serviceWorker();
+		const handle = fakeHandle(fakeFile('old'));
+		const response = await call('save', put('new', { 'if-match': '"999-3"' }), wiki, handle);
+		assert.equal(response.status, 412);
+		assert.deepEqual(handle.log, []);
+	});
+});

@@ -54,6 +54,7 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   checks the tiddlers and modules of both plugins, `release.test.mjs` the release notes and
   workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
   serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
+  `sw.test.mjs` runs functions of the loader's service worker in Node, with fake handles.
 - `loader/`: the loader of issue #110 (`index.html`, `sw.js`, `404.html`, `icon.svg`): its
   service worker serves wikis from folders, and hands the folder to the plugin
   (`src/loader.ts`). `npm run loader` serves it on localhost with `scripts/serve-loader.mjs`,
