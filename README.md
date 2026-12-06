@@ -198,6 +198,33 @@ On a site of its own, no other page can read your folders.
 
 # Changes
 
+## 0.40.0
+
+- **The plugins are named Native Saver and Native Saver Companion**, up to 0.39.0 "HTML Native
+  File System Saver" and "Native Saver Files". Their titles do not change: wikis, settings and
+  "Get more plugins" know them as before.
+- **The settings of a wiki opened from disk link to the loader**, which keeps the access
+  between visits.
+- **The loader creates a new empty wiki**, from tiddlywiki.com's latest version or its
+  prerelease, named after the wiki, in the folder.
+- **The loader keeps wikis in the browser's own storage**, with "Keep it in this browser": from
+  a file of your computer or as a new empty wiki. Browsers without folders, e.g. Firefox, have
+  only this; "Download" takes the wiki out.
+- **Adding a wiki in the loader is easier**: drop its folder onto the page, the form shows the
+  folder first with "Change", and the page says why an add or "Allow access" fails. A file
+  already in the loader under another name is refused.
+- **The loader shows a wiki whose file was renamed or deleted**, and offers the folder's other
+  HTML files.
+- **The loader asks the browser to keep the site's data** when a wiki is added, so that it is
+  not cleared when the disk runs low. Firefox asks you; Chrome decides from how the site is
+  used.
+- **You can jump ahead in a video beside the wiki, in the loader.** It serves the part of the
+  file that Chrome asks for; served whole, the video played from the start only.
+- **Fixes in the loader**: a failed save leaves no `.crswap` file, the wiki is read once for
+  its favicon and a malformed `_canonical_uri` in `$:/favicon.ico` no longer breaks its
+  manifest, "Reload" on the 404 page works at an address with a #permalink, and the page's own
+  copy shows when the site answers a server error.
+
 ## 0.39.0
 
 - **"Keep backups" makes a backup at most every 10 minutes**, at the first save after that
