@@ -24,10 +24,11 @@ button { font: inherit; padding: .4rem 1rem; }
 	const FLAG = 'loader-retry';
 	const url = new URL(location.href);
 	const registration = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration().catch(() => null) : null;
-	// The loader's own address: its service worker's scope, or the address up to w/<name>/, else
-	// the link's own: the site's root, or the loader's address on the project site.
+	// The loader's own address: its service worker's scope, or the address up to w/<name>, with
+	// or without the slash after the name, else the link's own: the site's root, or the loader's
+	// address on the project site.
 	const link = document.getElementById('loader');
-	const root = registration ? new URL(registration.scope).pathname : (/^(.*?\/)w\/[^/]+\//.exec(url.pathname) || [null, link.getAttribute('href')])[1];
+	const root = registration ? new URL(registration.scope).pathname : (/^(.*?\/)w\/[^/]+(?:\/|$)/.exec(url.pathname) || [null, link.getAttribute('href')])[1];
 	link.href = root;
 	const inWiki = url.pathname.startsWith(root + 'w/');
 	if (registration && inWiki && !url.searchParams.has(FLAG)) {
