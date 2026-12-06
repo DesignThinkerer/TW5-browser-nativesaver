@@ -235,7 +235,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.waitForSelector('#add', { state: 'visible' });
 		// The form names the folder first, as Chrome gives it, with "Change" beside it in place of
 		// "Select a folder". "Change" has the focus, and says which folder it changes.
-		assert.deepEqual(await page.$$eval('#add :is(label, .label)', labels => labels.map(label => label.textContent)), ['Folder', 'Wiki file', 'Name']);
+		assert.deepEqual(await page.$$eval('#add :is(label, .label)', labels => labels.filter(label => !label.hidden).map(label => label.textContent)), ['Folder', 'Wiki file', 'Name']);
 		assert.equal(await page.textContent('#folder'), 'notes');
 		assert.equal(await page.isHidden('button:has-text("Select a folder")'), true);
 		const change = page.getByRole('button', { name: 'Change the folder' });
@@ -257,7 +257,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await page.textContent('.warning'), 'Every wiki opened in the loader can read and change the folders of the others, and so can any page of its site. Install only plugins you trust.');
 		// A TiddlyWiki saves without a plugin; the plugins add backups and files out of the wiki.
 		const intro = await page.$$eval('h1 ~ p:not(.warning)', paragraphs => paragraphs.slice(0, 2).map(p => p.textContent));
-		assert.equal(intro[0], 'Opens wikis from folders on this computer. Each wiki has an address of its own: bookmark it, or install it as an app. A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.');
+		assert.equal(intro[0], 'Opens wikis from folders on this computer, or keeps them in the browser. Each wiki has an address of its own: bookmark it, or install it as an app. A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.');
 		assert.equal(intro[1], 'With the Native Saver plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. Native Saver Companion moves images out of the wiki file, into a folder beside it.');
 		assert.equal(await page.getByRole('link', { name: 'Native Saver', exact: true }).getAttribute('href'), SITE);
 		// The companion links to its section of the site, which says what it needs and has its file.
@@ -1004,6 +1004,126 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.ok(buttons.includes('Remove') && !buttons.includes('Use this file'), JSON.stringify(buttons));
 		// A folder the page cannot read is not checked: "Allow access" comes first.
 		assert.equal(await page.locator('#wikis li', { hasText: 'real.html' }).locator('.missing').count(), 0);
+	});
+
+	test('"Keep it in this browser" keeps a wiki in the browser\'s private storage: a file of this computer or a new one, downloaded, deleted by "Remove"', async () => {
+		await page.goto(loader);
+		await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+		assert.equal(await page.textContent('#in-browser'), 'A wiki kept in this browser is in its own storage, where clearing the site\'s data deletes it: download it now and then.');
+		await page.click('button:has-text("Keep it in this browser")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		assert.equal(await page.isHidden('button:has-text("Keep it in this browser")'), true);
+		assert.equal(await page.textContent('#folder-label'), 'Kept in');
+		assert.equal(await page.textContent('#folder'), 'this browser');
+		// "Change" goes back to the choice, where Chrome has folders too.
+		const change = page.getByRole('button', { name: 'Change where the wiki is kept' });
+		assert.equal(await change.textContent(), 'Change');
+		await change.click();
+		assert.equal(await page.isHidden('#add'), true);
+		assert.equal(await page.isVisible('button:has-text("Select a folder")'), true);
+		await page.click('button:has-text("Keep it in this browser")');
+		// The wiki file: one of this computer, through the file input, else a new empty wiki.
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => [option.value, option.textContent])), [
+			['upload', 'A file from this computer'],
+			[EMPTY_WIKI, 'New empty wiki, from tiddlywiki.com'],
+			[PRERELEASE, 'New empty wiki, prerelease from tiddlywiki.com']
+		]);
+		assert.equal(await page.inputValue('select#file'), 'upload');
+		const upload = page.getByLabel('File from this computer');
+		assert.equal(await upload.getAttribute('accept'), '.html,.htm');
+		assert.equal(await page.inputValue('input#name'), '');
+		assert.equal(await page.textContent('#address'), '');
+		await upload.setInputFiles({ name: 'Kept notes.html', mimeType: 'text/html', buffer: Buffer.from(wikis.oldest) });
+		assert.equal(await page.inputValue('input#name'), 'Kept-notes');
+		assert.equal(await page.textContent('#address'), 'Its address: w/Kept-notes/Kept notes.html');
+		await page.fill('input#name', 'kept');
+		await page.click('button:text-is("Add")');
+		await page.waitForSelector('#wikis a[href="w/kept/Kept%20notes.html"]');
+		assert.equal(await page.textContent('#message'), '"kept" is in the loader. Open it, then bookmark its address.');
+		assert.equal(await page.isHidden('#add'), true);
+		const row = page.locator('#wikis li', { has: page.locator('a[href="w/kept/Kept%20notes.html"]') });
+		assert.equal(await row.locator('.where').textContent(), 'Kept notes.html, kept in this browser');
+		assert.deepEqual((await row.locator('button').allTextContents()).filter(label => label !== 'Install app'), ['Download', 'Remove']);
+		assert.equal(await readFile('wikis/kept/Kept notes.html'), wikis.oldest);
+		// It opens and saves as any wiki of the loader: the service worker writes to the storage.
+		await openWiki(loader + 'w/kept/');
+		assert.equal(page.url(), loader + 'w/kept/Kept%20notes.html');
+		await putSaverReady();
+		await save('kept in the browser');
+		await fileContains('wikis/kept/Kept notes.html', 'kept in the browser');
+		// "Download" gives the file as it is, under its name.
+		await page.goto(loader);
+		const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
+		assert.equal(download.suggestedFilename(), 'Kept notes.html');
+		assert.match(readFileSync(await download.path(), 'utf8'), /kept in the browser/);
+		// A new empty wiki, downloaded from tiddlywiki.com into the storage.
+		const counted = await serveEmptyWiki(wikis.current);
+		try {
+			await page.click('button:has-text("Keep it in this browser")');
+			await page.selectOption('select#file', EMPTY_WIKI);
+			assert.equal(await page.isHidden('input#upload'), true);
+			assert.equal(await page.inputValue('input#name'), 'wiki');
+			assert.equal(await page.textContent('#address'), 'Its address: w/wiki/wiki.html');
+			await page.fill('input#name', 'fresh');
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#wikis a[href="w/fresh/fresh.html"]');
+			assert.equal(counted.downloads, 1);
+			assert.equal(await readFile('wikis/fresh/fresh.html'), wikis.current);
+		} finally {
+			await context.unroute(EMPTY_WIKI);
+		}
+		// "Remove" deletes the file with the wiki, once confirmed.
+		const question = 'Remove "kept" from this browser? Its file is deleted: download it first. Its bookmark and app stop working.';
+		await row.getByRole('button', { name: 'Remove' }).click();
+		await waitFor(() => browserDialogs.length, 'the question');
+		assert.equal(browserDialogs.pop(), question);
+		assert.equal(await readFile('wikis/kept/Kept notes.html').then(() => 'kept'), 'kept');
+		acceptDialogs = true;
+		try {
+			await row.getByRole('button', { name: 'Remove' }).click();
+			await page.waitForSelector('#wikis a[href="w/kept/Kept%20notes.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		assert.equal(browserDialogs.pop(), question);
+		assert.equal(await page.textContent('#message'), '"kept" is no longer in this browser');
+		assert.deepEqual(await filesIn('wikis'), ['fresh']);
+		assert.equal((await request('w/kept/Kept%20notes.html')).status, 404);
+	});
+
+	test('a browser without folders, e.g. Firefox, has only "Keep it in this browser"; without private storage, nothing', async () => {
+		const other = await newPage();
+		try {
+			await other.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { value: undefined }));
+			await other.goto(loader);
+			await other.waitForSelector('#wikis li');
+			assert.equal(await other.isHidden('#unsupported'), true);
+			assert.equal(await other.isHidden('button:has-text("Select a folder")'), true);
+			assert.equal(await other.isHidden('#from-folder'), true);
+			assert.equal(await other.isVisible('#in-browser'), true);
+			await other.click('button:has-text("Keep it in this browser")');
+			await other.waitForSelector('#add', { state: 'visible' });
+			// Nothing to change to.
+			assert.equal(await other.isHidden('#change'), true);
+			assert.equal(await other.evaluate(() => document.activeElement.id), 'file');
+			// The wikis of this browser's storage are listed with their "Download": they were not
+			// added from a folder.
+			assert.deepEqual((await other.locator('#wikis li', { hasText: 'fresh.html' }).locator('button').allTextContents()).filter(label => label !== 'Install app'), ['Download', 'Remove']);
+		} finally {
+			await other.close();
+		}
+		const bare = await newPage();
+		try {
+			await bare.addInitScript(() => {
+				Object.defineProperty(window, 'showDirectoryPicker', { value: undefined });
+				Object.defineProperty(StorageManager.prototype, 'getDirectory', { value: undefined });
+			});
+			await bare.goto(loader);
+			assert.equal(await bare.textContent('#unsupported'), 'The loader needs a current browser, at an https address or on localhost');
+			assert.equal(await bare.isHidden('#main'), true);
+		} finally {
+			await bare.close();
+		}
 	});
 
 	test('a wiki is removed from the loader once confirmed, and then has no address any more', async () => {
