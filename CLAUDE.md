@@ -181,6 +181,10 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   worker, and refuses blob: and data: ones: the loader page cannot install a wiki, whose
   manifest only the service worker serves. From the wiki's own page, `navigator.install()`
   with no argument and Chrome's menu work, through the service worker.
+- Chrome asks for parts of a video or an audio file, with a Range header, to seek in it. Served
+  whole in answer, the file cannot be seeked at all: `seekable` is empty and a seek goes to 0,
+  even for a 4 kB file. `sw.js` answers 206 with the part. The wiki's own page is served whole:
+  with the manifest link, it is longer than its file.
 - Do not add `--test-force-exit` to the test command: Node then drops results.
 - `--test-timeout` applies to each test file as a whole, not only to each test. The Chrome
   tests take 45 to 60 s on GitHub, so files have 180 s. Playwright's own waits (30 s) still

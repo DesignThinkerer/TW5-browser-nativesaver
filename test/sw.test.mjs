@@ -42,21 +42,20 @@ function fakeIndexedDB(wikis) {
 	return { open: () => answer({}, { createObjectStore() {}, transaction: () => ({ objectStore: () => store }), close() {} }) };
 }
 
-// A file as a handle gives it: its text, read as a whole or in part, and the reads counted.
+// A file as a handle gives it: a Blob of its text, that a Response takes as a body, read as a
+// whole or in part, and the reads counted.
 function fakeFile(text, lastModified = 1000) {
 	const bytes = new TextEncoder().encode(text);
-	const file = {
-		lastModified,
-		size: bytes.length,
-		reads: 0,
-		text: async () => { file.reads++; return text; },
-		arrayBuffer: async () => { file.reads++; return bytes.buffer.slice(0); },
-		slice: (start, end) => {
-			const part = new Blob([bytes.slice(start, end)]);
-			const read = part.arrayBuffer.bind(part);
-			part.arrayBuffer = async () => { file.reads++; return read(); };
-			return part;
-		}
+	const file = new Blob([bytes]);
+	Object.defineProperty(file, 'lastModified', { value: lastModified });
+	file.reads = 0;
+	file.text = async () => { file.reads++; return text; };
+	file.arrayBuffer = async () => { file.reads++; return bytes.buffer.slice(0); };
+	file.slice = (start, end) => {
+		const part = new Blob([bytes.slice(start, end)]);
+		const read = part.arrayBuffer.bind(part);
+		part.arrayBuffer = async () => { file.reads++; return read(); };
+		return part;
 	};
 	return file;
 }
@@ -122,6 +121,45 @@ describe('respond() of the service worker', () => {
 		const got = await respond(call, new Request(address));
 		assert.equal(got.status, 403);
 		assert.match(await got.text(), /asks again for access to the folder "folder"/);
+	});
+
+	test('serves the part of a file beside the wiki that a Range header asks for: a video seeks with it', async () => {
+		const folder = fakeFolder({ 'notes.html': fakeFile('<html>kept</html>'), 'clip.webm': fakeFile('abcdefghij') });
+		const { call } = serviceWorker({ notes: { ...wiki, folder, storage: 'browser' } });
+		const get = (path, init = {}) => call('respond', new Request(SCOPE + 'w/notes/' + path, init), new URL(SCOPE + 'w/notes/' + path), { name: 'notes', path: path.split('/') });
+		const whole = await get('clip.webm');
+		assert.equal(whole.status, 200);
+		assert.equal(whole.headers.get('accept-ranges'), 'bytes');
+		assert.equal(await whole.text(), 'abcdefghij');
+		assert.equal((await get('clip.webm', { method: 'HEAD' })).headers.get('accept-ranges'), 'bytes');
+		const part = await get('clip.webm', { headers: { range: 'bytes=2-5' } });
+		assert.equal(part.status, 206);
+		assert.equal(part.headers.get('content-range'), 'bytes 2-5/10');
+		assert.equal(part.headers.get('content-length'), '4');
+		assert.equal(part.headers.get('content-type'), 'video/webm');
+		assert.equal(await part.text(), 'cdef');
+		// From a byte to the end, as Chrome asks, the last bytes, and an end past the file's.
+		for (const [range, text, span] of [['bytes=7-', 'hij', '7-9'], ['bytes=-3', 'hij', '7-9'], ['bytes=0-', 'abcdefghij', '0-9'], ['bytes=8-20', 'ij', '8-9']]) {
+			const got = await get('clip.webm', { headers: { range } });
+			assert.equal(got.status, 206, range);
+			assert.equal(got.headers.get('content-range'), `bytes ${span}/10`, range);
+			assert.equal(await got.text(), text, range);
+		}
+		// A range that starts past the end cannot be satisfied.
+		const past = await get('clip.webm', { headers: { range: 'bytes=10-' } });
+		assert.equal(past.status, 416);
+		assert.equal(past.headers.get('content-range'), 'bytes */10');
+		// Several parts, a range that ends before it starts, or another unit: the whole file.
+		for (const range of ['bytes=0-1,3-4', 'bytes=5-2', 'items=0-1']) {
+			const got = await get('clip.webm', { headers: { range } });
+			assert.equal(got.status, 200, range);
+			assert.equal(await got.text(), 'abcdefghij', range);
+		}
+		// The wiki's own page is served whole: with its manifest link, it is longer than the file.
+		const page = await get('notes.html', { headers: { range: 'bytes=0-3' } });
+		assert.equal(page.status, 200);
+		assert.equal(page.headers.get('accept-ranges'), null);
+		assert.match(await page.text(), /kept/);
 	});
 });
 
