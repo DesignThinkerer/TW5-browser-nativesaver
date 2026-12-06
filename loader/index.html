@@ -31,7 +31,7 @@ label, .label { display: block; margin: .75rem 0 .25rem; }
 <p id="none" hidden>No wiki yet</p>
 
 <h2>Add a wiki</h2>
-<p>Select the folder of the wiki file, or a folder for a new wiki. Chrome then asks to allow saving to it.</p>
+<p>Select the folder of the wiki file, or a folder for a new wiki, or drop one anywhere on this page. Chrome then asks to allow saving to it.</p>
 <p><button id="choose">Select a folder</button></p>
 <form id="add" hidden>
 	<span class="label" id="folder-label">Folder</span>
@@ -257,6 +257,37 @@ async function selectFolder() {
 		}
 		return;
 	}
+	await useFolder(folder);
+}
+
+// A folder dropped anywhere on the page, from the file manager, is used as a selected one. Chrome
+// gives it with access to read only, and the drop counts as a click: saving to it is asked now.
+document.addEventListener('dragover', event => event.preventDefault());
+document.addEventListener('drop', async event => {
+	const item = event.dataTransfer.items[0];
+	if (!item || item.kind !== 'file') {
+		return;
+	}
+	event.preventDefault();
+	// Asked during the event: the item is gone after it.
+	const dropped = item.getAsFileSystemHandle();
+	say('');
+	try {
+		const folder = await dropped;
+		if (folder.kind !== 'directory') {
+			say(`"${folder.name}" is a file: drop the folder that holds the wiki`);
+		} else if (await folder.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+			say(`Chrome did not allow saving to the folder "${folder.name}"`);
+		} else {
+			await useFolder(folder);
+		}
+	} catch (error) {
+		say(error.message);
+	}
+});
+
+// Shows the form for `folder`: its HTML files, with the likely wiki offered first.
+async function useFolder(folder) {
 	// An HTML file Chrome cannot read is left out: the loader could not serve it either. A
 	// folder it cannot list, e.g. one removed meanwhile, leaves the form as it was.
 	const files = [], unreadable = [];

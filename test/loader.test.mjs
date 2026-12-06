@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { serveLoader } from '../scripts/serve-loader.mjs';
 import { pluginFileText, SITE } from '../scripts/plugin-files.mjs';
@@ -834,7 +834,10 @@ describe('the loader, in Chrome', { skip }, () => {
 		writeFileSync(join(realFolder, 'files', 'note.txt'), 'read from the disk');
 		await page.goto(loader);
 		// Chrome gives a dropped folder with access to read it, as the picker does with "View files".
+		// The page asks to write to a dropped folder: a prompt headless Chrome leaves pending would
+		// take the page's clicks for good, so the answer is given here.
 		await page.evaluate(() => {
+			FileSystemHandle.prototype.requestPermission = async () => 'denied';
 			document.addEventListener('dragover', event => event.preventDefault());
 			window.__dropped = new Promise(resolve => document.addEventListener('drop', event => {
 				event.preventDefault();
@@ -917,6 +920,55 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.click(allow);
 		await page.waitForSelector('#message:text-is("User activation is required")');
 		await page.reload();
+	});
+
+	test('a folder dropped onto the page is added as a selected one, once Chrome allows saving to it', async () => {
+		const dropFolder = mkdtempSync(join(tmpdir(), 'nativesaver-drop-'));
+		writeFileSync(join(dropFolder, 'dropped.html'), wikis.oldest);
+		writeFileSync(join(dropFolder, 'notes.txt'), 'not a wiki');
+		await page.goto(loader);
+		await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+		// Chrome gives a dropped folder with access to read, and asks before writing: answered here.
+		await page.evaluate(() => {
+			window.__access = 'granted';
+			window.__asked = [];
+			FileSystemHandle.prototype.requestPermission = async function (options) {
+				window.__asked.push([this.name, options.mode]);
+				return window.__access;
+			};
+		});
+		const drop = async path => {
+			const session = await context.newCDPSession(page);
+			const data = { items: [], files: [path], dragOperationsMask: 1 };
+			for (const type of ['dragEnter', 'dragOver', 'drop']) {
+				await session.send('Input.dispatchDragEvent', { type, x: 20, y: 20, data });
+			}
+			await session.detach();
+		};
+		const messageIs = text => page.waitForFunction(text => document.getElementById('message').textContent === text, text);
+		// A file: its handle does not give its folder.
+		await drop(join(dropFolder, 'dropped.html'));
+		await messageIs('"dropped.html" is a file: drop the folder that holds the wiki');
+		assert.equal(await page.isHidden('#add'), true);
+		assert.deepEqual(await page.evaluate(() => window.__asked), []);
+		// Saving to the folder not allowed: nothing is added.
+		await page.evaluate(() => { window.__access = 'denied'; });
+		await drop(dropFolder);
+		await messageIs(`Chrome did not allow saving to the folder "${basename(dropFolder)}"`);
+		assert.equal(await page.isHidden('#add'), true);
+		assert.deepEqual(await page.evaluate(() => window.__asked), [[basename(dropFolder), 'readwrite']]);
+		// Allowed: the form shows the folder and its HTML files, as after the picker.
+		await page.evaluate(() => { window.__access = 'granted'; });
+		await drop(dropFolder);
+		await page.waitForSelector('#add', { state: 'visible' });
+		assert.equal(await page.textContent('#folder'), basename(dropFolder));
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['dropped.html', ...NEW_WIKIS]);
+		assert.equal(await page.inputValue('input#name'), 'dropped');
+		assert.equal(await page.textContent('#message'), '');
+		await page.click('button:text-is("Add")');
+		await page.waitForSelector('#wikis a[href="w/dropped/dropped.html"]');
+		assert.equal((await request('w/dropped/dropped.html')).status, 200);
+		assert.match(await page.textContent('#main'), /or drop one anywhere on this page/);
 	});
 
 	test('a wiki is removed from the loader once confirmed, and then has no address any more', async () => {

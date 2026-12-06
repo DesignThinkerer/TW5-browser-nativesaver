@@ -129,3 +129,7 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     latest TiddlyWiki, named after the wiki, and the wiki opens and saves. In another empty
     folder, select "New empty wiki, prerelease from tiddlywiki.com": the new wiki's version, in
     Control Panel, Info, ends with "-prerelease".
+33. Drag a wiki's folder from the file manager onto the loader's page: Chrome asks to allow
+    saving to it, then the form shows the folder and its HTML files, as after "Select a folder".
+    Refuse the next drop: the page says Chrome did not allow it, and shows no form. Drop a file:
+    the page says to drop its folder.
