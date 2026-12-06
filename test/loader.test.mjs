@@ -321,6 +321,37 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await outcome('store.get("notes")'), 'resolved');
 	});
 
+	test('an HTML file Chrome cannot read is left out, and a folder it cannot list shows the error', async () => {
+		await writeFile('scan/wiki.html', wikis.oldest);
+		await writeFile('scan/broken.html', wikis.oldest);
+		await writeFile('scan/other.html', wikis.oldest);
+		await page.goto(loader);
+		await page.evaluate(() => {
+			window.__nextFolder = 'scan';
+			// As for a file the system does not let Chrome read.
+			const getFile = FileSystemFileHandle.prototype.getFile;
+			FileSystemFileHandle.prototype.getFile = function () {
+				if (this.name === 'broken.html') {
+					throw new DOMException('The requested file could not be read', 'NotReadableError');
+				}
+				return getFile.call(this);
+			};
+		});
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['other.html', 'wiki.html', ...NEW_WIKIS]);
+		assert.equal(await page.textContent('#message'), 'Chrome cannot read "broken.html": it is left out');
+		// A folder that cannot be listed, e.g. one removed meanwhile: the form stays as it was.
+		await page.evaluate(() => {
+			FileSystemDirectoryHandle.prototype.entries = () => { throw new DOMException('A requested file or directory could not be found', 'NotFoundError'); };
+		});
+		await page.click('button:text-is("Change")');
+		await page.waitForSelector('#message:text-is("A requested file or directory could not be found")');
+		assert.equal(await page.textContent('#folder'), 'scan');
+		assert.equal(await page.isVisible('#add'), true);
+		await page.reload();
+	});
+
 	// The loader downloads a new empty wiki from tiddlywiki.com, at `address`, which the tests
 	// replace with `wiki`, or with a network error for null. `hold`, if given, delays the answer
 	// until it resolves. Gives the number of requests made so far.

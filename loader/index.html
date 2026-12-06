@@ -225,12 +225,26 @@ async function selectFolder() {
 		}
 		return;
 	}
-	const files = [];
-	for await (const [name, handle] of folder.entries()) {
-		if (handle.kind === 'file' && /\.html?$/i.test(name)) {
-			const file = await handle.getFile();
-			files.push({ name, size: file.size, mark: await markOf(file) });
+	// An HTML file Chrome cannot read is left out: the loader could not serve it either. A
+	// folder it cannot list, e.g. one removed meanwhile, leaves the form as it was.
+	const files = [], unreadable = [];
+	try {
+		for await (const [name, handle] of folder.entries()) {
+			if (handle.kind === 'file' && /\.html?$/i.test(name)) {
+				try {
+					const file = await handle.getFile();
+					files.push({ name, size: file.size, mark: await markOf(file) });
+				} catch (error) {
+					unreadable.push(name);
+				}
+			}
 		}
+	} catch (error) {
+		say(error.message);
+		return;
+	}
+	if (unreadable.length) {
+		say(`Chrome cannot read ${unreadable.map(name => `"${name}"`).join(', ')}: ${unreadable.length === 1 ? 'it is' : 'they are'} left out`);
 	}
 	files.sort((a, b) => a.name.localeCompare(b.name));
 	// In a folder with no HTML file, the new wiki, named after the folder.
