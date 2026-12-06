@@ -141,7 +141,7 @@ async function respond(request, url, { name, path }) {
 		const icon = path.length === 1 && path[0] === FAVICON ? await faviconTiddler(wiki).catch(() => null) : null;
 		if (icon) {
 			return icon.uri
-				? Response.redirect(new URL(icon.uri, wikiAddress(wiki)).href, 302)
+				? Response.redirect(icon.uri, 302)
 				: new Response(request.method === 'HEAD' ? null : icon.bytes, { headers: { 'content-type': icon.type, 'cache-control': 'no-cache' } });
 		}
 		return notFound(request, `The folder "${wiki.folder.name}" has no file "${path.join('/')}"`);
@@ -214,7 +214,7 @@ async function manifest(wiki) {
 		scope: folderAddress(wiki),
 		display: 'standalone',
 		icons: [!icon ? { src: iconAddress(), sizes: 'any', type: 'image/svg+xml' }
-			: icon.uri ? { src: new URL(icon.uri, wikiAddress(wiki)).href, sizes: 'any' }
+			: icon.uri ? { src: icon.uri, sizes: 'any' }
 			: { src: folderAddress(wiki) + FAVICON, type: icon.type, sizes: sizesOf(icon.bytes) }]
 	};
 	return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' } });
@@ -223,7 +223,8 @@ async function manifest(wiki) {
 const FAVICON = 'favicon.ico';
 
 // The wiki's favicon: the file favicon.ico beside it, else its $:/favicon.ico. Either
-// { type, bytes }, or { uri } for a tiddler with a _canonical_uri. Null for neither.
+// { type, bytes }, or { uri } for a tiddler with a _canonical_uri, the address of its image
+// resolved from the wiki's. Null for neither.
 async function faviconOf(wiki) {
 	try {
 		const file = await (await wiki.folder.getFileHandle(FAVICON)).getFile();
@@ -246,7 +247,7 @@ async function faviconTiddler(wiki) {
 	if (known && known.etag === etag) {
 		return known.icon;
 	}
-	const icon = faviconIn(file);
+	const icon = faviconIn(file, wikiAddress(wiki));
 	favicons.set(wiki.name, { etag, icon });
 	icon.catch(() => {
 		if (favicons.get(wiki.name).icon === icon) {
@@ -256,7 +257,7 @@ async function faviconTiddler(wiki) {
 	return icon;
 }
 
-async function faviconIn(file) {
+async function faviconIn(file, base) {
 	// As TiddlyWiki reads them: a later tiddler replaces an earlier one.
 	let fields = null;
 	for (const [, store] of (await file.text()).matchAll(STORE)) {
@@ -268,13 +269,18 @@ async function faviconIn(file) {
 			// Not a store this loader can read.
 		}
 	}
-	return fields && iconFrom(fields);
+	return fields && iconFrom(fields, base);
 }
 
-// An image tiddler's image. Its text is base64, except for SVG.
-function iconFrom({ type = '', text, _canonical_uri: uri }) {
+// An image tiddler's image. Its text is base64, except for SVG. Its _canonical_uri, resolved
+// from `base`: none for a value that is not an address, e.g. "http://".
+function iconFrom({ type = '', text, _canonical_uri: uri }, base) {
 	if (uri) {
-		return { uri };
+		try {
+			return { uri: new URL(uri, base).href };
+		} catch (error) {
+			return null;
+		}
 	}
 	if (!type.startsWith('image/') || !text) {
 		return null;
