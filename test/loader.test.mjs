@@ -671,6 +671,23 @@ describe('the loader, in Chrome', { skip }, () => {
 		}
 	});
 
+	test('when its service worker cannot register, the loader page says so, and "Select a folder" is disabled', async () => {
+		const other = await browser.newContext();
+		try {
+			// As when the site's data is blocked.
+			await other.addInitScript(() => {
+				navigator.serviceWorker.register = () => Promise.reject(new Error('Storage is blocked'));
+			});
+			const opened = await other.newPage();
+			await opened.goto(loader);
+			await opened.waitForSelector('#message:text-is("The loader cannot start: Storage is blocked")');
+			assert.equal(await opened.isDisabled('button:has-text("Select a folder")'), true);
+			assert.equal(await opened.isHidden('#add'), true);
+		} finally {
+			await other.close();
+		}
+	});
+
 	test('an address with no wiki gets a page that links to the loader', async () => {
 		const response = await page.goto(loader + 'w/nothing/');
 		assert.equal(response.status(), 404);

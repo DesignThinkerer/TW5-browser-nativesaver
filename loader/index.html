@@ -294,7 +294,11 @@ $('add').addEventListener('submit', async event => {
 
 if ('serviceWorker' in navigator && 'showDirectoryPicker' in window) {
 	$('main').hidden = false;
-	navigator.serviceWorker.register('sw.js').catch(error => say('The loader cannot start: ' + error.message));
+	navigator.serviceWorker.register('sw.js').catch(error => {
+		// Without the service worker, a wiki added could not open: the site would answer 404.
+		say('The loader cannot start: ' + error.message);
+		$('choose').disabled = true;
+	});
 	showWikis().catch(error => say(error.message));
 } else {
 	$('unsupported').hidden = false;
