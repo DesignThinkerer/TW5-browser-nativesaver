@@ -632,6 +632,29 @@ describe('the loader, in Chrome', { skip }, () => {
 		}
 	});
 
+	test('"Reload" on 404.html loads the page again, also at an address with a #permalink and no flag', async () => {
+		// As when the service worker takes too long: 404.html gives up waiting for it.
+		const opened = await newPage();
+		const session = await context.newCDPSession(opened);
+		try {
+			await opened.addInitScript(() => {
+				Object.defineProperty(ServiceWorkerContainer.prototype, 'ready', { get: () => new Promise(() => {}) });
+			});
+			await session.send('Network.enable');
+			await session.send('Network.setBypassServiceWorker', { bypass: true });
+			await opened.goto(loader + 'w/notes/notes.html#GettingStarted');
+			await opened.waitForSelector('#reload:not([hidden])', { timeout: 10000 });
+			assert.equal(await opened.textContent('#text'), 'It did not start in time');
+			// The address has a fragment and no flag: only a reload loads the page again.
+			await Promise.all([opened.waitForEvent('load', { timeout: 10000 }), opened.click('#reload')]);
+			assert.equal(await opened.evaluate(() => performance.getEntriesByType('navigation')[0].type), 'reload');
+			assert.equal(opened.url(), loader + 'w/notes/notes.html#GettingStarted');
+		} finally {
+			await session.detach().catch(() => {});
+			await opened.close();
+		}
+	});
+
 	test('an address with no wiki gets a page that links to the loader', async () => {
 		const response = await page.goto(loader + 'w/nothing/');
 		assert.equal(response.status(), 404);
