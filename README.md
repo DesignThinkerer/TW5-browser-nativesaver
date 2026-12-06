@@ -181,45 +181,12 @@ On a site of its own, no other page can read your folders.
 
 # Roadmap
 
-- In the settings, a link that opens the wiki in the loader
-  ([#143](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/143)).
 - Compatibility with the [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2) loader: in
   it, the plugin saves through TiddlyStow, as it does in this project's loader. Today it acts
   there as on any website, and asks for a file.
 - In the loader, seeking in a video beside the wiki, e.g. one in `files`. To jump ahead,
   Chrome asks for part of the file (a range request), but the loader sends the whole file.
   Seeking may then fail, or wait for the whole file: not checked yet.
-- In the loader, storage that Chrome keeps: `navigator.storage.persist()` asks Chrome not to
-  clear it when the disk runs low, which would remove every wiki from the loader
-  ([#151](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/151)).
-- In the loader, adding a wiki by dropping its folder onto the page
-  ([#152](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/152)).
-- In the loader, a wiki whose file was renamed or removed: the list says so, e.g. with
-  `FileSystemObserver`, and offers to select the file again
-  ([#153](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/153)).
-- In the loader, a wiki file already in it under another name is refused: at two addresses,
-  saves at the same moment do not wait for each other, and one can replace the other's changes
-  ([#155](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/155)).
-- In the loader, an "Install app" button for each wiki, with `navigator.install()`
-  ([#156](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/156)).
-- In the loader, a wiki file read once for its favicon
-  ([#159](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/159)).
-- In the loader, wikis in the browser's private storage, for browsers that cannot open
-  folders, e.g. Firefox. Clearing the site's data deletes them
-  ([#171](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/171)).
-- In the loader, small fixes:
-  - A failed save leaves no `.crswap` file beside the wiki
-    ([#157](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/157)).
-  - A malformed `_canonical_uri` in `$:/favicon.ico` does not break the wiki's manifest
-    ([#160](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/160)).
-  - The copy of the loader page shows when the site answers an error
-    ([#161](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/161)).
-  - "Reload" on 404.html works at an address with a `#permalink`
-    ([#162](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/162)).
-  - 404.html reads `w/<name>` without the final slash
-    ([#163](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/163)).
-  - A name with a space at either end is accepted, as its address shows
-    ([#164](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/164)).
 
 # Changes
 
