@@ -77,6 +77,8 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 <$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>
 
 <div class="tc-nativesaver-note">All pages opened from disk share this memory: with it enabled, any HTML file you open from disk could write to your wiki, or to its whole folder when it saves there. Leave it disabled if you open HTML files you do not trust.</div>
+
+<div class="tc-nativesaver-note">From disk, your browser asks for access again at each visit. In the [ext[loader|https://designthinkerer.github.io/TW5-browser-nativesaver/loader/]], which opens wikis from their folders, it keeps the access: select this wiki's folder there.</div>
 </$list>
 
 <$list filter="[<file>!is[blank]]" variable="ignore">
