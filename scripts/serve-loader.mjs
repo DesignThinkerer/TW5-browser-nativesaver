@@ -15,9 +15,17 @@ const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=
 
 // Starts the server on `port` (0 for any free one), with the loader at `base`. `onRequest`
 // sees each request's method and path, e.g. to tell which ones the service worker let through.
-export async function serveLoader({ port = 0, base = '/loader/', onRequest = () => {} } = {}) {
+// `failWith`, given the same, can answer with an error status instead of the file, as a site
+// that is down would.
+export async function serveLoader({ port = 0, base = '/loader/', onRequest = () => {}, failWith = () => null } = {}) {
 	const server = createServer(async (req, res) => {
 		onRequest(req.method, req.url);
+		const failure = failWith(req.method, req.url);
+		if (failure) {
+			res.writeHead(failure, { 'content-type': 'text/plain' });
+			res.end('The site is down');
+			return;
+		}
 		let path;
 		try {
 			path = decodeURIComponent(req.url.split('?')[0]);

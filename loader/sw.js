@@ -86,22 +86,25 @@ function keptAddress(url) {
 	return at === loaderAddress() || at === loaderAddress() + 'index.html' ? loaderAddress() : at === iconAddress() ? at : null;
 }
 
+// The copy when the network fails, or when the site answers a server error (5xx), as GitHub
+// Pages does when it is down. Any other answer is the site's, e.g. a page that is gone.
 async function networkElseCopy(event, kept) {
+	let response;
 	try {
-		const response = await fetch(event.request);
-		if (response.ok) {
-			const copy = response.clone();
-			event.waitUntil(caches.open(COPIES).then(cache => cache.put(kept, copy)));
-		}
-		return response;
+		response = await fetch(event.request);
 	} catch (error) {
-		const copy = await caches.open(COPIES).then(cache => cache.match(kept));
-		if (copy) {
-			return copy;
-		}
-		throw error;
+		return (await keptCopy(kept)) || Promise.reject(error);
 	}
+	if (response.ok) {
+		const copy = response.clone();
+		event.waitUntil(caches.open(COPIES).then(cache => cache.put(kept, copy)));
+	} else if (response.status >= 500) {
+		return (await keptCopy(kept)) || response;
+	}
+	return response;
 }
+
+const keptCopy = kept => caches.open(COPIES).then(cache => cache.match(kept));
 
 async function respond(request, url, { name, path }) {
 	if (url.searchParams.has(RETRY)) {
