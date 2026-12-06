@@ -144,25 +144,35 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 
 The loader opens wikis from folders on your computer, each at an address of its own: bookmark
 it, or install it as an app. Chrome keeps the access between visits, which it does not do for a
-wiki opened from disk. It needs Chrome or Edge on a computer. It is inspired by
+wiki opened from disk. Chrome may clear a site's data when the disk runs low: the loader asks
+to keep its own, which Chrome grants from how the site is used, e.g. bookmarked or installed.
+Folders need Chrome or Edge on a computer: elsewhere, e.g. in Firefox, the wiki is kept in the
+browser. It is inspired by
 [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), by btheado.
 
 1. Open the loader at https://designthinkerer.github.io/TW5-browser-nativesaver/loader/. Click
-   "Select a folder", select the folder of a wiki and allow saving. The form shows the folder's
-   name, with "Change" to select another. Name the wiki, e.g. `notes`, and click "Add". For a
-   new wiki, select "New empty wiki, from tiddlywiki.com" as "Wiki file": the loader writes the
-   latest empty TiddlyWiki into the folder, without any plugin, as a file named after the wiki,
-   e.g. `notes.html`. It never replaces a file. "New empty wiki, prerelease from tiddlywiki.com"
-   writes the next version, still in testing.
+   "Select a folder", select the folder of a wiki and allow saving, or drop the folder onto the
+   page. The form shows the folder's name, with "Change" to select another. Name the wiki, e.g.
+   `notes`, and click "Add". For a new wiki, select "New empty wiki, from tiddlywiki.com" as
+   "Wiki file": the loader writes the latest empty TiddlyWiki into the folder, without any
+   plugin, as a file named after the wiki, e.g. `notes.html`. It never replaces a file. "New
+   empty wiki, prerelease from tiddlywiki.com" writes the next version, still in testing.
 2. Open the wiki at its address, e.g. `…/loader/w/notes/notes.html`. Bookmark it, or install it
-   from Chrome's menu: as an app, it has the wiki's own icon, `$:/favicon.ico`. When Chrome
+   as an app, with "Install app" beside it in the loader or from Chrome's menu on its page: the
+   app has the wiki's own icon, `$:/favicon.ico`. When Chrome
    asks for access again, select "Allow on every visit". The loader's page also shows "Allow
-   access" beside each wiki that needs it: you can allow them all from there.
+   access" beside each wiki that needs it: you can allow them all from there. When a wiki's
+   file is renamed or gone, its row says so, and offers the folder's other HTML files.
 
 The wiki saves to its file. With this plugin, it saves through the folder the loader gives it,
 without a picker, and "Keep backups" works there. The settings show that folder and file: they
 cannot be changed there. Without the plugin, TiddlyWiki's own saver for http(s) saves it. The
 files beside the wiki open from it too, e.g. images and the companion's `files`.
+
+"Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from a
+file of your computer or as a new empty wiki. Browsers without folders have only this. The wiki
+then lives inside the browser: clearing the site's data deletes it, and "Download" is the way to
+take it out. Its "Remove" deletes the file. Checked in Chrome only: see `TESTING.md`.
 
 Every wiki opened in the loader can read and change the folders of the others. Install only
 plugins you trust. Any page of the loader's site can too: for the loader above, every page of
