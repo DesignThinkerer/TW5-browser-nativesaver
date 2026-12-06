@@ -45,6 +45,12 @@ button { font: inherit; padding: .4rem 1rem; }
 		const reload = document.getElementById('reload');
 		reload.hidden = false;
 		reload.addEventListener('click', () => {
+			// Without the flag, the address is the same: replacing it with a #permalink would only
+			// move to the fragment.
+			if (!url.searchParams.has(FLAG)) {
+				location.reload();
+				return;
+			}
 			url.searchParams.delete(FLAG);
 			location.replace(url.href);
 		});
