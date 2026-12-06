@@ -13,6 +13,7 @@ button { padding: .3rem .9rem; }
 #wikis { list-style: none; padding: 0; }
 #wikis li { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; padding: .5rem 0; border-bottom: 1px solid #8886; }
 #wikis .where { flex: 1; opacity: .75; }
+#wikis .missing { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }
 label, .label { display: block; margin: .75rem 0 .25rem; }
 #folder-row { margin: 0; }
 #change { margin-left: .5rem; }
@@ -141,6 +142,9 @@ async function showWikis() {
 			say(`"${wiki.name}" is no longer in the loader`);
 			await showWikis();
 		}));
+		if (access === 'granted') {
+			await noteMissingFile(row, wiki);
+		}
 		return row;
 	}));
 	$('wikis').replaceChildren(...rows);
@@ -159,6 +163,52 @@ function keepStorage() {
 		storageAsked = true;
 		navigator.storage.persist().catch(() => {});
 	}
+}
+
+// The names of the HTML files in `folder`, in order.
+async function htmlFilesIn(folder) {
+	const names = [];
+	for await (const [name, handle] of folder.entries()) {
+		if (handle.kind === 'file' && /\.html?$/i.test(name)) {
+			names.push(name);
+		}
+	}
+	return names.sort((a, b) => a.localeCompare(b));
+}
+
+// When the wiki's file is not in its folder, e.g. renamed or deleted in the file manager, the
+// row says so, and offers the folder's other HTML files in its place. Checked when the list is
+// drawn, which also covers changes made while the loader was closed.
+async function noteMissingFile(row, wiki) {
+	try {
+		await wiki.folder.getFileHandle(wiki.file);
+		return;
+	} catch (error) {
+		// Not a file of the folder, whatever the reason.
+	}
+	const note = document.createElement('div');
+	note.className = 'missing';
+	const files = await htmlFilesIn(wiki.folder).catch(() => []);
+	if (!files.length) {
+		note.textContent = `The folder has no file "${wiki.file}", and no other HTML file`;
+	} else {
+		const select = document.createElement('select');
+		select.append(...files.map(name => new Option(name)));
+		const label = document.createElement('label');
+		label.append('In its place', select);
+		note.append(`The folder has no file "${wiki.file}"`, label, button('Use this file', async () => {
+			const file = select.value;
+			try {
+				await withWikis('readwrite', store => store.put({ ...wiki, file }));
+			} catch (error) {
+				say(error.message);
+				return;
+			}
+			say(`"${wiki.name}" now opens ${file}: its address changed`);
+			await showWikis();
+		}));
+	}
+	row.append(note);
 }
 
 let chosen = null;

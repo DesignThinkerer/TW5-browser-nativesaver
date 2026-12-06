@@ -971,6 +971,41 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.match(await page.textContent('#main'), /or drop one anywhere on this page/);
 	});
 
+	test('a wiki whose file is not in its folder any more: its row says so, and offers the folder\'s other HTML files', async () => {
+		await writeFile('moved/moved.html', wikis.oldest);
+		await addWiki('moved', 'moved.html', 'moved');
+		const row = page.locator('#wikis li', { has: page.locator('a[href^="w/moved/"]') });
+		assert.equal(await row.locator('.missing').count(), 0);
+		// Renamed while the loader is closed, e.g. in the file manager: seen when the list is drawn.
+		const inFolder = action => page.evaluate(async action => {
+			const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('moved');
+			await new Function('folder', 'return (async () => {' + action + '})()')(folder);
+		}, action);
+		await inFolder("await (await folder.getFileHandle('moved.html')).move('renamed.html');");
+		await writeFile('moved/other.html', '<!doctype html><title>Other</title>');
+		await page.reload();
+		await row.locator('.missing').waitFor();
+		assert.match(await row.locator('.missing').textContent(), /^The folder has no file "moved\.html"/);
+		const replacement = row.getByLabel('In its place');
+		assert.deepEqual(await replacement.locator('option').allTextContents(), ['other.html', 'renamed.html']);
+		await replacement.selectOption('renamed.html');
+		await row.getByRole('button', { name: 'Use this file' }).click();
+		await page.waitForSelector('#wikis a[href="w/moved/renamed.html"]');
+		assert.equal(await page.textContent('#message'), '"moved" now opens renamed.html: its address changed');
+		assert.equal(await row.locator('.missing').count(), 0);
+		assert.equal((await request('w/moved/renamed.html')).status, 200);
+		assert.equal((await request('w/moved/moved.html')).status, 404);
+		// Gone, with no other HTML file: only "Remove" is left.
+		await inFolder("await folder.removeEntry('renamed.html'); await folder.removeEntry('other.html');");
+		await page.reload();
+		await row.locator('.missing').waitFor();
+		assert.equal(await row.locator('.missing').textContent(), 'The folder has no file "renamed.html", and no other HTML file');
+		const buttons = await row.locator('button').allTextContents();
+		assert.ok(buttons.includes('Remove') && !buttons.includes('Use this file'), JSON.stringify(buttons));
+		// A folder the page cannot read is not checked: "Allow access" comes first.
+		assert.equal(await page.locator('#wikis li', { hasText: 'real.html' }).locator('.missing').count(), 0);
+	});
+
 	test('a wiki is removed from the loader once confirmed, and then has no address any more', async () => {
 		const question = 'Remove "journal" from the loader? Its folder stays as it is. Its bookmark and app stop working.';
 		const remove = '#wikis li:has-text("journal") button:has-text("Remove")';

@@ -160,7 +160,8 @@ needs Chrome or Edge on a computer. It is inspired by
    as an app, with "Install app" beside it in the loader or from Chrome's menu on its page: the
    app has the wiki's own icon, `$:/favicon.ico`. When Chrome
    asks for access again, select "Allow on every visit". The loader's page also shows "Allow
-   access" beside each wiki that needs it: you can allow them all from there.
+   access" beside each wiki that needs it: you can allow them all from there. When a wiki's
+   file is renamed or gone, its row says so, and offers the folder's other HTML files.
 
 The wiki saves to its file. With this plugin, it saves through the folder the loader gives it,
 without a picker, and "Keep backups" works there. The settings show that folder and file: they
