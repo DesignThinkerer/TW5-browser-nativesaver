@@ -56,6 +56,9 @@ const ICO = (() => {
 })();
 
 const BACKUP = 'backups/notes/notes.2026-01-01T00-00-00-000Z.html';
+// A video beside a wiki: 10 seconds of 32×32 WebM at one frame per second, made with
+// `ffmpeg -f lavfi -i testsrc=duration=10:size=32x32:rate=1 -c:v libvpx -b:v 5k -an clip.webm`.
+const CLIP = [...readFileSync(new URL('./clip.webm', import.meta.url))];
 
 // The new empty wikis "Wiki file" offers last, by their address: TiddlyWiki's release, then its
 // prerelease.
@@ -202,6 +205,8 @@ describe('the loader, in Chrome', { skip }, () => {
 			dav: response.headers.get('dav'),
 			etag: response.headers.get('etag'),
 			cache: response.headers.get('cache-control'),
+			range: response.headers.get('content-range'),
+			accepts: response.headers.get('accept-ranges'),
 			text: new TextDecoder().decode(body),
 			bytes: [...body]
 		};
@@ -581,6 +586,34 @@ describe('the loader, in Chrome', { skip }, () => {
 		}
 		assert.deepEqual((await request('files/photo.png')).bytes, PNG);
 		assert.match(await readFile('notes/index.html'), /An index of my own/);
+	});
+
+	test('a video beside the wiki seeks: Chrome asks for part of the file, and gets that part', async () => {
+		await writeFile('notes/files/clip.webm', CLIP);
+		const whole = await request('files/clip.webm');
+		assert.equal(whole.status, 200);
+		assert.equal(whole.type, 'video/webm');
+		assert.equal(whole.accepts, 'bytes');
+		assert.deepEqual(whole.bytes, CLIP);
+		const part = await request('files/clip.webm', { headers: { range: 'bytes=4-7' } });
+		assert.equal(part.status, 206);
+		assert.equal(part.range, `bytes 4-7/${CLIP.length}`);
+		assert.deepEqual(part.bytes, CLIP.slice(4, 8));
+		// Served whole in answer to a range, the video plays from the start only: Chrome reports
+		// nothing seekable, and a seek goes back to 0.
+		const played = await page.evaluate(() => new Promise((resolve, reject) => {
+			const video = document.createElement('video');
+			video.preload = 'metadata';
+			setTimeout(() => reject(new Error('The video did not load and seek in time')), 15000);
+			video.onerror = () => reject(new Error('The video failed: code ' + video.error.code));
+			video.onloadedmetadata = () => {
+				const seekable = video.seekable.length ? video.seekable.end(0) : 0;
+				video.onseeked = () => resolve({ duration: video.duration, seekable, currentTime: video.currentTime });
+				video.currentTime = 7;
+			};
+			video.src = 'files/clip.webm';
+		}));
+		assert.deepEqual(played, { duration: 10, seekable: 10, currentTime: 7 });
 	});
 
 	test('a wiki without the plugin saves with TiddlyWiki\'s own saver, without the manifest link', async () => {

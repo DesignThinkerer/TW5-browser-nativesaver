@@ -1,9 +1,9 @@
 // The loader's service worker. It serves each wiki that the loader page added at an address of
 // its own, w/<name>/<file>, from the wiki's folder, through the handle kept in IndexedDB, and
-// the files beside it at theirs. Only the wiki's own address takes PUT (TiddlyWiki's own saver
-// for http(s)), has the manifest link, and gives the folder to the plugin (a
-// "nativesaver-loader" message). Every other file of the folder is read-only, so that a backup
-// opened at its address is never saved over.
+// the files beside it at theirs, in parts when asked (a video seeks that way). Only the wiki's
+// own address takes PUT (TiddlyWiki's own saver for http(s)), has the manifest link, and gives
+// the folder to the plugin (a "nativesaver-loader" message). Every other file of the folder is
+// read-only, so that a backup opened at its address is never saved over.
 'use strict';
 
 // The version of the handoff, for a plugin newer or older than this copy of the loader.
@@ -159,10 +159,39 @@ async function respond(request, url, { name, path }) {
 		'cache-control': 'no-cache',
 		etag: etagOf(file)
 	};
-	if (request.method === 'HEAD') {
-		return new Response(null, { headers });
+	if (isWiki) {
+		// The page is served whole: with the manifest link, it is longer than the file.
+		return new Response(request.method === 'HEAD' ? null : await withManifestLink(file), { headers });
 	}
-	return new Response(isWiki ? await withManifestLink(file) : file, { headers });
+	// Chrome asks for parts of a video or an audio file, to seek in it. Served whole instead, the
+	// file cannot be seeked at all.
+	headers['accept-ranges'] = 'bytes';
+	const range = request.method === 'HEAD' ? null : rangeOf(request.headers.get('range'), file.size);
+	if (range === false) {
+		return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${file.size}` } });
+	}
+	if (range) {
+		headers['content-range'] = `bytes ${range.start}-${range.end}/${file.size}`;
+		headers['content-length'] = String(range.end - range.start + 1);
+		return new Response(file.slice(range.start, range.end + 1), { status: 206, headers });
+	}
+	return new Response(request.method === 'HEAD' ? null : file, { headers });
+}
+
+// The part of a file of `size` bytes that a Range header asks for, as { start, end }, both
+// included. Null without one, and for a range this does not serve, e.g. several parts or an
+// end before the start: the whole file then. False when no byte of the file is in the range.
+function rangeOf(header, size) {
+	const match = /^bytes=(\d*)-(\d*)$/.exec(header || '');
+	if (!match || !(match[1] || match[2])) {
+		return null;
+	}
+	const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+	const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+	if (match[1] && match[2] && Number(match[2]) < start) {
+		return null;
+	}
+	return start < size ? { start, end } : false;
 }
 
 // The file at `path` in `folder`. Refuses "." and "..", and names with a slash.

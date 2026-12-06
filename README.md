@@ -167,7 +167,8 @@ computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser. It is ins
 The wiki saves to its file. With this plugin, it saves through the folder the loader gives it,
 without a picker, and "Keep backups" works there. The settings show that folder and file: they
 cannot be changed there. Without the plugin, TiddlyWiki's own saver for http(s) saves it. The
-files beside the wiki open from it too, e.g. images and the companion's `files`.
+files beside the wiki open from it too, e.g. images and the companion's `files`, and you can
+jump ahead in a video there.
 
 "Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from a
 file of your computer or as a new empty wiki. Browsers without folders have only this. The wiki
@@ -194,9 +195,6 @@ On a site of its own, no other page can read your folders.
 - Compatibility with the [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2) loader: in
   it, the plugin saves through TiddlyStow, as it does in this project's loader. Today it acts
   there as on any website, and asks for a file.
-- In the loader, seeking in a video beside the wiki, e.g. one in `files`. To jump ahead,
-  Chrome asks for part of the file (a range request), but the loader sends the whole file.
-  Seeking may then fail, or wait for the whole file: not checked yet.
 
 # Changes
 
@@ -867,7 +865,7 @@ written, and no picker opens. The backups' links and `wikiFolder()` use that fol
 tabs' lock is named after the wiki there.
 
 The tests cannot grant writing to a real folder, nor restart Chrome: see "What Chrome keeps"
-and [TESTING.md](TESTING.md). Not done yet: seeking in a video (see the Roadmap).
+and [TESTING.md](TESTING.md).
 
 ## The project site
 
