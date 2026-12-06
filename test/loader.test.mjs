@@ -598,7 +598,17 @@ describe('the loader, in Chrome', { skip }, () => {
 			assert.equal(response.status(), 404);
 			await other.waitForSelector('a:has-text("Open the loader")');
 			assert.equal(await other.$eval('a:has-text("Open the loader")', a => a.href), loader);
+			assert.equal(await other.textContent('#text'), 'This browser has not opened the loader yet');
 			assert.equal(other.url(), loader + 'w/notes/notes.html');
+			// The wiki's address without the final slash is still under the loader's.
+			await other.goto(loader + 'w/notes');
+			await other.waitForSelector('a:has-text("Open the loader")');
+			assert.equal(await other.$eval('a:has-text("Open the loader")', a => a.href), loader);
+			assert.equal(await other.textContent('#text'), 'This browser has not opened the loader yet');
+			// Another address of the site is not.
+			await other.goto(loader + 'elsewhere');
+			await other.waitForSelector('a:has-text("Open the loader")');
+			assert.equal(await other.textContent('#text'), 'The site has no page at this address');
 		} finally {
 			await other.context().close();
 		}
