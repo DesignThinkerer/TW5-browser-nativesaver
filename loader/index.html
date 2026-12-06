@@ -162,12 +162,14 @@ function showAddress() {
 	$('address').textContent = NAME.test(name) ? `Its address: ${decodeURI(addressOf({ name, file: chosenFile() }))}` : 'A name has only letters, digits, "-" and "_"';
 }
 
-// The name in `folder` that is `file` on a disk that ignores case and how accents are written,
-// as on Windows and macOS, or null.
+// A filename as a disk that ignores case and how accents are written compares it, as on Windows
+// and macOS.
+const fileKey = name => name.normalize('NFC').toLowerCase();
+
+// The name in `folder` that is `file` on such a disk, or null.
 async function sameNameIn(folder, file) {
-	const key = name => name.normalize('NFC').toLowerCase();
 	for await (const name of folder.keys()) {
-		if (key(name) === key(file)) {
+		if (fileKey(name) === fileKey(file)) {
 			return name;
 		}
 	}
@@ -273,9 +275,17 @@ $('name').addEventListener('input', showAddress);
 // Adds the wiki as the form was when "Add" was clicked: another folder may be selected while
 // the new wiki downloads.
 async function add({ folder, name, file, emptyWiki }) {
-	if (await withWikis('readonly', store => store.get(name))) {
-		say(`Another wiki has the name "${name}"`);
-		return;
+	// Neither a name in use, nor a file in the loader already: at two addresses, saves at the
+	// same moment would not wait for each other, and one could replace the other's changes.
+	for (const other of await withWikis('readonly', store => store.getAll())) {
+		if (other.name === name) {
+			say(`Another wiki has the name "${name}"`);
+			return;
+		}
+		if (fileKey(other.file) === fileKey(file) && await other.folder.isSameEntry(folder).catch(() => false)) {
+			say(`The loader has this file already, as "${other.name}"`);
+			return;
+		}
 	}
 	if (emptyWiki && !await createWiki(folder, file, emptyWiki)) {
 		return;

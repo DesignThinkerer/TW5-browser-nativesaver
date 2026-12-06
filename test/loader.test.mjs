@@ -352,6 +352,24 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.reload();
 	});
 
+	test('a wiki file already in the loader is refused under another name; another file of its folder is added', async () => {
+		await page.goto(loader);
+		await page.evaluate(() => { window.__nextFolder = 'notes'; });
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		await page.selectOption('select#file', 'notes.html');
+		await page.fill('input#name', 'again');
+		await page.click('button:text-is("Add")');
+		// At two addresses, saves at the same moment would not wait for each other.
+		await page.waitForSelector('#message:text-is("The loader has this file already, as \\"notes\\"")');
+		assert.equal(await page.$('#wikis a[href="w/again/notes.html"]'), null);
+		assert.equal(await page.isVisible('#add'), true);
+		await page.selectOption('select#file', 'index.html');
+		await page.fill('input#name', 'index');
+		await page.click('button:text-is("Add")');
+		await page.waitForSelector('#wikis a[href="w/index/index.html"]');
+	});
+
 	// The loader downloads a new empty wiki from tiddlywiki.com, at `address`, which the tests
 	// replace with `wiki`, or with a network error for null. `hold`, if given, delays the answer
 	// until it resolves. Gives the number of requests made so far.
