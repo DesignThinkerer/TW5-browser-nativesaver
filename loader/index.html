@@ -58,7 +58,9 @@ const $ = id => document.getElementById(id);
 const NAME = /^[\p{L}\p{M}\p{N}_-]+$/u;
 const typedName = () => $('name').value.trim().normalize('NFC');
 
-// Runs `action` on the store of wikis, and gives the result of its request.
+// Runs `action` on the store of wikis, and gives the result of its request. A failed request
+// aborts the transaction, which then has its error; a transaction can also abort on its own,
+// e.g. on a full disk, with or without an error.
 function withWikis(mode, action) {
 	return new Promise((resolve, reject) => {
 		const open = indexedDB.open('nativesaver-loader', 1);
@@ -69,7 +71,7 @@ function withWikis(mode, action) {
 			const transaction = db.transaction('wikis', mode);
 			const request = action(transaction.objectStore('wikis'));
 			transaction.oncomplete = () => resolve(request.result);
-			transaction.onerror = () => reject(transaction.error);
+			transaction.onabort = () => reject(transaction.error || new DOMException('The request was aborted', 'AbortError'));
 			db.close();
 		};
 	});

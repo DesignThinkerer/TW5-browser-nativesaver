@@ -305,6 +305,22 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await page.textContent('#message'), '');
 	});
 
+	test('the page\'s access to IndexedDB rejects with the error of a failed request, and when the transaction aborts', async () => {
+		await page.goto(loader);
+		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		// Settled with the name of the error, or not within 2 s.
+		const outcome = action => page.evaluate(action => Promise.race([
+			// eslint-disable-next-line no-new-func
+			withWikis('readwrite', new Function('store', 'return ' + action)).then(() => 'resolved', error => error ? error.name + ': ' + error.message : String(error)),
+			new Promise(resolve => setTimeout(() => resolve('not settled'), 2000))
+		]), action);
+		// A request that fails: a name in use.
+		assert.match(await outcome('store.add({ name: "notes", folder: null, file: "x.html" })'), /^ConstraintError: /);
+		// A transaction that aborts without a failed request: an exception in a request's handler.
+		assert.match(await outcome('(() => { const get = store.get("notes"); get.onsuccess = () => { throw new Error("boom"); }; return get; })()'), /^AbortError: /);
+		assert.equal(await outcome('store.get("notes")'), 'resolved');
+	});
+
 	// The loader downloads a new empty wiki from tiddlywiki.com, at `address`, which the tests
 	// replace with `wiki`, or with a network error for null. `hold`, if given, delays the answer
 	// until it resolves. Gives the number of requests made so far.
