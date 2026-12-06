@@ -129,9 +129,10 @@ async function respond(request, url, { name, path }) {
 	if (!allow.split(', ').includes(request.method)) {
 		return text(405, 'Only the wiki\'s own address can be saved', { allow });
 	}
-	// The wiki's page needs to write, so that TiddlyWiki's saver is not refused later.
+	// The wiki's page needs to write, so that TiddlyWiki's saver is not refused later. A wiki kept
+	// in the browser's storage needs no permission, and Firefox's handles cannot be asked.
 	const mode = request.method === 'PUT' || (isWiki && request.mode === 'navigate') ? 'readwrite' : 'read';
-	if (await wiki.folder.queryPermission({ mode }) !== 'granted') {
+	if (wiki.storage !== 'browser' && await wiki.folder.queryPermission({ mode }) !== 'granted') {
 		return request.mode === 'navigate'
 			? accessPage(wiki, isWiki)
 			: text(403, `Chrome asks again for access to the folder "${wiki.folder.name}". Reload the wiki to allow it.`);

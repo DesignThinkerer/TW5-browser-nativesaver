@@ -1,5 +1,6 @@
 // Runs functions of the loader's service worker (loader/sw.js) in Node, with fakes for what the
-// Chrome tests cannot see: the writable a save opens and closes, and how often a file is read.
+// Chrome tests cannot see: the writable a save opens and closes, how often a file is read, and a
+// handle without the permission methods, as Firefox gives them.
 // The script runs in a context of its own, with the browser globals it uses; its functions are
 // called by name from that context.
 import { describe, test } from 'node:test';
@@ -10,8 +11,9 @@ import vm from 'node:vm';
 const SOURCE = readFileSync(new URL('../loader/sw.js', import.meta.url), 'utf8');
 const SCOPE = 'https://example.test/loader/';
 
-// The service worker, loaded afresh: `call(name, ...args)` runs one of its functions.
-function serviceWorker() {
+// The service worker, loaded afresh: `call(name, ...args)` runs one of its functions. `wikis`
+// holds the records it reads from IndexedDB, by name.
+function serviceWorker(wikis = {}) {
 	const context = vm.createContext({
 		self: {
 			addEventListener() {},
@@ -21,12 +23,23 @@ function serviceWorker() {
 			clients: { claim: async () => {} }
 		},
 		caches: { open: async () => ({ addAll: async () => {}, put: async () => {}, match: async () => undefined }) },
-		indexedDB: {},
+		indexedDB: fakeIndexedDB(wikis),
 		fetch: () => Promise.reject(new Error('No network in the test')),
 		Response, Request, Blob, TextDecoder, TextEncoder, URL, atob
 	});
 	vm.runInContext(SOURCE, context, { filename: 'sw.js' });
 	return { call: (name, ...args) => vm.runInContext(name, context)(...args) };
+}
+
+// IndexedDB with the loader's records: `open()` and `get()` answer on the next tick, as the real
+// one does, once their `onsuccess` is set.
+function fakeIndexedDB(wikis) {
+	const answer = (request, result) => {
+		setTimeout(() => { request.result = result; request.onsuccess?.(); });
+		return request;
+	};
+	const store = { get: name => answer({}, wikis[name]) };
+	return { open: () => answer({}, { createObjectStore() {}, transaction: () => ({ objectStore: () => store }), close() {} }) };
 }
 
 // A file as a handle gives it: its text, read as a whole or in part, and the reads counted.
@@ -38,7 +51,12 @@ function fakeFile(text, lastModified = 1000) {
 		reads: 0,
 		text: async () => { file.reads++; return text; },
 		arrayBuffer: async () => { file.reads++; return bytes.buffer.slice(0); },
-		slice: (start, end) => ({ arrayBuffer: async () => { file.reads++; return bytes.slice(start, end).buffer; } })
+		slice: (start, end) => {
+			const part = new Blob([bytes.slice(start, end)]);
+			const read = part.arrayBuffer.bind(part);
+			part.arrayBuffer = async () => { file.reads++; return read(); };
+			return part;
+		}
 	};
 	return file;
 }
@@ -83,6 +101,29 @@ const wikiWithIcon = text => `<html><script class="tiddlywiki-tiddler-store" typ
 
 const put = (body, headers = {}) => new Request(SCOPE + 'w/notes/notes.html', { method: 'PUT', body, headers, duplex: 'half' });
 const wiki = { name: 'notes', file: 'notes.html' };
+
+describe('respond() of the service worker', () => {
+	const address = SCOPE + 'w/notes/notes.html';
+	const respond = (call, request) => call('respond', request, new URL(address), { name: 'notes', path: ['notes.html'] });
+
+	test('serves and saves a wiki kept in the browser without asking its handle for permission: Firefox\'s handles cannot be asked', async () => {
+		// A handle of the browser's private storage, as Firefox gives it: no queryPermission().
+		const folder = fakeFolder({ 'notes.html': fakeFile('<html>kept</html>') });
+		const { call } = serviceWorker({ notes: { ...wiki, folder, storage: 'browser' } });
+		const got = await respond(call, new Request(address));
+		assert.equal(got.status, 200);
+		assert.match(await got.text(), /kept/);
+		assert.equal((await respond(call, put('<html>saved</html>'))).status, 204);
+	});
+
+	test('asks the handle of a folder, and refuses the wiki while access is not granted', async () => {
+		const folder = { ...fakeFolder({ 'notes.html': fakeFile('<html>folder</html>') }), queryPermission: async () => 'prompt' };
+		const { call } = serviceWorker({ notes: { ...wiki, folder } });
+		const got = await respond(call, new Request(address));
+		assert.equal(got.status, 403);
+		assert.match(await got.text(), /asks again for access to the folder "folder"/);
+	});
+});
 
 describe('save() of the service worker', () => {
 	test('writes the body, then closes the writable, and answers with the new ETag', async () => {

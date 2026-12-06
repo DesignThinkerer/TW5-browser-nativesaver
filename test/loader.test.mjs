@@ -1100,9 +1100,15 @@ describe('the loader, in Chrome', { skip }, () => {
 	test('a browser without folders, e.g. Firefox, has only "Keep it in this browser"; without private storage, nothing', async () => {
 		const other = await newPage();
 		try {
-			await other.addInitScript(() => Object.defineProperty(window, 'showDirectoryPicker', { value: undefined }));
+			await other.addInitScript(() => {
+				Object.defineProperty(window, 'showDirectoryPicker', { value: undefined });
+				// Firefox's handles, of the private storage, cannot be asked for permission.
+				Object.defineProperty(FileSystemHandle.prototype, 'queryPermission', { value: undefined });
+				Object.defineProperty(FileSystemHandle.prototype, 'requestPermission', { value: undefined });
+			});
 			await other.goto(loader);
 			await other.waitForSelector('#wikis li');
+			assert.equal(await other.textContent('#message'), '');
 			assert.equal(await other.isHidden('#unsupported'), true);
 			assert.equal(await other.isHidden('button:has-text("Select a folder")'), true);
 			assert.equal(await other.isHidden('#from-folder'), true);
