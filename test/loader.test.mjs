@@ -816,6 +816,11 @@ describe('the loader, in Chrome', { skip }, () => {
 		const linked = await request('favicon.ico');
 		assert.deepEqual([linked.status, linked.bytes], [200, PNG]);
 
+		// A _canonical_uri that is not an address gives no icon: the manifest has the loader's.
+		await writeFile('iconic/iconic.html', wikis.favicon.replace(`"text":"${PNG_BASE64}"`, '"_canonical_uri":"http://"'));
+		assert.deepEqual(await icons(), [{ src: loader + 'icon.svg', sizes: 'any', type: 'image/svg+xml' }]);
+		assert.equal((await request('favicon.ico')).status, 404);
+
 		// A favicon.ico beside the wiki comes first.
 		await writeFile('iconic/favicon.ico', ICO);
 		assert.deepEqual(await icons(), [{ src: favicon, type: 'image/x-icon', sizes: '1x1' }]);
