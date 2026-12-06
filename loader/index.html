@@ -39,7 +39,7 @@ label, .label { display: block; margin: .75rem 0 .25rem; }
 	<label for="file">Wiki file</label>
 	<select id="file"></select>
 	<label for="name">Name</label>
-	<input id="name" required pattern="[\p{L}\p{M}\p{N}_\-]+" autocomplete="off" aria-describedby="address">
+	<input id="name" required pattern="\s*[\p{L}\p{M}\p{N}_\-]+\s*" autocomplete="off" aria-describedby="address">
 	<p id="address"></p>
 	<button type="submit">Add</button>
 </form>
@@ -53,7 +53,8 @@ label, .label { display: block; margin: .75rem 0 .25rem; }
 // filename, which the service worker (sw.js) reads to serve the wiki at w/<name>/<file>.
 const $ = id => document.getElementById(id);
 // A name has letters of any language, digits, "-" and "_": no space, "." or "/", which the
-// address would change. The same letter is always written the same way (NFC).
+// address would change. Spaces at either end are dropped, as the field's pattern allows them.
+// The same letter is always written the same way (NFC).
 const NAME = /^[\p{L}\p{M}\p{N}_-]+$/u;
 const typedName = () => $('name').value.trim().normalize('NFC');
 

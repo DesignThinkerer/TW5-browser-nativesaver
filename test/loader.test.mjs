@@ -566,7 +566,10 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await page.textContent('#address'), 'A name has only letters, digits, "-" and "_"');
 		assert.equal(await mismatch(), true);
 		await page.click('button:text-is("Add")');
-		await page.fill('input#name', 'carnet-\u00e9t\u00e9');
+		// A space at either end is dropped, as the address shows.
+		await page.fill('input#name', ' carnet-\u00e9t\u00e9 ');
+		assert.equal(await page.textContent('#address'), `Its address: w/carnet-\u00e9t\u00e9/${file}`);
+		assert.equal(await mismatch(), false);
 		await page.click('button:text-is("Add")');
 		const address = `w/carnet-%C3%A9t%C3%A9/${encodeURIComponent(file)}`;
 		await page.waitForSelector(`#wikis a[href="${address}"]`);
