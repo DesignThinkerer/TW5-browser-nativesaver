@@ -76,7 +76,8 @@ const PICKER_STUB = `
 `;
 
 const hostRequests = []; // what reached the server, past the service worker
-const server = skipWithoutChrome ? null : await serveLoader({ onRequest: (method, path) => hostRequests.push(method + ' ' + path) });
+let hostFailure = null; // the error status the server answers with, as a site that is down
+const server = skipWithoutChrome ? null : await serveLoader({ onRequest: (method, path) => hostRequests.push(method + ' ' + path), failWith: () => hostFailure });
 const origin = server && `http://127.0.0.1:${server.address().port}`;
 const skip = skipWithoutChrome || (!await canRestoreHandles(launchChrome, origin) && 'this Chrome closes the page when reading a file handle from IndexedDB');
 if (skip) {
@@ -1243,6 +1244,23 @@ describe('the loader, in Chrome', { skip }, () => {
 		await writeFile('late/late.html', before + after);
 		await addWiki('late', 'late.html', 'late');
 		assert.equal((await request(loader + 'w/late/late.html')).text, before + '<link rel="manifest" href="manifest.webmanifest">' + after);
+	});
+
+	test('when the site answers a server error, the loader page opens from the copy too', async () => {
+		await page.goto(loader);
+		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		hostFailure = 503;
+		try {
+			await page.goto(loader);
+			await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+			assert.equal((await request('index.html')).status, 200);
+			const icon = await request('icon.svg');
+			assert.deepEqual([icon.status, icon.type], [200, 'image/svg+xml']);
+			// A wiki's address is the service worker's: the site is not asked.
+			assert.equal((await request('w/notes/notes.html')).status, 200);
+		} finally {
+			hostFailure = null;
+		}
 	});
 
 	test('offline, the loader page opens from the copy its service worker keeps', async () => {
