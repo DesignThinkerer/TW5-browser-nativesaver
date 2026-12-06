@@ -1,10 +1,9 @@
 // The loader's service worker. It serves each wiki that the loader page added at an address of
 // its own, w/<name>/<file>, from the wiki's folder, through the handle kept in IndexedDB, and
 // the files beside it at theirs, in parts when asked (a video seeks that way). Only the wiki's
-// own address takes PUT (TiddlyWiki's own saver
-// for http(s)), has the manifest link, and gives the folder to the plugin (a
-// "nativesaver-loader" message). Every other file of the folder is read-only, so that a backup
-// opened at its address is never saved over.
+// own address takes PUT (TiddlyWiki's own saver for http(s)), has the manifest link, and gives
+// the folder to the plugin (a "nativesaver-loader" message). Every other file of the folder is
+// read-only, so that a backup opened at its address is never saved over.
 'use strict';
 
 // The version of the handoff, for a plugin newer or older than this copy of the loader.
