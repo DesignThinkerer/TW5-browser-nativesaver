@@ -543,45 +543,16 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(new URL(manifest.icons[0].src, loader).href, loader + 'icon.svg');
 	});
 
-	test('"Install app" beside each wiki installs it from its manifest with navigator.install(), where the browser has it', async () => {
-		// Headless Chrome cannot install: the calls are recorded. The stub stays on this page.
-		await page.addInitScript(() => {
-			window.__installs = [];
-			navigator.install = async options => {
-				window.__installs.push(options);
-				if (window.__installFails) {
-					throw window.__installFails();
-				}
-				return { mode: 'standalone' };
-			};
-		});
+	test('the loader page offers no "Install app": Chrome fetches the manifest it is given past the service worker, where it is not', async () => {
+		// Chrome 158 has navigator.install(); the stub gives it to any Chrome, and stays on this page.
+		await page.addInitScript(() => { navigator.install = async () => ({}); });
 		await page.goto(loader);
 		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
 		const rows = await page.$$eval('#wikis li', rows => rows.map(row => [...row.querySelectorAll('button')].map(button => button.textContent)));
 		assert.ok(rows.length > 0);
 		for (const buttons of rows) {
-			assert.deepEqual(buttons.filter(label => label !== 'Allow access'), ['Install app', 'Remove'], JSON.stringify(rows));
+			assert.deepEqual(buttons.filter(label => label !== 'Allow access'), ['Remove'], JSON.stringify(rows));
 		}
-		const notes = page.locator('#wikis li', { has: page.locator('a[href="w/notes/notes.html"]') });
-		await notes.getByRole('button', { name: 'Install app' }).click();
-		assert.deepEqual(await page.evaluate(() => window.__installs), [{ manifest: loader + 'w/notes/manifest.webmanifest' }]);
-		assert.equal(await page.textContent('#message'), '"notes" is installed as an app');
-		// An install the user cancels says nothing; one Chrome refuses says why.
-		await page.evaluate(() => { window.__installFails = () => new DOMException('The user cancelled', 'AbortError'); });
-		await notes.getByRole('button', { name: 'Install app' }).click();
-		assert.equal(await page.textContent('#message'), '');
-		await page.evaluate(() => { window.__installFails = () => new Error('This app cannot be installed'); });
-		await notes.getByRole('button', { name: 'Install app' }).click();
-		assert.equal(await page.textContent('#message'), 'This app cannot be installed');
-		await page.evaluate(() => { window.__installFails = null; });
-		// A browser without navigator.install has no button: the wiki is installed from its page.
-		const other = await newPage();
-		await other.addInitScript(() => Object.defineProperty(navigator, 'install', { value: undefined }));
-		await other.goto(loader);
-		await other.waitForSelector('#wikis a[href="w/notes/notes.html"]');
-		const labels = await other.$$eval('#wikis li button', buttons => buttons.map(button => button.textContent));
-		assert.ok(labels.includes('Remove') && !labels.includes('Install app'), JSON.stringify(labels));
-		await other.close();
 		// Back on the wiki, where the test before left the page.
 		await openWiki(loader + 'w/notes/notes.html');
 	});
@@ -1049,7 +1020,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await page.isHidden('#add'), true);
 		const row = page.locator('#wikis li', { has: page.locator('a[href="w/kept/Kept%20notes.html"]') });
 		assert.equal(await row.locator('.where').textContent(), 'Kept notes.html, kept in this browser');
-		assert.deepEqual((await row.locator('button').allTextContents()).filter(label => label !== 'Install app'), ['Download', 'Remove']);
+		assert.deepEqual(await row.locator('button').allTextContents(), ['Download', 'Remove']);
 		assert.equal(await readFile('wikis/kept/Kept notes.html'), wikis.oldest);
 		// It opens and saves as any wiki of the loader: the service worker writes to the storage.
 		await openWiki(loader + 'w/kept/');
@@ -1120,7 +1091,7 @@ describe('the loader, in Chrome', { skip }, () => {
 			assert.equal(await other.evaluate(() => document.activeElement.id), 'file');
 			// The wikis of this browser's storage are listed with their "Download": they were not
 			// added from a folder.
-			assert.deepEqual((await other.locator('#wikis li', { hasText: 'fresh.html' }).locator('button').allTextContents()).filter(label => label !== 'Install app'), ['Download', 'Remove']);
+			assert.deepEqual(await other.locator('#wikis li', { hasText: 'fresh.html' }).locator('button').allTextContents(), ['Download', 'Remove']);
 			// Firefox puts the request to keep the site's data to the user. Without folders, it comes
 			// with "Add", the action it concerns, and not when the page opens; the page says so.
 			assert.equal(await other.textContent('#in-browser'), 'A wiki kept in this browser is in its own storage, where clearing the site\'s data deletes it: download it now and then. When a wiki is added, your browser may ask to keep the site\'s data: allow it, or the wiki may be lost when the disk runs low.');

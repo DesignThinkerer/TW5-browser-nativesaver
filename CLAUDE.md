@@ -177,6 +177,10 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   `sw.js`. Everything else the loader calls on a handle must exist in Firefox too. It also
   puts `navigator.storage.persist()` to the user as a prompt: the loader asks on "Add", and at
   each visit only where it has folders, i.e. where the browser decides on its own.
+- Chrome fetches a manifest given to `navigator.install()` from the network, past the service
+  worker, and refuses blob: and data: ones: the loader page cannot install a wiki, whose
+  manifest only the service worker serves. From the wiki's own page, `navigator.install()`
+  with no argument and Chrome's menu work, through the service worker.
 - Do not add `--test-force-exit` to the test command: Node then drops results.
 - `--test-timeout` applies to each test file as a whole, not only to each test. The Chrome
   tests take 45 to 60 s on GitHub, so files have 180 s. Playwright's own waits (30 s) still
