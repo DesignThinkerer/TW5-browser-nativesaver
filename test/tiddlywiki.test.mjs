@@ -174,8 +174,10 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		return rendered;
 	};
 
+	const LOADER = 'https://designthinkerer.github.io/TW5-browser-nativesaver/loader/';
+
 	test('settings, ready: where it saves, that it is remembered, and a way to change the file', () => {
-		const { settings, settingsButtons } = variant('ready');
+		const { settings, settingsButtons, settingsLinks } = variant('ready');
 		assert.match(settings, /Saving to wiki\.html/);
 		assert.match(settings, /Remembered between visits(?! ?\.)/);
 		assert.match(settings, /Last saved 2026-11-29 \d\d:15:00/);
@@ -183,13 +185,22 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.ok(settingsButtons.includes('Forget the file'), settingsButtons);
 		assert.match(settings, /Over http\(s\), the file is always remembered, for this site only(?! ?\.)/);
 		assert.doesNotMatch(settings, /Remember the wiki file between visits/, 'the file:// option only shows when opened from disk');
+		assert.equal(settingsLinks.some(link => link.href === LOADER), false, 'over http(s), Chrome keeps the access: no link to the loader');
 	});
 
-	test('settings, opened from disk: the file:// option and its risk, in readable text', () => {
-		const { settings } = variant('ready-disk');
+	test('settings, opened from disk: the file:// option and its risk, in readable text, and a link to the loader', () => {
+		const { settings, settingsLinks } = variant('ready-disk');
 		assert.match(settings, /Not remembered: the next visit asks for the file again(?! ?\.)/);
 		assert.match(settings, /Remember the wiki file between visits/);
 		assert.match(settings, /with it enabled, any HTML file you open from disk could write to your wiki, or to its whole folder when it saves there\. Leave it disabled if you open HTML files you do not trust\./);
+		// From disk, Chrome does not keep the access between visits; the loader does. The link
+		// opens the loader's page, where the folder is selected as for any wiki, in a new tab.
+		assert.match(settings, /From disk, your browser asks for access again at each visit\. In the loader ?, which opens wikis from their folders, it keeps the access: select this wiki's folder there\./);
+		const loader = settingsLinks.find(link => link.href === LOADER);
+		assert.ok(loader, 'a link to the loader in: ' + JSON.stringify(settingsLinks));
+		assert.equal(loader.text, 'loader');
+		assert.equal(loader.target, '_blank');
+		assert.equal(loader.rel, 'noopener noreferrer');
 	});
 
 	// The radio buttons of the save mode, in order: [label, selected].
@@ -249,8 +260,9 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	});
 
 	test('settings, in the loader: the loader\'s folder and file, shown but not chosen here, and "Keep backups" whatever "Save to" says', () => {
-		const { settings, settingsHtml, settingsButtons } = variant('loader');
+		const { settings, settingsHtml, settingsButtons, settingsLinks } = variant('loader');
 		assert.match(settings, /Saving to notes\/notes\.html/);
+		assert.equal(settingsLinks.some(link => link.href === LOADER), false, 'already in the loader');
 		assert.match(settings, /Remembered by the loader(?! ?\.)/);
 		assert.deepEqual(radios(settingsHtml), [[SAVE_TO[0], false], [SAVE_TO[1], true]]);
 		assert.equal([...settingsHtml.matchAll(/<input(?=[^>]*type="radio")(?=[^>]*disabled)[^>]*>/g)].length, 2, 'both disabled');

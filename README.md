@@ -66,7 +66,7 @@ open from disk could then write to your wiki (when it saves to the folder, to th
 also asks for permission again on each visit: it does not keep "Allow on every visit" for a page
 opened from disk. Serving the wiki folder from a local web server (for example
 `python3 -m http.server --bind 127.0.0.1`) avoids both. The loader avoids both too, without a
-server: see "Opening wikis in the loader".
+server: see "Opening wikis in the loader". The settings of a wiki opened from disk link to it.
 
 ## The wiki's folder
 
