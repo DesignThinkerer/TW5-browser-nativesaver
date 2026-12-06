@@ -542,6 +542,49 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(new URL(manifest.icons[0].src, loader).href, loader + 'icon.svg');
 	});
 
+	test('"Install app" beside each wiki installs it from its manifest with navigator.install(), where the browser has it', async () => {
+		// Headless Chrome cannot install: the calls are recorded. The stub stays on this page.
+		await page.addInitScript(() => {
+			window.__installs = [];
+			navigator.install = async options => {
+				window.__installs.push(options);
+				if (window.__installFails) {
+					throw window.__installFails();
+				}
+				return { mode: 'standalone' };
+			};
+		});
+		await page.goto(loader);
+		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		const rows = await page.$$eval('#wikis li', rows => rows.map(row => [...row.querySelectorAll('button')].map(button => button.textContent)));
+		assert.ok(rows.length > 0);
+		for (const buttons of rows) {
+			assert.deepEqual(buttons.filter(label => label !== 'Allow access'), ['Install app', 'Remove'], JSON.stringify(rows));
+		}
+		const notes = page.locator('#wikis li', { has: page.locator('a[href="w/notes/notes.html"]') });
+		await notes.getByRole('button', { name: 'Install app' }).click();
+		assert.deepEqual(await page.evaluate(() => window.__installs), [{ manifest: loader + 'w/notes/manifest.webmanifest' }]);
+		assert.equal(await page.textContent('#message'), '"notes" is installed as an app');
+		// An install the user cancels says nothing; one Chrome refuses says why.
+		await page.evaluate(() => { window.__installFails = () => new DOMException('The user cancelled', 'AbortError'); });
+		await notes.getByRole('button', { name: 'Install app' }).click();
+		assert.equal(await page.textContent('#message'), '');
+		await page.evaluate(() => { window.__installFails = () => new Error('This app cannot be installed'); });
+		await notes.getByRole('button', { name: 'Install app' }).click();
+		assert.equal(await page.textContent('#message'), 'This app cannot be installed');
+		await page.evaluate(() => { window.__installFails = null; });
+		// A browser without navigator.install has no button: the wiki is installed from its page.
+		const other = await newPage();
+		await other.addInitScript(() => Object.defineProperty(navigator, 'install', { value: undefined }));
+		await other.goto(loader);
+		await other.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		const labels = await other.$$eval('#wikis li button', buttons => buttons.map(button => button.textContent));
+		assert.ok(labels.includes('Remove') && !labels.includes('Install app'), JSON.stringify(labels));
+		await other.close();
+		// Back on the wiki, where the test before left the page.
+		await openWiki(loader + 'w/notes/notes.html');
+	});
+
 	test('the files beside the wiki are served, and only the wiki takes PUT', async () => {
 		const photo = await request('files/photo.png');
 		assert.equal(photo.status, 200);

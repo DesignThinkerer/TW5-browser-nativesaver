@@ -79,6 +79,7 @@ function withWikis(mode, action) {
 
 const say = text => { $('message').textContent = text; };
 const addressOf = wiki => `w/${encodeURIComponent(wiki.name)}/${encodeURIComponent(wiki.file)}`;
+const manifestOf = wiki => new URL(`w/${encodeURIComponent(wiki.name)}/manifest.webmanifest`, location.href).href;
 
 function button(label, action) {
 	const element = document.createElement('button');
@@ -110,6 +111,21 @@ async function showWikis() {
 					say(error.message);
 				}
 				await showWikis();
+			}));
+		}
+		// Chrome 158 and later install the app of another page of the site from its manifest, on a
+		// click. Elsewhere, the wiki is installed from its own page.
+		if (typeof navigator.install === 'function') {
+			row.append(button('Install app', async () => {
+				say('');
+				try {
+					await navigator.install({ manifest: manifestOf(wiki) });
+					say(`"${wiki.name}" is installed as an app`);
+				} catch (error) {
+					if (error.name !== 'AbortError') {
+						say(error.message);
+					}
+				}
 			}));
 		}
 		row.append(button('Remove', async () => {
