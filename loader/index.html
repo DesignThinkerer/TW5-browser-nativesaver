@@ -101,7 +101,14 @@ async function showWikis() {
 		const access = await wiki.folder.queryPermission({ mode: 'readwrite' }).catch(() => 'denied');
 		if (access !== 'granted') {
 			row.append(button('Allow access', async () => {
-				await wiki.folder.requestPermission({ mode: 'readwrite' }).catch(() => {});
+				say('');
+				try {
+					if (await wiki.folder.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+						say(`Chrome did not allow access to the folder "${wiki.folder.name}"`);
+					}
+				} catch (error) {
+					say(error.message);
+				}
 				await showWikis();
 			}));
 		}

@@ -795,6 +795,27 @@ describe('the loader, in Chrome', { skip }, () => {
 		}
 	});
 
+	test('"Allow access" says when Chrome does not allow access, and shows the error of a request that fails', async () => {
+		await page.goto(loader);
+		await page.waitForSelector('#wikis li');
+		// As for a folder Chrome asks about again, which the user then does not allow.
+		await page.evaluate(() => {
+			FileSystemHandle.prototype.queryPermission = async () => 'prompt';
+			FileSystemHandle.prototype.requestPermission = async () => 'denied';
+			return showWikis();
+		});
+		const allow = '#wikis li:has-text("notes.html") button:has-text("Allow access")';
+		await page.click(allow);
+		await page.waitForSelector('#message:text-is("Chrome did not allow access to the folder \\"notes\\"")');
+		assert.equal(await page.isVisible(allow), true);
+		await page.evaluate(() => {
+			FileSystemHandle.prototype.requestPermission = async () => { throw new DOMException('User activation is required', 'SecurityError'); };
+		});
+		await page.click(allow);
+		await page.waitForSelector('#message:text-is("User activation is required")');
+		await page.reload();
+	});
+
 	test('a wiki is removed from the loader once confirmed, and then has no address any more', async () => {
 		const question = 'Remove "journal" from the loader? Its folder stays as it is. Its bookmark and app stop working.';
 		const remove = '#wikis li:has-text("journal") button:has-text("Remove")';
