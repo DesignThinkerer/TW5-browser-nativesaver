@@ -202,9 +202,13 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 1. Set the version in `src/plugin.info`, `package.json` (`npm version X --no-git-tag-version`)
    and `docs/index.html` (the download's file name and two "Version X").
 2. Describe the changes under `## X` at the top of Changes in `README.md`.
-3. Run `npm run update-docs`, then `npm test`.
-4. Open the pull request and wait for its Tests run.
-5. The merge publishes the release: when the version on `main` has no release yet, the
+3. If the settings changed their look or their words, retake `docs/settings.webp`, the site's
+   screenshot, and check its alt text. It shows the settings in a tiddler titled "Native
+   Saver", on the oldest TiddlyWiki with a tiddler width of 708px, saving to `wiki.html`, last
+   saved 2026-11-29 09:15: 708 by 526 from the tiddler's top left, at twice the scale.
+4. Run `npm run update-docs`, then `npm test`.
+5. Open the pull request and wait for its Tests run.
+6. The merge publishes the release: when the version on `main` has no release yet, the
    Release workflow tags it `vX` and attaches the two plugin files and the loader's zip.
    Pushing the tag by hand still works; Claude sessions cannot push tags. The merge also
    deploys the site, so wikis are offered the new version from then on.
