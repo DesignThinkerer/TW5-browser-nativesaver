@@ -100,6 +100,20 @@ function button(label, action) {
 	return element;
 }
 
+// The access to a wiki's folder: granted for a wiki kept in the browser, which needs no
+// permission (and whose handle Firefox cannot ask), else what the handle says, or denied when it
+// cannot be asked.
+async function accessOf(wiki) {
+	if (wiki.storage === 'browser') {
+		return 'granted';
+	}
+	try {
+		return await wiki.folder.queryPermission({ mode: 'readwrite' });
+	} catch (error) {
+		return 'denied';
+	}
+}
+
 async function showWikis() {
 	const wikis = await withWikis('readonly', store => store.getAll());
 	const rows = await Promise.all(wikis.map(async wiki => {
@@ -111,7 +125,7 @@ async function showWikis() {
 		where.className = 'where';
 		where.textContent = wiki.storage === 'browser' ? `${wiki.file}, kept in this browser` : `${wiki.file} in the folder "${wiki.folder.name}"`;
 		row.append(link, where);
-		const access = await wiki.folder.queryPermission({ mode: 'readwrite' }).catch(() => 'denied');
+		const access = await accessOf(wiki);
 		if (access !== 'granted') {
 			row.append(button('Allow access', async () => {
 				say('');

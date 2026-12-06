@@ -172,6 +172,9 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - Chrome offers "Allow on every visit" to a page opened from disk, but does not keep it: access
   ends with the last tab of `file:///`. Over http(s) it keeps it. See "What Chrome keeps" in
   `README.md`.
+- Firefox's handles, of the browser's private storage, have no `queryPermission()` or
+  `requestPermission()`: a wiki kept in the browser is never asked, on the loader page or in
+  `sw.js`. Everything else the loader calls on a handle must exist in Firefox too.
 - Do not add `--test-force-exit` to the test command: Node then drops results.
 - `--test-timeout` applies to each test file as a whole, not only to each test. The Chrome
   tests take 45 to 60 s on GitHub, so files have 180 s. Playwright's own waits (30 s) still
