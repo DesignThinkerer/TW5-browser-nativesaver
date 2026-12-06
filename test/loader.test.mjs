@@ -264,8 +264,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		// The companion links to its section of the site, which says what it needs and has its file.
 		assert.equal(await page.getByRole('link', { name: 'Native Saver Companion' }).getAttribute('href'), SITE + '#files');
 		assert.match(readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8'), /<h2 id="files">[^<]*<\/h2>\s*<p>An optional plugin, <a href="nativesaver-files\.json" download>Native Saver Companion<\/a>/);
-		// Once it has a wiki, the loader asks Chrome to keep its storage: once per visit, as Chrome
-		// may grant it later, from how the site is used.
+		// The loader asks Chrome to keep its storage when a wiki is added, and once per visit while
+		// it has one, as Chrome may grant it later, from how the site is used.
 		assert.equal(await page.evaluate(() => window.__persistCalls), 1);
 		await page.reload();
 		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
@@ -1015,7 +1015,7 @@ describe('the loader, in Chrome', { skip }, () => {
 	test('"Keep it in this browser" keeps a wiki in the browser\'s private storage: a file of this computer or a new one, downloaded, deleted by "Remove"', async () => {
 		await page.goto(loader);
 		await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
-		assert.equal(await page.textContent('#in-browser'), 'A wiki kept in this browser is in its own storage, where clearing the site\'s data deletes it: download it now and then.');
+		assert.equal(await page.textContent('#in-browser'), 'A wiki kept in this browser is in its own storage, where clearing the site\'s data deletes it: download it now and then. When a wiki is added, your browser may ask to keep the site\'s data: allow it, or the wiki may be lost when the disk runs low.');
 		await page.click('button:has-text("Keep it in this browser")');
 		await page.waitForSelector('#add', { state: 'visible' });
 		assert.equal(await page.isHidden('button:has-text("Keep it in this browser")'), true);
@@ -1121,6 +1121,23 @@ describe('the loader, in Chrome', { skip }, () => {
 			// The wikis of this browser's storage are listed with their "Download": they were not
 			// added from a folder.
 			assert.deepEqual((await other.locator('#wikis li', { hasText: 'fresh.html' }).locator('button').allTextContents()).filter(label => label !== 'Install app'), ['Download', 'Remove']);
+			// Firefox puts the request to keep the site's data to the user. Without folders, it comes
+			// with "Add", the action it concerns, and not when the page opens; the page says so.
+			assert.equal(await other.textContent('#in-browser'), 'A wiki kept in this browser is in its own storage, where clearing the site\'s data deletes it: download it now and then. When a wiki is added, your browser may ask to keep the site\'s data: allow it, or the wiki may be lost when the disk runs low.');
+			assert.equal(await other.evaluate(() => window.__persistCalls), 0);
+			await other.getByLabel('File from this computer').setInputFiles({ name: 'asked.html', mimeType: 'text/html', buffer: Buffer.from(wikis.oldest) });
+			await other.click('button:text-is("Add")');
+			await other.waitForSelector('#wikis a[href="w/asked/asked.html"]');
+			assert.equal(await other.evaluate(() => window.__persistCalls), 1);
+			// Removed again, so that the storage holds only "fresh".
+			acceptDialogs = true;
+			try {
+				await other.locator('#wikis li', { hasText: 'asked.html' }).getByRole('button', { name: 'Remove' }).click();
+				await other.waitForSelector('#wikis a[href="w/asked/asked.html"]', { state: 'detached' });
+			} finally {
+				acceptDialogs = false;
+			}
+			browserDialogs.pop();
 		} finally {
 			await other.close();
 		}

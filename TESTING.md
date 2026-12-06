@@ -133,8 +133,9 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     saving to it, then the form shows the folder and its HTML files, as after "Select a folder".
     Refuse the next drop: the page says Chrome did not allow it, and shows no form. Drop a file:
     the page says to drop its folder.
-34. In Firefox, open the loader: no "Select a folder". Click "Keep it in this browser", choose a
-    wiki file of your computer under "File from this computer" and add it: it opens and saves,
-    and "Download" gives the saved version. "Remove" asks, then deletes it. Then the same in
-    Safari, which may not save: its service worker may lack `createWritable()`. Note what each
-    browser does in the issue.
+34. In Firefox, open the loader: no "Select a folder", and no question about the site's data.
+    Click "Keep it in this browser", choose a wiki file of your computer under "File from this
+    computer" and add it: Firefox asks to keep the site's data; the wiki opens and saves, and
+    "Download" gives the saved version. "Remove" asks, then deletes it. Then the same in Safari,
+    which may not save: its service worker may lack `createWritable()`. Note what each browser
+    does in the issue.

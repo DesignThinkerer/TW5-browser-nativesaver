@@ -33,7 +33,7 @@ label, .label { display: block; margin: .75rem 0 .25rem; }
 
 <h2>Add a wiki</h2>
 <p id="from-folder">Select the folder of the wiki file, or a folder for a new wiki, or drop one anywhere on this page. Chrome then asks to allow saving to it.</p>
-<p id="in-browser">A wiki kept in this browser is in its own storage, where clearing the site's data deletes it: download it now and then.</p>
+<p id="in-browser">A wiki kept in this browser is in its own storage, where clearing the site's data deletes it: download it now and then. When a wiki is added, your browser may ask to keep the site's data: allow it, or the wiki may be lost when the disk runs low.</p>
 <p><button id="choose">Select a folder</button><button id="keep">Keep it in this browser</button></p>
 <form id="add" hidden>
 	<span class="label" id="folder-label">Folder</span>
@@ -197,18 +197,20 @@ async function showWikis() {
 	}));
 	$('wikis').replaceChildren(...rows);
 	$('none').hidden = wikis.length > 0;
-	if (wikis.length > 0) {
+	if (wikis.length > 0 && hasPicker && !storageAsked) {
 		keepStorage();
 	}
 }
 
-// Asks Chrome once per visit to keep the loader's storage, where the wikis' folders are: Chrome
-// may clear a site's storage when the disk runs low. It decides from how the site is used, e.g.
-// bookmarked or installed, without asking the user, so the answer is not shown.
+// Asks the browser to keep the loader's storage, where the wikis' folders and the wikis kept in
+// the browser are: a browser may clear a site's storage when the disk runs low. Chrome decides
+// from how the site is used, e.g. bookmarked or installed, without asking the user, so it is
+// also asked once per visit. Firefox asks the user: where there are no folders, the question
+// comes with "Add", the action it concerns, not when the page opens.
 let storageAsked = false;
 function keepStorage() {
-	if (!storageAsked && navigator.storage && navigator.storage.persist) {
-		storageAsked = true;
+	storageAsked = true;
+	if (navigator.storage && navigator.storage.persist) {
 		navigator.storage.persist().catch(() => {});
 	}
 }
@@ -530,6 +532,7 @@ async function add({ folder, name, file, emptyWiki, upload, token }) {
 			await removeFromBrowser(name).catch(() => {});
 		}
 	}
+	keepStorage();
 	if (token === (keptInBrowser ? 'browser' : chosen)) {
 		chosen = null;
 		keptInBrowser = false;
