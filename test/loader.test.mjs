@@ -754,6 +754,30 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.match(await readFile('journal/journal.html'), /saved in the journal/);
 	});
 
+	test('"Remove" shows the error when IndexedDB fails, and keeps the wiki', async () => {
+		await page.goto(loader);
+		await page.waitForSelector('#wikis li');
+		// As on a full disk: the store cannot be opened.
+		await page.evaluate(() => {
+			indexedDB.open = () => {
+				const request = { error: new DOMException('Disk full', 'QuotaExceededError') };
+				setTimeout(() => request.onerror && request.onerror());
+				return request;
+			};
+		});
+		acceptDialogs = true;
+		try {
+			await page.click('#wikis li:has-text("iconic") button:has-text("Remove")');
+			await page.waitForSelector('#message:text-is("Disk full")');
+		} finally {
+			acceptDialogs = false;
+		}
+		assert.match(browserDialogs.pop(), /^Remove "iconic"/);
+		assert.equal(await page.isVisible('#wikis a[href="w/iconic/iconic.html"]'), true);
+		await page.reload();
+		await page.waitForSelector('#wikis a[href="w/iconic/iconic.html"]');
+	});
+
 	test('a wiki with the plugin saves to the loader\'s folder and file, and links its backups at their addresses', async () => {
 		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
 		const status = () => page.evaluate(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields, STATUS);
