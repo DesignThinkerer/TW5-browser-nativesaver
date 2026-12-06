@@ -109,7 +109,12 @@ async function showWikis() {
 			if (!window.confirm(`Remove "${wiki.name}" from the loader? Its folder stays as it is. Its bookmark and app stop working.`)) {
 				return;
 			}
-			await withWikis('readwrite', store => store.delete(wiki.name));
+			try {
+				await withWikis('readwrite', store => store.delete(wiki.name));
+			} catch (error) {
+				say(error.message);
+				return;
+			}
 			say(`"${wiki.name}" is no longer in the loader`);
 			await showWikis();
 		}));
