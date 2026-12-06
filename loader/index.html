@@ -129,6 +129,20 @@ async function showWikis() {
 	}));
 	$('wikis').replaceChildren(...rows);
 	$('none').hidden = wikis.length > 0;
+	if (wikis.length > 0) {
+		keepStorage();
+	}
+}
+
+// Asks Chrome once per visit to keep the loader's storage, where the wikis' folders are: Chrome
+// may clear a site's storage when the disk runs low. It decides from how the site is used, e.g.
+// bookmarked or installed, without asking the user, so the answer is not shown.
+let storageAsked = false;
+function keepStorage() {
+	if (!storageAsked && navigator.storage && navigator.storage.persist) {
+		storageAsked = true;
+		navigator.storage.persist().catch(() => {});
+	}
 }
 
 let chosen = null;

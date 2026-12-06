@@ -144,7 +144,9 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 
 The loader opens wikis from folders on your computer, each at an address of its own: bookmark
 it, or install it as an app. Chrome keeps the access between visits, which it does not do for a
-wiki opened from disk. It needs Chrome or Edge on a computer. It is inspired by
+wiki opened from disk. Chrome may clear a site's data when the disk runs low: the loader asks
+to keep its own, which Chrome grants from how the site is used, e.g. bookmarked or installed. It
+needs Chrome or Edge on a computer. It is inspired by
 [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), by btheado.
 
 1. Open the loader at https://designthinkerer.github.io/TW5-browser-nativesaver/loader/. Click

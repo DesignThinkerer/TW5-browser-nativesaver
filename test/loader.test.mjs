@@ -70,6 +70,9 @@ const PICKER_STUB = `
 		const root = await navigator.storage.getDirectory();
 		return root.getDirectoryHandle(window.__nextFolder || 'notes', { create: true });
 	};
+	// Chrome decides from how the site is used, so headless Chrome may refuse: the calls are counted.
+	window.__persistCalls = 0;
+	navigator.storage.persist = async () => { window.__persistCalls++; return false; };
 `;
 
 const hostRequests = []; // what reached the server, past the service worker
@@ -226,6 +229,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.reload();
 		await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
 		await page.waitForSelector('text=No wiki yet');
+		// With no wiki, the loader has nothing to keep.
+		assert.equal(await page.evaluate(() => window.__persistCalls), 0);
 		await page.click('button:has-text("Select a folder")');
 		await page.waitForSelector('#add', { state: 'visible' });
 		// The form names the folder first, as Chrome gives it, with "Change" beside it in place of
@@ -258,6 +263,12 @@ describe('the loader, in Chrome', { skip }, () => {
 		// The companion links to its section of the site, which says what it needs and has its file.
 		assert.equal(await page.getByRole('link', { name: 'Native Saver Companion' }).getAttribute('href'), SITE + '#files');
 		assert.match(readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8'), /<h2 id="files">[^<]*<\/h2>\s*<p>An optional plugin, <a href="nativesaver-files\.json" download>Native Saver Companion<\/a>/);
+		// Once it has a wiki, the loader asks Chrome to keep its storage: once per visit, as Chrome
+		// may grant it later, from how the site is used.
+		assert.equal(await page.evaluate(() => window.__persistCalls), 1);
+		await page.reload();
+		await page.waitForSelector('#wikis a[href="w/notes/notes.html"]');
+		assert.equal(await page.evaluate(() => window.__persistCalls), 1);
 	});
 
 	test('a wiki saved by the plugin is offered first, from its revision mark', async () => {
