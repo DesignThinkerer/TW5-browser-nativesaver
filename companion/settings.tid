@@ -3,7 +3,7 @@ title: $:/plugins/theophile.dev/nativesaver-files/settings
 <$checkbox tiddler="$:/config/nativesaver-files/enabled" field="text" checked="yes" unchecked="no" default="yes"> Move files out of the wiki</$checkbox>
 
 <$list filter="[[$:/config/nativesaver-files/enabled]get[text]else[yes]match[yes]]" variable="ignore">
-<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[yes]]" variable="ignore" emptyMessage="<p>Nothing is moved yet: the wiki has to save to its folder, and be opened from there</p>">
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[yes]]" variable="ignore" emptyMessage="<p>Nothing is moved yet: the wiki has to be saved to its folder, or by a server, and opened from there</p>">
 <p>Files go into <code><$text text={{$:/config/nativesaver-files/folder}}/></code> beside the wiki file</p>
 </$list>
 </$list>
