@@ -53,7 +53,11 @@ together.
 - `scripts/plugin-files.mjs`: builds the two plugin files, the demo wiki and the site, updates
   `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins, `SITE` gives
   the site's address. `scripts/screenshot.mjs` retakes `docs/settings.webp` in Chrome.
-- `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
+- `test/`: `harness.mjs` is the fake browser behind the saver's tests, and holds their shared
+  steps (`savedOnce`, `reopen`, `status`): `saver.test.mjs` (saving, its status and dialog,
+  autosaves, the buttons), `location.test.mjs` (choosing and remembering the file or the
+  folder), `conflict.test.mjs` (the check before a save, the website's version, two tabs),
+  `backups.test.mjs`, `loader-plugin.test.mjs` (the plugin in the loader). `tiddlywiki.test.mjs`
   loads the plugin into TiddlyWiki, current and oldest supported. `companion.test.mjs` does so
   for the companion (`companion-oldest.test.mjs` runs it on the oldest), with a stand-in for
   the saver's `folder.js`, and calls the uploader as File Uploads does. `plugin.test.mjs`

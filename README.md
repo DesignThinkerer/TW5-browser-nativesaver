@@ -803,10 +803,13 @@ plugin's, from `src/plugin.info`.
 
 Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `test/`:
 
-- `saver.test.mjs` runs the saver against `test/harness.mjs`, a fake browser modelled on the
-  File System Access and File System specs: the pickers need a recent click, `getFile()` only
-  checks permission while `createWritable()` can ask again, and writes replace the file on
-  close.
+- `saver.test.mjs`, `location.test.mjs`, `conflict.test.mjs`, `backups.test.mjs` and
+  `loader-plugin.test.mjs` run the saver against `test/harness.mjs`, a fake browser modelled on
+  the File System Access and File System specs: the pickers need a recent click, `getFile()`
+  only checks permission while `createWritable()` can ask again, and writes replace the file
+  on close. They cover saving with its status and dialog; choosing and remembering the file or
+  the folder; the check before a save, with the revision mark; the backups; the plugin in the
+  loader.
 - `tiddlywiki.test.mjs` builds the plugin file and loads it into TiddlyWiki: it registers, and
   its pages render with the status. It does so on the current version (the `tiddlywiki` npm
   package) and on the oldest the plugin supports (`tiddlywiki-oldest`, which must match
