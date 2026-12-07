@@ -166,9 +166,11 @@ computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser. It is ins
 
 The wiki saves to its file. With this plugin, it saves through the folder the loader gives it,
 without a picker, and "Keep backups" works there. The settings show that folder and file: they
-cannot be changed there. Without the plugin, TiddlyWiki's own saver for http(s) saves it. The
-files beside the wiki open from it too, e.g. images and the companion's `files`, and you can
-jump ahead in a video there.
+cannot be changed there. Without the plugin, TiddlyWiki's own saver for http(s) saves it: when
+the file changed since the page read it, e.g. in another tab, it shows "File changed on
+server" and what to do, and that tab cannot save again until you reload it. The files beside
+the wiki open from it too, e.g. images and the companion's `files`, and you can jump ahead in a
+video there.
 
 "Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from a
 file of your computer or as a new empty wiki. Browsers without folders have only this. The wiki

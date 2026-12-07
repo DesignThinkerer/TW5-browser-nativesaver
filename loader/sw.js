@@ -239,7 +239,9 @@ function save(request, wiki, handle) {
 	const next = previous.then(async () => {
 		const match = request.headers.get('if-match');
 		if (match && match.replace(/^W\//, '') !== etagOf(await handle.getFile())) {
-			return text(412, 'The file changed since this page read it');
+			// TiddlyWiki's own saver shows this after "File changed on server", and cannot save
+			// again from that tab until the page is reloaded.
+			return text(412, `Another tab or program saved "${wiki.file}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
 		}
 		// The body first: an open writable is a swap file beside the wiki until it is closed.
 		const body = await request.blob();

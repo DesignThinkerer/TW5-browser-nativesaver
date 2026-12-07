@@ -240,6 +240,9 @@ describe('save() of the service worker', () => {
 		const response = await call('save', put('new', { 'if-match': '"999-3"' }), wiki, handle);
 		assert.equal(response.status, 412);
 		assert.deepEqual(handle.log, []);
+		// TiddlyWiki shows the text after its own line, "File changed on server": it names the
+		// file and says what to do, since that tab cannot save again until it is reloaded.
+		assert.equal(await response.text(), 'Another tab or program saved "notes.html" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.');
 	});
 });
 

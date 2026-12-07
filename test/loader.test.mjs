@@ -717,6 +717,15 @@ describe('the loader, in Chrome', { skip }, () => {
 		await fileContains('journal/journal.html', 'saved in the journal');
 		assert.ok(!(await readFile('notes/notes.html')).includes('saved in the journal'));
 		assert.equal(new URL(JSON.parse((await request('manifest.webmanifest')).text).id, loader).href, loader + 'w/journal/');
+		// On a conflict, the current TiddlyWiki shows the loader's text after its own line (the
+		// oldest shows its line only), and that tab cannot save again until it is reloaded.
+		const elsewhere = (await readFile('journal/journal.html')) + '<!-- changed elsewhere -->';
+		await writeFile('journal/journal.html', elsewhere);
+		await save('a save that must not replace the other version');
+		await waitFor(() => browserDialogs.length, 'an alert');
+		const alert = browserDialogs.pop();
+		assert.ok(alert.endsWith('File changed on server\n\nAnother tab or program saved "journal.html" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.'), alert);
+		assert.equal(await readFile('journal/journal.html'), elsewhere);
 	});
 
 	test('a name has letters of any language, digits, "-" and "_", but no space', async () => {
