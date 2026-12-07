@@ -3,9 +3,40 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/accessible-dialog.js
 type: application/javascript
 module-type: library
 
-Makes the plugin's dialog work as a modal dialog for the keyboard and screen readers.
+Opens the plugin's dialog, and makes it work as a modal dialog for the keyboard and screen
+readers.
 
 \*/
+import { logDebug } from "./config";
+
+// TiddlyWiki gives every module its $tw object.
+declare const $tw: any;
+
+// Opened when saving needs the user: to choose the file, allow saving again, or resolve a conflict.
+const DIALOG_PAGE = "$:/plugins/slaymaker1907/browser-nativesaver/dialog";
+
+// Opens the dialog, unless it is already open. A dialog closed by a click stays on screen while
+// it animates away: if a save fails meanwhile, it opens once that one has gone, if `stillNeeded`
+// says so then.
+export function openDialog(stillNeeded: () => boolean, retry = true) {
+    if (window.document && window.document.querySelector(".tc-nativesaver-dialog")) {
+        if (retry) {
+            window.setTimeout(() => {
+                if (stillNeeded()) {
+                    openDialog(stillNeeded, false);
+                }
+            }, $tw.utils.getAnimationDuration() + 50);
+        }
+        return;
+    }
+    $tw.modal.display(DIALOG_PAGE);
+    try {
+        makeDialogAccessible();
+    } catch (err) {
+        logDebug("Could not set up the dialog for the keyboard: %o", err);
+    }
+}
+
 // TiddlyWiki's modal is a plain overlay. This gives the plugin's dialog, just opened, what a native
 // modal dialog has: it is announced as a dialog, by its title; the focus moves into it and Tab
 // keeps it there; Esc closes it; and the focus then goes back to where it was.

@@ -14,6 +14,8 @@ export const isServedFromWeb = () => /^https?:$/.test(window.location.protocol);
 export const isServedFromFS = () => !isServedFromWeb();
 // Whether the page's address is its file's path, so that a file beside it has an address too.
 export const hasFilePath = () => window.location.protocol === "file:";
+// The page's address without its #hash: on a web server, the wiki file's own.
+export const pageAddress = () => window.location.href.split("#")[0];
 
 // The parts of the page's path, decoded, the last one first. On Android, a file's address
 // (content://) ends with its whole path as one encoded part, such as
@@ -32,6 +34,11 @@ function pagePath(): string[] {
 export function pageFileName(): string | null {
     const name = pagePath()[0] || "";
     return /\.html?$/i.test(name) ? name : null;
+}
+
+// The page's name, for messages: the last part of its path, else its host.
+export function pageName(): string {
+    return pagePath().find(part => part !== "") || window.location.host;
 }
 
 // The folder of a wiki opened from disk, as the page's address gives it, or "".

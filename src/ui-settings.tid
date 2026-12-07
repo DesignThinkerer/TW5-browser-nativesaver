@@ -15,14 +15,14 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 {{$:/plugins/slaymaker1907/browser-nativesaver/ui/save-to}}
 
 <$list filter="[<folder>match[yes]]" variable="ignore">
-<$list filter="[<inloader>!match[yes]]" variable="ignore">
+<$list filter="[<onserver>!match[yes]]" variable="ignore">
 <div class="tc-nativesaver-note">Saving asks for the folder that holds the wiki file<$list filter="[<status>get[page-folder]]" variable="where"> (<$text text=<<where>>/>)</$list>.<$list filter="[<backups>match[yes]]" variable="ignore"> Backups go into a `backups` folder inside it.</$list> Your browser gets access to the whole folder.</div>
 </$list>
 
 <$vars knownname={{{ [<status>get[page-file]] ~[<status>get[file]split[/]last[]] }}}>
-<$vars editname={{{ [<inloader>match[yes]then[no]] ~[<nativeSaverSettings>get[wiki-file-name]trim[]!is[blank]then[yes]] ~[[$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name]get[text]] ~[<knownname>is[blank]then[yes]] }}}>
+<$vars editname={{{ [<onserver>match[yes]then[no]] ~[<nativeSaverSettings>get[wiki-file-name]trim[]!is[blank]then[yes]] ~[[$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name]get[text]] ~[<knownname>is[blank]then[yes]] }}}>
 <$list filter="[<editname>!match[yes]]" variable="ignore">
-<div class="tc-nativesaver-field"><span>Wiki filename</span><code><$text text=<<knownname>>/></code><$list filter="[<inloader>!match[yes]]" variable="ignore"><$button actions="""<$action-setfield $tiddler="$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name" text="yes"/>""">Change</$button></$list></div>
+<div class="tc-nativesaver-field"><span>Wiki filename</span><code><$text text=<<knownname>>/></code><$list filter="[<onserver>!match[yes]]" variable="ignore"><$button actions="""<$action-setfield $tiddler="$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name" text="yes"/>""">Change</$button></$list></div>
 </$list>
 
 <$list filter="[<editname>match[yes]]" variable="ignore">
@@ -48,10 +48,16 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <$list filter="[<nativeSaverSettings>get[minutes-between-backups]trim[]!regexp<nativeSaverWholeNumber>]" variable="ignore"><div class="tc-nativesaver-note">Not a whole number: 10 minutes</div></$list>
 
-<$list filter="[<status>get[backup-folder]]" variable="where" emptyMessage="""<div class="tc-nativesaver-note">Backups are listed here once the folder is chosen and your browser allows access</div>""">
-<div class="tc-nativesaver-note">This wiki's backups, in the folder you chose. Each opens in a new tab.</div>
+<$list filter="[<status>field:no-backups[yes]]" variable="ignore">
+<div class="tc-nativesaver-note">This server does not list its files, so no backups are kept</div>
+</$list>
+
+<$list filter="[<status>!field:no-backups[yes]]" variable="ignore">
+<$list filter="[<status>get[backup-folder]]" variable="where" emptyMessage="""<div class="tc-nativesaver-note"><$list filter="[<onserver>match[yes]]" variable="ignore" emptyMessage="Backups are listed here once the folder is chosen and your browser allows access">Backups are listed here once one is made</$list></div>""">
+<div class="tc-nativesaver-note"><$list filter="[<onserver>match[yes]]" variable="ignore" emptyMessage="This wiki's backups, in the folder you chose. Each opens in a new tab.">This wiki's backups, beside it on the server. Each opens in a new tab.</$list></div>
 <$macrocall $name="tree" prefix="$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/"/>
 <$list filter="[<status>get[backups-more]]" variable="more"><div class="tc-nativesaver-note">And <$text text=<<more>>/> older ones in the folder</div></$list>
+</$list>
 </$list>
 </$list>
 </$list>
@@ -61,13 +67,9 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <div class="tc-nativesaver-note">For example by another tab. Without this, the last save wins.</div>
 
+<$list filter="[<onserver>!match[yes]]" variable="ignore">
 <h3 class="tc-nativesaver-heading">Remembered File</h3>
 
-<$list filter="[<inloader>match[yes]]" variable="ignore">
-<div class="tc-nativesaver-note">Every wiki opened in the loader can read and change the folders of the others. Install only plugins you trust.</div>
-</$list>
-
-<$list filter="[<inloader>!match[yes]]" variable="ignore">
 <$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">Over http(s), the file is always remembered, for this site only</div>""">
 <$checkbox tiddler=<<nativeSaverSettings>> field="allow-indexedDB?" checked="yes" unchecked="no" default="no"> Remember the wiki file between visits</$checkbox>
 

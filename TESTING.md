@@ -111,8 +111,10 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
 `loader-VERSION.zip` into a GitHub Pages repository.
 
 26. On the loader's page, select the folder of a wiki with the plugin, allow saving, and add
-    it. Open it: no dialog opens, and the settings show "Remembered by the loader", the
-    loader's file, and "Save to" disabled. Save: the file changes, without a picker.
+    it. Open it: no dialog opens, and the settings show "Saved by the server", the wiki's
+    filename, and "Save to" disabled. Save: the file changes, without a picker. Open the wiki
+    in a second tab and save there, then save in the first: its dialog says the file was
+    changed elsewhere, "Reload" opens the second tab's version, and nothing was replaced.
 27. Enable "Keep backups" and save: `backups/<wiki name>/` gets a copy, and the settings list
     it. Click it: it opens in a new tab at its address in the loader, as a copy.
 28. Close Chrome, open it, and open the wiki's bookmark. Select "Allow access", then "Allow on
@@ -146,3 +148,7 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
 36. Put a video of a few minutes, e.g. an MP4, in `files` beside a wiki in the loader, and
     show it in a tiddler: `<video controls src="files/clip.mp4"></video>`. Jump ahead in it: it
     plays from there at once.
+37. Open a wiki with the plugin in [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2):
+    the settings show "Saved by the server". Save: the file changes. Note in the issue whether
+    the settings say "This server does not check saves" and, with "Keep backups", "This server
+    does not list its files".

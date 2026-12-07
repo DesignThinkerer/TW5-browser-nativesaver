@@ -2,14 +2,12 @@
 // its own, w/<name>/<file>, from the wiki's folder, through the handle kept in IndexedDB, and
 // the files beside it at theirs, in parts when asked (a video seeks that way). It is a file
 // server with rules. Only the wiki's own address takes PUT with If-Match (TiddlyWiki's own saver
-// for http(s)), has the manifest link, and gives the folder to the plugin (a "nativesaver-loader"
-// message). Under files/, PUT creates or replaces a file; under backups/, it only creates one,
+// for http(s), and the plugin's), and has the manifest link. Under files/, PUT creates or
+// replaces a file; under backups/, it only creates one,
 // and DELETE deletes a dated backup. A folder lists itself as JSON. Every other file of the
 // folder is read-only, so that a backup opened at its address is never saved over.
 'use strict';
 
-// The version of the handoff, for a plugin newer or older than this copy of the loader.
-const PROTOCOL = 1;
 // The flag 404.html puts in the address when it reloads a page after a hard reload.
 const RETRY = 'loader-retry';
 const MANIFEST = 'manifest.webmanifest';
@@ -209,6 +207,9 @@ async function respond(request, url, { name, path }) {
 		handle = await fileIn(wiki.folder, path);
 		file = await handle.getFile();
 	} catch (error) {
+		if (request.method === 'PUT') {
+			return save(request, wiki, null);
+		}
 		const icon = path.length === 1 && path[0] === FAVICON ? await faviconTiddler(wiki).catch(() => null) : null;
 		if (icon) {
 			return icon.uri
@@ -226,6 +227,10 @@ async function respond(request, url, { name, path }) {
 		'cache-control': 'no-cache',
 		etag: etagOf(file)
 	};
+	if (request.method === 'HEAD') {
+		// The file's size: the plugin tells a file edited elsewhere from one rewritten unchanged.
+		headers['content-length'] = String(file.size);
+	}
 	if (isWiki) {
 		// The page is served whole: with the manifest link, it is longer than the file.
 		return new Response(request.method === 'HEAD' ? null : await withManifestLink(file), { headers });
@@ -312,19 +317,26 @@ async function writeWhole(handle, body) {
 	}
 }
 
-// Saves the wiki, for TiddlyWiki's own saver: with If-Match, only the version the page read.
+// Saves the wiki, for TiddlyWiki's own saver and the plugin's: with If-Match, only over the
+// version the page read. `handle` is null when the file is gone: created again (201), unless the
+// save names a version to match.
 function save(request, wiki, handle) {
 	return queued(wiki, async () => {
 		const match = request.headers.get('if-match');
-		if (match && match.replace(/^W\//, '') !== etagOf(await handle.getFile())) {
+		if (match && (!handle || match.replace(/^W\//, '') !== etagOf(await handle.getFile()))) {
 			// TiddlyWiki's own saver shows this after "File changed on server", and cannot save
 			// again from that tab until the page is reloaded.
 			return text(412, `Another tab or program saved "${wiki.file}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
 		}
 		// The body first: an open writable is a swap file beside the wiki until it is closed.
-		await writeWhole(handle, await request.blob());
+		const body = await request.blob();
+		const created = !handle;
+		if (created) {
+			handle = await fileIn(wiki.folder, [wiki.file], true);
+		}
+		await writeWhole(handle, body);
 		// The new ETag: with the old one, the next save would find a false conflict.
-		return new Response(null, { status: 204, headers: { etag: etagOf(await handle.getFile()) } });
+		return new Response(null, { status: created ? 201 : 204, headers: { etag: etagOf(await handle.getFile()) } });
 	});
 }
 
@@ -523,27 +535,6 @@ async function withManifestLink(file) {
 	}
 	const at = head ? head.index + head[0].length : 0;
 	return new Blob([file.slice(0, at), link, file.slice(at)]);
-}
-
-// The answer to the plugin's handoff, from the page that sent it: at the wiki's own address,
-// the folder and the wiki's filename; at any other, that the page is not the wiki.
-self.addEventListener('message', event => {
-	const port = event.ports[0];
-	if (!event.data || event.data.type !== 'nativesaver-loader' || !port) {
-		return;
-	}
-	event.waitUntil(handoff(event.source).catch(() => ({ wiki: false })).then(reply => {
-		port.postMessage({ type: 'nativesaver-loader', protocol: PROTOCOL, ...reply });
-	}));
-});
-
-async function handoff(client) {
-	const address = client && addressOf(new URL(client.url));
-	const wiki = address && address.name ? await readWiki(address.name) : null;
-	if (!wiki || !isWikiPath(wiki, address.path)) {
-		return { wiki: false };
-	}
-	return { wiki: true, name: wiki.name, file: wiki.file, folder: wiki.folder };
 }
 
 const TYPES = {

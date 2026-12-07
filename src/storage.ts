@@ -1,0 +1,188 @@
+/*\
+title: $:/plugins/slaymaker1907/browser-nativesaver/storage.js
+type: application/javascript
+module-type: library
+
+The files beside the wiki, by path: through the folder's handle, or by HTTP where the page's
+server takes PUT. One interface for the backups, and for other plugins.
+
+\*/
+import { hasFile, writeFile } from "./files";
+
+// A file or folder in a listing. A folder has no size or time.
+export interface StorageEntry {
+    kind: "file" | "directory";
+    name: string;
+    size: number;
+    lastModified: number;
+}
+
+// The files beside the wiki. A path is relative to the wiki's folder, with "/" between names:
+// "backups/notes/notes.2026-01-01T00-00-00-000Z.html". A failure names itself, as the File
+// System Access API's do:
+// - NotFoundError: no such file or folder;
+// - ExistsError: a write would replace a file, which it never does;
+// - NotSupportedError: the server does not list its files;
+// - TypeError: a path that is not a list of names.
+export interface WikiStorage {
+    // The entries of the folder at `path` ("" for the wiki's own): folders first, then files,
+    // names in order.
+    list(path: string): Promise<StorageEntry[]>;
+    // The file at `path`.
+    read(path: string): Promise<File>;
+    // Writes a new file at `path`, and the folders on the way.
+    write(path: string, content: Blob | string): Promise<void>;
+    // Deletes the file at `path`.
+    delete(path: string): Promise<void>;
+}
+
+export function namedError(name: string, message: string): Error {
+    const error = new Error(message);
+    error.name = name;
+    return error;
+}
+
+const notFound = (path: string) => namedError("NotFoundError", `There is no "${path}".`);
+const exists = (path: string) => namedError("ExistsError", `"${path}" already exists.`);
+
+// The names in `path`: none empty, "." or "..", or with a slash or backslash. A file's path has
+// at least one.
+function namesOf(path: string, file: boolean): string[] {
+    const names = path === "" ? [] : path.split("/");
+    if ((file && !names.length) || names.some(name => name === "" || name === "." || name === ".." || /[\\/]/.test(name))) {
+        throw new TypeError(`Not a path of names: "${path}"`);
+    }
+    return names;
+}
+
+const byKindAndName = (a: StorageEntry, b: StorageEntry) =>
+    a.kind !== b.kind ? (a.kind === "directory" ? -1 : 1) : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+
+// The storage of `folder`, through its handle.
+export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
+    const folderAt = async (names: string[], create: boolean) => {
+        let dir = folder;
+        for (const name of names) {
+            dir = await dir.getDirectoryHandle(name, { create });
+        }
+        return dir;
+    };
+    // The folder of the file at `path`, and the file's name.
+    const parentOf = async (path: string, create: boolean) => {
+        const names = namesOf(path, true);
+        return { dir: await folderAt(names.slice(0, -1), create), name: names[names.length - 1] };
+    };
+    return {
+        async list(path) {
+            const dir = await folderAt(namesOf(path, false), false);
+            const entries: StorageEntry[] = [];
+            for await (const [name, handle] of dir.entries()) {
+                if (handle.kind === "directory") {
+                    entries.push({ kind: "directory", name, size: 0, lastModified: 0 });
+                } else {
+                    const file = await (handle as FileSystemFileHandle).getFile();
+                    entries.push({ kind: "file", name, size: file.size, lastModified: file.lastModified });
+                }
+            }
+            return entries.sort(byKindAndName);
+        },
+        async read(path) {
+            const { dir, name } = await parentOf(path, false);
+            return (await dir.getFileHandle(name)).getFile();
+        },
+        async write(path, content) {
+            const { dir, name } = await parentOf(path, true);
+            if (await hasFile(dir, name)) {
+                throw exists(path);
+            }
+            const handle = await dir.getFileHandle(name, { create: true });
+            try {
+                await writeFile(handle, content);
+            } catch (err) {
+                // Not an empty file in the place of the one that was not written.
+                await dir.removeEntry(name).catch(() => {});
+                throw err;
+            }
+        },
+        async delete(path) {
+            const { dir, name } = await parentOf(path, false);
+            await dir.getFileHandle(name);
+            await dir.removeEntry(name);
+        }
+    };
+}
+
+// The server's answer to a request that failed: its text when it is short and plain, else the
+// status it gave.
+export async function serverAnswer(response: Response): Promise<string> {
+    const text = (await response.text().catch(() => "")).trim();
+    return text && text.length <= 300 && !/[<>]/.test(text) ? text : `${response.status} ${response.statusText}`.trim();
+}
+
+// The storage of the files beside the wiki at `address`, the page's own, on a server that takes
+// PUT: the loader, TiddlyStow, a WebDAV server. Each file is at its path from the page. A write
+// sends If-None-Match: *, after a HEAD for a server that ignores the header. The listing is the
+// loader's: a folder's address, with Accept: application/json.
+export function fetchStorage(address: string): WikiStorage {
+    const urlOf = (names: string[], folder: boolean) =>
+        new URL(names.length ? names.map(encodeURIComponent).join("/") + (folder ? "/" : "") : "./", address).href;
+    const failure = async (what: string, response: Response) => new Error(`${what}: ${response.status} ${await serverAnswer(response)}`);
+    return {
+        async list(path) {
+            const response = await window.fetch(urlOf(namesOf(path, false), true), { headers: { accept: "application/json" }, cache: "no-store" });
+            if (response.status === 404) {
+                throw notFound(path);
+            }
+            const type = (response.headers.get("content-type") || "").split(";")[0].trim();
+            if (!response.ok || type !== "application/json") {
+                throw namedError("NotSupportedError", "The server does not list its files.");
+            }
+            const entries = JSON.parse(await response.text()) as Partial<StorageEntry>[];
+            return entries.map((entry): StorageEntry => ({
+                kind: entry.kind === "directory" ? "directory" : "file",
+                name: String(entry.name),
+                size: Number(entry.size) || 0,
+                lastModified: Number(entry.lastModified) || 0
+            })).sort(byKindAndName);
+        },
+        async read(path) {
+            const names = namesOf(path, true);
+            const response = await window.fetch(urlOf(names, false), { cache: "no-store" });
+            if (response.status === 404) {
+                throw notFound(path);
+            }
+            if (!response.ok) {
+                throw await failure(`Could not read "${path}"`, response);
+            }
+            return fileOf(response, names[names.length - 1], await response.blob());
+        },
+        async write(path, content) {
+            const url = urlOf(namesOf(path, true), false);
+            if ((await window.fetch(url, { method: "HEAD", cache: "no-store" })).ok) {
+                throw exists(path);
+            }
+            const response = await window.fetch(url, { method: "PUT", headers: { "if-none-match": "*" }, body: content });
+            if (response.status === 412) {
+                throw exists(path);
+            }
+            if (!response.ok) {
+                throw await failure(`Could not write "${path}"`, response);
+            }
+        },
+        async delete(path) {
+            const response = await window.fetch(urlOf(namesOf(path, true), false), { method: "DELETE" });
+            if (response.status === 404) {
+                throw notFound(path);
+            }
+            if (!response.ok) {
+                throw await failure(`Could not delete "${path}"`, response);
+            }
+        }
+    };
+}
+
+// A file read from the server: its content, named, with the time the server gives.
+export function fileOf(response: Response, name: string, content: Blob): File {
+    const modified = Date.parse(response.headers.get("last-modified") || "");
+    return new File([content], name, { lastModified: isNaN(modified) ? Date.now() : modified });
+}

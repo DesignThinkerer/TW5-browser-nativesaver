@@ -1,0 +1,215 @@
+/*\
+title: $:/plugins/slaymaker1907/browser-nativesaver/put.js
+type: application/javascript
+module-type: library
+
+Saving the wiki by PUT, where the page's web server takes it: the loader, TiddlyStow, a WebDAV
+server. The server holds the wiki's folder: the files beside the wiki go by HTTP too.
+
+\*/
+import { logDebug } from "./config";
+import { ConflictHelp, SaveError } from "./errors";
+import { pageAddress, pageName } from "./page";
+import { ConflictCheck, REVISION_SEARCH_BYTES, textRevision } from "./conflict";
+import { serverTakesPut } from "./server";
+import { SaverStatus } from "./status";
+import { BackupPlace } from "./backups";
+import { fetchStorage, fileOf, serverAnswer, WikiStorage } from "./storage";
+
+// What the start of the file tells: the server's ETag for it, without the W/ of a weak one, or
+// null when it gives none; and the file's revision mark, or null.
+interface FileStart {
+    etag: string | null;
+    revision: string | null;
+}
+
+// On such a server, reloading the page shows the file's version.
+const HELP: ConflictHelp = { reload: true, website: false };
+
+function etagOf(response: Response): string | null {
+    const etag = response.headers.get("etag");
+    return etag ? etag.replace(/^W\//, "") : null;
+}
+
+// The first 64 kB of the answer's body, as text: the revision mark is near the top of the file.
+// The rest is not read.
+async function readStart(response: Response): Promise<string> {
+    const reader = response.body && response.body.getReader();
+    if (!reader) {
+        return (await response.text()).slice(0, REVISION_SEARCH_BYTES);
+    }
+    const decoder = new TextDecoder();
+    let text = "";
+    let ended = false;
+    try {
+        while (!ended && text.length < REVISION_SEARCH_BYTES) {
+            const { value, done } = await reader.read();
+            ended = done;
+            if (value) {
+                text += decoder.decode(value, { stream: true });
+            }
+        }
+    } finally {
+        if (!ended) {
+            reader.cancel().catch(() => {});
+        }
+    }
+    return text;
+}
+
+// The wiki file on a server that takes PUT. The server serialises the saves of the tabs, and
+// refuses one over a version it was not told of: no lock, no picker, no permission prompt.
+export class ServerWiki {
+    // The file's name, for messages.
+    readonly name = pageName();
+    // The files beside the wiki.
+    readonly storage: WikiStorage;
+    // The server's ETag for the file as this page last read or wrote it, or null: not known, or
+    // none given.
+    etag: string | null = null;
+    // Whether the server gives ETags, and so checks each save against the version this page
+    // knows. Null until the file was read.
+    checks: boolean | null = null;
+    // Whether this tab has saved the file: the message of a conflict says so.
+    private saved = false;
+    // The size of the file as this tab last saved it, in bytes, or null before its first save.
+    private size: number | null = null;
+    // Where the backups go: beside the wiki, under backups/.
+    readonly backupPlace: BackupPlace;
+
+    constructor(private readonly address: string) {
+        this.storage = fetchStorage(address);
+        this.backupPlace = { storage: this.storage, wikiFileName: this.name, folderName: "", linked: async () => true };
+    }
+
+    // On opening the wiki: reads the file, and gives what the status shows. Saves go to the
+    // file, so the state is ready, unless `check` and the file has changes this page does not
+    // have. Then the ETag is not kept: the next save reads the file again, and finds the
+    // conflict too.
+    async open(conflicts: ConflictCheck, check: boolean): Promise<Partial<SaverStatus> & { state: SaverStatus["state"] }> {
+        const start = await this.start();
+        const conflict = check ? conflicts.revisionConflict(this.name, start.revision) : null;
+        if (!conflict && this.etag === null) {
+            this.etag = start.etag;
+        }
+        return {
+            state: conflict ? "conflict" : "ready", file: this.name, remembered: "no", permission: "granted", server: this.checksStatus(),
+            ...(conflict ? { error: conflict, "can-reload": "yes", "website-version": "" } : {})
+        };
+    }
+
+    // What the status says of the server: whether it checks saves.
+    checksStatus(): SaverStatus["server"] {
+        return this.checks === false ? "no-checks" : "checks";
+    }
+
+    // Reads the start of the file: its ETag and its revision mark. A file that is gone has
+    // neither.
+    async start(): Promise<FileStart> {
+        const response = await window.fetch(this.address, { cache: "no-store" });
+        if (response.status === 404) {
+            return { etag: null, revision: null };
+        }
+        if (!response.ok) {
+            throw new SaveError(`Could not read "${this.name}": ${await serverAnswer(response)}`);
+        }
+        const etag = etagOf(response);
+        this.checks = etag !== null;
+        return { etag, revision: textRevision(await readStart(response)) };
+    }
+
+    // Before a save: whether the file is as this page knows it, by its ETag. When it is not,
+    // the start of the file is read: a file with this page's mark, rewritten unchanged e.g. by a
+    // sync tool, is known again; one with another mark is a conflict. After a save, another
+    // size is another content, whatever the mark says: a text editor or a script leaves the mark
+    // as it was. A file that is gone has nothing to lose: the save creates it again. Gives
+    // whether the file is as this tab last wrote it.
+    async check(conflicts: ConflictCheck): Promise<boolean> {
+        const response = await window.fetch(this.address, { method: "HEAD", cache: "no-store" });
+        if (response.status === 404) {
+            logDebug("The wiki file is gone from the server: the save creates it");
+            this.etag = null;
+            return false;
+        }
+        const etag = etagOf(response);
+        if (etag !== null && etag === this.etag) {
+            return true;
+        }
+        const size = response.headers.get("content-length");
+        if (this.size !== null && size !== null && Number(size) !== this.size) {
+            logDebug("The wiki file has %o bytes, this tab saved %o", size, this.size);
+            throw this.conflict();
+        }
+        const start = await this.start();
+        if (!conflicts.sameRevision(start.revision) && (this.saved || conflicts.revisionConflict(this.name, start.revision))) {
+            throw this.conflict();
+        }
+        this.etag = start.etag;
+        return false;
+    }
+
+    // Saves `text` over the file. `ifKnown`: only over the version this page knows, where the
+    // server gives ETags; a save that another tab beat to the file is a conflict.
+    async save(text: string, ifKnown: boolean): Promise<void> {
+        const headers: Record<string, string> = { "content-type": "text/html;charset=UTF-8" };
+        if (ifKnown && this.etag !== null) {
+            headers["if-match"] = this.etag;
+        }
+        const response = await window.fetch(this.address, { method: "PUT", headers, body: text });
+        if (response.status === 412) {
+            throw this.conflict();
+        }
+        if (!response.ok) {
+            throw await this.refused(response);
+        }
+        this.saved = true;
+        this.size = new TextEncoder().encode(text).length;
+        this.etag = etagOf(response);
+        if (this.etag === null && this.checks) {
+            // The answer has none: asked for.
+            this.etag = etagOf(await window.fetch(this.address, { method: "HEAD", cache: "no-store" }));
+        }
+    }
+
+    // The file as it is, to keep its version before "Replace": null when it is gone or empty.
+    async current(): Promise<File | null> {
+        const response = await window.fetch(this.address, { cache: "no-store" });
+        if (response.status === 404) {
+            return null;
+        }
+        if (!response.ok) {
+            throw new SaveError(`Could not read "${this.name}": ${await serverAnswer(response)}`);
+        }
+        const content = await response.blob();
+        return content.size ? fileOf(response, this.name, content) : null;
+    }
+
+    private conflict(): SaveError {
+        const message = this.saved
+            ? `"${this.name}" was changed elsewhere since this tab last saved it.`
+            : `"${this.name}" has changes that this page does not have.`;
+        return new SaveError(message, undefined, "conflict", HELP);
+    }
+
+    // A save the server refused. Its text says what to do, e.g. that Chrome asks again for
+    // access to the folder, or that the folder is gone: a save asks again once the user has
+    // acted. A server that failed is reported, with its status.
+    private async refused(response: Response): Promise<SaveError> {
+        const answer = await serverAnswer(response);
+        if (response.status >= 500) {
+            return new SaveError(`The server did not save "${this.name}" (${response.status} ${answer})`);
+        }
+        return new SaveError(/^\d{3}/.test(answer) ? `The server refused the save (${answer}).` : answer, undefined, "ask");
+    }
+}
+
+let found: Promise<ServerWiki | null> | null = null;
+
+// The wiki file on the page's server, when that server takes PUT, else null. Asked once per
+// visit.
+export function serverWiki(): Promise<ServerWiki | null> {
+    if (!found) {
+        found = serverTakesPut().then(takes => (takes ? new ServerWiki(pageAddress()) : null));
+    }
+    return found;
+}

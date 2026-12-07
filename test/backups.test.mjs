@@ -10,6 +10,8 @@ describe('versioned backups', () => {
 	const keepAll = { ...settings, 'backups-to-keep': '0' };
 
 	const backups = (world, folder = 'folder/backups/wiki/') => world.filesUnder(folder).map(path => path.split('/').pop()).sort();
+	// The server's answers about this page that the folder's questions asked for.
+	const heads = world => world.fetches.filter(request => request.method === 'HEAD');
 	const DATED = /^wiki\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
 	const TIME_ONLY = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
 	const MINUTE = 60 * 1000;
@@ -113,7 +115,8 @@ describe('versioned backups', () => {
 		const { saver, wiki } = await savedOnce('v1', { url: 'http://localhost:8000/wiki.html', world, settings });
 		// The backups are listed once the wiki file is written: the first save already compares it.
 		// The server answers for this page with the size and time of the file in the folder: it serves that folder.
-		assert.deepEqual(world.fetches, [{ url: 'http://localhost:8000/wiki.html', method: 'HEAD' }]);
+		// Before that, the page asked whether it takes PUT.
+		assert.deepEqual(world.fetches, [{ url: 'http://localhost:8000/wiki.html', method: 'OPTIONS' }, { url: 'http://localhost:8000/wiki.html', method: 'HEAD' }]);
 		assert.equal(listed(wiki)[0].url, 'backups/wiki/' + listed(wiki)[0].name);
 		await save(saver, 'v2');
 		const list = listed(wiki);
@@ -123,7 +126,7 @@ describe('versioned backups', () => {
 		}
 		assert.equal(world.blobs.size, 0);
 		await save(saver, 'v3');
-		assert.equal(world.fetches.length, 1, 'asked once');
+		assert.equal(heads(world).length, 1, 'asked once');
 		assert.ok(listed(wiki).every(backup => backup.url === 'backups/wiki/' + backup.name));
 	});
 
@@ -134,7 +137,7 @@ describe('versioned backups', () => {
 		world.fetches.length = 0;
 		const second = reopen(first, { url: 'http://localhost:8000/wiki.html#Some%20tiddler' });
 		await second.saver.ready;
-		assert.deepEqual(world.fetches, [{ url: 'http://localhost:8000/wiki.html', method: 'HEAD' }], 'without the #fragment');
+		assert.deepEqual(world.fetches, [{ url: 'http://localhost:8000/wiki.html', method: 'OPTIONS' }, { url: 'http://localhost:8000/wiki.html', method: 'HEAD' }], 'without the #fragment');
 		assert.deepEqual(listed(second.wiki).map(backup => backup.url), listed(second.wiki).map(backup => 'backups/wiki/' + backup.name));
 		assert.equal(listed(second.wiki).length, 1);
 	});
@@ -145,8 +148,8 @@ describe('versioned backups', () => {
 		for (const text of ['v2', 'v3', 'v4', 'v5']) {
 			await save(saver, text);
 		}
-		assert.equal(world.fetches.length, 2);
-		assert.ok(world.fetches.every(request => request.method === 'HEAD' && request.url === 'https://example.com/wiki.html'), 'only this page, and only its headers');
+		assert.equal(heads(world).length, 2);
+		assert.ok(world.fetches.every(request => request.url === 'https://example.com/wiki.html'), 'only this page');
 		assert.ok(listed(wiki).every(backup => backup.url.startsWith('blob:')));
 		assert.equal(world.blobs.size, 5);
 	});
@@ -155,24 +158,24 @@ describe('versioned backups', () => {
 		const world = new World();
 		world.served = 'folder';
 		const { saver, wiki } = await savedOnce(wikiPage('v1', 'r1'), { url: 'http://localhost:8000/wiki.html', world, settings });
-		assert.equal(world.fetches.length, 1, 'asked for the backups\' addresses');
+		assert.equal(heads(world).length, 1, 'asked for the backups\' addresses');
 		world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
 		await save(saver, wikiPage('v2', 'r2'));
 		assert.equal(status(wiki).state, 'conflict');
 		assert.equal(status(wiki)['can-reload'], 'yes', 'the server serves the file: reloading opens it');
-		assert.equal(world.fetches.length, 1, 'not asked again');
+		assert.equal(heads(world).length, 1, 'not asked again');
 	});
 
 	test('...and the two questions count together: a website with its own copy, asked twice, is not asked about a conflict', async () => {
 		const world = new World();
 		const { saver, wiki } = await savedOnce(wikiPage('v1', 'r1'), { url: 'https://example.com/wiki.html', world, settings });
 		await save(saver, wikiPage('v2', 'r2'));
-		assert.equal(world.fetches.length, 2);
+		assert.equal(heads(world).length, 2);
 		world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
 		await save(saver, wikiPage('v3', 'r3'));
 		assert.equal(status(wiki).state, 'conflict');
 		assert.equal(status(wiki)['can-reload'], 'no');
-		assert.equal(world.fetches.length, 2, 'not asked again');
+		assert.equal(heads(world).length, 2, 'not asked again');
 	});
 
 	test('a server that cannot be reached does not fail the save or the list', async () => {
@@ -275,9 +278,23 @@ describe('versioned backups', () => {
 
 	// How many times the page listed the folder of the wiki's backups.
 	const listings = world => world.listings.filter(path => path === 'folder/backups/wiki').length;
+	// A world whose folder has the wiki's folder of backups already, from an earlier visit.
+	const withBackupFolder = () => {
+		const world = new World();
+		for (const dir of ['folder', 'folder/backups', 'folder/backups/wiki']) {
+			world.dirs.add(dir);
+		}
+		return world;
+	};
+
+	test('the first backup creates their folder, without listing it', async () => {
+		const { world } = await savedOnce('v1', { settings });
+		assert.equal(listings(world), 0);
+		assert.equal(backups(world).length, 1);
+	});
 
 	test('the page keeps the list of backups: only its first save lists their folder, once', async () => {
-		const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'backups-to-keep': '2' } });
+		const { saver, wiki, world } = await savedOnce('v1', { world: withBackupFolder(), settings: { ...settings, 'backups-to-keep': '2' } });
 		assert.equal(listings(world), 1, 'to prune and to list them for the settings');
 		await save(saver, 'v2');
 		await save(saver, 'v3');
@@ -287,7 +304,7 @@ describe('versioned backups', () => {
 	});
 
 	test('a backup deleted elsewhere: the save that cannot delete it lists the folder again', async () => {
-		const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'backups-to-keep': '2' } });
+		const { saver, wiki, world } = await savedOnce('v1', { world: withBackupFolder(), settings: { ...settings, 'backups-to-keep': '2' } });
 		await save(saver, 'v2');
 		world.files.delete('folder/backups/wiki/' + backups(world)[1]);
 		assert.equal((await save(saver, 'v3')).error, null);
@@ -299,7 +316,7 @@ describe('versioned backups', () => {
 	});
 
 	test('a wiki file written elsewhere since this page saved it: the next save lists the folder again', async () => {
-		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings });
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { world: withBackupFolder(), settings });
 		// A backup from another device, which a sync tool brings with the wiki file, unchanged.
 		const elsewhere = backupAt(MINUTE);
 		world.writeFile('folder/backups/wiki/' + elsewhere, 'from another device');
@@ -310,7 +327,7 @@ describe('versioned backups', () => {
 	});
 
 	test('with the check before saving disabled, each save lists the folder, once', async () => {
-		const { saver, world } = await savedOnce('v1', { settings: { ...settings, 'check-consistency?': 'no' } });
+		const { saver, world } = await savedOnce('v1', { world: withBackupFolder(), settings: { ...settings, 'check-consistency?': 'no' } });
 		await save(saver, 'v2');
 		assert.equal(listings(world), 2);
 	});

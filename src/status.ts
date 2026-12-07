@@ -41,12 +41,17 @@ export interface SaverStatus {
     // how many older ones the list leaves out, or "".
     "backup-folder": string;
     "backups-more": string;
-    // The wiki's name in the loader, for a wiki opened there, or "".
-    loader: string;
+    // On a web server that takes PUT, which saves the wiki: "checks" when it refuses a save over
+    // a version this page does not know (it gives ETags), "no-checks" when it cannot. ""
+    // elsewhere.
+    server: "" | "checks" | "no-checks";
+    // With backups on such a server: "yes" when the server does not list its files, so that no
+    // backups are kept there.
+    "no-backups": "" | "yes";
 }
 
 export const EMPTY_STATUS: SaverStatus = {
-    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", loader: ""
+    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": ""
 };
 
 export function writeStatus(wiki: TWWiki, status: SaverStatus) {

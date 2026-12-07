@@ -13,7 +13,7 @@ const info = JSON.parse(readFileSync(join(root, 'src', 'plugin.info'), 'utf8'));
 
 // Statuses the saver writes, to render the settings page and the dialog with.
 const base = { file: 'wiki.html', remembered: 'yes', permission: 'granted', 'last-saved': '20261129101500000', error: '', 'opened-from': 'web', 'suggested-name': 'wiki.html' };
-const inLoader = { ...base, file: 'notes/notes.html', remembered: 'no', 'page-file': 'notes.html', loader: 'notes' };
+const onServer = { ...base, file: 'notes.html', remembered: 'no', 'page-file': 'notes.html', server: 'checks' };
 const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
 const listedBackup = (time, saved, size, number) => {
 	const name = 'wiki.' + time + '.html';
@@ -79,12 +79,13 @@ const VARIANTS = [
 	{ name: 'htm-name', status: { ...base, state: 'ready' }, settings: { 'save-style': 'single-file-version-backup', 'wiki-file-name': 'MyWiki.HTM' } },
 	{ name: 'folder-editing', status: { ...base, state: 'ready', file: 'folder/wiki.html' }, settings: { 'save-style': 'single-file-folder' }, tiddlers: [{ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/edit-file-name', text: 'yes' }] },
 	{ name: 'choose-folder-website-named', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'page-file': 'demo.html' }, settings: { 'save-style': 'single-file-folder' } },
-	// In the loader, which gives the wiki its folder and file.
-	{ name: 'loader', status: { ...inLoader, state: 'ready' } },
-	{ name: 'loader-backups', status: { ...inLoader, state: 'ready', 'backup-folder': 'notes/backups/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
-	{ name: 'loader-allow', status: { ...inLoader, state: 'allow', permission: 'prompt' } },
-	{ name: 'loader-conflict', status: { ...inLoader, state: 'conflict', error: '"notes.html" has changes that this page does not have.', 'can-reload': 'yes' } },
-	{ name: 'loader-error', status: { ...inLoader, state: 'error', error: 'Disk full' } },
+	// On a server that takes PUT, such as the loader: it saves the wiki and holds its folder.
+	{ name: 'server', status: { ...onServer, state: 'ready' } },
+	{ name: 'server-backups', status: { ...onServer, state: 'ready', 'backup-folder': 'backups/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
+	{ name: 'server-no-checks', status: { ...onServer, state: 'ready', server: 'no-checks' } },
+	{ name: 'server-no-backups', status: { ...onServer, state: 'ready', 'no-backups': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
+	{ name: 'server-conflict', status: { ...onServer, state: 'conflict', error: '"notes.html" has changes that this page does not have.', 'can-reload': 'yes' } },
+	{ name: 'server-error', status: { ...onServer, state: 'error', error: 'The folder "notes" was moved or deleted. Add it again in the loader.' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'copy', status: { state: 'copy' } },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
@@ -259,43 +260,55 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.doesNotMatch(variant('off').folder, /Choose/, 'not while the saver is disabled');
 	});
 
-	test('settings, in the loader: the loader\'s folder and file, shown but not chosen here, and "Keep backups" whatever "Save to" says', () => {
-		const { settings, settingsHtml, settingsButtons, settingsLinks } = variant('loader');
-		assert.match(settings, /Saving to notes\/notes\.html/);
-		assert.equal(settingsLinks.some(link => link.href === LOADER), false, 'already in the loader');
-		assert.match(settings, /Remembered by the loader(?! ?\.)/);
+	test('settings, on a server that takes PUT: the server saves the wiki, "Save to" is shown but disabled, and "Keep backups" applies', () => {
+		const { settings, settingsHtml, settingsButtons, settingsLinks } = variant('server');
+		assert.match(settings, /Saving to notes\.html/);
+		assert.equal(settingsLinks.some(link => link.href === LOADER), false, 'the server keeps the access');
+		assert.match(settings, /Saved by the server(?! ?\.)/);
 		assert.deepEqual(radios(settingsHtml), [[SAVE_TO[0], false], [SAVE_TO[1], true]]);
 		assert.equal([...settingsHtml.matchAll(/<input(?=[^>]*type="radio")(?=[^>]*disabled)[^>]*>/g)].length, 2, 'both disabled');
-		assert.match(settings, /The loader sets where this wiki is saved(?! ?\.)/);
+		assert.match(settings, /The server saves this wiki(?! ?\.)/);
 		assert.match(settings, /Wiki filename notes\.html/);
 		assert.match(settings, /Keep backups/);
-		assert.doesNotMatch(settings, /Backups to keep|Saving asks for the folder|Needed for backups|Over http\(s\)/);
-		assert.match(settings, /Every wiki opened in the loader can read and change the folders of the others\. Install only plugins you trust\./);
+		assert.doesNotMatch(settings, /Backups to keep|Saving asks for the folder|Needed for backups|Over http\(s\)|Remember the wiki file|loader|does not check|no backups/);
 		for (const button of ['Change', 'Choose a different folder', 'Forget the file']) {
 			assert.ok(!settingsButtons.includes(button), button);
 		}
-		const backups = variant('loader-backups');
+		const backups = variant('server-backups');
 		assert.deepEqual(radios(backups.settingsHtml), [[SAVE_TO[0], false], [SAVE_TO[1], true]]);
 		assert.match(backups.settings, /Backups to keep/);
+		assert.match(backups.settings, /This wiki's backups, beside it on the server\. Each opens in a new tab\./);
 	});
 
-	test('dialog and settings, in the loader: "Allow saving", "Reload" and "Replace", and no other file or folder', () => {
-		for (const name of ['loader-allow', 'loader-conflict', 'loader-error']) {
+	test('settings, on a server that gives no ETag, or does not list its files: what it does not do', () => {
+		assert.match(variant('server-no-checks').settings, /This server does not check saves: two tabs saving at once can lose one(?! ?\.)/);
+		const noBackups = variant('server-no-backups');
+		assert.match(noBackups.settings, /This server does not list its files, so no backups are kept(?! ?\.)/);
+		assert.doesNotMatch(noBackups.settings, /Backups are listed here/);
+		const listing = variant('server-no-checks');
+		assert.doesNotMatch(listing.settings, /does not list/);
+		assert.match(variant('server-backups').settings, /Backups to keep/);
+		assert.doesNotMatch(variant('server').settings, /once the folder is chosen/, 'the server holds the folder');
+	});
+
+	test('dialog and settings, on a server: "Reload" and "Replace", "Try again", and no other file or folder', () => {
+		for (const name of ['server-conflict', 'server-error']) {
 			const { settingsButtons, dialogButtons } = variant(name);
 			for (const buttons of [settingsButtons, dialogButtons]) {
 				assert.deepEqual(buttons.filter(button => /different/.test(button)), [], name);
 			}
 		}
-		assert.ok(variant('loader-allow').dialogButtons.includes('Allow saving'));
-		assert.ok(variant('loader-conflict').dialogButtons.includes('Reload'));
-		assert.ok(variant('loader-conflict').dialogButtons.includes('Replace notes.html'));
-		assert.match(variant('loader-conflict').dialog, /"Reload" opens that version instead\./);
-		assert.ok(variant('loader-error').settingsButtons.includes('Try again'));
+		assert.ok(variant('server-conflict').dialogButtons.includes('Reload'));
+		assert.ok(variant('server-conflict').dialogButtons.includes('Replace notes.html'));
+		assert.match(variant('server-conflict').dialog, /"Reload" opens that version instead\./);
+		assert.ok(variant('server-error').settingsButtons.includes('Try again'));
+		assert.match(variant('server-error').dialog, /The folder "notes" was moved or deleted\. Add it again in the loader\./, 'the server\'s own words');
 	});
 
-	test('the folder, for other plugins, in the loader: the saver\'s status, whatever "Save to" says', () => {
-		const { folder, folderButtons } = variant('loader');
-		assert.match(folder, /Saving to notes\/notes\.html/);
+	test('the folder, for other plugins, on a server: the saver\'s status, whatever "Save to" says', () => {
+		const { folder, folderButtons } = variant('server');
+		assert.match(folder, /Saving to notes\.html/);
+		assert.match(folder, /Saved by the server/);
 		assert.deepEqual(folderButtons, []);
 	});
 
