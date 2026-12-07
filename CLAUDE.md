@@ -68,10 +68,13 @@ together.
   `screenshot.test.mjs` runs `scripts/screenshot.mjs` into a temporary file.
 - `loader/`: the loader of issue #110 (`index.html`, `sw.js`, `404.html`, `icon.svg`): its
   service worker serves wikis from folders, and hands the folder to the plugin
-  (`src/loader.ts`). `npm run loader` serves it on localhost with `scripts/serve-loader.mjs`,
-  as GitHub Pages does. `test/loader.test.mjs` runs it in Chrome, with and without the
-  plugin. A release attaches its files as `loader-X.zip`. The site serves it at `loader/`
-  (`buildSite`), with its `404.html` at the site's root, the only one GitHub Pages uses.
+  (`src/loader.ts`). It is a file server with rules (README, "The loader"): PUT creates files
+  under `files/` and `backups/`, and replaces them under `files/` only; DELETE deletes dated
+  backups only; a folder lists itself as JSON. `npm run loader` serves it on localhost with
+  `scripts/serve-loader.mjs`, as GitHub Pages does. `test/loader.test.mjs` runs it in Chrome,
+  with and without the plugin. A release attaches its files as `loader-X.zip`. The site serves
+  it at `loader/` (`buildSite`), with its `404.html` at the site's root, the only one GitHub
+  Pages uses.
 - `.github/workflows/`: `test.yml` on pushes and pull requests, `pages.yml` deploys the site
   from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,

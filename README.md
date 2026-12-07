@@ -172,7 +172,9 @@ cannot be changed there. Without the plugin, TiddlyWiki's own saver for http(s) 
 the file changed since the page read it, e.g. in another tab, it shows "File changed on
 server" and what to do, and that tab cannot save again until you reload it. The files beside
 the wiki open from it too, e.g. images and the companion's `files`, and you can jump ahead in a
-video there.
+video there. Plugins that save files by PUT write them beside the wiki, under `files` and
+`backups`: File Uploads with the PUT uploader of its plugin library moves images out of the wiki
+there, with no plugin of ours.
 
 "Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from
 a file of your computer or as a new empty wiki. Browsers without folders have only this. The
@@ -883,15 +885,31 @@ its link to `loader/` for any address that is not a wiki's.
   pages `sw.js` makes (a test): the three are edited together. The site's fonts come from its
   `fonts/`; a loader of its own, without them, uses the system font.
 - `sw.js` serves the wiki at `w/notes/notes.html`, and `w/notes/` leads there. The files beside
-  it are served too, read-only. Only the wiki's own address answers TiddlyWiki's saver for
-  http(s) (`OPTIONS` with `DAV`, then `PUT` with `If-Match`), links to the wiki's manifest,
-  and gives the folder to the plugin (the message `nativesaver-loader`, protocol 1). While
-  Chrome asks again for access, that address shows "Allow access" instead. The manifest's icon
-  is the wiki's favicon, which `w/notes/favicon.ico` serves: the file `favicon.ico` beside the
-  wiki, else its `$:/favicon.ico`, read from the tiddler store of TiddlyWiki 5.2.0 and later.
-  Without either, it is `icon.svg`. It also keeps a copy of `index.html` and `icon.svg`, used
-  when the network fails: the loader page opens offline, but a hard reload, which bypasses the
-  service worker, still needs the network.
+  it are served too. It is a file server with rules, in the shape of TiddlyStow v2, so that the
+  plugin speaks one dialect to both loaders:
+  - Only the wiki's own address answers TiddlyWiki's saver for http(s) (`OPTIONS` with `DAV`,
+    then `PUT` with `If-Match`), links to the wiki's manifest, and gives the folder to the
+    plugin (the message `nativesaver-loader`, protocol 1).
+  - Under `files/`, `PUT` creates a file (201) or replaces it (204); with `If-None-Match: *`, an
+    existing file is kept (412). File Uploads' PUT uploader sends no header, so that a file
+    imported again under its title replaces the old one.
+  - Under `backups/`, `PUT` only creates (201; 412 for a file that exists, whatever the headers),
+    and `DELETE` deletes a dated backup, `backups/<stem>/<stem>.<time>.html` (204, or 404),
+    refusing any other name (403). Backups stay the plugin's job: the worker makes none.
+  - The folders on the way are created. A failed write aborts its writable, and a file it was
+    creating is removed.
+  - A folder's address, with its slash and `Accept: application/json`, lists it:
+    `[{ kind, name, size, lastModified }]`, folders first, names in order. Without that
+    `Accept`, a folder has no file (404), and the wiki's folder opens the wiki.
+  - Everything else is read-only: `PUT` and `DELETE` elsewhere are 405, with `Allow`. A name is
+    never `.`, `..` or two parts.
+
+  While Chrome asks again for access, the wiki's address shows "Allow access" instead. The
+  manifest's icon is the wiki's favicon, which `w/notes/favicon.ico` serves: the file
+  `favicon.ico` beside the wiki, else its `$:/favicon.ico`, read from the tiddler store of
+  TiddlyWiki 5.2.0 and later. Without either, it is `icon.svg`. It also keeps a copy of
+  `index.html` and `icon.svg`, used when the network fails: the loader page opens offline, but a
+  hard reload, which bypasses the service worker, still needs the network.
 - `404.html` brings a hard reload, which bypasses the service worker, back to the wiki.
 
 In the plugin, `src/loader.ts` asks the service worker, once per visit, whether the page is a

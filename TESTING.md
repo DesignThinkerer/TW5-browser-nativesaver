@@ -122,23 +122,27 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     menu: each opens in its own window, with its own icon, and saves.
 30. With the companion, in step 26's wiki: import an image of 100 kB or more. It is in `files`
     beside the wiki, and shows from its address in the loader.
-31. In step 26's wiki, delete the wiki file and save: it is back. Move the folder elsewhere and
+31. In the loader, open a wiki with File Uploads and the PUT uploader, both from the SQ Plugin
+    Library, with "PUT" selected as the uploader and no plugin of ours: import an image of 100 kB
+    or more. It is in `files` beside the wiki, and shows from its address. Import it again under
+    the same title: the file is replaced.
+32. In step 26's wiki, delete the wiki file and save: it is back. Move the folder elsewhere and
     save: the dialog says to add it again, without an alert.
-32. On the loader's page, select an empty folder: the form shows its name under "Folder", and
+33. On the loader's page, select an empty folder: the form shows its name under "Folder", and
     "Wiki file" offers "New empty wiki, from tiddlywiki.com". Click "Add": the folder gets the
     latest TiddlyWiki, named after the wiki, and the wiki opens and saves. In another empty
     folder, select "New empty wiki, prerelease from tiddlywiki.com": the new wiki's version, in
     Control Panel, Info, ends with "-prerelease".
-33. Drag a wiki's folder from the file manager onto the loader's page: Chrome asks to allow
+34. Drag a wiki's folder from the file manager onto the loader's page: Chrome asks to allow
     saving to it, then the form shows the folder and its HTML files, as after "Select a
     folder". Refuse the next drop: the page says Chrome did not allow it, and shows no form.
     Drop a file: the page says to drop its folder.
-34. In Firefox, open the loader: no "Select a folder", and no question about the site's data.
+35. In Firefox, open the loader: no "Select a folder", and no question about the site's data.
     Click "Keep it in this browser", choose a wiki file of your computer under "File from this
     computer" and add it: Firefox asks to keep the site's data; the wiki opens and saves, and
     "Download" gives the saved version. "Remove" asks, then deletes it. Then the same in
     Safari, which may not save: its service worker may lack `createWritable()`. Note what each
     browser does in the issue.
-35. Put a video of a few minutes, e.g. an MP4, in `files` beside a wiki in the loader, and
+36. Put a video of a few minutes, e.g. an MP4, in `files` beside a wiki in the loader, and
     show it in a tiddler: `<video controls src="files/clip.mp4"></video>`. Jump ahead in it: it
     plays from there at once.
