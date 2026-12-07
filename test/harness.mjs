@@ -68,6 +68,7 @@ export class World {
 		this.requestDeadlines = true; // AbortSignal.timeout(), which Chrome has from version 103
 		this.failNextWrite = false;
 		this.failWritesTo = new Set(); // paths whose writes fail, e.g. the wiki file and not its backups
+		this.openWritables = 0; // created and neither closed nor aborted: Chrome keeps a swap file for each
 		this.writeDelayMs = 0;
 		// Web Locks, shared by the tabs of a site: for each name, the tabs holding or waiting for it.
 		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
@@ -247,6 +248,7 @@ export class FakeFileHandle extends FakeHandle {
 		const path = this.path;
 		let buffer = '';
 		let state = 'writable';
+		world.openWritables++;
 		return {
 			write: async data => {
 				if (state !== 'writable') {
@@ -271,9 +273,13 @@ export class FakeFileHandle extends FakeHandle {
 					throw domError('NotAllowedError', 'The request is not allowed.');
 				}
 				state = 'closed';
+				world.openWritables--;
 				world.writeFile(this.path, buffer);
 			},
 			abort: async () => {
+				if (state === 'writable' || state === 'errored') {
+					world.openWritables--;
+				}
 				state = 'aborted';
 			}
 		};

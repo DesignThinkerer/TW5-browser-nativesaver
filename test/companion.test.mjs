@@ -126,6 +126,8 @@ describe('the uploader for File Uploads, on ' + core, () => {
 		const { results } = await upload([item('photo.png', 'image/png', 'PNGDATA')], { world });
 		assert.ok(results[0].error);
 		assert.deepEqual(results[0].info, { title: 'photo.png' });
+		// The writable is aborted: while one is open, Chrome keeps a swap file beside the file.
+		assert.equal(world.openWritables, 0);
 	});
 
 	test('a file that is not whole on the disk gives an error too', async () => {

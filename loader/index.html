@@ -312,6 +312,19 @@ async function sameNameIn(folder, file) {
 	return null;
 }
 
+// Writes `blob` into `folder` as `file`. A write that fails is aborted: while the writable is
+// open, Chrome keeps a swap file beside the file.
+async function writeFile(folder, file, blob) {
+	const writable = await (await folder.getFileHandle(file, { create: true })).createWritable();
+	try {
+		await writable.write(blob);
+	} catch (error) {
+		await writable.abort().catch(() => {});
+		throw error;
+	}
+	await writable.close();
+}
+
 // Writes the empty wiki at `address` into `folder` as `file`, unless the folder has something of
 // that name already. Gives whether it did.
 async function createWiki(folder, file, address) {
@@ -333,9 +346,7 @@ async function createWiki(folder, file, address) {
 		return false;
 	}
 	try {
-		const writable = await (await folder.getFileHandle(file, { create: true })).createWritable();
-		await writable.write(empty);
-		await writable.close();
+		await writeFile(folder, file, empty);
 	} catch (error) {
 		// The file did not exist: an empty one would stop the next try.
 		await folder.removeEntry(file).catch(() => {});
@@ -501,9 +512,7 @@ async function add({ folder, name, file, emptyWiki, upload, token }) {
 	let added = false;
 	try {
 		if (upload) {
-			const writable = await (await folder.getFileHandle(file, { create: true })).createWritable();
-			await writable.write(upload);
-			await writable.close();
+			await writeFile(folder, file, upload);
 		} else if (emptyWiki && !await createWiki(folder, file, emptyWiki)) {
 			return;
 		}

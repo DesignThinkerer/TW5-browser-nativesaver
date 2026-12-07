@@ -506,6 +506,53 @@ describe('the loader, in Chrome', { skip }, () => {
 		}
 	});
 
+	test('a write that fails is aborted, for a new empty wiki and for a file from this computer, and the page says why', async () => {
+		// Writes fail, as on a full disk. While a writable is open, Chrome keeps a swap file beside
+		// the file: the page must abort it.
+		const failWrites = () => page.evaluate(() => {
+			window.__openWritables = 0;
+			const createWritable = FileSystemFileHandle.prototype.createWritable;
+			FileSystemFileHandle.prototype.createWritable = async function (...args) {
+				const writable = await createWritable.apply(this, args);
+				window.__openWritables++;
+				return {
+					write: () => Promise.reject(new DOMException('Disk full', 'QuotaExceededError')),
+					close: () => { window.__openWritables--; return writable.close(); },
+					abort: () => { window.__openWritables--; return writable.abort(); }
+				};
+			};
+		});
+		const openWritables = () => page.evaluate(() => window.__openWritables);
+		const counted = await serveEmptyWiki(wikis.current);
+		try {
+			await page.goto(loader);
+			await failWrites();
+			await page.evaluate(() => { window.__nextFolder = 'full'; });
+			await page.click('button:has-text("Select a folder")');
+			await page.waitForSelector('#add', { state: 'visible' });
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#message:text-is("Disk full")');
+			assert.equal(await openWritables(), 0, 'the writable is aborted');
+			assert.equal(counted.downloads, 1);
+			assert.deepEqual(await filesIn('full'), []);
+			assert.equal(await page.isEnabled('button:text-is("Add")'), true);
+			// A file from this computer, kept in the browser.
+			await page.goto(loader);
+			await failWrites();
+			await page.click('button:has-text("Keep it in this browser")');
+			await page.getByLabel('File from this computer').setInputFiles({ name: 'full.html', mimeType: 'text/html', buffer: Buffer.from(wikis.oldest) });
+			await page.fill('input#name', 'full');
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#message:text-is("Disk full")');
+			assert.equal(await openWritables(), 0, 'the writable is aborted');
+			// The folder made for it in the browser's storage goes with it.
+			assert.equal((await filesIn('wikis').catch(() => [])).includes('full'), false);
+			assert.equal(await page.isVisible('#wikis a[href="w/full/full.html"]'), false);
+		} finally {
+			await context.unroute(EMPTY_WIKI);
+		}
+	});
+
 	test('"New empty wiki, prerelease" downloads the prerelease of tiddlywiki.com, and not the release', async () => {
 		const prerelease = await serveEmptyWiki(wikis.oldest, undefined, PRERELEASE);
 		const release = await serveEmptyWiki(wikis.current);
