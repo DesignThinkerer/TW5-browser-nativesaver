@@ -1,0 +1,414 @@
+// Saving by PUT, where the page's web server takes it: the loader, TiddlyStow, a WebDAV server.
+// The plugin sends the PUT itself, as TiddlyWiki's own saver for http(s) would, and keeps its
+// dialog, its check before a save and its backups, written beside the wiki by PUT too.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, status, savedOnce, reopen } from './harness.mjs';
+
+const ADDRESS = 'https://me.github.io/loader/w/notes/notes.html';
+const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
+// A backup at each save, all kept.
+const BACKUPS = { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0', 'minutes-between-backups': '0' };
+const CHANGED_ELSEWHERE = wikiPage('from another tab', 'r9');
+
+// The wiki notes.html, served from its folder "notes" by a server that takes PUT, opened at its
+// address: the page has the file's mark, unless `revision` says otherwise. `server` is what the
+// server does, or null for one that only serves files.
+function open({ world = new World(), settings, url = ADDRESS, indexedDB, revision = 'r1', server = {} } = {}) {
+	world.dirs.add('notes');
+	world.served = 'notes';
+	world.putServer = server && { etags: true, listing: true, ...server };
+	if (!world.files.has('notes/notes.html')) {
+		world.writeFile('notes/notes.html', wikiPage('as opened', 'r1'));
+	}
+	const browser = createBrowser({ url, world, indexedDB, revision });
+	const wiki = createWiki(settings);
+	const { saver, load } = startSaver(browser, wiki);
+	return { browser, wiki, saver, world, load };
+}
+const methods = world => world.fetches.map(request => request.method);
+const requests = (world, method) => world.fetches.filter(request => request.method === method);
+const listed = wiki => [...wiki.tiddlers.values()].filter(tiddler => tiddler.title.startsWith(LISTED));
+const backups = world => world.filesUnder('notes/backups/notes/').map(path => path.split('/').pop()).sort();
+// The time in a backup's name, from a file's time.
+const stamp = time => new Date(time).toISOString().replace(/:/g, '-').replace('.', '-');
+
+describe('on a server that takes PUT, such as the loader', () => {
+	test('the wiki saves by PUT, with the ETag it knows, without a picker, the dialog or a lock, whatever "Save to" says', async () => {
+		const { saver, wiki, world } = open({ settings: { 'save-style': 'single-file', 'show-welcome-modal?': 'yes' } });
+		await saver.ready;
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal(status(wiki).file, 'notes.html');
+		assert.equal(status(wiki).server, 'checks');
+		assert.equal(status(wiki).remembered, 'no');
+		assert.equal(status(wiki)['opened-from'], 'web');
+		assert.deepEqual(world.modals, []);
+		// At startup: whether the server takes PUT, then the start of the file for its ETag and mark.
+		assert.deepEqual(methods(world), ['OPTIONS', 'GET']);
+		assert.ok(world.fetches.every(request => request.url === ADDRESS), 'the page\'s own address');
+		const known = world.etagOf('notes/notes.html');
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		assert.deepEqual(world.pickerCalls, []);
+		assert.deepEqual(world.lockRequests, [], 'the server serialises the saves');
+		// A save checks the file, then writes over the version it knows.
+		assert.deepEqual(methods(world).slice(2), ['HEAD', 'PUT']);
+		const [put] = requests(world, 'PUT');
+		assert.equal(put.url, ADDRESS);
+		assert.equal(put.headers['if-match'], known);
+		assert.equal(put.headers['content-type'], 'text/html;charset=UTF-8');
+		assert.equal(status(wiki).state, 'ready');
+		assert.notEqual(status(wiki)['last-saved'], '');
+		// The next save sends the ETag the answer gave.
+		const after = world.etagOf('notes/notes.html');
+		assert.equal((await save(saver, wikiPage('again', 'r3'))).error, null);
+		assert.equal(requests(world, 'PUT')[1].headers['if-match'], after);
+		assert.equal(world.content('notes/notes.html'), wikiPage('again', 'r3'));
+	});
+
+	test('the start of the file is read once at startup, 64 kB of it at most', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.writeFile('notes/notes.html', wikiPage('x'.repeat(400000), 'r1'));
+		const { saver, wiki } = open({ world });
+		await saver.ready;
+		assert.equal(status(wiki).state, 'ready');
+		assert.deepEqual(methods(world), ['OPTIONS', 'GET']);
+		assert.ok(world.streamed >= 65536 && world.streamed < 100000, 'read ' + world.streamed + ' bytes');
+		assert.equal(world.cancelledReads, 1);
+		await save(saver, wikiPage('saved', 'r2'));
+		assert.deepEqual(methods(world).slice(2), ['HEAD', 'PUT'], 'not read again');
+	});
+
+	test('the file remembered for the page is neither used nor kept', async () => {
+		// Before the server took PUT: the same address chose another file, which is remembered.
+		const world = new World();
+		world.nextPicks = ['other.html'];
+		const before = await savedOnce(wikiPage('elsewhere', 'r0'), { url: ADDRESS, world });
+		const { saver, wiki } = open({ world, indexedDB: before.browser.indexedDB });
+		await saver.ready;
+		assert.equal(status(wiki).file, 'notes.html');
+		assert.equal(status(wiki).remembered, 'no');
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		assert.equal(world.content('other.html'), wikiPage('elsewhere', 'r0'));
+		// Without the server, the page still has its own.
+		world.putServer = null;
+		const after = reopen({ ...before, world }, { url: ADDRESS, revision: 'r0' });
+		await after.saver.ready;
+		assert.equal(status(after.wiki).file, 'other.html');
+		assert.equal(status(after.wiki).server, '');
+	});
+
+	test('a save started before the server answers waits for it', async () => {
+		const world = new World();
+		world.answerDelayMs = 30;
+		const { saver } = open({ world });
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		assert.deepEqual(world.pickerCalls, []);
+	});
+
+	test('a server that does not take PUT, or does not answer, is any website: the first save asks for the file', async () => {
+		const plain = open({ server: null }); // such as python3 -m http.server in the wiki's folder
+		assert.equal((await save(plain.saver, 'saved')).error, null);
+		assert.equal(plain.world.pickerCalls.length, 1);
+		assert.equal(plain.world.content('wiki.html'), 'saved');
+		assert.equal(status(plain.wiki).server, '');
+		const silent = new World();
+		silent.silentServer = true;
+		silent.longestWait = 20; // the page gives the server a few seconds
+		const { saver, wiki, world } = open({ world: silent });
+		await withTimeout(saver.ready, 2000, 'opening the wiki');
+		assert.equal((await save(saver, 'saved')).error, null);
+		assert.equal(world.pickerCalls.length, 1);
+		assert.equal(status(wiki).server, '');
+		const disk = open({ url: 'file:///home/me/notes/notes.html' });
+		await disk.saver.ready;
+		assert.deepEqual(disk.world.fetches, [], 'a page opened from disk has no server');
+	});
+
+	test('a file changed elsewhere stops the save: the dialog offers "Reload", nothing is replaced, and no picker opens', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+		const result = await save(saver, wikiPage('saved', 'r2'));
+		assert.equal(result.reported, false);
+		assert.equal(status(wiki).state, 'conflict');
+		assert.match(status(wiki).error, /^"notes\.html" has changes that this page does not have\.$/);
+		assert.equal(status(wiki)['can-reload'], 'yes');
+		assert.equal(status(wiki)['website-version'], '');
+		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+		assert.deepEqual(world.modals, [DIALOG]);
+		assert.deepEqual(world.pickerCalls, []);
+		// Another ETag: the start of the file is read for its mark, and nothing is written.
+		assert.deepEqual(methods(world).slice(2), ['HEAD', 'GET']);
+		// Once this tab has saved, the message says so.
+		world.writeFile('notes/notes.html', wikiPage('as opened', 'r1'));
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+		await save(saver, wikiPage('saved again', 'r3'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.match(status(wiki).error, /^"notes\.html" was changed elsewhere since this tab last saved it\.$/);
+	});
+
+	test('...also when another tab saves between the check and the write: the server refuses the PUT', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		world.beforeRequest = method => {
+			if (method === 'PUT') {
+				world.beforeRequest = null;
+				world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+			}
+		};
+		const result = await save(saver, wikiPage('saved', 'r2'));
+		assert.equal(result.reported, false);
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki)['can-reload'], 'yes');
+		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+		assert.deepEqual(world.modals, [DIALOG]);
+	});
+
+	test('a file rewritten unchanged, e.g. by a sync tool, is saved over: its ETag changed, its mark is this page\'s', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		world.touch('notes/notes.html');
+		const touched = world.etagOf('notes/notes.html');
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		assert.equal(status(wiki).state, 'ready');
+		assert.deepEqual(methods(world).slice(2), ['HEAD', 'GET', 'PUT']);
+		assert.equal(requests(world, 'PUT')[0].headers['if-match'], touched, 'the ETag of the file as read');
+	});
+
+	test('after a save, a file with this page\'s mark but another size, e.g. edited by hand, is a conflict; one rewritten unchanged is not', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		world.touch('notes/notes.html');
+		assert.equal((await save(saver, wikiPage('saved again', 'r3'))).error, null, 'another time, the same size and mark');
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3'));
+		// A script leaves the mark as it is: another size is another content.
+		world.writeFile('notes/notes.html', wikiPage('saved again', 'r3') + '<!-- edited by hand -->');
+		const result = await save(saver, wikiPage('saved once more', 'r4'));
+		assert.equal(result.reported, false);
+		assert.equal(status(wiki).state, 'conflict');
+		assert.match(status(wiki).error, /was changed elsewhere since this tab last saved it/);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3') + '<!-- edited by hand -->');
+		// Told by the HEAD's size: the file is not read.
+		assert.deepEqual(methods(world).slice(-2), ['PUT', 'HEAD']);
+	});
+
+	test('on opening, a file with another mark gives the conflict state; "Replace" downloads its version, then saves without If-Match', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+		const { saver, wiki, browser } = open({ world, settings: { 'save-style': 'single-file', 'show-welcome-modal?': 'yes' } });
+		await saver.ready;
+		assert.equal(status(wiki).state, 'conflict');
+		assert.match(status(wiki).error, /"notes\.html" has changes that this page does not have/);
+		assert.equal(status(wiki)['can-reload'], 'yes');
+		assert.deepEqual(world.modals, [DIALOG]);
+		assert.deepEqual(methods(world), ['OPTIONS', 'GET']);
+		await saver.overwrite();
+		assert.ok(world.events.includes('tm-save-wiki'), 'then saves');
+		assert.deepEqual(world.downloads.map(download => download.content), [CHANGED_ELSEWHERE]);
+		assert.equal(world.downloads[0].name, 'notes.replaced-' + stamp(world.files.get('notes/notes.html').mtime) + '.html');
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		const [put] = requests(world, 'PUT');
+		assert.equal(put.headers['if-match'], undefined);
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal(browser.world.pickerCalls.length, 0);
+	});
+
+	test('with "Keep backups": a backup is PUT under backups/<name>/, listed at its address, and old ones are deleted', async () => {
+		const { saver, wiki, world } = open({ settings: { ...BACKUPS, 'backups-to-keep': '2' } });
+		await saver.ready;
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
+		assert.equal(backups(world).length, 2);
+		const puts = requests(world, 'PUT').filter(request => request.url.includes('/backups/'));
+		assert.equal(puts.length, 2);
+		for (const put of puts) {
+			assert.match(put.url, /\/w\/notes\/backups\/notes\/notes\.\d{4}-[^/]*\.html$/);
+			assert.equal(put.headers['if-none-match'], '*', 'never replaces a file');
+		}
+		assert.deepEqual(listed(wiki).map(backup => backup.url).sort(), backups(world).map(name => 'backups/notes/' + name));
+		assert.deepEqual(listed(wiki).map(backup => backup.title).sort(), backups(world).map(name => LISTED + 'backups/notes/' + name));
+		assert.equal(status(wiki)['backup-folder'], 'backups/notes');
+		assert.equal(world.blobs.size, 0);
+		assert.equal((await save(saver, wikiPage('v4', 'r4'))).error, null);
+		assert.equal(backups(world).length, 2, 'two kept');
+		assert.equal(requests(world, 'DELETE').length, 1);
+		assert.match(requests(world, 'DELETE')[0].url, /\/w\/notes\/backups\/notes\/notes\.\d{4}-[^/]*\.html$/);
+		assert.equal(listed(wiki).length, 2);
+		// The oldest and the newest stay.
+		assert.deepEqual(backups(world).map(name => world.content('notes/backups/notes/' + name)), [wikiPage('v2', 'r2'), wikiPage('v4', 'r4')]);
+	});
+
+	test('"Replace" with backups keeps the file\'s version as a backup, dated when it was changed', async () => {
+		const { saver, wiki, world } = open({ settings: BACKUPS });
+		await saver.ready;
+		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+		const changedAt = world.files.get('notes/notes.html').mtime;
+		await save(saver, wikiPage('saved', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		await saver.overwrite();
+		assert.deepEqual(world.downloads, []);
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		assert.equal(world.content('notes/backups/notes/notes.' + stamp(changedAt) + '.html'), CHANGED_ELSEWHERE);
+		assert.equal(backups(world).length, 2, 'the replaced version, and the save');
+		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('the saves after edits never ask: a conflict shows the dialog once, and the save button shows it again', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+		for (const text of ['v2', 'v3']) {
+			const result = await save(saver, wikiPage(text, 'r2'), 'autosave');
+			assert.equal(result.reported, false);
+			assert.equal(status(wiki).state, 'conflict');
+		}
+		assert.deepEqual(world.modals, [DIALOG], 'once');
+		world.closedModals = 1; // "Not now"
+		await save(saver, wikiPage('v4', 'r2'));
+		assert.deepEqual(world.modals, [DIALOG, DIALOG]);
+		assert.deepEqual(world.pickerCalls, []);
+		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+	});
+
+	test('a server without ETags, such as TiddlyStow: saves send no If-Match, the status says so, and a file changed elsewhere is still found from its mark', async () => {
+		const { saver, wiki, world } = open({ server: { etags: false } });
+		await saver.ready;
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal(status(wiki).server, 'no-checks');
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		const [put] = requests(world, 'PUT');
+		assert.equal(put.headers['if-match'], undefined);
+		// Without an ETag to compare, the start of the file is read before each save.
+		assert.deepEqual(methods(world).slice(2), ['HEAD', 'GET', 'PUT']);
+		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+		const result = await save(saver, wikiPage('saved again', 'r3'));
+		assert.equal(result.reported, false);
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+		assert.equal(requests(world, 'PUT').length, 1);
+	});
+
+	test('a server that does not list its files, such as an older loader: the wiki saves, no backup is written, and the settings say so', async () => {
+		const { saver, wiki, world } = open({ server: { listing: false }, settings: BACKUPS });
+		await saver.ready;
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal(status(wiki)['no-backups'], 'yes');
+		assert.equal(status(wiki)['backup-folder'], '');
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		assert.deepEqual(backups(world), []);
+		assert.deepEqual(requests(world, 'PUT').map(request => request.url), [ADDRESS]);
+		assert.equal(status(wiki)['no-backups'], 'yes');
+		assert.deepEqual(listed(wiki), []);
+		// Where the server lists its files, the field is empty.
+		const listing = open({ settings: BACKUPS });
+		await listing.saver.ready;
+		assert.equal(status(listing.wiki)['no-backups'], '');
+	});
+
+	test('wikiFolder() gives null, and wikiStorage() the files beside the wiki; on disk, wikiStorage() is the folder\'s', async () => {
+		const { saver, load, world } = open({ settings: { 'save-style': 'single-file' } });
+		await saver.ready;
+		assert.equal(await load('folder.js').wikiFolder(), null, 'no handle: the server holds the folder');
+		const storage = await load('folder.js').wikiStorage();
+		assert.ok(storage, 'the storage');
+		await storage.write('files/note.txt', 'hi');
+		assert.equal(world.content('notes/files/note.txt'), 'hi');
+		assert.deepEqual((await storage.list('files')).map(entry => [entry.kind, entry.name, entry.size]), [['file', 'note.txt', 2]]);
+		assert.equal(await (await storage.read('files/note.txt')).text(), 'hi');
+		// On disk, the folder's; on a website, none.
+		const disk = await savedOnce('v1', { url: 'file:///home/me/notes/wiki.html', settings: { 'save-style': 'single-file-folder' } });
+		const diskStorage = await disk.load('folder.js').wikiStorage();
+		await diskStorage.write('files/note.txt', 'on disk');
+		assert.equal(disk.world.content('folder/files/note.txt'), 'on disk');
+		const website = await savedOnce('v1', { url: 'https://example.com/wiki.html', settings: { 'save-style': 'single-file-folder' } });
+		assert.equal(await website.load('folder.js').wikiStorage(), null);
+	});
+
+	test('"Keep backups" applies whatever "Save to" says, and the status stays ready when "Save to" changes', async () => {
+		const { saver, wiki, world } = open({ settings: { 'save-style': 'single-file' } });
+		await saver.ready;
+		wiki.changeSetting('save-style', 'single-file-version-backup');
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal(status(wiki).file, 'notes.html');
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(backups(world).length, 1);
+		wiki.changeSetting('save-style', 'single-file');
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal((await save(saver, wikiPage('saved again', 'r3'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3'));
+		assert.equal(backups(world).length, 1);
+	});
+
+	test('a save the server refuses, e.g. while Chrome asks again for access, stops without an alert, and the dialog shows once', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		world.permission = 'prompt';
+		for (const text of ['v2', 'v3']) {
+			const result = await save(saver, wikiPage(text, 'r2'), 'autosave');
+			assert.equal(result.reported, false, 'no alert');
+			assert.equal(status(wiki).state, 'error');
+			assert.equal(status(wiki).error, 'Chrome asks again for access to the folder "notes". Reload the wiki to allow it.');
+		}
+		assert.deepEqual(world.modals, [DIALOG], 'once');
+		assert.equal(world.content('notes/notes.html'), wikiPage('as opened', 'r1'));
+		world.permission = 'granted';
+		assert.equal((await save(saver, wikiPage('v4', 'r2'))).error, null);
+		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('a save that fails on the server is reported, and the next save works', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		world.failNextWrite = true;
+		const result = await save(saver, wikiPage('saved', 'r2'));
+		assert.equal(result.reported, true);
+		assert.match(result.error, /500/);
+		assert.match(result.error, /Disk full/);
+		assert.equal(status(wiki).state, 'error');
+		assert.equal(world.content('notes/notes.html'), wikiPage('as opened', 'r1'));
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+	});
+
+	test('a wiki file deleted on the server is created again by the next save', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		world.files.delete('notes/notes.html');
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		assert.equal(requests(world, 'PUT')[0].headers['if-match'], undefined, 'no version to match');
+		world.files.delete('notes/notes.html');
+		assert.equal((await save(saver, wikiPage('saved again', 'r3'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3'));
+		assert.equal(status(wiki).state, 'ready');
+		assert.deepEqual([world.modals, world.pickerCalls], [[], []]);
+	});
+
+	test('with its folder gone on the server, saves stop with the server\'s message, without an alert, and the dialog shows once', async () => {
+		const gone = 'The folder "notes" was moved or deleted. Add it again in the loader.';
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		world.files.delete('notes/notes.html');
+		world.dirs.delete('notes');
+		for (const text of ['v3', 'v4']) {
+			const result = await save(saver, wikiPage(text, 'r9'));
+			assert.equal(result.reported, false, 'no alert');
+			assert.deepEqual([status(wiki).state, status(wiki).error], ['error', gone]);
+		}
+		assert.deepEqual(world.modals, [DIALOG], 'once');
+		assert.deepEqual(world.pickerCalls, []);
+		assert.equal(world.files.has('notes/notes.html'), false);
+	});
+});

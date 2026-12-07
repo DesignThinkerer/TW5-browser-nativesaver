@@ -11,6 +11,7 @@ import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
 import { errorName, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
 import { folderExists, hasFile } from "./files";
 import { pageHash, readRememberedHandle, rememberHandle } from "./remembered";
+import { handleStorage, WikiStorage } from "./storage";
 
 // The pickers' id. Chrome opens a picker in the folder chosen last with the same id on the same
 // site, and all pages opened from disk are one site: each wiki has its own, from its address.
@@ -251,8 +252,8 @@ export interface SaveLocation {
     // In the folder: the files in the folder this page has written, which it may go
     // back to without asking.
     writtenFiles: Set<string>;
-    // With backups: the folder in backups/ (also the start of backup names), once known.
-    backupFolder?: string;
+    // In the folder: the files beside the wiki, through the folder's handle.
+    storage?: WikiStorage;
     // In the folder: "Wiki filename" as it was when the file was found. Only a change
     // of that setting moves the saves to another file; a new title of the wiki does not.
     nameSetting: string;
@@ -260,8 +261,6 @@ export interface SaveLocation {
     remembered: boolean;
     // Whether the user just chose it in a picker.
     picked: boolean;
-    // In the loader: the wiki's name there. The loader gives the folder and the file.
-    loader?: string;
 }
 
 // Whether `file`, read from the location, is as this page last wrote it.
@@ -275,7 +274,7 @@ export function isOwnWrite(location: SaveLocation, file: File): boolean {
 // written; autosaves stop instead, for a save to ask.
 export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, isThisPage: IsThisPage, interactive: boolean): Promise<SaveLocation> {
     const nameSetting = wikiFileNameSetting(wiki);
-    if (location.style === SaverStyle.SingleFile || location.loader || nameSetting === location.nameSetting) {
+    if (location.style === SaverStyle.SingleFile || nameSetting === location.nameSetting) {
         return location;
     }
     const dir = location.dirHandle!;
@@ -296,7 +295,7 @@ export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, i
     const fileHandle = await dir.getFileHandle(name, { create: true });
     // Named by the user, so not checked against this page, or against what it last wrote to
     // the previous file.
-    return { ...location, fileHandle, unverified: false, stamp: null, backupFolder: undefined, nameSetting };
+    return { ...location, fileHandle, unverified: false, stamp: null, nameSetting };
 }
 
 // The location remembered for `style`, or, with `skipRemembered` or none remembered, one the
@@ -321,7 +320,7 @@ export async function findLocation(wiki: TWWiki, isThisPage: IsThisPage, style: 
         logDebug("Filename of wiki is: %o", wikiFileName);
         const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
         // The user chose the folder, not the file in it: its first save is checked.
-        return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, picked, unverified: true, stamp: null, writtenFiles: new Set(), nameSetting };
+        return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, picked, unverified: true, stamp: null, writtenFiles: new Set(), storage: handleStorage(dirHandle), nameSetting };
     } catch (err) {
         if (gone || errorName(err) === "NotFoundError") {
             await forgetGone();

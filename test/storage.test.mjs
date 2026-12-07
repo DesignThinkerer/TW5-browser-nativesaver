@@ -1,0 +1,169 @@
+// The files beside the wiki, through one interface: on the folder's handle, and by HTTP on a
+// server that takes PUT. The same contract for both: a write never replaces a file, a listing
+// gives what was written, a delete deletes what it is told and nothing else.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World, FakeDirectoryHandle, createBrowser, loadModule } from './harness.mjs';
+
+const ADDRESS = 'https://me.github.io/loader/w/notes/notes.html';
+const DATED = 'backups/notes/notes.2026-01-01T00-00-00-000Z.html';
+
+// Each implementation over the folder "notes" of a fake world, which holds the wiki file.
+const IMPLEMENTATIONS = [
+	{
+		name: 'the folder\'s handle',
+		make(world) {
+			const { window } = createBrowser({ world });
+			return loadModule('storage.js', window).handleStorage(new FakeDirectoryHandle(world, 'notes'));
+		}
+	},
+	{
+		name: 'a server that takes PUT',
+		make(world, server = {}) {
+			world.served = 'notes';
+			world.putServer = { etags: true, listing: true, ...server };
+			const { window } = createBrowser({ url: ADDRESS, world });
+			return loadModule('storage.js', window).fetchStorage(ADDRESS);
+		}
+	}
+];
+
+for (const { name, make } of IMPLEMENTATIONS) {
+	describe('the wiki\'s storage on ' + name, () => {
+		const setUp = server => {
+			const world = new World();
+			world.dirs.add('notes');
+			world.writeFile('notes/notes.html', '<html>the wiki</html>');
+			return { world, storage: make(world, server) };
+		};
+
+		test('writes a new file, with the folders on the way, and reads it back', async () => {
+			const { world, storage } = setUp();
+			await storage.write('files/sub/note.txt', 'hello');
+			assert.equal(world.content('notes/files/sub/note.txt'), 'hello');
+			assert.ok(world.dirs.has('notes/files') && world.dirs.has('notes/files/sub'));
+			const file = await storage.read('files/sub/note.txt');
+			assert.equal(await file.text(), 'hello');
+			assert.equal(file.size, 5);
+			assert.equal(file.name, 'note.txt');
+			assert.equal(file.lastModified, world.files.get('notes/files/sub/note.txt').mtime);
+			// From a Blob too, as the companion writes images.
+			await storage.write('files/copy.txt', new Blob(['from a blob']));
+			assert.equal(world.content('notes/files/copy.txt'), 'from a blob');
+		});
+
+		test('never replaces a file: a second write fails, and the file stays', async () => {
+			const { world, storage } = setUp();
+			await storage.write(DATED, 'a backup');
+			await assert.rejects(storage.write(DATED, 'another'), { name: 'ExistsError' });
+			assert.equal(world.content('notes/' + DATED), 'a backup');
+			await assert.rejects(storage.write('notes.html', 'over the wiki'), { name: 'ExistsError' });
+			assert.equal(world.content('notes/notes.html'), '<html>the wiki</html>');
+		});
+
+		test('lists a folder: folders first, then files, names in order, with sizes and times', async () => {
+			const { world, storage } = setUp();
+			await storage.write('files/b.txt', 'bb');
+			await storage.write('files/a.txt', 'a');
+			await storage.write('files/sub/c.txt', 'ccc');
+			await storage.write(DATED, 'a backup');
+			const files = await storage.list('files');
+			assert.deepEqual(files.map(entry => [entry.kind, entry.name, entry.size]), [['directory', 'sub', 0], ['file', 'a.txt', 1], ['file', 'b.txt', 2]]);
+			assert.equal(files[1].lastModified, world.files.get('notes/files/a.txt').mtime);
+			assert.deepEqual((await storage.list('')).map(entry => entry.kind + ' ' + entry.name), ['directory backups', 'directory files', 'file notes.html']);
+			assert.deepEqual((await storage.list('backups/notes')).map(entry => entry.name), ['notes.2026-01-01T00-00-00-000Z.html']);
+		});
+
+		test('a missing file or folder: read, list and delete fail with NotFoundError', async () => {
+			const { storage } = setUp();
+			await assert.rejects(storage.read('files/none.txt'), { name: 'NotFoundError' });
+			await assert.rejects(storage.list('files'), { name: 'NotFoundError' });
+			await assert.rejects(storage.delete(DATED), { name: 'NotFoundError' });
+		});
+
+		test('deletes a file', async () => {
+			const { world, storage } = setUp();
+			await storage.write(DATED, 'a backup');
+			await storage.delete(DATED);
+			assert.equal(world.files.has('notes/' + DATED), false);
+			assert.deepEqual(await storage.list('backups/notes'), []);
+			assert.equal(world.content('notes/notes.html'), '<html>the wiki</html>');
+		});
+
+		test('names can have spaces and letters of any language', async () => {
+			const { world, storage } = setUp();
+			await storage.write('files/été photo.png', 'png');
+			assert.equal(world.content('notes/files/été photo.png'), 'png');
+			assert.deepEqual((await storage.list('files')).map(entry => entry.name), ['été photo.png']);
+			assert.equal(await (await storage.read('files/été photo.png')).text(), 'png');
+		});
+
+		test('refuses a path that is not a list of names', async () => {
+			const { world, storage } = setUp();
+			for (const path of ['files//x.txt', './x.txt', 'files/../notes.html', 'files\\x.txt', '']) {
+				await assert.rejects(storage.write(path, 'x'), TypeError, path);
+				await assert.rejects(storage.read(path), TypeError, path);
+			}
+			await assert.rejects(storage.list('../other'), TypeError);
+			assert.deepEqual(world.filesUnder('notes/'), ['notes/notes.html']);
+		});
+
+		test('a failed write leaves no file, even when Chrome still holds the aborted writable\'s lock', async () => {
+			const { world, storage } = setUp();
+			world.failNextWrite = true;
+			await assert.rejects(storage.write('files/x.txt', 'x'));
+			// The server removes its own file; the handle's first removal is refused by the fake.
+			assert.equal(world.removalsRefused, name === IMPLEMENTATIONS[0].name ? 1 : 0);
+			assert.equal(world.files.has('notes/files/x.txt'), false);
+			await storage.write('files/x.txt', 'x');
+			assert.equal(world.content('notes/files/x.txt'), 'x');
+		});
+	});
+}
+
+describe('the wiki\'s storage on a server that takes PUT', () => {
+	const serverOnly = IMPLEMENTATIONS[1];
+
+	test('sends the file under its encoded address, with If-None-Match: *, after a HEAD for servers that ignore the header', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		const storage = serverOnly.make(world);
+		await storage.write('files/été photo.png', 'png');
+		assert.deepEqual(world.fetches.map(request => request.method + ' ' + request.url), [
+			'HEAD https://me.github.io/loader/w/notes/files/%C3%A9t%C3%A9%20photo.png',
+			'PUT https://me.github.io/loader/w/notes/files/%C3%A9t%C3%A9%20photo.png'
+		]);
+		assert.equal(world.fetches[1].headers['if-none-match'], '*');
+		world.fetches.length = 0;
+		await assert.rejects(storage.write('files/été photo.png', 'again'), { name: 'ExistsError' });
+		assert.deepEqual(world.fetches.map(request => request.method), ['HEAD'], 'the file is there: nothing is sent');
+		await storage.delete('backups/notes/notes.2026-01-01T00-00-00-000Z.html').catch(() => {});
+		assert.equal(world.fetches.at(-1).method, 'DELETE');
+		assert.equal(world.fetches.at(-1).url, 'https://me.github.io/loader/w/notes/backups/notes/notes.2026-01-01T00-00-00-000Z.html');
+	});
+
+	test('lists with Accept: application/json at the folder\'s address, and fails with NotSupportedError where the server does not list', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.dirs.add('notes/backups');
+		world.writeFile('notes/notes.html', '<html>the wiki</html>');
+		const storage = serverOnly.make(world);
+		await storage.list('');
+		assert.equal(world.fetches.at(-1).url, 'https://me.github.io/loader/w/notes/');
+		assert.equal(world.fetches.at(-1).headers.accept, 'application/json');
+		await storage.list('backups');
+		assert.equal(world.fetches.at(-1).url, 'https://me.github.io/loader/w/notes/backups/');
+		const older = serverOnly.make(world, { listing: false });
+		await assert.rejects(older.list(''), { name: 'NotSupportedError' });
+	});
+
+	test('a refused write or delete fails with the server\'s answer', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		const storage = serverOnly.make(world);
+		await assert.rejects(storage.write('other/x.txt', 'x'), /405/);
+		await assert.rejects(storage.delete('files/x.txt'), /405/);
+		world.writeFile('notes/backups/notes/other.html', 'x');
+		await assert.rejects(storage.delete('backups/notes/other.html'), /403/);
+	});
+});

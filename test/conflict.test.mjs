@@ -478,7 +478,7 @@ describe('a page from a website, when the version the user saved is in the file 
 		assert.equal(status(second.wiki)['website-version'], 'yes');
 		assert.equal(status(second.wiki)['can-reload'], 'no');
 		assert.deepEqual(first.world.modals, [DIALOG]);
-		assert.deepEqual(first.world.fetches, [{ url: 'https://example.com/wiki.html', method: 'HEAD' }], 'only the headers of this page are asked for');
+		assert.deepEqual(first.world.fetches, [{ url: 'https://example.com/wiki.html', method: 'OPTIONS' }, { url: 'https://example.com/wiki.html', method: 'HEAD' }], 'only this page: whether it takes PUT, and its headers');
 		assert.equal(first.world.content('wiki.html'), wikiPage('v1', 'r1'));
 	});
 
@@ -497,7 +497,7 @@ describe('a page from a website, when the version the user saved is in the file 
 		assert.equal(first.world.content('wiki.html'), wikiPage('v1', 'r1'));
 		await save(second.saver, wikiPage('v3'), 'autosave');
 		await save(second.saver, wikiPage('v4'), 'autosave');
-		assert.equal(first.world.fetches.length, 1);
+		assert.equal(first.world.fetches.filter(request => request.method === 'HEAD').length, 1);
 		assert.equal(status(second.wiki)['website-version'], 'yes');
 	});
 

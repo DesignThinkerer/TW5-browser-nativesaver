@@ -166,11 +166,13 @@ computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser. It is ins
    all from there. When a wiki's file is renamed or gone, its row says so, and offers the
    folder's other HTML files.
 
-The wiki saves to its file. With this plugin, it saves through the folder the loader gives it,
-without a picker, and "Keep backups" works there. The settings show that folder and file: they
-cannot be changed there. Without the plugin, TiddlyWiki's own saver for http(s) saves it: when
-the file changed since the page read it, e.g. in another tab, it shows "File changed on
-server" and what to do, and that tab cannot save again until you reload it. The files beside
+The wiki saves to its file, by PUT, as on any web server that takes it. With this plugin, a save
+first checks the file, and a conflict shows in the plugin's dialog, with "Reload" and
+"Replace"; "Keep backups" writes the backups beside the wiki, by PUT too. No picker opens, and
+the settings show the file: it cannot be changed there. Without the plugin, TiddlyWiki's own
+saver for http(s) saves it: when the file changed since the page read it, e.g. in another tab,
+it shows "File changed on server" and what to do, and that tab cannot save again until you
+reload it. The files beside
 the wiki open from it too, e.g. images and the companion's `files`, and you can jump ahead in a
 video there. Plugins that save files by PUT write them beside the wiki, under `files` and
 `backups`: File Uploads with the PUT uploader of its plugin library moves images out of the wiki
@@ -196,11 +198,20 @@ On a site of its own, no other page can read your folders.
    [release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases), into it.
 3. Open its page, e.g. `https://<org>.github.io/`, and add your wikis as above.
 
+## Other servers that take PUT
+
+Where the web server that sent the page takes PUT at its address, the plugin saves there as in
+the loader: [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), WebDAV servers, and any
+server made for TiddlyWiki's own saver for http(s). The plugin asks with OPTIONS, as that saver
+does, and looks for a `DAV` header. A server that gives no `ETag` cannot refuse a save over a
+version the page does not know: the settings say "This server does not check saves", and the
+plugin reads the start of the file before each save instead. Backups need a server that lists a
+folder as the loader does; elsewhere, the settings say that none are kept.
+
 # Roadmap
 
-- Compatibility with the [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2) loader: in
-  it, the plugin saves through TiddlyStow, as it does in this project's loader. Today it acts
-  there as on any website, and asks for a file.
+- Nothing planned. Ideas and bugs go to the
+  [issues](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues).
 
 # Changes
 
@@ -805,13 +816,14 @@ plugin's, from `src/plugin.info`.
 
 Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `test/`:
 
-- `saver.test.mjs`, `location.test.mjs`, `conflict.test.mjs`, `backups.test.mjs` and
-  `loader-plugin.test.mjs` run the saver against `test/harness.mjs`, a fake browser modelled on
-  the File System Access and File System specs: the pickers need a recent click, `getFile()`
-  only checks permission while `createWritable()` can ask again, and writes replace the file
-  on close. They cover saving with its status and dialog; choosing and remembering the file or
-  the folder; the check before a save, with the revision mark; the backups; the plugin in the
-  loader.
+- `saver.test.mjs`, `location.test.mjs`, `conflict.test.mjs`, `backups.test.mjs`,
+  `put.test.mjs` and `storage.test.mjs` run the saver against `test/harness.mjs`, a fake
+  browser modelled on the File System Access and File System specs: the pickers need a recent
+  click, `getFile()` only checks permission while `createWritable()` can ask again, and writes
+  replace the file on close. Its `fetch()` is a web server: a website, a server of files only,
+  or one that takes PUT as the loader does. They cover saving with its status and dialog;
+  choosing and remembering the file or the folder; the check before a save, with the revision
+  mark; the backups; saving by PUT; the files beside the wiki, through the handle and by HTTP.
 - `tiddlywiki.test.mjs` builds the plugin file and loads it into TiddlyWiki: it registers, and
   its pages render with the status. It does so on the current version (the `tiddlywiki` npm
   package) and on the oldest the plugin supports (`tiddlywiki-oldest`, which must match
@@ -887,9 +899,9 @@ its link to `loader/` for any address that is not a wiki's.
 - `sw.js` serves the wiki at `w/notes/notes.html`, and `w/notes/` leads there. The files beside
   it are served too. It is a file server with rules, in the shape of TiddlyStow v2, so that the
   plugin speaks one dialect to both loaders:
-  - Only the wiki's own address answers TiddlyWiki's saver for http(s) (`OPTIONS` with `DAV`,
-    then `PUT` with `If-Match`), links to the wiki's manifest, and gives the folder to the
-    plugin (the message `nativesaver-loader`, protocol 1).
+  - Only the wiki's own address answers a saver for http(s), TiddlyWiki's own or the plugin's
+    (`OPTIONS` with `DAV`, then `PUT` with `If-Match`; a file that is gone is created again,
+    unless `If-Match` names a version), and links to the wiki's manifest.
   - Under `files/`, `PUT` creates a file (201) or replaces it (204); with `If-None-Match: *`, an
     existing file is kept (412). File Uploads' PUT uploader sends no header, so that a file
     imported again under its title replaces the old one.
@@ -912,11 +924,20 @@ its link to `loader/` for any address that is not a wiki's.
   hard reload, which bypasses the service worker, still needs the network.
 - `404.html` brings a hard reload, which bypasses the service worker, back to the wiki.
 
-In the plugin, `src/loader.ts` asks the service worker, once per visit, whether the page is a
-wiki's own address in the loader. It waits up to a second, and saves wait for the answer. In
-the loader, saves go to its folder and file: the plugin's remembered file is neither read nor
-written, and no picker opens. The backups' links and `wikiFolder()` use that folder, and the
-tabs' lock is named after the wiki there.
+In the plugin, `src/server.ts` asks the server, once per visit, whether it takes PUT at the
+page's address (`OPTIONS`, with a `DAV` header in the answer), as TiddlyWiki's own saver does:
+the loader, TiddlyStow v2 and WebDAV servers do. Saves wait for the answer, three seconds at
+most. `src/put.ts` then saves by PUT, with the `ETag` the page knows as `If-Match`. Before a
+save, `HEAD` gives the file's `ETag`: another one means the start of the file is read for its
+revision mark, and another mark is a conflict, shown in the plugin's dialog; after a save,
+another size (`Content-Length`) is a conflict whatever the mark says, as in a folder. A server
+that gives no `ETag` has the start of its file read before each save. The server serialises the
+saves and refuses one over another version (412), so there is no lock. The plugin's remembered
+file is neither read nor written there, and no picker opens. The backups and the files of other
+plugins go beside the wiki through `src/storage.ts`, one interface over the folder's handle and
+over HTTP: a write is `PUT` with `If-None-Match: *` after a `HEAD`, a listing `GET` on the
+folder with `Accept: application/json`, a delete `DELETE`. Where the server does not list its
+files, no backups are kept, and the settings say so.
 
 The tests cannot grant writing to a real folder, nor restart Chrome: see "What Chrome keeps"
 and [TESTING.md](TESTING.md).
@@ -966,21 +987,31 @@ from the README section;
 
 ## For other plugins
 
-A plugin that writes files beside the wiki, such as images taken out of it, gets the wiki's
-folder from this one:
+A plugin that writes files beside the wiki, such as images taken out of it, gets them from
+this one:
 
 ```js
-const { wikiFolder } = require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js");
+const { wikiFolder, wikiStorage } =
+    require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js");
+const storage = await wikiStorage(); // the files beside the wiki, or null
+await storage.write("files/photo.png", blob); // a string or a Blob; never replaces a file
+const entries = await storage.list("files"); // [{ kind, name, size, lastModified }], folders first
+const file = await storage.read("files/photo.png"); // a File
+await storage.delete("files/photo.png");
 const folder = await wikiFolder(); // a FileSystemDirectoryHandle, or null
 ```
 
-It is the folder only when a file written there can be opened from the wiki by a relative
-address: this plugin saves to the folder that holds the wiki, with or without backups, Chrome
-already allows writing to the folder, and the page's address reaches it (`file://`, or a web
-server that serves the folder). In the loader, it is the loader's folder, once Chrome allows
-writing to it. It never opens a picker or a permission prompt: on `null`, call it again later,
-e.g. when the tiddler `$:/temp/plugins/slaymaker1907/browser-nativesaver/status` changes. This
-plugin writes only the wiki file and its `backups` folder there.
+`wikiStorage()` gives the files only when a file written there can be opened from the wiki by
+a relative address. On a web server that takes PUT, such as the loader, the server holds the
+folder: the storage writes by HTTP, and `wikiFolder()` is `null`. Elsewhere, the storage is the
+folder's handle, which `wikiFolder()` gives: this plugin saves to the folder that holds the
+wiki, with or without backups, Chrome already allows writing to the folder, and the page's
+address reaches it (`file://`, or a web server that serves the folder). A path is a list of
+names with `/` between them, from the wiki's folder; a failure is a `NotFoundError`, an
+`ExistsError`, a `NotSupportedError` (the server does not list its files) or a `TypeError` (not
+a path of names). Neither ever opens a picker or a permission prompt: on `null`, call again
+later, e.g. when the tiddler `$:/temp/plugins/slaymaker1907/browser-nativesaver/status`
+changes. This plugin writes only the wiki file and its `backups` folder there.
 
 To let the user choose that folder, transclude
 `{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}`. It shows the folder's status.

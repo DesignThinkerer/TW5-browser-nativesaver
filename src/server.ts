@@ -3,16 +3,46 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/server.js
 type: application/javascript
 module-type: library
 
-Whether the web server that sent this page serves the wiki file, and so the folder it is in.
+What the web server that sent this page does: whether it takes PUT at the page's address, and
+whether it serves the wiki file, and so the folder it is in.
 
 \*/
 import { logDebug } from "./config";
 import { hasFile } from "./files";
-import { loaderWiki } from "./loader";
-import { hasFilePath, isServedFromFS, pageFileName } from "./page";
+import { hasFilePath, isServedFromFS, isServedFromWeb, pageAddress, pageFileName } from "./page";
 
 // How long the server gets to answer about this page.
 const SERVER_ANSWER_MS = 3000;
+// A save waits for the answer, so a request gives up after a while (Chrome 103 and later).
+const answerSignal = () => typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(SERVER_ANSWER_MS) : undefined;
+
+let takesPut: Promise<boolean> | null = null;
+
+// Whether the web server that sent this page takes PUT at the page's address, as the loader,
+// TiddlyStow and WebDAV servers do: its answer to OPTIONS has a DAV header, which TiddlyWiki's
+// own saver for http(s) looks for too. Asked once per visit. A page opened from disk has no
+// server.
+export function serverTakesPut(): Promise<boolean> {
+    if (!takesPut) {
+        takesPut = askTakesPut();
+    }
+    return takesPut;
+}
+
+async function askTakesPut(): Promise<boolean> {
+    if (!isServedFromWeb()) {
+        return false;
+    }
+    try {
+        const response = await window.fetch(pageAddress(), { method: "OPTIONS", cache: "no-store", signal: answerSignal() });
+        const takes = response.status === 200 && response.headers.get("dav") !== null;
+        logDebug("The server %s PUT", takes ? "takes" : "does not take");
+        return takes;
+    } catch (err) {
+        logDebug("Could not ask the server whether it takes PUT: %o", err);
+        return false;
+    }
+}
 // How many times the server is asked, at most, while it does not serve the file: a website with
 // a copy of its own never does.
 const MAX_SERVER_CHECKS = 2;
@@ -29,10 +59,7 @@ let checks = 0;
 // headers are asked for, so the server learns nothing new.
 async function askServer(wikiFile: File): Promise<boolean> {
     try {
-        // A save that finds a conflict waits for the answer, so the request gives up after a
-        // while (Chrome 103 and later).
-        const signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(SERVER_ANSWER_MS) : undefined;
-        const response = await window.fetch(window.location.href.split("#")[0], { method: "HEAD", cache: "no-store", signal });
+        const response = await window.fetch(pageAddress(), { method: "HEAD", cache: "no-store", signal: answerSignal() });
         const size = response.headers.get("content-length");
         // HTTP gives the time to the second.
         const modified = Date.parse(response.headers.get("last-modified") || "");
@@ -73,10 +100,6 @@ export function forgetServerAnswers() {
 // - for a wiki from a web server, when the server serves the folder.
 // A wiki from a website, or from a file whose address is not a path (Android), does not.
 export async function pageIsIn(folder: FileSystemDirectoryHandle, wikiFileName: string | null): Promise<boolean> {
-    // The loader serves the files beside the wiki.
-    if (await loaderWiki()) {
-        return true;
-    }
     if (hasFilePath()) {
         const pageFile = pageFileName();
         return !!pageFile && await hasFile(folder, pageFile);

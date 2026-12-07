@@ -19,17 +19,22 @@ together.
   libraries. Each file's header says what it holds:
   - `config.ts`: settings, the debug log, what TiddlyWiki asks of a saver. `status.ts`: the
     status tiddler.
-  - `page.ts`: what the page's address tells. `server.ts`: whether the page's web server serves
-    the wiki file, and so its folder, asked once for both. `errors.ts`: `SaveError`, messages.
-  - `files.ts`: reading, writing and permission through handles.
+  - `page.ts`: what the page's address tells. `server.ts`: whether the page's web server takes
+    PUT, and whether it serves the wiki file, and so its folder, each asked once. `errors.ts`:
+    `SaveError`, messages.
+  - `files.ts`: reading, writing and permission through handles. `storage.ts`: the files
+    beside the wiki by path (`WikiStorage`), through the folder's handle or by HTTP, for the
+    backups and other plugins.
+  - `put.ts`: saving by PUT where the server takes it (`ServerWiki`): the check by ETag and
+    revision mark, the save, the server's refusals.
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
   - `conflict.ts`: the check before a save, the revision mark.
   - `backups.ts`: backup names, pruning, the list in the settings.
-  - `loader.ts`: the loader's answer, asked of the service worker, and where it saves there.
-  - `accessible-dialog.ts`: keyboard and screen reader support for the dialog.
-  - `folder.ts`: `wikiFolder()`, the wiki's folder for other plugins. Its conditions and its
-    name are a promise to them: see "For other plugins" in `README.md`. So is the title of
-    `ui-folder.tid`, which they transclude to let the user choose the folder.
+  - `accessible-dialog.ts`: opens the dialog; keyboard and screen reader support for it.
+  - `folder.ts`: `wikiFolder()` and `wikiStorage()`, the wiki's folder and the files beside it
+    for other plugins. Their conditions and their names are a promise to them: see "For other
+    plugins" in `README.md`. So is the title of `ui-folder.tid`, which they transclude to let
+    the user choose the folder.
 - `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
   `ui-state.tid` derives the variables every template reads (`state`, `file`, `folder`...) and
   defines the `action` macro, once: it shows the view named by `nativeSaverView`. The settings
@@ -57,7 +62,9 @@ together.
   steps (`savedOnce`, `reopen`, `status`): `saver.test.mjs` (saving, its status and dialog,
   autosaves, the buttons), `location.test.mjs` (choosing and remembering the file or the
   folder), `conflict.test.mjs` (the check before a save, the website's version, two tabs),
-  `backups.test.mjs`, `loader-plugin.test.mjs` (the plugin in the loader). `tiddlywiki.test.mjs`
+  `backups.test.mjs`, `put.test.mjs` (saving by PUT on a server that takes it, as the loader),
+  `storage.test.mjs` (the files beside the wiki, through the handle and by HTTP).
+  `tiddlywiki.test.mjs`
   loads the plugin into TiddlyWiki, current and oldest supported. `companion.test.mjs` does so
   for the companion (`companion-oldest.test.mjs` runs it on the oldest), with a stand-in for
   the saver's `folder.js`, and calls the uploader as File Uploads does. `plugin.test.mjs`
@@ -67,8 +74,8 @@ together.
   `sw.test.mjs` runs functions of the loader's service worker in Node, with fake handles.
   `screenshot.test.mjs` runs `scripts/screenshot.mjs` into a temporary file.
 - `loader/`: the loader of issue #110 (`index.html`, `sw.js`, `404.html`, `icon.svg`): its
-  service worker serves wikis from folders, and hands the folder to the plugin
-  (`src/loader.ts`). It is a file server with rules (README, "The loader"): PUT creates files
+  service worker serves wikis from folders, which the plugin saves by PUT (`src/put.ts`). It
+  is a file server with rules (README, "The loader"): PUT creates files
   under `files/` and `backups/`, and replaces them under `files/` only; DELETE deletes dated
   backups only; a folder lists itself as JSON. `npm run loader` serves it on localhost with
   `scripts/serve-loader.mjs`, as GitHub Pages does. `test/loader.test.mjs` runs it in Chrome,
@@ -146,8 +153,11 @@ together.
   opened from disk is asked before that file is created.
 - The check and the write run in one tab at a time, under a lock shared by the tabs
   (`withSaveLock`). Nothing in there waits for the user.
-- In the loader, saves go to the folder and file it gives, whatever "Save to" says. The
-  page's remembered file is neither read nor written there, and no picker opens.
+- On a web server that takes PUT (the loader, TiddlyStow v2, WebDAV), saves go to the page's
+  address by PUT, whatever "Save to" says, with the ETag the page knows as If-Match. The page's
+  remembered file is neither read nor written there, no picker opens, and there is no lock: the
+  server serialises the saves. Backups and the files of other plugins go beside the wiki by
+  PUT too, through `WikiStorage`.
 
 ## Things that bite
 
@@ -163,7 +173,7 @@ together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 567 of its 600 lines: a new feature there starts by moving code out.
+- `saver.ts` is at 587 of its 600 lines: a new feature there starts by moving code out.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
 - The site is deployed by the Pages workflow; in the repository's settings, Pages has
@@ -191,8 +201,8 @@ together.
   `README.md`.
 - Chrome answers `abort()` on a writable before it releases the file's lock: a `removeEntry()`
   right after can be refused with `NoModificationAllowedError` (about 1 in 200 locally). A file
-  whose writable was aborted is removed with `removeFromFolder` (the loader's page and worker),
-  which tries again. The fakes refuse the first such removal.
+  whose writable was aborted is removed with `removeFile` (`files.ts`) or `removeFromFolder`
+  (the loader's page and worker), which try again. The fakes refuse the first such removal.
 - Firefox's handles, of the browser's private storage, have no `queryPermission()` or
   `requestPermission()`: a wiki kept in the browser is never asked, on the loader page or in
   `sw.js`. Everything else the loader calls on a handle must exist in Firefox too. It also

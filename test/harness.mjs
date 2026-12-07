@@ -62,26 +62,33 @@ export class World {
 		// a local web server run in the wiki's folder does, or null for a website with a copy of
 		// its own.
 		this.served = null;
-		this.fetches = []; // requests the page made to its server
+		// A server that takes PUT, as the loader does, serving `served` with the rules of
+		// loader/sw.js: { etags, listing }. `etags: false` gives no ETag and checks no If-Match,
+		// as TiddlyStow; `listing: false` opens the wiki at a folder's address instead of listing
+		// it, as the loader did before 0.41.0.
+		this.putServer = null;
+		this.fetches = []; // requests the page made to its server: { url, method, headers? }
 		this.offline = false;
 		this.silentServer = false; // the server never answers
+		this.answerDelayMs = 0; // how long the server takes to answer
+		this.beforeRequest = null; // called with (method, path) before the server acts on a request
+		this.streamed = 0; // bytes of response bodies the page read
+		this.cancelledReads = 0; // response bodies the page stopped reading
 		this.longestWait = null; // a cap in ms on how long the page waits for it, so that tests need not
 		this.requestDeadlines = true; // AbortSignal.timeout(), which Chrome has from version 103
 		this.failNextWrite = false;
 		this.failWritesTo = new Set(); // paths whose writes fail, e.g. the wiki file and not its backups
 		this.openWritables = 0; // created and neither closed nor aborted: Chrome keeps a swap file for each
+		// Chrome answers abort() before it releases the file's lock: the next removeEntry() of the
+		// file can be refused. The fake refuses it once, and counts.
+		this.lockedAfterAbort = new Set();
+		this.removalsRefused = 0;
 		this.writeDelayMs = 0;
 		// Web Locks, shared by the tabs of a site: for each name, the tabs holding or waiting for it.
 		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
 		this.locksRefused = false; // Chrome refuses every request, as on a page without an origin
 		this.lockQueues = new Map();
 		this.lockRequests = [];
-		// The site's service worker: null for none, or what it answers to the plugin's handoff, as
-		// the loader does: { wiki: true, name, file, folder } with the folder's path, or
-		// { wiki: false }, after `delayMs` if given. 'silent' never answers, as any other site's.
-		this.serviceWorker = null;
-		this.serviceWorkerChecks = 0; // calls to navigator.serviceWorker.getRegistration()
-		this.loaderMessages = []; // what the page sent to the service worker
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
 		// the moment a page was opened before it.
 		this.clock = Date.UTC(2026, 0, 1);
@@ -159,6 +166,27 @@ export class World {
 
 	filesUnder(prefix) {
 		return [...this.files.keys()].filter(path => path.startsWith(prefix));
+	}
+
+	// Rewrites a file unchanged, as a sync tool does: only its time changes.
+	touch(path) {
+		this.writeFile(path, this.content(path));
+	}
+
+	// The ETag the fake server gives for a file, from its time and size, as loader/sw.js does.
+	etagOf(path) {
+		const file = this.files.get(path);
+		return `"${file.mtime}-${file.content.length}"`;
+	}
+
+	// The names of the folders and files directly in the folder `dir` ('' for the top).
+	entriesOf(dir) {
+		const prefix = dir ? dir + '/' : '';
+		const childName = path => path.startsWith(prefix) && !path.slice(prefix.length).includes('/') ? path.slice(prefix.length) : null;
+		return {
+			dirs: [...this.dirs].map(childName).filter(Boolean),
+			files: [...this.files.keys()].map(childName).filter(Boolean)
+		};
 	}
 }
 
@@ -282,6 +310,7 @@ export class FakeFileHandle extends FakeHandle {
 					world.openWritables--;
 				}
 				state = 'aborted';
+				world.lockedAfterAbort.add(path);
 			}
 		};
 	}
@@ -359,11 +388,16 @@ export class FakeDirectoryHandle extends FakeHandle {
 	}
 
 	// Removes a file, or an empty folder (a folder with anything in it is refused, as in Chrome
-	// without { recursive: true }).
+	// without { recursive: true }). The first removal of a file whose writable was aborted is
+	// refused, as Chrome can.
 	async removeEntry(name) {
 		this.requestAccess();
 		this.mustExist();
 		const path = this.path + '/' + name;
+		if (this.world.lockedAfterAbort.delete(path)) {
+			this.world.removalsRefused++;
+			throw domError('NoModificationAllowedError', 'No modification allowed.');
+		}
 		if (this.world.files.delete(path)) {
 			return;
 		}
@@ -393,55 +427,207 @@ export class FakeDirectoryHandle extends FakeHandle {
 	}
 }
 
-// A Blob made from strings or bytes, which keeps its content whatever happens to the file.
+// A Blob made from strings, bytes or other blobs, which keeps its content whatever happens to
+// the file.
 class FakeBlob {
-	constructor(parts) {
-		this.content = parts.map(part => typeof part === 'string' ? part : new TextDecoder().decode(part)).join('');
+	constructor(parts, { type = '' } = {}) {
+		this.content = parts.map(part => typeof part === 'string' ? part : part instanceof FakeBlob ? part.content : new TextDecoder().decode(part)).join('');
 		this.size = this.content.length;
+		this.type = type;
+	}
+
+	async text() {
+		return this.content;
+	}
+
+	async arrayBuffer() {
+		return new TextEncoder().encode(this.content).buffer;
 	}
 }
 
-// A MessageChannel whose ports pass anything, file handles included, as Chrome's do.
-class FakeMessageChannel {
-	constructor() {
-		const port = () => ({
-			onmessage: null,
-			closed: false,
-			postMessage(data) {
-				setTimeout(() => this.other.onmessage && !this.other.closed && this.other.onmessage({ data }), 0);
-			},
-			close() { this.closed = true; }
-		});
-		this.port1 = port();
-		this.port2 = port();
-		this.port1.other = this.port2;
-		this.port2.other = this.port1;
-	}
-}
+const STATUS_TEXTS = { 200: 'OK', 201: 'Created', 204: 'No Content', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 412: 'Precondition Failed', 500: 'Internal Server Error', 501: 'Not Implemented' };
+const DATED_BACKUP = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
+const CONTENT_TYPES = { html: 'text/html', htm: 'text/html', json: 'application/json', png: 'image/png', txt: 'text/plain' };
 
-// navigator.serviceWorker, for the service worker described by `world.serviceWorker`.
-function serviceWorkerContainer(world) {
-	const worker = world.serviceWorker;
-	const active = {
-		postMessage(message, [port]) {
-			world.loaderMessages.push(message);
-			if (worker === 'silent') {
-				return;
+// A response of the fake server: `body` is its text, or null. The body can be read as a stream
+// of 16 kB chunks, which the page may stop reading.
+function response(world, status, headers = {}, body = null) {
+	const lower = Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
+	return {
+		ok: status >= 200 && status < 300,
+		status,
+		statusText: STATUS_TEXTS[status] || '',
+		headers: { get: name => lower[name.toLowerCase()] ?? null },
+		text: async () => body ?? '',
+		blob: async () => new Blob([body ?? '']),
+		body: body === null ? null : {
+			getReader() {
+				const bytes = new TextEncoder().encode(body);
+				let at = 0;
+				return {
+					read: async () => {
+						if (at >= bytes.length) {
+							return { value: undefined, done: true };
+						}
+						const value = bytes.slice(at, at + 16384);
+						at += value.length;
+						world.streamed += value.length;
+						return { value, done: false };
+					},
+					cancel: async () => {
+						world.cancelledReads++;
+						at = bytes.length;
+					}
+				};
 			}
-			const reply = worker.wiki
-				? { type: 'nativesaver-loader', protocol: 1, wiki: true, name: worker.name, file: worker.file, folder: new FakeDirectoryHandle(world, worker.folder) }
-				: { type: 'nativesaver-loader', protocol: 1, wiki: false };
-			setTimeout(() => port.postMessage(reply), worker.delayMs || 0);
 		}
 	};
-	return {
-		getRegistration: async () => {
-			world.serviceWorkerChecks++;
-			return worker ? { active } : undefined;
-		},
-		// Never settles without a service worker, as in Chrome.
-		ready: worker ? Promise.resolve({ active }) : new Promise(() => {})
-	};
+}
+
+// What the web server that sent the page answers to fetch(): a website with a copy of its own
+// (`world.served` null), a local server run in a folder, as python3 -m http.server (`served`
+// names the folder, '' for the top), or one that takes PUT as the loader does (`world.putServer`),
+// with the rules of loader/sw.js: only the page's own address takes PUT with If-Match, PUT creates
+// files under files/ and backups/, DELETE deletes dated backups, and a folder's address with
+// Accept: application/json lists it.
+async function serveRequest(world, location, address, options = {}) {
+	const method = options.method || 'GET';
+	const url = new URL(address, location.href);
+	const headers = {};
+	for (const [name, value] of Object.entries(options.headers || {})) {
+		headers[name.toLowerCase()] = String(value);
+	}
+	const asked = { url: url.href, method };
+	if (Object.keys(headers).length) {
+		asked.headers = headers;
+	}
+	world.fetches.push(asked);
+	if (world.offline) {
+		throw new TypeError('Failed to fetch');
+	}
+	if (world.silentServer) {
+		// Ends only when the page gives up on the request.
+		return new Promise((_, reject) => {
+			options.signal?.addEventListener('abort', () => reject(options.signal.reason));
+		});
+	}
+	if (world.answerDelayMs) {
+		await sleep(world.answerDelayMs);
+	}
+	const answer = (status, headers, body) => response(world, status, headers, body);
+	// The request's path from the page's folder, decoded: a trailing '' for a folder's address.
+	const folder = location.pathname.slice(0, location.pathname.lastIndexOf('/') + 1);
+	if (url.origin !== location.origin || !url.pathname.startsWith(folder)) {
+		return answer(404, {}, 'Not here');
+	}
+	const parts = url.pathname.slice(folder.length).split('/').map(decodeURIComponent);
+	const pageFile = decodeURIComponent(location.pathname.slice(folder.length));
+	const isWiki = parts.length === 1 && parts[0] === pageFile;
+	if (world.beforeRequest) {
+		world.beforeRequest(method, parts.join('/'));
+	}
+	if (world.served === null) {
+		// A website serves its own copy of the wiki, published some time ago.
+		if (method === 'GET' || method === 'HEAD') {
+			return answer(200, { 'content-type': 'text/html', 'content-length': '2400000', 'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT' }, method === 'GET' ? "<!doctype html>the website's copy" : null);
+		}
+		return answer(405, { allow: 'GET, HEAD' }, 'Method Not Allowed');
+	}
+	const server = world.putServer;
+	const pathOf = parts => (world.served ? world.served + '/' : '') + parts.join('/');
+	const path = pathOf(parts);
+	const file = world.files.get(path);
+	const typeOf = name => CONTENT_TYPES[name.split('.').pop().toLowerCase()] || 'application/octet-stream';
+	const headersOf = file => ({
+		'content-type': typeOf(parts[parts.length - 1]),
+		'content-length': String(file.content.length),
+		'last-modified': new Date(file.mtime).toUTCString(),
+		...(server && server.etags ? { etag: `"${file.mtime}-${file.content.length}"` } : {})
+	});
+	if (!server) {
+		// python3 -m http.server: files only.
+		if (method !== 'GET' && method !== 'HEAD') {
+			return answer(501, {}, `Unsupported method ('${method}')`);
+		}
+		return file ? answer(200, headersOf(file), method === 'GET' ? file.content : null) : answer(404, {}, 'File not found');
+	}
+	const isFolder = parts[parts.length - 1] === '';
+	const allow = isWiki ? 'GET, HEAD, PUT, OPTIONS'
+		: parts.length < 2 || isFolder ? 'GET, HEAD, OPTIONS'
+		: parts[0] === 'files' ? 'GET, HEAD, PUT, OPTIONS'
+		: parts[0] === 'backups' ? 'GET, HEAD, PUT, DELETE, OPTIONS'
+		: 'GET, HEAD, OPTIONS';
+	if (method === 'OPTIONS') {
+		return answer(200, isWiki ? { allow, dav: '1' } : { allow });
+	}
+	if (!allow.split(', ').includes(method)) {
+		return answer(405, { allow }, method === 'DELETE'
+			? 'Only dated backups under "backups/" can be deleted'
+			: 'Only the wiki, and files under "files/" and "backups/", can be written');
+	}
+	const folderName = world.served ? world.served.split('/').pop() : 'folder';
+	if ((method === 'PUT' || method === 'DELETE') && world.permission !== 'granted') {
+		return answer(403, {}, `Chrome asks again for access to the folder "${folderName}". Reload the wiki to allow it.`);
+	}
+	if (world.served && !world.dirs.has(world.served)) {
+		return answer(404, {}, `The folder "${folderName}" was moved or deleted. Add it again in the loader.`);
+	}
+	const wantsJSON = (headers.accept || '').split(',').some(type => type.split(';')[0].trim() === 'application/json');
+	if (isFolder && wantsJSON) {
+		if (!server.listing) {
+			// The loader before 0.41.0: a folder's address opens the wiki.
+			const wiki = world.files.get(pathOf([pageFile]));
+			return wiki ? answer(200, { 'content-type': 'text/html' }, method === 'GET' ? wiki.content : null) : answer(404, {}, 'Not found');
+		}
+		const dir = pathOf(parts.slice(0, -1)).replace(/\/$/, '');
+		if (dir && !world.dirs.has(dir)) {
+			return answer(404, {}, `The folder "${folderName}" has no folder "${parts.join('/')}"`);
+		}
+		const { dirs, files } = world.entriesOf(dir);
+		const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+		const entries = [
+			...dirs.map(name => ({ kind: 'directory', name })).sort(byName),
+			...files.map(name => {
+				const file = world.files.get(dir ? dir + '/' + name : name);
+				return { kind: 'file', name, size: file.content.length, lastModified: file.mtime };
+			}).sort(byName)
+		];
+		return answer(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' }, method === 'GET' ? JSON.stringify(entries) : null);
+	}
+	if (isFolder) {
+		return answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);
+	}
+	if (method === 'DELETE') {
+		const dated = parts.length === 3 && parts[0] === 'backups' && parts[2].startsWith(parts[1] + '.') && DATED_BACKUP.test(parts[2].slice(parts[1].length + 1));
+		if (!dated) {
+			return answer(403, {}, 'Only dated backups, "backups/<name>/<name>.<time>.html", can be deleted');
+		}
+		return world.files.delete(path) ? answer(204) : answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);
+	}
+	if (method === 'PUT') {
+		if (isWiki) {
+			const match = headers['if-match'];
+			if (server.etags && match && (!file || match.replace(/^W\//, '') !== world.etagOf(path))) {
+				return answer(412, {}, `Another tab or program saved "${pageFile}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
+			}
+		} else if (file && (parts[0] === 'backups' || headers['if-none-match'] === '*')) {
+			return answer(412, {}, `The folder "${folderName}" already has the file "${parts.join('/')}". Nothing was replaced.`);
+		}
+		const body = typeof options.body === 'string' ? options.body : await options.body.text();
+		if (world.failNextWrite || world.failWritesTo.has(path)) {
+			world.failNextWrite = false;
+			return answer(500, {}, 'Disk full');
+		}
+		for (let depth = 1; depth < parts.length; depth++) {
+			world.dirs.add(pathOf(parts.slice(0, depth)));
+		}
+		world.writeFile(path, body);
+		return answer(file ? 204 : 201, server.etags ? { etag: world.etagOf(path) } : {});
+	}
+	if (!file) {
+		return answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);
+	}
+	return answer(200, headersOf(file), method === 'GET' ? file.content : null);
 }
 
 // One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
@@ -479,27 +665,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		performance: { timeOrigin: openedAt },
 		indexedDB,
 		isSecureContext: true,
-		// Answers with the headers only, as a web server does for HEAD.
-		fetch: async (address, options = {}) => {
-			world.fetches.push({ url: String(address), method: options.method || 'GET' });
-			if (world.offline) {
-				throw new TypeError('Failed to fetch');
-			}
-			if (world.silentServer) {
-				// Ends only when the page gives up on the request.
-				return new Promise((_, reject) => {
-					options.signal?.addEventListener('abort', () => reject(options.signal.reason));
-				});
-			}
-			const name = decodeURIComponent(new URL(address).pathname.split('/').pop());
-			const file = world.served === null ? null : world.files.get(world.served ? world.served + '/' + name : name);
-			// A website serves its own copy of the wiki, published some time ago.
-			const headers = world.served === null
-				? { 'content-length': '2400000', 'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT' }
-				: file ? { 'content-length': String(file.content.length), 'last-modified': new Date(file.mtime).toUTCString() } : {};
-			const found = world.served === null || !!file;
-			return { ok: found, status: found ? 200 : 404, headers: { get: header => headers[header.toLowerCase()] ?? null } };
-		},
+		fetch: (address, options) => serveRequest(world, location, address, options),
 		Blob: FakeBlob,
 		URL: {
 			createObjectURL: file => {
@@ -525,13 +691,8 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 				return world.requestDeadlines ? ms => AbortSignal.timeout(world.longestWait === null ? ms : Math.min(ms, world.longestWait)) : undefined;
 			}
 		},
-		MessageChannel: FakeMessageChannel,
 		navigator: {
 			userActivation: { get isActive() { return world.activation; } },
-			// Over http(s) only, as in Chrome.
-			get serviceWorker() {
-				return /^https?:$/.test(location.protocol) ? serviceWorkerContainer(world) : undefined;
-			},
 			get locks() {
 				return world.locksAvailable ? { request: (...args) => world.requestLock(...args) } : undefined;
 			}
@@ -748,11 +909,11 @@ export const status = wiki => wiki.tiddlers.get(STATUS) || {};
 export async function savedOnce(text = 'v1', { url, settings, world = new World(), indexedDB } = {}) {
 	const browser = createBrowser({ url, world, indexedDB });
 	const wiki = createWiki(settings);
-	const { saver } = startSaver(browser, wiki);
+	const { saver, load } = startSaver(browser, wiki);
 	const first = await save(saver, text);
 	assert.equal(first.error, null, 'first save should succeed');
 	await saver.ready; // the startup check (status, welcome dialog) has finished too
-	return { browser, wiki, saver, world: browser.world };
+	return { browser, wiki, saver, load, world: browser.world };
 }
 
 // Simulates closing the tab and opening the wiki again: same disk, same IndexedDB. `revision`

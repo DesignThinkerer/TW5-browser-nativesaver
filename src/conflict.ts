@@ -11,7 +11,6 @@ import { isServedFromFS, reloadOpensFile } from "./page";
 import { pageIsServedFrom } from "./server";
 import { ConflictHelp, errorName, SaveError } from "./errors";
 import { isOwnWrite, SaveLocation } from "./location";
-import { loaderWiki } from "./loader";
 
 // Leeway for file times that are rounded or come from a slightly different clock.
 const CLOCK_TOLERANCE_MS = 2000;
@@ -28,10 +27,10 @@ const CLOCK_TOLERANCE_MS = 2000;
 const REVISION_META = "tw-nativesaver-revision";
 const REVISION_PATTERN = /<meta name="tw-nativesaver-revision" content="([^"]*)">/;
 // How much of the file is read to find the mark; TiddlyWiki writes it near the top of <head>.
-const REVISION_SEARCH_BYTES = 64 * 1024;
+export const REVISION_SEARCH_BYTES = 64 * 1024;
 
-// The revision mark in the text of a save, or null if it has none.
-function textRevision(text: string): string | null {
+// The revision mark in the text of a save, or at the start of a file, or null if it has none.
+export function textRevision(text: string): string | null {
     const match = REVISION_PATTERN.exec(text.slice(0, REVISION_SEARCH_BYTES));
     return match ? match[1] : null;
 }
@@ -63,9 +62,8 @@ function revisionConflict(name: string, saved: string | null, page: string | nul
 // file as they expect it, and the second write would replace the first without asking. The
 // lock is named after the wiki file, not the page: pages saving the same file take turns, and
 // other wikis on the site, such as all pages opened from disk, do not wait. Two wikis whose
-// files have the same name share a lock, which is the safe side. In the loader, the lock is
-// named after the wiki there too.
-const saveLockName = (location: SaveLocation) => `browser-nativesaver-${UNIQUE_PLUGIN_ID}-${location.loader ? location.loader + "/" : ""}${location.fileHandle.name.toLowerCase()}`;
+// files have the same name share a lock, which is the safe side.
+const saveLockName = (location: SaveLocation) => `browser-nativesaver-${UNIQUE_PLUGIN_ID}-${location.fileHandle.name.toLowerCase()}`;
 // How long a save waits for the tab that holds the lock.
 const SAVE_LOCK_WAIT_MS = 30 * 1000;
 
@@ -151,11 +149,11 @@ export class ConflictCheck {
             }
         } else if (location.unverified) {
             const saved = await fileRevision(file);
-            if (saved !== null && saved === this.revision) {
+            if (this.sameRevision(saved)) {
                 logDebug("The wiki file has this page's revision, so saving is safe");
                 return false;
             }
-            const conflict = revisionConflict(location.fileHandle.name, saved, this.revision);
+            const conflict = this.revisionConflict(location.fileHandle.name, saved);
             if (conflict) {
                 throw new SaveError(conflict, undefined, "conflict", await this.conflictHelp(file, location, true));
             }
@@ -173,10 +171,6 @@ export class ConflictCheck {
     // the page has not saved to the file, so it may be the website's version of a wiki whose
     // saved version is the file.
     private async conflictHelp(file: File, where: { fileHandle: FileSystemFileHandle, dirHandle?: FileSystemDirectoryHandle }, fresh: boolean): Promise<ConflictHelp> {
-        // The loader serves the page from the file.
-        if (await loaderWiki()) {
-            return { reload: true, website: false };
-        }
         if (reloadOpensFile(where.fileHandle.name, where.dirHandle && where.dirHandle.name) && !(await this.isNotPageFile(file))) {
             return { reload: true, website: false };
         }
@@ -195,8 +189,18 @@ export class ConflictCheck {
 
     // Whether `file` has the revision mark of this page's content.
     async hasSameRevision(file: File): Promise<boolean> {
-        const saved = await fileRevision(file);
-        return saved !== null && saved === this.revision;
+        return this.sameRevision(await fileRevision(file));
+    }
+
+    // Whether `mark`, read from the wiki file, is the revision mark of this page's content.
+    sameRevision(mark: string | null): boolean {
+        return mark !== null && mark === this.revision;
+    }
+
+    // The message when `saved`, the mark of the wiki file `name`, differs from this page's, or
+    // null when they match, or neither side has one.
+    revisionConflict(name: string, saved: string | null): string | null {
+        return revisionConflict(name, saved, this.revision);
     }
 
     // On opening the wiki: the conflict message, and what it means for this page, if the
@@ -211,7 +215,7 @@ export class ConflictCheck {
             const fileHandle = dirHandle ? await dirHandle.getFileHandle(wikiFile!) : handle as FileSystemFileHandle;
             const file = await fileHandle.getFile();
             // An empty file has no changes to lose.
-            const message = file.size === 0 ? null : revisionConflict(fileHandle.name, await fileRevision(file), this.revision);
+            const message = file.size === 0 ? null : this.revisionConflict(fileHandle.name, await fileRevision(file));
             return message ? { message, help: await this.conflictHelp(file, { fileHandle, dirHandle }, true) } : null;
         } catch (err) {
             logDebug("Could not check the remembered file's revision: %o", err);

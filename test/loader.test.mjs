@@ -1,7 +1,7 @@
 // The loader (loader/) in a real Chrome: its page adds wikis from folders, and its service
 // worker serves each one at an address of its own, with the files beside it, and saves it for
-// TiddlyWiki's own saver (PUT). A wiki with the plugin saves through the folder it gets from
-// the service worker.
+// TiddlyWiki's own saver (PUT). A wiki with the plugin saves by PUT too, with the plugin's own
+// check and dialog, and keeps its backups beside it by PUT.
 //
 // The loader is served as GitHub Pages serves it from a repository of its own, at /loader/ on
 // 127.0.0.1, which Chrome treats as secure. Its folder picker cannot be automated, so the page's
@@ -245,20 +245,6 @@ describe('the loader, in Chrome', { skip }, () => {
 		};
 	}, { path, init });
 
-	// The reply of the loader's service worker to the plugin's handoff, from the current page.
-	const handoff = () => page.evaluate(async () => {
-		const registration = await navigator.serviceWorker.ready;
-		const channel = new MessageChannel();
-		const reply = new Promise(resolve => { channel.port1.onmessage = event => resolve(event.data); });
-		registration.active.postMessage({ type: 'nativesaver-loader', protocol: 1 }, [channel.port2]);
-		const { folder, ...data } = await reply;
-		if (!folder) {
-			return data;
-		}
-		const notes = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
-		return { ...data, folder: { kind: folder.kind, name: folder.name, isNotes: await folder.isSameEntry(notes) } };
-	});
-
 	test('the loader page adds a wiki from a folder, under a name of its own', async () => {
 		await page.goto(loader);
 		await writeFile('notes/notes.html', wikis.oldest);
@@ -302,7 +288,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.deepEqual(order, ['Wikis', 'Add a wiki', 'Select a folderKeep it in this browser', 'Every wiki opened in the loader can read and change the folders of the others, and so can any page of its site', 'Select the folder of the wiki file, or a folder for a new wiki, or drop one anywhere on this page', 'A single-file TiddlyWiki saves to its file as it is, with no plugin to install', 'With the Native Saver plugin, the wiki also keeps backups in its folder']);
 		const about = await page.$$eval('.about p', paragraphs => paragraphs.map(p => p.textContent));
 		assert.equal(about[0], 'A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.');
-		assert.equal(about[1], 'With the Native Saver plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. Native Saver Companion moves images out of the wiki file, into a folder beside it.');
+		assert.equal(about[1], 'With the Native Saver plugin, the wiki also keeps backups in its folder. The plugin needs version 0.41.0 or later in the loader. Native Saver Companion moves images out of the wiki file, into a folder beside it.');
 		assert.equal(await page.getByRole('link', { name: 'Native Saver', exact: true }).getAttribute('href'), SITE);
 		// The companion links to its section of the site, which says what it needs and has its file.
 		assert.equal(await page.getByRole('link', { name: 'Native Saver Companion' }).getAttribute('href'), SITE + '#files');
@@ -759,22 +745,15 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await readFile('notes/notes.html'), elsewhere);
 	});
 
-	test('the handoff gives the folder at the wiki\'s address only', async () => {
-		const reply = await handoff();
-		assert.deepEqual(reply, {
-			type: 'nativesaver-loader',
-			protocol: 1,
-			wiki: true,
-			name: 'notes',
-			file: 'notes.html',
-			folder: { kind: 'directory', name: 'notes', isNotes: true }
-		});
-		// A backup opened at its address is not the wiki: the plugin must not save over it.
+	test('a backup opened at its address is not the wiki: no manifest link, and no PUT, so the plugin does not save over it', async () => {
 		await openWiki(loader + 'w/notes/' + BACKUP);
 		assert.equal(await page.evaluate(() => document.querySelector('link[rel="manifest"]')), null);
-		assert.deepEqual(await handoff(), { type: 'nativesaver-loader', protocol: 1, wiki: false });
+		const options = await request(loader + 'w/notes/' + BACKUP, { method: 'OPTIONS' });
+		assert.equal(options.dav, null);
+		// Under backups/, a PUT never replaces a file.
+		assert.equal((await request(loader + 'w/notes/' + BACKUP, { method: 'PUT', body: 'over the backup' })).status, 412);
+		assert.equal(await readFile('notes/' + BACKUP), wikis.oldest);
 		await page.goto(loader);
-		assert.deepEqual(await handoff(), { type: 'nativesaver-loader', protocol: 1, wiki: false });
 	});
 
 	test('a second wiki, on the current TiddlyWiki, has its own address and saves too', async () => {
@@ -1380,27 +1359,34 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.waitForSelector('#wikis a[href="w/iconic/iconic.html"]');
 	});
 
-	test('a wiki with the plugin saves to the loader\'s folder and file, and links its backups at their addresses', async () => {
+	test('a wiki with the plugin saves by PUT, keeps its backups beside it, and shows its own dialog on a conflict', async () => {
 		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
 		const status = () => page.evaluate(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields, STATUS);
+		const stateIs = state => page.waitForFunction(([STATUS, state]) => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === state, [STATUS, state]);
+		const listedBackups = () => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]get[url]]'));
 		const opened = async () => {
 			await openWiki(loader + 'w/plugged/plugged.html');
-			await page.waitForFunction(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === 'ready', STATUS);
+			await stateIs('ready');
 		};
 		await page.goto(loader);
 		await writeFile('plugged/plugged.html', wikis.plugin);
 		await addWiki('plugged', 'plugged.html', 'plugged');
 		await opened();
-		assert.equal((await status()).loader, 'plugged');
-		assert.equal((await status()).file, 'plugged/plugged.html');
+		assert.equal((await status()).server, 'checks');
+		assert.equal((await status()).file, 'plugged.html');
+		assert.equal((await status()).remembered, 'no');
 		await save('saved by the plugin in the loader');
 		const saved = await fileContains('plugged/plugged.html', 'saved by the plugin in the loader');
 		assert.notEqual((await status())['last-saved'] || '', '', 'by the plugin, not TiddlyWiki\'s own saver');
 		assert.ok(!saved.includes('manifest.webmanifest'), 'the manifest link is not in the file');
-		assert.equal(await page.evaluate(async () => {
-			const folder = await $tw.modules.execute('$:/plugins/slaymaker1907/browser-nativesaver/folder.js').wikiFolder();
-			return folder && folder.name;
-		}), 'plugged', 'the folder, for the plugins that write files beside the wiki');
+		// For the plugins that write files beside the wiki: no folder handle, but the storage.
+		assert.deepEqual(await page.evaluate(async () => {
+			const folder = $tw.modules.execute('$:/plugins/slaymaker1907/browser-nativesaver/folder.js');
+			const storage = await folder.wikiStorage();
+			await storage.write('files/note.txt', 'beside the wiki');
+			return [await folder.wikiFolder(), (await storage.list('files')).map(entry => entry.kind + ' ' + entry.name)];
+		}), [null, ['file note.txt']]);
+		assert.equal(await readFile('plugged/files/note.txt'), 'beside the wiki');
 
 		// Opened again, the page has the file's revision: the next save finds no conflict.
 		await opened();
@@ -1411,11 +1397,32 @@ describe('the loader, in Chrome', { skip }, () => {
 		await save('saved with a backup');
 		await fileContains('plugged/plugged.html', 'saved with a backup');
 		assert.equal((await status()).state, 'ready');
-		const url = await waitFor(() => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]get[url]]')[0]), 'a backup listed');
+		const url = await waitFor(async () => (await listedBackups())[0], 'a backup listed');
 		assert.match(url, /^backups\/plugged\/plugged\.[^/]+\.html$/);
 		const backup = await request(url);
 		assert.equal(backup.status, 200);
 		assert.ok(backup.text.includes('saved with a backup'), 'a dated copy of the save');
+		assert.equal((await status())['backup-folder'], 'backups/plugged');
+		assert.deepEqual(browserDialogs, []);
+
+		// A file changed elsewhere: the plugin's dialog, not TiddlyWiki's alert. "Replace" keeps
+		// that version as a backup, then saves.
+		const elsewhere = (await readFile('plugged/plugged.html')) + '<!-- changed elsewhere -->';
+		await writeFile('plugged/plugged.html', elsewhere);
+		await save('a save that must not replace the other version');
+		await stateIs('conflict');
+		assert.equal((await status())['can-reload'], 'yes');
+		assert.equal(await readFile('plugged/plugged.html'), elsewhere);
+		await page.waitForSelector('.tc-nativesaver-dialog');
+		await page.click('.tc-nativesaver-dialog button:text-is("Replace plugged.html")');
+		await fileContains('plugged/plugged.html', 'a save that must not replace the other version');
+		await stateIs('ready');
+		const backups = await waitFor(async () => {
+			const names = await listedBackups();
+			return names.length >= 2 ? names : null;
+		}, 'the replaced version among the backups');
+		const kept = await Promise.all(backups.map(name => readFile('plugged/' + name)));
+		assert.ok(kept.some(text => text.endsWith('<!-- changed elsewhere -->')), 'the replaced version is kept');
 		assert.deepEqual(browserDialogs, []);
 
 		// The backup opens at its address as a copy, which the plugin does not save.

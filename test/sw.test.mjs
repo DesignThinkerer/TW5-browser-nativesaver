@@ -305,6 +305,29 @@ describe('the files of the folder, in respond() of the service worker', () => {
 		assert.equal(await textAt(folder, DATED), 'a backup');
 	});
 
+	test('HEAD gives the size of the file, for the plugin to tell a file edited elsewhere from one rewritten unchanged', async () => {
+		const serve = servedFrom(folderOf());
+		const wiki = await serve('notes.html', { method: 'HEAD' });
+		assert.equal(wiki.status, 200);
+		assert.equal(wiki.headers.get('content-length'), String('<html>wiki</html>'.length));
+		assert.equal(await wiki.text(), '', 'no body');
+		assert.equal((await serve('files/photo.png', { method: 'HEAD' })).headers.get('content-length'), '3');
+	});
+
+	test('PUT at the wiki\'s address creates the wiki file when it is gone, unless the save names a version to match', async () => {
+		const folder = fakeFolder({});
+		const serve = servedFrom(folder);
+		const refused = await serve('notes.html', { method: 'PUT', body: 'over a version', headers: { 'if-match': '"1-2"' } });
+		assert.equal(refused.status, 412);
+		assert.equal(await textAt(folder, 'notes.html'), null, 'nothing created');
+		const created = await serve('notes.html', { method: 'PUT', body: 'back' });
+		assert.equal(created.status, 201);
+		assert.match(created.headers.get('etag'), /^"\d+-4"$/);
+		assert.equal(await textAt(folder, 'notes.html'), 'back');
+		assert.equal((await serve('notes.html', { method: 'PUT', body: 'again', headers: { 'if-match': created.headers.get('etag') } })).status, 204);
+		assert.equal(await textAt(folder, 'notes.html'), 'again');
+	});
+
 	test('PUT under files/ creates a file (201) or replaces it (204); with If-None-Match: * it keeps an existing one (412)', async () => {
 		const folder = folderOf();
 		const serve = servedFrom(folder);

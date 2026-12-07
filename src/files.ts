@@ -69,15 +69,31 @@ export async function ensurePermission(handle: FileSystemHandle, interactive: bo
     }
 }
 
-// Writes `text`, or a copy of a file, through a temporary file that replaces the original only
-// when complete.
-export async function writeFile(fileHandle: FileSystemFileHandle, text: string | File): Promise<void> {
+// Writes `content`, a text or a copy of a file, through a temporary file that replaces the
+// original only when complete.
+export async function writeFile(fileHandle: FileSystemFileHandle, content: string | Blob): Promise<void> {
     const writable = await fileHandle.createWritable();
     try {
-        await writable.write(text);
+        await writable.write(content);
     } catch (err) {
         await writable.abort().catch(() => {});
         throw err;
     }
     await writable.close();
+}
+
+// Removes the file `name` from `dir`. Chrome answers abort() on a writable before it releases
+// the file's lock, so a removal right after can be refused: it is tried again, for half a second.
+export async function removeFile(dir: FileSystemDirectoryHandle, name: string): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await dir.removeEntry(name);
+            return;
+        } catch (err) {
+            if (errorName(err) !== "NoModificationAllowedError" || attempt === 10) {
+                throw err;
+            }
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+    }
 }

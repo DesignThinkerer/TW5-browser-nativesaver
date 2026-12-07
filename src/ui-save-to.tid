@@ -1,6 +1,6 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/ui/save-to
 
-<$list filter="[<inloader>!match[yes]]" variable="ignore">
+<$list filter="[<onserver>!match[yes]]" variable="ignore">
 <div class="tc-nativesaver-save-to" role="radiogroup" aria-label="Save to">
 Save to
 <div><$radio tiddler=<<nativeSaverSettings>> field="save-style" value="single-file" default="single-file"> The wiki file</$radio></div>
@@ -10,15 +10,15 @@ Save to
 <div class="tc-nativesaver-note">Needed for backups and for plugins that write files beside the wiki</div>
 </$list>
 
-<$list filter="[<inloader>match[yes]]" variable="ignore">
-<!-- In the loader, the wiki saves to the folder it gives: the choice shows that, and is disabled. -->
+<$list filter="[<onserver>match[yes]]" variable="ignore">
+<!-- On a server that takes PUT, the wiki saves to its file there, and the files beside it go there too: the choice shows that, and is disabled. -->
 <div class="tc-nativesaver-save-to" role="radiogroup" aria-label="Save to">
 Save to
-<div><$radio tiddler=<<status>> field="loader" value="" disabled="yes"> The wiki file</$radio></div>
-<div><$radio tiddler=<<status>> field="loader" value={{{ [<status>get[loader]] }}} disabled="yes"> The folder that holds it</$radio></div>
+<div><$radio tiddler=<<status>> field="server" value="" disabled="yes"> The wiki file</$radio></div>
+<div><$radio tiddler=<<status>> field="server" value={{{ [<status>get[server]] }}} disabled="yes"> The folder that holds it</$radio></div>
 </div>
 
-<div class="tc-nativesaver-note">The loader sets where this wiki is saved</div>
+<div class="tc-nativesaver-note">The server saves this wiki</div>
 </$list>
 
 <$list filter="[<folder>match[yes]]" variable="ignore">

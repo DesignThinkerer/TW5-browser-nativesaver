@@ -3,14 +3,16 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/folder.js
 type: application/javascript
 module-type: library
 
-For other plugins: the folder the wiki is saved in, when they may write files beside it.
+For other plugins: the folder the wiki is saved in, and the files beside it, when they may write
+there.
 
 \*/
 import { getSaverStyle, isEnabled, logDebug, TWWiki, usesFolder } from "./config";
 import { IsThisPage, knownWikiFileName, SaveLocation } from "./location";
 import { readRememberedHandle } from "./remembered";
-import { loaderWiki } from "./loader";
+import { ServerWiki } from "./put";
 import { pageIsIn } from "./server";
+import { handleStorage, WikiStorage } from "./storage";
 
 // What the saver tells this module about itself.
 interface Source {
@@ -18,6 +20,8 @@ interface Source {
     // The place of the last save in this page, if any.
     location(): SaveLocation | null;
     isThisPage: IsThisPage;
+    // The wiki file on the page's server, when the server takes PUT and so saves the wiki.
+    server(): Promise<ServerWiki | null>;
 }
 
 let source: Source | null = null;
@@ -33,32 +37,48 @@ export function provideWikiFolder(from: Source) {
 // - the plugin saves to the folder that holds the wiki, with or without backups;
 // - the folder is chosen, in this visit or a remembered one, and Chrome already allows writing;
 // - the page's address reaches the folder: a file:// address, or a web server that serves it.
-// In the loader, the folder is the loader's, once Chrome allows writing to it.
-// Otherwise gives null. Never opens a picker or a permission prompt: call it again later, e.g.
-// when the status tiddler changes.
+// Otherwise gives null, also on a server that takes PUT, where the server holds the folder: see
+// wikiStorage(). Never opens a picker or a permission prompt: call it again later, e.g. when the
+// status tiddler changes.
 export async function wikiFolder(): Promise<FileSystemDirectoryHandle | null> {
     if (!source) {
         return null;
     }
     const { wiki } = source;
     try {
-        const loader = await loaderWiki();
-        if (!isEnabled(wiki) || !(loader || usesFolder(getSaverStyle(wiki)))) {
+        if (!isEnabled(wiki) || !usesFolder(getSaverStyle(wiki)) || await source.server()) {
             return null;
         }
         const location = source.location();
-        const dir = loader ? loader.folder : location ? location.dirHandle : await readRememberedHandle(wiki);
+        const dir = location ? location.dirHandle : await readRememberedHandle(wiki);
         if (!dir || dir.kind !== "directory" || await dir.queryPermission({ mode: "readwrite" }) !== "granted") {
             return null;
         }
         const folder = dir as FileSystemDirectoryHandle;
-        if (loader) {
-            return folder;
-        }
         const wikiFile = location ? location.fileHandle.name : await knownWikiFileName(folder, wiki, source.isThisPage);
         return await pageIsIn(folder, wikiFile) ? folder : null;
     } catch (err) {
         logDebug("Could not tell the wiki's folder: %o", err);
         return null;
     }
+}
+
+// The files beside the wiki, for a plugin that writes files there: by HTTP, on a web server
+// that takes PUT, which saves the wiki and holds its folder; else through the folder's handle,
+// when wikiFolder() gives it. Otherwise null. Asks nothing, like wikiFolder().
+export async function wikiStorage(): Promise<WikiStorage | null> {
+    if (!source || !isEnabled(source.wiki)) {
+        return null;
+    }
+    try {
+        const server = await source.server();
+        if (server) {
+            return server.storage;
+        }
+    } catch (err) {
+        logDebug("Could not tell the wiki's server: %o", err);
+        return null;
+    }
+    const folder = await wikiFolder();
+    return folder ? handleStorage(folder) : null;
 }
