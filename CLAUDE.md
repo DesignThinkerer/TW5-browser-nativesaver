@@ -1,15 +1,16 @@
 # TW5-browser-nativesaver
 
-A TiddlyWiki plugin, "Native Saver" (`$:/plugins/slaymaker1907/browser-nativesaver`), that saves
-a single-file wiki to its HTML file with Chrome's File System Access API. Fork of
+A TiddlyWiki plugin, "Native Saver" (`$:/plugins/slaymaker1907/browser-nativesaver`), that
+saves a single-file wiki to its HTML file with Chrome's File System Access API. Fork of
 slaymaker1907/TW5-fsa-saver. It needs TiddlyWiki 5.2.2 or later. Two ways of opening a wiki
 matter: from disk (`file://`), which the maintainer uses, and over http(s), as the demo. A page
 that is not http(s) counts as opened from disk, e.g. a file opened on Android (`content://`).
 
 The repository also holds its optional companion, `$:/plugins/theophile.dev/nativesaver-files`
-("Native Saver Companion"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by Saq
-Imtiaz, from his plugin library at https://saqimtiaz.github.io/SQPL/), it moves images out of
-the wiki into a folder beside it. The two plugins have one version and are released together.
+("Native Saver Companion"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by
+Saq Imtiaz, from his plugin library at https://saqimtiaz.github.io/SQPL/), it moves images out
+of the wiki into a folder beside it. The two plugins have one version and are released
+together.
 
 ## Layout
 

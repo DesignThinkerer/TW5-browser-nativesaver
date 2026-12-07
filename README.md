@@ -25,7 +25,8 @@ From 0.23.0, new versions also arrive in TiddlyWiki: Control Panel, Plugins, "Ge
 plugins", then "Native Saver" ("HTML Native File System Saver" up to 0.39.0). It needs a
 connection to the project site.
 
-An optional plugin, Native Saver Companion, moves images out of the wiki: see "[Moving images out of the wiki](#moving-images-out-of-the-wiki)".
+An optional plugin, Native Saver Companion, moves images out of the wiki: see "[Moving images
+out of the wiki](#moving-images-out-of-the-wiki)".
 
 # Using it
 
@@ -57,16 +58,17 @@ An optional plugin, Native Saver Companion, moves images out of the wiki: see "[
 Over http(s), the file is remembered between visits. Chrome may ask for permission again;
 "Allow on every visit" stops it asking.
 The memory and the permission belong to the whole site: every page served from
-`localhost:8000`, for example, can write to the file. Serve the wiki on a port used only for it.
+`localhost:8000`, e.g., can write to the file. Serve the wiki on a port used only for it.
 
 From disk (`file://`, or `content://` on Android), enable "Remember the wiki file between
-visits", in the dialog that asks for the file or in the settings. Otherwise each visit asks for the file again. This has a risk: Chromium
-browsers treat every page opened from disk as the same origin, so an untrusted HTML file you
-open from disk could then write to your wiki (when it saves to the folder, to the whole folder). Chrome
-also asks for permission again on each visit: it does not keep "Allow on every visit" for a page
-opened from disk. Serving the wiki folder from a local web server (for example
-`python3 -m http.server --bind 127.0.0.1`) avoids both. The loader avoids both too, without a
-server: see "Opening wikis in the loader". The settings of a wiki opened from disk link to it.
+visits", in the dialog that asks for the file or in the settings. Otherwise each visit asks for
+the file again. This has a risk: Chromium browsers treat every page opened from disk as the
+same origin, so an untrusted HTML file you open from disk could then write to your wiki (when
+it saves to the folder, to the whole folder). Chrome also asks for permission again on each
+visit: it does not keep "Allow on every visit" for a page opened from disk. Serving the wiki
+folder from a local web server (e.g. `python3 -m http.server --bind 127.0.0.1`) avoids both.
+The loader avoids both too, without a server: see "Opening wikis in the loader". The settings
+of a wiki opened from disk link to it.
 
 ## The wiki's folder
 
@@ -90,11 +92,11 @@ known, the settings show its name, and "Change" opens the field.
 With "Keep backups", shown once the folder is selected, a save also writes a copy to
 `backups/{wiki name}/` in the folder, such as
 `backups/notes/notes.2026-11-29T10-15-00-000Z.html` (UTC). The first save at least 10 minutes
-after the last backup makes the next one ("Minutes between backups"; 0 makes one at each
-save): the saves in between write only the wiki file, which is faster. 20 are kept, spread over time:
+after the last backup makes the next one ("Minutes between backups"; 0 makes one at each save):
+the saves in between write only the wiki file, which is faster. 20 are kept, spread over time:
 close together for recent saves, further apart for older ones, back to the first. When there
-are too many, the backup whose neighbours are closest together for their age goes first, so
-the last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
+are too many, the backup whose neighbours are closest together for their age goes first, so the
+last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
 deleted.
 
 The settings show the backups as a tree, like the Explorer in TiddlyWiki's sidebar: the
@@ -172,10 +174,10 @@ server" and what to do, and that tab cannot save again until you reload it. The 
 the wiki open from it too, e.g. images and the companion's `files`, and you can jump ahead in a
 video there.
 
-"Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from a
-file of your computer or as a new empty wiki. Browsers without folders have only this. The wiki
-then lives inside the browser: clearing the site's data deletes it, and "Download" is the way to
-take it out. Its "Remove" deletes the file. Checked in Chrome only: see `TESTING.md`.
+"Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from
+a file of your computer or as a new empty wiki. Browsers without folders have only this. The
+wiki then lives inside the browser: clearing the site's data deletes it, and "Download" is the
+way to take it out. Its "Remove" deletes the file. Checked in Chrome only: see `TESTING.md`.
 
 Every wiki opened in the loader can read and change the folders of the others. Install only
 plugins you trust. Any page of the loader's site can too: for the loader above, every page of
@@ -694,13 +696,13 @@ one as new backups are made.
 ## 0.11.0
 
 - **A page older than the file no longer overwrites it.** Every save includes a revision mark,
-  the time of the save, at the top of the file's `<head>`. Before the first save to a remembered
-  file, the plugin compares the file's mark with the page's own and, if they differ, shows the
-  "changed elsewhere" dialog. This protects a copy saved from the demo on the project site, or
-  from a wiki published on a website, when that page is opened again. TiddlyWiki writes the
-  mark from a plugin tiddler tagged `$:/tags/RawMarkupWikified/TopHead`, like its own `<meta>`
-  tags, so other savers include it too; the saver itself writes the text unchanged and reads
-  only the start of the file.
+  the time of the save, at the top of the file's `<head>`. Before the first save to a
+  remembered file, the plugin compares the file's mark with the page's own and, if they differ,
+  shows the "changed elsewhere" dialog. This protects a copy saved from the demo on the project
+  site, or from a wiki published on a website, when that page is opened again. TiddlyWiki
+  writes the mark from a plugin tiddler tagged `$:/tags/RawMarkupWikified/TopHead`, like its
+  own `<meta>` tags, so other savers include it too; the saver itself writes the text unchanged
+  and reads only the start of the file.
 - **The conflict dialog says to open that file** to keep its changes, instead of reloading,
   which brings back the same page when it comes from a website.
 - **A dialog no longer goes missing** when a save fails while the previous one is still
@@ -792,8 +794,8 @@ comments, and writes the two plugins to `dist/`:
 Each file in `src/` is one TiddlyWiki module: `saver.ts` is the saver, and the others are the
 libraries it requires. The header of each says what it holds.
 
-`companion/` is the companion plugin, Native Saver Companion: `uploader.ts` writes the files for
-the File Uploads plugin, and `startup.ts` starts its uploads when the wiki's folder can be
+`companion/` is the companion plugin, Native Saver Companion: `uploader.ts` writes the files
+for the File Uploads plugin, and `startup.ts` starts its uploads when the wiki's folder can be
 written to. `library.tid` adds the plugin library that has File Uploads. Its version is this
 plugin's, from `src/plugin.info`.
 
@@ -951,13 +953,13 @@ const folder = await wikiFolder(); // a FileSystemDirectoryHandle, or null
 
 It is the folder only when a file written there can be opened from the wiki by a relative
 address: this plugin saves to the folder that holds the wiki, with or without backups, Chrome
-already allows writing to the folder, and the page's address reaches it (`file://`, or a web server that serves the folder).
-In the loader, it is the loader's folder, once Chrome allows writing to it. It never
-opens a picker or a permission prompt: on `null`, call it again later, e.g. when the tiddler
-`$:/temp/plugins/slaymaker1907/browser-nativesaver/status` changes. This plugin writes only
-the wiki file and its `backups` folder there.
+already allows writing to the folder, and the page's address reaches it (`file://`, or a web
+server that serves the folder). In the loader, it is the loader's folder, once Chrome allows
+writing to it. It never opens a picker or a permission prompt: on `null`, call it again later,
+e.g. when the tiddler `$:/temp/plugins/slaymaker1907/browser-nativesaver/status` changes. This
+plugin writes only the wiki file and its `backups` folder there.
 
 To let the user choose that folder, transclude
-`{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}`. It shows the folder's status. When
-the plugin saves to the file only, it shows "Choose the wiki folder" instead, which switches to
-the folder and opens the picker. That title does not change.
+`{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}`. It shows the folder's status.
+When the plugin saves to the file only, it shows "Choose the wiki folder" instead, which
+switches to the folder and opens the picker. That title does not change.
