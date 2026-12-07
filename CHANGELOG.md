@@ -3,6 +3,31 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.41.0
+
+- **In the loader, the plugin saves by PUT**, as on any web server that takes it, e.g.
+  TiddlyStow v2 or WebDAV. The save names the version the page read, so that one over a version
+  it does not know is refused, and the dialog offers "Reload" and "Replace". "Keep backups"
+  writes the backups beside the wiki by PUT too. No file to choose, no permission to allow: the
+  settings show the file. A server that gives no ETag does not check saves; the settings say so.
+- **The loader is a file server with rules**: a PUT creates files under `files/` and
+  `backups/`, and replaces them under `files/` only; only dated backups can be deleted; a folder
+  lists itself as JSON. File Uploads' own PUT uploader works there with no plugin of ours.
+- **"Install app" in the settings**, in the loader: it puts the wiki among your computer's
+  apps, in a window of its own with its icon.
+- **The companion sets up File Uploads**: it selects itself as the uploader and starts the
+  uploads once the files beside the wiki can be written, in the wiki's folder or by PUT in the
+  loader. Setting up is two steps: install the plugins, then choose the wiki folder, which the
+  loader does not need.
+- **The loader's pages have the site's look**, with the buttons first. The landing page gives
+  the loader's steps beside the plugin's, and its browsers table has a column for the loader.
+- **Fixes**: the companion and the loader page abort the writable of a failed write, so no
+  `.crswap` file stays, and the file of a failed write is removed even when Chrome still holds
+  its lock for a moment. The loader's service worker opens its database once, not for every
+  request. A save without the plugin over a file changed in another tab says what to do.
+- **The changes of each version are in `CHANGELOG.md`**, and the README opens with what the
+  three parts do, the loader first.
+
 ## 0.40.0
 
 - **The plugins are named Native Saver and Native Saver Companion**, up to 0.39.0 "HTML Native
