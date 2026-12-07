@@ -48,10 +48,13 @@ export interface SaverStatus {
     // With backups on such a server: "yes" when the server does not list its files, so that no
     // backups are kept there.
     "no-backups": "" | "yes";
+    // "yes" when the page can be installed as an app from the settings: the browser has
+    // navigator.install(), the page has a manifest, as the loader gives, and is not an app yet.
+    install: "" | "yes";
 }
 
 export const EMPTY_STATUS: SaverStatus = {
-    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": ""
+    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": "", install: ""
 };
 
 export function writeStatus(wiki: TWWiki, status: SaverStatus) {

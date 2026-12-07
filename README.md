@@ -162,11 +162,11 @@ computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser. It is ins
    plugin, as a file named after the wiki, e.g. `notes.html`. It never replaces a file. "New
    empty wiki, prerelease from tiddlywiki.com" writes the next version, still in testing.
 2. Open the wiki at its address, e.g. `…/loader/w/notes/notes.html`. Bookmark it, or install it
-   as an app from Chrome's address bar or menu on its page: the app has the wiki's own icon,
-   `$:/favicon.ico`. When Chrome asks for access again, select "Allow on every visit". The
-   loader's page also shows "Allow access" beside each wiki that needs it: you can allow them
-   all from there. When a wiki's file is renamed or gone, its row says so, and offers the
-   folder's other HTML files.
+   as an app, with "Install app" in the plugin's settings or from Chrome's address bar or menu
+   on its page: the app has the wiki's own icon, `$:/favicon.ico`. When Chrome asks for access
+   again, select "Allow on every visit". The loader's page also shows "Allow access" beside
+   each wiki that needs it: you can allow them all from there. When a wiki's file is renamed or
+   gone, its row says so, and offers the folder's other HTML files.
 
 The wiki saves to its file, by PUT, as on any web server that takes it. With this plugin, a save
 first checks the file, and a conflict shows in the plugin's dialog, with "Reload" and

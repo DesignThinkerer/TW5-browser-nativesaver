@@ -1452,6 +1452,44 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.deepEqual(browserDialogs, []);
 	});
 
+	test('a wiki with the plugin offers "Install app" in its settings where the browser installs apps, and the click calls navigator.install() with no argument', async () => {
+		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+		const SETTINGS = '$:/plugins/slaymaker1907/browser-nativesaver/settings';
+		// The wiki's page in a tab of its own, in a browser with navigator.install(), and in one without.
+		const openIn = async (install) => {
+			const tab = await context.newPage();
+			await tab.addInitScript(install => {
+				window.__installs = [];
+				Object.defineProperty(navigator, 'install', { configurable: true, value: install ? function (...args) { window.__installs.push(args); return Promise.resolve(); } : undefined });
+			}, install);
+			await tab.goto(loader + 'w/app/app.html');
+			await tab.waitForFunction(STATUS => window.$tw && $tw.rootWidget && ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === 'ready', STATUS);
+			return tab;
+		};
+		await page.goto(loader);
+		await writeFile('app/app.html', wikis.plugin);
+		await addWiki('app', 'app.html', 'app');
+
+		const installing = await openIn(true);
+		assert.equal(await installing.evaluate(STATUS => $tw.wiki.getTiddler(STATUS).fields.install, STATUS), 'yes');
+		// The settings, open in the story river.
+		await installing.evaluate(() => {
+			$tw.wiki.addTiddler({ title: 'Saver', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}' });
+			$tw.wiki.addTiddler({ title: '$:/StoryList', list: ['Saver'] });
+		});
+		await installing.click('.tc-tiddler-frame button:text-is("Install app")');
+		await installing.waitForFunction(() => window.__installs.length === 1);
+		assert.deepEqual(await installing.evaluate(() => window.__installs), [[]], 'no argument: the page\'s own manifest');
+		assert.equal(await installing.evaluate(() => document.querySelector('link[rel="manifest"]').getAttribute('href')), 'manifest.webmanifest');
+		await installing.close();
+
+		const plain = await openIn(false);
+		assert.equal(await plain.evaluate(STATUS => $tw.wiki.getTiddler(STATUS).fields.install, STATUS), '');
+		assert.doesNotMatch(await plain.evaluate(SETTINGS => $tw.wiki.renderTiddler('text/html', SETTINGS), SETTINGS), /Install app/);
+		await plain.close();
+		assert.deepEqual(browserDialogs, []);
+	});
+
 	// Last: it stops the server.
 	test('a wiki\'s page is the bytes of its file, with only the manifest link added after <head>', async () => {
 		// Characters outside ASCII before <head>, and a byte that is not UTF-8: é in Latin-1.

@@ -31,6 +31,8 @@ together.
   - `conflict.ts`: the check before a save, the revision mark.
   - `backups.ts`: backup names, pruning, the list in the settings.
   - `accessible-dialog.ts`: opens the dialog; keyboard and screen reader support for it.
+    `install.ts`: "Install app", where the browser has `navigator.install()` and the page a
+    manifest link, as the loader gives each wiki.
   - `folder.ts`: `wikiFolder()` and `wikiStorage()`, the wiki's folder and the files beside it
     for other plugins. Their conditions and their names are a promise to them: see "For other
     plugins" in `README.md`. So is the title of `ui-folder.tid`, which they transclude to let
@@ -214,7 +216,8 @@ together.
 - Chrome fetches a manifest given to `navigator.install()` from the network, past the service
   worker, and refuses blob: and data: ones: the loader page cannot install a wiki, whose
   manifest only the service worker serves. From the wiki's own page, `navigator.install()`
-  with no argument and Chrome's menu work, through the service worker.
+  with no argument ("Install app" in the settings, `install.ts`) and Chrome's menu work,
+  through the service worker.
 - Chrome asks for parts of a video or an audio file, with a Range header, to seek in it. Served
   whole in answer, the file cannot be seeked at all: `seekable` is empty and a seek goes to 0,
   even for a 4 kB file. `sw.js` answers 206 with the part. The wiki's own page is served whole:
