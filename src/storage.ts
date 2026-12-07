@@ -7,7 +7,7 @@ The files beside the wiki, by path: through the folder's handle, or by HTTP wher
 server takes PUT. One interface for the backups, and for other plugins.
 
 \*/
-import { hasFile, writeFile } from "./files";
+import { hasFile, removeFile, writeFile } from "./files";
 
 // A file or folder in a listing. A folder has no size or time.
 export interface StorageEntry {
@@ -100,7 +100,7 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
                 await writeFile(handle, content);
             } catch (err) {
                 // Not an empty file in the place of the one that was not written.
-                await dir.removeEntry(name).catch(() => {});
+                await removeFile(dir, name).catch(() => {});
                 throw err;
             }
         },

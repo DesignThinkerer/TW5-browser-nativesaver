@@ -142,7 +142,7 @@ const say = text => { $('message').textContent = text; };
 // The wikis kept in the browser: each in a folder of its own, under "wikis" in the private
 // storage, which goes with the wiki.
 const wikisInBrowser = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('wikis', { create: true });
-const removeFromBrowser = async name => (await wikisInBrowser()).removeEntry(name, { recursive: true });
+const removeFromBrowser = async name => removeFromFolder(await wikisInBrowser(), name, { recursive: true });
 const addressOf = wiki => `w/${encodeURIComponent(wiki.name)}/${encodeURIComponent(wiki.file)}`;
 function button(label, action) {
 	const element = document.createElement('button');
@@ -365,6 +365,21 @@ async function sameNameIn(folder, file) {
 	return null;
 }
 
+// Removes `name` from `folder`. Chrome answers abort() on a writable before it releases the
+// file's lock, so a removal right after can be refused: it is tried again, for half a second.
+async function removeFromFolder(folder, name, options) {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await folder.removeEntry(name, options);
+		} catch (error) {
+			if (error.name !== 'NoModificationAllowedError' || attempt === 10) {
+				throw error;
+			}
+			await new Promise(resolve => setTimeout(resolve, 50));
+		}
+	}
+}
+
 // Writes `blob` into `folder` as `file`. A write that fails is aborted: while the writable is
 // open, Chrome keeps a swap file beside the file.
 async function writeFile(folder, file, blob) {
@@ -402,7 +417,7 @@ async function createWiki(folder, file, address) {
 		await writeFile(folder, file, empty);
 	} catch (error) {
 		// The file did not exist: an empty one would stop the next try.
-		await folder.removeEntry(file).catch(() => {});
+		await removeFromFolder(folder, file).catch(() => {});
 		throw error;
 	}
 	return true;

@@ -79,6 +79,10 @@ export class World {
 		this.failNextWrite = false;
 		this.failWritesTo = new Set(); // paths whose writes fail, e.g. the wiki file and not its backups
 		this.openWritables = 0; // created and neither closed nor aborted: Chrome keeps a swap file for each
+		// Chrome answers abort() before it releases the file's lock: the next removeEntry() of the
+		// file can be refused. The fake refuses it once, and counts.
+		this.lockedAfterAbort = new Set();
+		this.removalsRefused = 0;
 		this.writeDelayMs = 0;
 		// Web Locks, shared by the tabs of a site: for each name, the tabs holding or waiting for it.
 		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
@@ -313,6 +317,7 @@ export class FakeFileHandle extends FakeHandle {
 					world.openWritables--;
 				}
 				state = 'aborted';
+				world.lockedAfterAbort.add(path);
 			}
 		};
 	}
@@ -390,11 +395,16 @@ export class FakeDirectoryHandle extends FakeHandle {
 	}
 
 	// Removes a file, or an empty folder (a folder with anything in it is refused, as in Chrome
-	// without { recursive: true }).
+	// without { recursive: true }). The first removal of a file whose writable was aborted is
+	// refused, as Chrome can.
 	async removeEntry(name) {
 		this.requestAccess();
 		this.mustExist();
 		const path = this.path + '/' + name;
+		if (this.world.lockedAfterAbort.delete(path)) {
+			this.world.removalsRefused++;
+			throw domError('NoModificationAllowedError', 'No modification allowed.');
+		}
 		if (this.world.files.delete(path)) {
 			return;
 		}

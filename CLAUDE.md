@@ -208,6 +208,10 @@ together.
 - Chrome offers "Allow on every visit" to a page opened from disk, but does not keep it: access
   ends with the last tab of `file:///`. Over http(s) it keeps it. See "What Chrome keeps" in
   `README.md`.
+- Chrome answers `abort()` on a writable before it releases the file's lock: a `removeEntry()`
+  right after can be refused with `NoModificationAllowedError` (about 1 in 200 locally). A file
+  whose writable was aborted is removed with `removeFile` (`files.ts`) or `removeFromFolder`
+  (the loader's page and worker), which try again. The fakes refuse the first such removal.
 - Firefox's handles, of the browser's private storage, have no `queryPermission()` or
   `requestPermission()`: a wiki kept in the browser is never asked, on the loader page or in
   `sw.js`. Everything else the loader calls on a handle must exist in Firefox too. It also
