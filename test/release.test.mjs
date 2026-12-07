@@ -1,4 +1,4 @@
-// The GitHub release: its notes, made from README.md, and the workflow that publishes it.
+// The GitHub release: its notes, made from CHANGELOG.md, and the workflow that publishes it.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -10,10 +10,31 @@ import { LOADER_FILES } from '../scripts/serve-loader.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const readme = read('README.md');
+const changelog = read('CHANGELOG.md');
 const version = JSON.parse(read('src/plugin.info')).version;
 
+describe('the changelog', () => {
+	test('holds the changes of each version, newest first, under a "## VERSION" heading each', () => {
+		assert.match(changelog, /^# Changes\n/);
+		const headings = [...changelog.matchAll(/^#{1,2} .*$/gm)].map(match => match[0]).slice(1);
+		assert.ok(headings.length >= 55, 'the history since 0.8.0: ' + headings.length);
+		for (const heading of headings) {
+			assert.match(heading, /^## \d+\.\d+\.\d+$/, heading);
+		}
+		assert.equal(headings[0], '## ' + version, 'the current version comes first');
+		assert.equal(headings[headings.length - 1], '## 0.8.0', 'the first version of the fork');
+		assert.ok(changelog.includes('\n## 0.10.0\n'), 'every version between');
+	});
+
+	test('is where README.md sends for the changes, which it no longer lists', () => {
+		assert.doesNotMatch(readme, /^#{1,2} Changes$/m);
+		assert.doesNotMatch(readme, /^## \d+\.\d+\.\d+$/m, 'no version heading');
+		assert.match(readme, /\[CHANGELOG\.md\]\(CHANGELOG\.md\)/);
+	});
+});
+
 describe('release notes', () => {
-	const notes = releaseNotes('0.10.0', readme);
+	const notes = releaseNotes('0.10.0', changelog);
 
 	test('tell how to install the file attached to the release', () => {
 		assert.match(notes, /^## Install\n\nDownload `browser-nativesaver-0\.10\.0\.json` below and drag it into your wiki/);
@@ -22,7 +43,7 @@ describe('release notes', () => {
 		assert.match(notes, /Tested in Chrome on a computer \(86\+\)\. Edge 86\+ and Chrome on Android 132\+ should work, untested\./);
 	});
 
-	test('list the changes of that version from README.md, and only those', () => {
+	test('list the changes of that version from CHANGELOG.md, and only those', () => {
 		const changes = notes.split('## Changes\n')[1];
 		assert.ok(changes, 'no Changes section');
 		assert.match(changes, /No more browser alert boxes when a save needs you\./);
@@ -41,15 +62,15 @@ describe('release notes', () => {
 		assert.ok(lines.some(line => line.includes('Choosing the file, allowing saving again and a file changed elsewhere open the plugin\'s own dialog')));
 	});
 
-	test('cannot be made for a version that README.md does not describe', () => {
-		assert.throws(() => releaseNotes('9.9.9', readme), /9\.9\.9/);
+	test('cannot be made for a version that CHANGELOG.md does not describe', () => {
+		assert.throws(() => releaseNotes('9.9.9', changelog), /CHANGELOG\.md has no "## 9\.9\.9" section/);
 	});
 
 	test('exist for the current plugin version, from the command line', () => {
 		const output = execFileSync(process.execPath, ['scripts/plugin-files.mjs', 'release-notes', version], {
 			cwd: new URL('../', import.meta.url), encoding: 'utf8'
 		});
-		assert.equal(output.trim(), releaseNotes(version, readme).trim());
+		assert.equal(output.trim(), releaseNotes(version, changelog).trim());
 	});
 });
 
@@ -117,7 +138,8 @@ describe('release workflow', () => {
 		assert.match(workflow, /\nconcurrency: release-\$\{\{ github\.sha \}\}\n/);
 	});
 
-	test('publishes the notes made from README.md', () => {
+	test('publishes the notes made from CHANGELOG.md', () => {
+		assert.match(workflow, /section of CHANGELOG\.md/);
 		assert.match(workflow, /plugin-files\.mjs release-notes "\$version" > release-notes\.md/);
 		assert.match(workflow, /--notes-file release-notes\.md/);
 		assert.doesNotMatch(workflow, /--generate-notes/);

@@ -5,7 +5,7 @@ name: Release
 # vVERSION (for example v0.10.0), with the plugin file attached as
 # browser-nativesaver-VERSION.json, its companion as nativesaver-files-VERSION.json, the loader
 # as loader-VERSION.zip (its files, to copy into a site of its own), and notes made from that
-# version's section of README.md. Pushing the tag by hand does the same.
+# version's section of CHANGELOG.md. Pushing the tag by hand does the same.
 on:
   push:
     branches: [main]

@@ -1,0 +1,582 @@
+# Changes
+
+What each version of Native Saver and its companion changed, newest first. The release
+notes of a version are made from its section: see "Releasing" in the README.
+
+## 0.40.0
+
+- **The plugins are named Native Saver and Native Saver Companion**, up to 0.39.0 "HTML Native
+  File System Saver" and "Native Saver Files". Their titles do not change: wikis, settings and
+  "Get more plugins" know them as before.
+- **The settings of a wiki opened from disk link to the loader**, which keeps the access
+  between visits.
+- **The loader creates a new empty wiki**, from tiddlywiki.com's latest version or its
+  prerelease, named after the wiki, in the folder.
+- **The loader keeps wikis in the browser's own storage**, with "Keep it in this browser": from
+  a file of your computer or as a new empty wiki. Browsers without folders, e.g. Firefox, have
+  only this; "Download" takes the wiki out.
+- **Adding a wiki in the loader is easier**: drop its folder onto the page, the form shows the
+  folder first with "Change", and the page says why an add or "Allow access" fails. A file
+  already in the loader under another name is refused.
+- **The loader shows a wiki whose file was renamed or deleted**, and offers the folder's other
+  HTML files.
+- **The loader asks the browser to keep the site's data** when a wiki is added, so that it is
+  not cleared when the disk runs low. Firefox asks you; Chrome decides from how the site is
+  used.
+- **You can jump ahead in a video beside the wiki, in the loader.** It serves the part of the
+  file that Chrome asks for; served whole, the video played from the start only.
+- **Fixes in the loader**: a failed save leaves no `.crswap` file, the wiki is read once for
+  its favicon and a malformed `_canonical_uri` in `$:/favicon.ico` no longer breaks its
+  manifest, "Reload" on the 404 page works at an address with a #permalink, and the page's own
+  copy shows when the site answers a server error.
+
+## 0.39.0
+
+- **"Keep backups" makes a backup at most every 10 minutes**, at the first save after that
+  time. The saves in between write only the wiki file, and take about as long as without
+  backups. "Minutes between backups", in the settings, changes the time; 0 makes a backup at
+  each save, as before. "Replace" still keeps the replaced version first.
+
+## 0.38.1
+
+- **Saves with "Keep backups" are faster, notably on Android**: the plugin reads the folder of
+  backups at the first save of a visit, then keeps its list. A backup added or deleted by hand
+  shows in the settings at the next visit.
+
+## 0.38.0
+
+- **Each wiki in the loader has its own icon as an app**: its `$:/favicon.ico`, else the
+  loader's.
+- **Wiki names in the loader can have letters of any language**, e.g. `carnet-été`, besides
+  digits, "-" and "_".
+- **In the loader, a deleted wiki file is created again** at the next save. When its folder
+  was moved or deleted, saves stop without an alert, and the dialog says to add it again.
+
+## 0.37.1
+
+- **The loader asks before removing a wiki.** Its folder stays as it is, but its bookmark and
+  app stop working.
+- **The loader's access page waits for "Allow access"**: it no longer reloads by itself.
+- **The loader page opens offline**, as the wikis in it do. A hard reload still needs the
+  network.
+
+## 0.37.0
+
+- **The loader opens wikis from folders**, each at an address you can bookmark or install as
+  an app, and Chrome keeps the access between visits. It is `loader-0.37.0.zip`, to copy into
+  a GitHub Pages repository: see "Opening wikis in the loader".
+- **In the loader, the plugin saves to the folder and file the loader gives**, without a
+  picker. "Keep backups" and the companion use that folder.
+
+## 0.36.1
+
+- **"Allow on every visit" is suggested over http(s) only.** Chrome offers it to a page opened
+  from disk too, but does not keep it: access ends with the tab. There, the status and the
+  dialog say that the browser asks again on each visit, even after "Allow on every visit".
+
+## 0.36.0
+
+- **The settings show the wiki file in the folder, with "Change"**, instead of an empty "Wiki
+  filename" field. The field shows when the name is not known yet, or is set.
+
+## 0.35.0
+
+- **A "Wiki filename" has to end with `.html` or `.htm`.** Without it, the browser could not
+  open the file as a page. Such a name is not used, and its settings say so. A wiki that saved
+  to such a file saves to the default name: opened from disk, it asks before creating it.
+
+## 0.34.0
+
+- **The wiki's folder without backups.** "The folder that holds it" saves through the folder,
+  with "Keep backups" as an option. Native Saver Files no longer needs backups. Without
+  backups, "Replace" downloads the file's version first. Wikis that keep backups do not change.
+- **Native Saver Files shows the folder in its settings**: whether files are moved, and
+  "Choose the wiki folder", from the saver's new tiddler `ui/folder`.
+- **Choosing a folder says that the browser then asks for access** to the whole folder.
+- **The plugin descriptions and the readmes credit Claude Fable 5.2 & Opus 5.5**, as README.md
+  does.
+
+## 0.33.0
+
+- **Disabling "Remember the wiki file between visits" forgets the file.** On a wiki opened
+  from disk, it stayed stored, where any page opened from disk could read it. This visit still
+  saves to it.
+- **A save after "Replace" that fails no longer leaves the next save unchecked.** "Replace" now
+  applies to the save it starts only, and choosing another file or forgetting it cancels it.
+- **Each wiki's pickers open where that wiki was saved last**, not where another wiki opened
+  from disk was. Once, after the update, they open at the browser's default folder.
+- **Choosing a folder asks for access once.** The browser asked again at the first save, which
+  could take one more click.
+- **"Replace" keeps the file's version with "Backups to keep" at 1.** The same save deleted it.
+- **A wiki no longer waits for another wiki's save.** Each wiki file has its own lock: wikis
+  opened from disk all waited for each other, and failed after 30 seconds.
+- **The revision mark comes first in the page's head**, before other tiddlers placed there,
+  so that the check always finds it.
+- **"Replace" downloads a large wiki whole.** In one-file mode, the download of the file's
+  version was cancelled when the save replaced the file before the browser had read it.
+- **"Forget the file" during a save** leaves the status at choosing a file, not "ready".
+- **The status follows "Keep backups" at once**, instead of showing the file of the other mode
+  until the next save.
+- **A failed save deletes no backup.** Old backups are pruned once the wiki file is written.
+- **Messages say "your browser", not "Chrome"**, as Edge and other Chromium browsers save too.
+- **The settings say when a value is not used**: a "Wiki filename" with `/` or `\`, or "Backups
+  to keep" that is not a whole number. Such a filename is ignored, not an error at the save.
+- **The readme says what the browser's access covers**: with backups, the whole folder; over
+  http(s), every page of the site.
+
+## 0.32.2
+
+- **"Reload" is not offered for a file older than the page with another version**, even in a
+  folder with the same name as the page's: the page would hold that version. Where the
+  page's address is a path, the dialog names the file "Reload" opens.
+
+## 0.32.1
+
+- **The dialog no longer offers "Reload" for a file in another folder.** With backups, when the
+  chosen folder's name differs from the page's folder, a reload would open the page's own file.
+  The dialog now says to open the wiki file instead.
+
+## 0.32.0
+
+- **A folder just chosen no longer has its wiki file replaced without the check.** With
+  backups, a file there named as this wiki, e.g. another wiki or a newer copy, was replaced
+  by the first save. Now the dialog shows when it has changes the page does not have.
+
+## 0.31.1
+
+- **A setting left out of a wiki's own settings tiddler takes the plugin's value**, as the
+  settings show it. Such a tiddler replaces the plugin's whole: one without "enable-saver?"
+  disabled the plugin, while "Save with this plugin" showed ticked.
+
+## 0.31.0
+
+- **Installing the companion installs what it needs.** In "Get more plugins", Native Saver
+  Files is now listed under File Uploads, as File Uploads' own uploaders are, and installing it
+  also installs File Uploads and this plugin. The plugin library has File Uploads for that.
+- **The demo wiki has File Uploads, set up**, and a note that shows the plugins and how to try
+  them: a copy of the demo, opened from its folder, moves images out as it is.
+- **The project site names the companion** where it says what the plugin does.
+
+## 0.30.0
+
+- **File Uploads installs from "Get more plugins".** The companion adds Saq Imtiaz's plugin
+  library, "SQ Plugin Library", as the tiddler `SQPL` that its site gives: a wiki that already
+  has it lists the library once. The demo wiki lists it too.
+- **The companion's readme says where File Uploads comes from**, with a link to that library's
+  site. So do this README and the project site.
+
+## 0.29.0
+
+- **A companion plugin moves images out of the wiki.** Native Saver Files is optional. With
+  the File Uploads plugin, it writes images and other files into a `files` folder beside the
+  wiki, and the wiki file gets smaller. See "Moving images out of the wiki".
+- **The companion comes with this plugin**: as `nativesaver-files-0.29.0.json` in the release,
+  on the project site, and in the plugin library. The demo wiki holds it, where it does
+  nothing. The two plugins have one version number.
+- This plugin itself is unchanged.
+
+## 0.28.0
+
+- **Another plugin can get the wiki's folder**, to write files beside the wiki, such as images
+  taken out of it. See "For other plugins" in the development notes.
+
+## 0.27.0
+
+- **With backups, a wiki opened from disk is no longer saved to a file named after its
+  title.** When the page's address gives no name, as on Android, the wiki file is found in the
+  chosen folder: the one with the mark of its last save. Without that mark, the plugin asks
+  before it saves to the only HTML file there, and asks for "Wiki filename" if there are
+  several.
+- **A new title no longer moves the saves to another file.** Only "Wiki filename" does. A wiki
+  from a website is named after its title once, when the folder is chosen.
+
+## 0.26.0
+
+- **A page that is not from a web server counts as opened from disk**, such as a file opened
+  in Chrome on Android (`content://`). Saving then asks before it creates a new file in the
+  chosen folder, and remembers the file only with "Remember the wiki file between visits".
+- **The dialog no longer names a file or a folder it cannot know.** When the page's address
+  gives neither, it says "the file you opened" and "the folder that holds the wiki file".
+
+## 0.25.3
+
+- **A wiki opened from a file on Android is saved to that file.** Its address ends with the
+  file's whole path, which was taken for its name: with backups, saving failed with "Name is
+  not allowed".
+
+## 0.25.2
+
+- **The words follow TiddlyWiki's own**: "disabled" for "turned off", "Wiki filename",
+  "Remembered File", questions that begin "Do you wish to", and no full stop after a note of
+  one sentence. Three messages no longer begin with "Not saved:" where the dialog or the
+  status already says so.
+- **"TiddlyWiki" is no longer a link** in the dialog, the settings and the readme, where
+  CamelCase words link (the default before TiddlyWiki 5.3).
+- **The settings have the dialog's "Keep backups" box**, in place of the two "Save as"
+  choices.
+
+## 0.25.1
+
+- **The dialog says the same in fewer words**, about a third less, written as TiddlyWiki's own
+  interface is. "Keep a backup of each save" is now "Keep backups".
+
+## 0.25.0
+
+- **The dialog offers backups.** "Keep a backup of each save" in the dialog that asks for the
+  wiki file turns on "One file, with backups": the dialog then asks for the folder instead.
+
+## 0.24.0
+
+- **The dialog offers to remember the file.** For a wiki opened from disk, "Choose the wiki
+  file" now comes with "Remember the wiki file between visits" and its risk. Before, the
+  option was only in the settings, and nothing said why each visit asked for the file again.
+
+## 0.23.1
+
+- **The demo is the plugin library.** The project site has one wiki instead of two, so the
+  library's address changed. Wikis on 0.23.0 need this version installed by hand once.
+
+## 0.23.0
+
+- **Updates from inside TiddlyWiki.** The plugin adds a plugin library, hosted on the project
+  site: Control Panel, Plugins, "Get more plugins" lists new versions and installs them. Only
+  the plugin is fetched from the library, about 110 kB. Wikis on 0.22.0 or earlier need this
+  version installed by hand once.
+
+## 0.22.0
+
+- **"Replace" keeps the file's version**, so the choice can be undone. With backups, it becomes
+  a backup dated when the file was changed. With one file, it is downloaded on the click, as
+  `wiki.replaced-<time>.html`. If it cannot be kept, nothing is replaced.
+
+## 0.21.0
+
+- **Two tabs that save at the same moment no longer replace each other's changes.** Each tab
+  found the file as it expected, and the second write won without asking. The check and the
+  write now run in one tab at a time: the second tab finds the first one's changes and asks.
+  A save that waits 30 seconds for another tab fails with "another tab is still saving this
+  wiki", and can be tried again.
+
+## 0.20.1
+
+Saving works as before.
+
+- The saver's source is split into 11 files, one per concern, which the plugin ships as the
+  saver and 10 library modules. It now adds 102 kB instead of 90 kB to every saved wiki and
+  every backup.
+
+## 0.20.0
+
+Saving works as before. The plugin is smaller and leaves more to TiddlyWiki's own code.
+
+- **Needs TiddlyWiki 5.2.2 or later**, instead of 5.2.1. TiddlyWiki 5.2.1 left the plugin's
+  version mark out of saved files, so the plugin added it by hand; from 5.2.2, TiddlyWiki
+  writes it. The demo now runs on 5.2.2.
+- **A quarter smaller.** The plugin's JavaScript ships without its comments, so the plugin
+  adds 90 kB instead of 120 kB to every saved wiki and every backup. The commented source is
+  on GitHub.
+- **The `<$nativesavercontroller>` widget is gone.** The buttons' messages (`ns-choose-file`,
+  `ns-allow-access`, `ns-overwrite` and `ns-forget-file`) are heard at TiddlyWiki's root
+  widget, like `tm-save-wiki`, so a button that sends one works anywhere, without a wrapper.
+  If you changed the plugin's settings or dialog tiddlers, delete your copies. The message
+  `ns-reset-file-saver` is now `ns-forget-file`.
+- **Backups made by 0.9 to 0.12 are no longer renamed.** Those versions named backups after
+  the time only. Such files are left where they are, neither listed nor deleted.
+
+## 0.19.1
+
+- **A file edited outside TiddlyWiki is not replaced without asking.** A text editor or a
+  script changes the file but keeps its version mark, and the plugin took the same mark to
+  mean that a sync tool had rewritten the file. After this tab has saved, a file of another
+  size now counts as changed elsewhere, whatever its mark. A sync tool that rewrites the file
+  keeps its size, so it still raises no warning.
+
+## 0.19.0
+
+- **A page from a website says where your saved version is.** After saving a wiki opened from
+  a website, such as the demo, a refresh shows the website's version again, which could look
+  as if the save had not worked. The dialog and the settings now say "This page is the
+  website's version", that your saved version is in the file on your disk, and to open that
+  file to carry on. Before, they said the file "was changed elsewhere".
+- **"Reload" is also offered when a web server serves the page from the wiki file**, such as
+  `python3 -m http.server` run in its folder, as it is for a wiki opened from disk. To tell
+  such a server from a website with a copy of its own, the plugin asks the server for this
+  page's headers, once for each state of the file, and waits 3 seconds at most.
+
+## 0.18.0
+
+- **A backup opens as the file it is, where it has an address.** For a wiki opened from disk,
+  or served from its folder by a web server (such as `python3 -m http.server` run there), the
+  link is the backup's place next to the wiki, such as
+  `backups/notes/notes.2026-11-29T10-15-00-000Z.html`. The new tab's address shows where the
+  file is, the tab can be reloaded or bookmarked, and the link can be copied.
+- A wiki from a website has no such address, so there a backup is still read from the folder,
+  as it is when the chosen folder does not hold the file the page was opened from. To tell a
+  server that serves the folder from a website with a copy of its own, the plugin asks the
+  server for this page's headers, twice at most: only the first answers with the size and time
+  of the wiki file in the folder.
+- **A backup opened from its file is a copy to look at**, like one opened from the list. In
+  `backups/<wiki name>/`, the plugin stands down, so a backup stays as it was saved. Before,
+  the plugin offered to save into the backup file.
+
+## 0.17.0
+
+- **The backups are shown as a tree, like the Explorer in TiddlyWiki's sidebar.** Instead of a
+  list of dates, the settings show the folders from the one you chose down to the backups,
+  such as `notes/`, `backups/`, `wiki/`, each with the number of backups in it, then the
+  backup files under their own names, with their size. Folders open and close with a click,
+  and start open. The files are in name order, the oldest first, as in a file manager. A file
+  still opens in a new tab, and its tooltip gives the local time of the save.
+- The tree is TiddlyWiki's own `tree` macro, so it looks and works like the Explorer, with the
+  wiki's palette colours.
+
+## 0.16.0
+
+- **The settings list the backups.** With "One file, with backups", the settings show the
+  wiki's backups, newest first, with the time and size of each and the folder they are in,
+  such as `notes/backups/wiki`. The list is read from the folder when the wiki opens, once
+  Chrome allows access, and at each save. It shows the 100 newest at most, and says how many
+  older ones there are.
+- **A backup opens in a new tab.** Clicking one opens it as it was saved, read straight from
+  the folder. That tab is a copy to look at: in it the plugin stands down and says so, and
+  saving downloads the copy as TiddlyWiki does on its own. Backups made by earlier versions
+  carry their own copy of the plugin, which offers to choose a file instead.
+
+A web page cannot open the file manager or learn a folder's full path, so the list gives the
+path from the folder you chose.
+
+## 0.15.1
+
+- **Simpler bookkeeping inside the saver, with no change in normal use.** What the page knows
+  of the wiki file (whether it has written it, and what it looked like afterwards) is now kept
+  with the file's location, so forgetting or changing the file cannot leave any of it behind.
+  The two flags that made a save ask for a file are now one.
+- After "Forget the file", cancelling the file picker no longer goes back to the forgotten
+  file in the rare case where forgetting it had failed. The next save asks again.
+
+## 0.15.0
+
+- **Big or password-protected wikis can choose their file.** Chrome only opens a file picker
+  or its permission prompt within a few seconds of a click. "Choose the wiki file" and "Allow
+  saving" asked during the save, after TiddlyWiki had rendered the wiki. When rendering took
+  over 5 seconds that was too late, and the dialog came back every time. They now ask at once,
+  then save.
+- **The dialog works from the keyboard.** The focus starts on its main button (for a file
+  changed elsewhere, on the choice that loses nothing), Tab stays inside, Esc closes it, and
+  the focus goes back to where it was. Screen readers announce it as a dialog, by its title.
+- **Refusing Chrome's permission prompt no longer opens the file picker.** The status says
+  that Chrome did not allow saving, and the dialog offers "Allow saving" or "Choose a
+  different file".
+- **Cancelling "Choose a different file" changes nothing.** No save is attempted, and the
+  status stays as it was.
+- **File names are shown as they are.** In the "Replace" button, a name such as
+  `MyNotes.html` or `__draft__.html` was parsed as wikitext.
+- **A default file name is always valid.** With backups and no file name in the page's
+  address, the file is named after the wiki's title. A title with `/` or `:` failed with "Name
+  is not allowed"; such characters are now replaced by `_`. The settings called this "the
+  download name" and now say where the name comes from.
+- The readme, the site and the release notes say what is tested (Chrome on a computer) and
+  what should work but is untested (Edge, Chrome on Android). `TESTING.md` lists what to check
+  by hand before a release.
+- The plugin description and the readme now credit Claude Fable 5.2.
+
+Upgrading: nothing to do.
+
+## 0.14.0
+
+- **Backups keep the last save before a break.** The kept backups were the oldest in each
+  period, so after today's first save, only the first of yesterday's saves was left. Now the
+  backup whose neighbours are closest together for their age goes first: recent saves stay
+  close together, older ones further apart, and the last save before a break stays. A small
+  number to keep is spread over time too; 5 used to keep only the last minutes and the first
+  backup.
+- **Saves after edits no longer ask.** The saves TiddlyWiki makes after each edit no longer
+  open the file picker, Chrome's permission prompt or a question, and show the dialog once per
+  situation, so "Not now" holds. The save button still asks.
+- **No question after choosing a file with another name.** The picker has already emptied the
+  chosen file, so answering no left it empty. Chrome asks before replacing a file.
+- **Fewer false "changed elsewhere" warnings.** A file with the page's version mark is not
+  treated as changed, even if a sync tool rewrote it. Cancelling "Choose a different file"
+  keeps saving to the current file, instead of warning at the next save.
+- **"Forget the file" forgets only this wiki's file.** It forgot the file of every wiki on the
+  same site, or of every wiki opened from disk.
+- **A file that was moved or deleted is forgotten**, so the next visit doesn't say so again.
+
+Upgrading: nothing to do. Backups kept by the previous rule stay, and are thinned by the new
+one as new backups are made.
+
+## 0.13.4
+
+- **A new wiki file no longer stops the save as "changed elsewhere".** When a remembered
+  folder did not have the wiki file and you agreed to create it, the plugin created it empty,
+  then compared it with the page and stopped, leaving the file empty. An empty file has nothing
+  to lose, so it is never treated as changed elsewhere, on opening or when saving.
+
+## 0.13.3
+
+- **Shorter text throughout.** The plugin description fits on one line, and the readme,
+  settings, dialog and messages say the same in fewer words. Errors from the browser are shown
+  as they are, without "Encountered error while saving to file system".
+- "One file, plus a backup of each version" is now "One file, with backups", and "Ask before
+  replacing a wiki file that was changed elsewhere" is "Ask before replacing a file changed
+  elsewhere".
+
+## 0.13.2
+
+- The plugin description and the readme say that this fork was developed with Claude Opus 5.5,
+  and the readme credits the original plugin's author.
+
+## 0.13.1
+
+- **A new "Wiki file name" applies from the next save.** In versioned-backup mode, the plugin
+  kept saving to the previous file until the wiki was reloaded. Now the next save goes to the
+  new name, and its backups to the matching folder. If a file with that name is already in the
+  folder, and this page has not saved to it, the plugin asks before replacing it; saying no
+  leaves both files as they are and shows the reason in the settings.
+
+## 0.13.0
+
+- **Backup names start with the wiki's name**, such as
+  `notes.2026-11-29T10-15-00-000Z.html`, so a backup moved out of its folder still says which
+  wiki it belongs to.
+- Upgrading: on the first save, backups named after the time only are renamed, and moved from
+  `backups/notes.html/` when they are still there. Backups of other wikis are left alone.
+
+## 0.12.0
+
+- **Kept backups are spread over time.** Every save makes a backup, autosaves included, so
+  keeping the 20 most recent covered only the last few minutes of editing. Now the newest is
+  kept, then the oldest one in each period going back, each period twice as long as the one
+  before. The oldest backup always stays, and 20 reach back about three months.
+- **Backups go into `backups/notes/` for `notes.html`**, instead of a folder named like a
+  file, `backups/notes.html/`. The extension stays in the folder name only when another wiki
+  in the same folder has the same name, such as `notes.htm`.
+- Upgrading: on the first save, the dated backups in `backups/notes.html/` move into
+  `backups/notes/`, and the old folder is removed if nothing else is in it. The kept backups
+  are then spread over time, so most of those made minutes apart are removed.
+
+## 0.11.4
+
+- **A file that was moved, renamed or deleted no longer ends in an error alert.** The plugin
+  says it is no longer where it was, when the wiki opens or at the next save, and the dialog
+  asks for a file again, without trying the missing one again. The same goes for the folder
+  in versioned-backup mode.
+
+## 0.11.3
+
+- **Versioned backups save into the file the wiki was opened from.** With "One file, plus a
+  backup of each version", the wiki was saved in the chosen folder under the name TiddlyWiki
+  gives downloads (the wiki's title), not the page's own file, although the dialog said
+  otherwise. Reloading then showed none of the changes. The "Wiki file name" setting still
+  decides when set.
+- **Choosing the right folder is easier.** The folder picker opens in the folder of the file
+  used so far, and for a wiki opened from disk the dialog and settings name the folder that
+  holds it. The `backups` folder is created inside it; you don't choose it.
+- **A folder without the wiki file is questioned.** For a wiki opened from disk, or a
+  remembered folder that no longer has the file, the plugin asks before creating a new one.
+- Upgrading: if you used versioned backups with a wiki whose file name differs from its title,
+  the next save asks before creating the page's file in the folder. To keep saving to the old
+  file, set "Wiki file name" to its name.
+
+## 0.11.2
+
+- **The conflict dialog helps you open the file** whose changes you want to keep: a "Reload"
+  button when the page was opened from that file on disk, and otherwise how to open it (in
+  Chrome, Ctrl+O, or ⌘O on a Mac). A direct link is not possible: Chrome only tells the plugin
+  the file's name, not its folder, and pages from a website cannot open `file://` links.
+
+## 0.11.1
+
+- **Wikis on TiddlyWiki 5.2.1, such as the demo, are protected too.** TiddlyWiki 5.2.1 leaves
+  raw markup tiddlers out of saves, so the revision mark was never written there and only the
+  time-based check ran: a copy saved from the demo could still be overwritten when the demo was
+  opened again. On 5.2.1 the saver now adds the mark itself; later versions are unchanged.
+- **The warning appears when the wiki opens**, when Chrome already allows saving to the file,
+  instead of only at the first save. Until then the status said it was saving to the file.
+
+## 0.11.0
+
+- **A page older than the file no longer overwrites it.** Every save includes a revision mark,
+  the time of the save, at the top of the file's `<head>`. Before the first save to a
+  remembered file, the plugin compares the file's mark with the page's own and, if they differ,
+  shows the "changed elsewhere" dialog. This protects a copy saved from the demo on the project
+  site, or from a wiki published on a website, when that page is opened again. TiddlyWiki
+  writes the mark from a plugin tiddler tagged `$:/tags/RawMarkupWikified/TopHead`, like its
+  own `<meta>` tags, so other savers include it too; the saver itself writes the text unchanged
+  and reads only the start of the file.
+- **The conflict dialog says to open that file** to keep its changes, instead of reloading,
+  which brings back the same page when it comes from a website.
+- **A dialog no longer goes missing** when a save fails while the previous one is still
+  closing.
+
+## 0.10.1
+
+- **A settings tab on the plugin page**, next to readme and license, with the same status and
+  settings as in Control Panel, Saving.
+
+## 0.10.0
+
+- **No more browser alert boxes when a save needs you.** Choosing the file, allowing saving
+  again and a file changed elsewhere open the plugin's own dialog, with the button that
+  resolves it, and the wiki stays unsaved meanwhile. Cancelling the file picker is silent.
+- **A file changed elsewhere can be resolved from the dialog**: "Save to a different file"
+  keeps both versions, "Replace" saves over it once. Before, the only way out was reloading or
+  turning the check off.
+- **A remembered file that needs permission asks for permission** ("Allow saving") instead of
+  opening the file picker again.
+- **Redesigned settings**: a status panel with one line saying what is happening and the button
+  that fixes it; options grouped under Saving, Remembering the file and Help; radio buttons for
+  the save mode; the `file://` option only when the wiki was opened from disk; "Choose a
+  different file" and "Forget the file" (which replaces "Reset file save location").
+- **Follows the wiki's theme**: colours come from the palette, with TiddlyWiki's own buttons
+  and icons. Notes are readable (6.8:1 in Vanilla instead of 1.9:1), the main button picks
+  black or white text for its colour, and forced colours mode is supported.
+- **Turning the plugin off and on takes effect at once**, without saving and reloading.
+- The welcome dialog is replaced by the short action dialog.
+- Tests: rendering of every state in a real TiddlyWiki, and Chrome tests for the startup
+  dialog, a conflict resolved with "Replace", and choosing a different file.
+
+## 0.9.0
+
+- **The file picker suggests your wiki's file name**, in the folder used last time, and asks
+  before saving to a file with another name.
+- **The first save after opening the wiki is checked too**: a remembered file changed after the
+  page was opened is not overwritten. The check compares the file's time and size instead of
+  reading the whole wiki on every save.
+- **The settings page shows the status**: the file, whether it is remembered, whether Chrome
+  will ask for permission, the last save and the last error.
+- **Clearer settings**, including what the IndexedDB option exposes and that versioned backups
+  give access to the whole folder.
+- **The welcome dialog only appears when a click is needed** to start saving.
+- **Readme and license tabs** on the plugin page.
+- **Versioned backups are named by date and time**, and only the most recent 20 are kept
+  (configurable). 0.8.0's hash-named backups are never deleted.
+- A remembered file that still has permission is reused without requesting it again, and the
+  saver is offered when the browser has the save file picker it uses.
+- Tooling: TypeScript 7; `npm run build` writes a standalone plugin file; the bundled copy of
+  TiddlyWiki and the tiddlywiki.com build are gone; tests run in real TiddlyWiki and Chrome;
+  GitHub Actions run the tests and publish releases.
+
+## 0.8.0
+
+- **"Check consistency?" works.** The checkbox had no effect: the check always ran.
+- **The chosen file is remembered over https.** 0.7.1 only remembered it if the `file://`
+  IndexedDB box was ticked. On `file://` it is still only remembered if you allow it.
+- **Permalinks don't lose the file.** Opening `wiki.html#SomeTiddler` no longer asks for the
+  file again.
+- **Cancelling the file picker no longer breaks saving.** The next save asks again. 0.7.1
+  failed every save (and also downloaded the wiki) until a reload.
+- **A failed write no longer blocks later saves**, and the previous version stays on disk.
+- **Saves run one after another**, so an autosave during a save no longer shows a false
+  "does not match" error.
+- **Saving keeps working after the tab sits in the background.** Chrome can revoke access
+  then; the saver now asks again on the next save after a click.
+- **"Reset file save location" no longer hangs** the next save.
+- **Switching to versioned backups without reloading works** (it asks for the folder).
+- **Backup names are the full SHA-256** of the content (0.7.1 dropped leading zeros).
+- Error messages say what to do, for example that a click is needed.
+- Removed dead code: a stale, empty sync adaptor module in the published plugin, an
+  `onclick` that `$button` ignores, and picker checks that never trigger.
+
+After upgrading from 0.7.1, the remembered location uses a new key, so the file is asked
+for once more.
