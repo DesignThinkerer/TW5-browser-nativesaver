@@ -26,7 +26,7 @@ function serviceWorker(wikis = {}) {
 		caches: { open: async () => ({ addAll: async () => {}, put: async () => {}, match: async () => undefined }) },
 		indexedDB: idb,
 		fetch: () => Promise.reject(new Error('No network in the test')),
-		Response, Request, Blob, TextDecoder, TextEncoder, URL, atob
+		Response, Request, Blob, TextDecoder, TextEncoder, URL, atob, setTimeout
 	});
 	vm.runInContext(SOURCE, context, { filename: 'sw.js' });
 	return { call: (name, ...args) => vm.runInContext(name, context)(...args), idb };
@@ -83,13 +83,15 @@ function fakeFile(text, lastModified = 1000) {
 
 // A file's handle whose writable records what a save does with it, and whose file is the body
 // once the writable is closed, a tick later. `fails` names the step that fails: "write" or
-// "close".
+// "close". Chrome answers abort() before it releases the file's lock: `lockLingers` then says
+// that the folder refuses the file's next removal, as Chrome can.
 function fakeHandle(file, fails = null) {
 	const log = [];
 	let current = file;
-	return {
+	const handle = {
 		kind: 'file',
 		log,
+		lockLingers: false,
 		getFile: async () => current,
 		createWritable: async () => {
 			log.push('open');
@@ -103,11 +105,14 @@ function fakeHandle(file, fails = null) {
 					body = written;
 				} else if (name === 'close') {
 					current = fakeFile(await new Blob([body]).text(), current.lastModified + 1);
+				} else {
+					handle.lockLingers = true;
 				}
 			};
 			return { write: step('write'), close: step('close'), abort: step('abort') };
 		}
 	};
+	return handle;
 }
 
 // A folder, as a directory handle gives it. `files` maps each name to a file (a Blob, or its
@@ -141,9 +146,15 @@ function fakeFolder(files, { name = 'folder', failing = null } = {}) {
 		getFileHandle: async (entryName, { create = false } = {}) => entry('file', entryName, create, () => fakeHandle(fakeFile('', 0), failing)),
 		getDirectoryHandle: async (entryName, { create = false } = {}) => entry('directory', entryName, create, () => fakeFolder({}, { name: entryName, failing })),
 		removeEntry: async entryName => {
-			if (!children.delete(entryName)) {
+			const found = children.get(entryName);
+			if (!found) {
 				throw notFound(entryName);
 			}
+			if (found.lockLingers) {
+				found.lockLingers = false;
+				throw new DOMException('No modification allowed', 'NoModificationAllowedError');
+			}
+			children.delete(entryName);
 		},
 		async *entries() {
 			yield* children;
@@ -312,11 +323,11 @@ describe('the files of the folder, in respond() of the service worker', () => {
 		assert.equal(await textAt(folder, 'files/photo.png'), 'PNG2');
 	});
 
-	test('a write that fails (a 500 for the page) leaves no new file, and keeps a replaced one', async () => {
+	test('a write that fails (a 500 for the page) leaves no new file, even when Chrome still holds its lock, and keeps a replaced one', async () => {
 		const folder = fakeFolder({ 'notes.html': '<html>wiki</html>', files: { 'photo.png': 'PNG' } }, { failing: 'write' });
 		const serve = servedFrom(folder);
 		await assert.rejects(serve('files/new.txt', { method: 'PUT', body: 'x' }), { message: 'The write failed' });
-		assert.equal(folder.children.get('files').children.has('new.txt'), false);
+		assert.equal(folder.children.get('files').children.has('new.txt'), false, 'the new file is removed, at the second try');
 		// The writable of a file that is replaced is aborted, and the file stays.
 		const handle = folder.children.get('files').children.get('photo.png');
 		handle.createWritable = async () => ({ write: async () => { throw new Error('Disk full'); }, close: async () => {}, abort: async () => { handle.log.push('abort'); } });

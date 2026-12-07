@@ -312,6 +312,21 @@ async function writeWhole(handle, body) {
 	}
 }
 
+// Removes `name` from `folder`. Chrome answers abort() on a writable before it releases the
+// file's lock, so a removal right after can be refused: it is tried again, for half a second.
+async function removeFromFolder(folder, name) {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await folder.removeEntry(name);
+		} catch (error) {
+			if (error.name !== 'NoModificationAllowedError' || attempt === 10) {
+				throw error;
+			}
+			await new Promise(resolve => setTimeout(resolve, 50));
+		}
+	}
+}
+
 // Saves the wiki, for TiddlyWiki's own saver: with If-Match, only the version the page read.
 function save(request, wiki, handle) {
 	return queued(wiki, async () => {
@@ -354,7 +369,7 @@ function write(request, wiki, path) {
 		} catch (error) {
 			if (created) {
 				// Not an empty file where the plugin would see a backup.
-				await folderIn(wiki.folder, path.slice(0, -1)).then(dir => dir.removeEntry(path[path.length - 1])).catch(() => {});
+				await folderIn(wiki.folder, path.slice(0, -1)).then(dir => removeFromFolder(dir, path[path.length - 1])).catch(() => {});
 			}
 			throw error;
 		}

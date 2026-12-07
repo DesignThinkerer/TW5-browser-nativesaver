@@ -546,7 +546,8 @@ describe('the loader, in Chrome', { skip }, () => {
 
 	test('a write that fails is aborted, for a new empty wiki and for a file from this computer, and the page says why', async () => {
 		// Writes fail, as on a full disk. While a writable is open, Chrome keeps a swap file beside
-		// the file: the page must abort it.
+		// the file: the page must abort it. Chrome answers abort() before it releases the file's
+		// lock, and now and then refuses the removal that follows: here, always once.
 		const failWrites = () => page.evaluate(() => {
 			window.__openWritables = 0;
 			const createWritable = FileSystemFileHandle.prototype.createWritable;
@@ -559,8 +560,17 @@ describe('the loader, in Chrome', { skip }, () => {
 					abort: () => { window.__openWritables--; return writable.abort(); }
 				};
 			};
+			window.__removalsRefused = 0;
+			const removeEntry = FileSystemDirectoryHandle.prototype.removeEntry;
+			FileSystemDirectoryHandle.prototype.removeEntry = function (...args) {
+				if (window.__removalsRefused++ === 0) {
+					return Promise.reject(new DOMException('No modification allowed', 'NoModificationAllowedError'));
+				}
+				return removeEntry.apply(this, args);
+			};
 		});
 		const openWritables = () => page.evaluate(() => window.__openWritables);
+		const removalsRefused = () => page.evaluate(() => window.__removalsRefused);
 		const counted = await serveEmptyWiki(wikis.current);
 		try {
 			await page.goto(loader);
@@ -572,6 +582,7 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.waitForSelector('#message:text-is("Disk full")');
 			assert.equal(await openWritables(), 0, 'the writable is aborted');
 			assert.equal(counted.downloads, 1);
+			assert.ok(await removalsRefused() >= 1, 'the first removal was refused');
 			assert.deepEqual(await filesIn('full'), []);
 			assert.equal(await page.isEnabled('button:text-is("Add")'), true);
 			// A file from this computer, kept in the browser.
@@ -584,6 +595,7 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.waitForSelector('#message:text-is("Disk full")');
 			assert.equal(await openWritables(), 0, 'the writable is aborted');
 			// The folder made for it in the browser's storage goes with it.
+			assert.ok(await removalsRefused() >= 1, 'the first removal was refused');
 			assert.equal((await filesIn('wikis').catch(() => [])).includes('full'), false);
 			assert.equal(await page.isVisible('#wikis a[href="w/full/full.html"]'), false);
 		} finally {
