@@ -876,7 +876,9 @@ does not keep access between visits.
 its link to `loader/` for any address that is not a wiki's.
 
 - `index.html` adds a wiki: a folder, its wiki file, and a name, e.g. `notes`. It keeps them
-  in IndexedDB.
+  in IndexedDB. Its stylesheet, with the site's colours, is the one of `404.html` and of the
+  pages `sw.js` makes (a test): the three are edited together. The site's fonts come from its
+  `fonts/`; a loader of its own, without them, uses the system font.
 - `sw.js` serves the wiki at `w/notes/notes.html`, and `w/notes/` leads there. The files beside
   it are served too, read-only. Only the wiki's own address answers TiddlyWiki's saver for
   http(s) (`OPTIONS` with `DAV`, then `PUT` with `If-Match`), links to the wiki's manifest,

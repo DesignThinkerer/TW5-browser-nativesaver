@@ -49,6 +49,22 @@ describe('docs/ files', () => {
 		assert.match(readFileSync(join(site(), '404.html'), 'utf8'), /<title>Wiki loader<\/title>/);
 	});
 
+	test('the three pages of the loader share one stylesheet, with the site\'s colours and fonts', () => {
+		const loader = name => readFileSync(new URL('../loader/' + name, import.meta.url), 'utf8');
+		const styles = html => [...html.matchAll(/<style>\n([\s\S]*?)<\/style>/g)].map(match => match[1]);
+		const [shared] = styles(loader('404.html'));
+		assert.match(shared, /--link: #2f50c2;/);
+		assert.match(shared, /"Atkinson Hyperlegible Next", system-ui/);
+		// index.html: the font, the shared stylesheet, then its own rules.
+		const [font, index] = styles(loader('index.html'));
+		assert.match(font, /@font-face[\s\S]*url\("\.\.\/fonts\/atkinson-hyperlegible-next-latin-wght-normal\.woff2"\)/);
+		assert.ok(index.startsWith(shared), 'index.html starts with the shared stylesheet');
+		// The service worker's pages, e.g. "Not found" and the access page: the same.
+		const [workerFont, worker] = styles(loader('sw.js'));
+		assert.match(workerFont, /@font-face[\s\S]*\.\.\/fonts\//);
+		assert.equal(worker, shared);
+	});
+
 	test('index.html offers the loader first, then the plugin, each with what sets it apart', () => {
 		const html = indexHtml();
 		const start = html.indexOf('<section class="hero"');

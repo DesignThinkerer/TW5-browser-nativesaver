@@ -432,9 +432,44 @@ function page(status, title, body, { headers = {}, head = '', script = '' } = {}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title>${head}
 <style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
-body { max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }
-button { font: inherit; padding: .4rem 1rem; }
+@font-face {
+	font-family: "Atkinson Hyperlegible Next";
+	src: url("${escape(new URL('../fonts/', loaderAddress()).href)}atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2");
+	font-weight: 200 800;
+	font-display: swap;
+}
+</style>
+<style>
+:root {
+	color-scheme: light dark;
+	--paper: #f5f6f8; --panel: #ffffff; --ink: #1b2230; --muted: #566072; --rule: #cfd5de;
+	--link: #2f50c2; --on-link: #ffffff; --warn: #d97706;
+	--text: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+	--mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--paper: #14171c; --panel: #1b1f26; --ink: #e3e6eb; --muted: #a0a9b8; --rule: #343b46;
+		--link: #93abf6; --on-link: #10131a; --warn: #f0a63a;
+	}
+}
+html { background: var(--paper); color: var(--ink); font-family: var(--text); line-height: 1.55; accent-color: var(--link); }
+body { max-width: 42rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2rem) 3rem; font-size: 1.0625rem; }
+a { color: var(--link); text-underline-offset: 0.18em; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+[hidden] { display: none !important; }
+h1 { margin: 1.75rem 0 0.5rem; font-size: 2rem; font-weight: 760; line-height: 1.1; letter-spacing: -0.02em; }
+h2 { margin: 2rem 0 0.75rem; font-size: 1.375rem; line-height: 1.25; }
+p { margin: 0 0 0.75rem; }
+code { font-family: var(--mono); font-size: 0.92em; padding: 0.05em 0.35em; border: 1px solid var(--rule); border-radius: 4px; background: var(--panel); }
+button, input, select { font: inherit; }
+button { min-block-size: 2.5rem; padding: 0.45rem 1rem; border: 2px solid var(--link); border-radius: 6px; background: transparent; color: var(--link); font-weight: 650; cursor: pointer; }
+button.primary { background: var(--link); color: var(--on-link); }
+button:disabled { opacity: 0.5; cursor: default; }
+.site { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; justify-content: space-between; align-items: baseline; padding: 1.25rem 0; border-bottom: 1px solid var(--rule); }
+.site-name { color: inherit; font-weight: 700; text-decoration: none; }
+.muted { color: var(--muted); }
+.warning { margin: 1rem 0; border-left: 4px solid var(--warn); padding-left: 0.75rem; }
 </style>
 <main>
 <h1>${escape(title)}</h1>
