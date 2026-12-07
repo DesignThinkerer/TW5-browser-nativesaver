@@ -3,8 +3,8 @@ title: $:/plugins/theophile.dev/nativesaver-files/uploader.js
 type: application/javascript
 module-type: uploader
 
-For the File Uploads plugin: writes a tiddler's file into a folder beside the wiki, which Native
-Saver gives.
+For the File Uploads plugin: writes a tiddler's file beside the wiki, where Native Saver puts the
+files: in the wiki's folder, or on the server that saves the wiki.
 
 \*/
 
@@ -13,7 +13,15 @@ export const name = "nativesaver";
 
 const FOLDER_CONFIG = "$:/config/nativesaver-files/folder";
 const DEFAULT_FOLDER = "files";
-const NO_FOLDER = "The wiki's folder cannot be written to now.";
+const NO_STORAGE = "The files beside the wiki cannot be written now.";
+
+// The files beside the wiki, by path from the wiki's folder, as the saver plugin gives them (its
+// storage.js): through the folder's handle, or by PUT on a server. A write never replaces a
+// file. A read of a file that is not there fails with a NotFoundError.
+interface WikiStorage {
+    read(path: string): Promise<File>;
+    write(path: string, content: Blob | string): Promise<void>;
+}
 
 // What File Uploads hands over for one tiddler, and what it wants back. It empties the tiddler
 // and gives it `canonical_uri` once `uploadComplete` is true.
@@ -29,11 +37,11 @@ interface UploadInfo {
     uploadComplete?: boolean;
 }
 
-// The wiki's folder, from the saver plugin, when files written there can be opened from the
-// wiki. Null when that plugin is missing, or cannot write there now: it never asks the user.
-export async function wikiFolder(): Promise<FileSystemDirectoryHandle | null> {
+// The files beside the wiki, from the saver plugin, when a file written there can be opened from
+// the wiki. Null when that plugin is missing, or cannot write there now: it never asks the user.
+export async function wikiStorage(): Promise<WikiStorage | null> {
     try {
-        return await require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js").wikiFolder() || null;
+        return await require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js").wikiStorage() || null;
     } catch (err) {
         return null;
     }
@@ -71,24 +79,24 @@ async function sameContent(file: File, blob: Blob): Promise<boolean> {
     return one.every((byte, index) => byte === other[index]);
 }
 
-// Where `blob` goes in `dir`: under `name`, or "name-2" and so on while another file has that
+// Where `blob` goes in `folder`: under `name`, or "name-2" and so on while another file has that
 // name, so that no file is replaced. A file with the same content is the file already.
-async function placeFor(dir: FileSystemDirectoryHandle, name: string, blob: Blob): Promise<{ name: string, written: boolean }> {
+async function placeFor(storage: WikiStorage, folder: string, name: string, blob: Blob): Promise<{ path: string, written: boolean }> {
     const dot = name.lastIndexOf(".");
     const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
     for (let count = 1; ; count++) {
-        const candidate = count === 1 ? name : `${stem}-${count}${extension}`;
+        const path = `${folder}/${count === 1 ? name : `${stem}-${count}${extension}`}`;
         let file: File;
         try {
-            file = await (await dir.getFileHandle(candidate)).getFile();
+            file = await storage.read(path);
         } catch (err) {
             if (err && (err as { name?: string }).name === "NotFoundError") {
-                return { name: candidate, written: false };
+                return { path, written: false };
             }
             throw err;
         }
         if (await sameContent(file, blob)) {
-            return { name: candidate, written: true };
+            return { path, written: true };
         }
     }
 }
@@ -99,18 +107,18 @@ interface Logger {
 }
 
 class Uploader {
-    private folder: FileSystemDirectoryHandle | null = null;
+    private storage: WikiStorage | null = null;
 
     // The alerts of File Uploads do not say why a file was not moved: the console does.
     constructor(private logger?: Logger) {}
 
     initialize(callback: (error?: unknown) => void) {
-        wikiFolder().then(folder => {
-            this.folder = folder;
-            if (!folder && this.logger) {
-                this.logger.log(NO_FOLDER);
+        wikiStorage().then(storage => {
+            this.storage = storage;
+            if (!storage && this.logger) {
+                this.logger.log(NO_STORAGE);
             }
-            callback(folder ? undefined : NO_FOLDER);
+            callback(storage ? undefined : NO_STORAGE);
         });
     }
 
@@ -130,31 +138,21 @@ class Uploader {
     }
 
     // Writes the tiddler's file and gives its address from the wiki. The tiddler is emptied
-    // once this ends well: it only does for a file that is whole on the disk.
+    // once this ends well: it only does for a file that is whole where it was written.
     private async write(item: UploadItem): Promise<string> {
-        if (!this.folder) {
-            throw new Error(NO_FOLDER);
+        const storage = this.storage;
+        if (!storage) {
+            throw new Error(NO_STORAGE);
         }
-        const folderName = filesFolderName();
-        const dir = await this.folder.getDirectoryHandle(folderName, { create: true });
         const blob = item.getBlob();
-        const place = await placeFor(dir, fileNameFor(item.filename || item.title, item.type), blob);
+        const place = await placeFor(storage, filesFolderName(), fileNameFor(item.filename || item.title, item.type), blob);
         if (!place.written) {
-            const handle = await dir.getFileHandle(place.name, { create: true });
-            const writable = await handle.createWritable();
-            try {
-                await writable.write(blob);
-            } catch (err) {
-                // While the writable is open, Chrome keeps a swap file beside the file.
-                await writable.abort().catch(() => {});
-                throw err;
-            }
-            await writable.close();
-            if ((await handle.getFile()).size !== blob.size) {
-                throw new Error(`"${place.name}" was not written whole.`);
+            await storage.write(place.path, blob);
+            if ((await storage.read(place.path)).size !== blob.size) {
+                throw new Error(`"${place.path}" was not written whole.`);
             }
         }
-        return `${encodeURIComponent(folderName)}/${encodeURIComponent(place.name)}`;
+        return place.path.split("/").map(encodeURIComponent).join("/");
     }
 }
 

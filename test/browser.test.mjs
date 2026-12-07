@@ -489,6 +489,10 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			uri: $tw.wiki.getTiddler('my photo.png').fields._canonical_uri || null,
 			alerts: $tw.wiki.filterTiddlers('[prefix[$:/temp/alerts/]get[text]]')
 		}));
+		// File Uploads is set up by the companion's shadows, with no setting changed by hand.
+		assert.deepEqual(await page.evaluate(() => ['$:/config/fileUploader', '$:/config/fileUploads/uploadsEnabled'].map(title =>
+			[$tw.wiki.tiddlerExists(title), $tw.wiki.getShadowSource(title), $tw.wiki.getTiddlerText(title)])),
+		[[false, '$:/plugins/theophile.dev/nativesaver-files', 'nativesaver'], [false, '$:/plugins/theophile.dev/nativesaver-files', 'no']]);
 		// As the demo's note says: "The folder that holds it" in the settings its first note shows,
 		// then a folder.
 		await page.getByLabel('The folder that holds it').first().check();

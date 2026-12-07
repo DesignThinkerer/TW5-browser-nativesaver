@@ -4,27 +4,28 @@ Moves images and other files out of the wiki, into a folder beside it. Each tidd
 
 It needs two other plugins:
 
-* ''Native Saver'', saving to the wiki's folder. It gives that folder.
+* ''Native Saver'', saving to the wiki's folder, or by PUT to a server such as the loader. It gives the place of the files.
 * ''File Uploads'', by Saq Imtiaz. It finds the tiddlers to move, by default the binary ones of 100 kB and more.
 
 Installed from "Get more plugins", this plugin comes with both. File Uploads is also in [[its author's plugin library|https://saqimtiaz.github.io/SQPL/]], which this plugin adds as "SQ Plugin Library".
 
 !! Setting up
 
-# In the settings of File Uploads, select ''nativesaver'' for "File uploader".
-# Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. This plugin starts the uploads when the folder can be written to. File Uploads calls them uploads: here, the files are moved out of the wiki.
-# In the ''settings'' tab, click "Choose the wiki folder", then allow access. The wiki is saved there, and the files are moved.
+# In the ''settings'' tab, click "Choose the wiki folder", then allow access. The wiki is saved there, and the files are moved. In the loader, or on another server that takes PUT, there is nothing to choose.
 # Save again. The wiki file is now smaller.
+
+This plugin sets up File Uploads: it selects ''nativesaver'' as its uploader, and disables its automatic uploads. It starts them itself, once the files can be written. File Uploads calls them uploads: here, the files are moved out of the wiki.
 
 !! How it works
 
-* A file goes to `files` in the wiki's folder, under the title of its tiddler, e.g. `files/photo.png`. The ''settings'' tab has the name of that folder.
+* A file goes to `files` beside the wiki, under the title of its tiddler, e.g. `files/photo.png`. The ''settings'' tab has the name of that folder.
 * A tiddler is emptied only once its file is written.
 * A file is never replaced. Beside another file with its name, the new one is `photo-2.png`.
 * A file is never deleted, even when its tiddler is.
 
 !! Limits
 
-* The wiki has to be opened from disk on a computer, or served from its folder by a web server. Elsewhere, e.g. on Android, nothing is moved.
+* The wiki has to be opened from disk on a computer, served from its folder by a web server, or saved by a server that takes PUT. Elsewhere, e.g. on Android, nothing is moved.
 * The `files` folder has to move with the wiki file.
+* In the loader, the folder has to be `files`.
 * Backups do not hold the files. A backup opened from the `backups` folder does not show them.

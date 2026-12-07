@@ -3,10 +3,11 @@ title: $:/plugins/theophile.dev/nativesaver-files/startup.js
 type: application/javascript
 module-type: startup
 
-Starts File Uploads when the wiki's folder can be written to, and tells the settings whether it can.
+Starts File Uploads when the files beside the wiki can be written, and tells the settings whether
+they can.
 
 \*/
-import { name as UPLOADER, wikiFolder } from "./uploader";
+import { name as UPLOADER, wikiStorage } from "./uploader";
 
 export const name = "nativesaver-files";
 export const platforms = ["browser"];
@@ -24,12 +25,13 @@ const DELAY_MS = 300;
 
 // File Uploads sends files when the wiki changes, whether or not they can be written: an
 // uploader that cannot write gets an alert at every change, or a loop if it keeps quiet. So its
-// automatic mode stays off, and this sends it the tiddlers of its own filter, only when the
-// wiki's folder can be written to.
+// automatic mode is off, by this plugin's shadow of $:/config/fileUploads/uploadsEnabled, and
+// this sends it the tiddlers of its own filter, only when the files beside the wiki can be
+// written: in the wiki's folder, or by PUT on the server that saves the wiki.
 export function startup() {
     // The tiddlers already sent, with the change they had then. One that File Uploads could not
     // move is not sent again at every change of the wiki: only when it changes, or when the
-    // saver's status does (another folder, access allowed).
+    // saver's status does (another folder, access allowed, the server reached).
     const sent = new Map<string, number>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let looking = false;
@@ -49,7 +51,7 @@ export function startup() {
         }
         looking = true;
         try {
-            if (await wikiFolder() && !handler.isDirty()) {
+            if (await wikiStorage() && !handler.isDirty()) {
                 for (const title of waiting) {
                     sent.set(title, $tw.wiki.getChangeCount(title));
                 }
@@ -61,7 +63,7 @@ export function startup() {
     };
 
     const tell = async () => {
-        const text = await wikiFolder() ? "yes" : "no";
+        const text = await wikiStorage() ? "yes" : "no";
         if ($tw.wiki.getTiddlerText(CAN_MOVE) !== text) {
             $tw.wiki.addTiddler({ title: CAN_MOVE, text });
         }

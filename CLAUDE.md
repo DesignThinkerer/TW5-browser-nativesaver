@@ -47,9 +47,14 @@ together.
   (a test): `setting()` reads one that a wiki's own settings tiddler leaves out from it.
 - `companion/`: the companion plugin, compiled by its own `tsconfig.json` into
   `build/companion/`. `uploader.ts` is the `uploader` module File Uploads calls: it writes a
-  tiddler's file into `files` in the folder `wikiFolder()` gives. `startup.ts` sends File
-  Uploads its tiddlers (`tm-upload-tiddlers`) when that folder can be written to, and tells
-  the settings whether it can. The settings transclude the saver's `ui/folder`.
+  tiddler's file into `files` beside the wiki, through the storage `wikiStorage()` gives (the
+  folder's handle, or PUT on the server that saves the wiki: it does not know which).
+  `startup.ts` sends File Uploads its tiddlers (`tm-upload-tiddlers`) when that storage can be
+  written, and tells the settings whether it can. `config-uploader.tid` and
+  `config-uploads-enabled.tid` are File Uploads' two settings as shadows: `nativesaver` as its
+  uploader, its automatic uploads off. They win because File Uploads has `plugin-priority` 0
+  and the companion none: a plugin with a priority gets its shadows first. The settings
+  transclude the saver's `ui/folder`.
   `library.tid` is the tiddler `SQPL`, with the title, caption and address that Saq Imtiaz's
   site gives it: it adds his plugin library to "Get more plugins", once in a wiki that already
   has that tiddler. Its `plugin.info` has no version: the build takes the saver's. Its
@@ -66,8 +71,9 @@ together.
   `storage.test.mjs` (the files beside the wiki, through the handle and by HTTP).
   `tiddlywiki.test.mjs`
   loads the plugin into TiddlyWiki, current and oldest supported. `companion.test.mjs` does so
-  for the companion (`companion-oldest.test.mjs` runs it on the oldest), with a stand-in for
-  the saver's `folder.js`, and calls the uploader as File Uploads does. `plugin.test.mjs`
+  for the companion (`companion-oldest.test.mjs` runs it on the oldest), with File Uploads, and
+  a stand-in for the saver's `folder.js` that gives the saver's own storage over the fake folder
+  or the fake server, and calls the uploader as File Uploads does. `plugin.test.mjs`
   checks the tiddlers and modules of both plugins, `release.test.mjs` the release notes and
   workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
   serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
@@ -89,10 +95,11 @@ together.
   `settings.webp` the screenshot of the settings.
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki, with
   the two plugins. It also has File Uploads (`demo/tiddlers/file-uploads.json`, 0.1.8,
-  unchanged: a test has its hash), with the companion's uploader selected and its automatic
-  uploads disabled. It opens on two notes, found by the tests from `$:/DefaultTiddlers`, not
-  by their titles: one shows the saver and its settings, the other the companion and how to
-  try it (a copy opened from its folder moves files out, the demo on the website does not).
+  unchanged: a test has its hash), set up by the companion's shadows: its uploader selected,
+  its automatic uploads disabled. It opens on two notes, found by the tests from
+  `$:/DefaultTiddlers`, not by their titles: one shows the saver and its settings, the other
+  the companion and how to try it (a copy opened from its folder moves files out, the demo on
+  the website does not).
   It opens without the dialog: `demo/tiddlers/BrowserNativesaverSettingsData.tid` holds only
   the settings the demo changes, and `buildDemo` completes it with the plugin's, since a
   tiddler replaces the plugin's own whole. Every file in `demo/tiddlers` is `.tid` or `.json`:
@@ -194,8 +201,8 @@ together.
 - The settings of File Uploads are compared as they are: a `.tid` file for one must not end
   with a line break ("no", not "no" and a new line).
 - File Uploads sends files at every change of the wiki, and an uploader that cannot write
-  gets an alert each time, or a loop if it skips quietly. So its automatic mode stays
-  disabled, and `startup.ts` sends the tiddlers itself.
+  gets an alert each time, or a loop if it skips quietly. So the companion ships
+  `$:/config/fileUploads/uploadsEnabled` as `no`, and `startup.ts` sends the tiddlers itself.
 - Chrome offers "Allow on every visit" to a page opened from disk, but does not keep it: access
   ends with the last tab of `file:///`. Over http(s) it keeps it. See "What Chrome keeps" in
   `README.md`.

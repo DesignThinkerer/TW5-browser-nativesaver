@@ -19,19 +19,23 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { serveLoader } from '../scripts/serve-loader.mjs';
-import { pluginFileText, SITE } from '../scripts/plugin-files.mjs';
+import { FILES, pluginFileText, SITE } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
 const require = createRequire(import.meta.url);
 
 // An empty wiki from the `tiddlywiki` package given (current or oldest), with the plugin from
-// build/, as `npm test` compiled it, or without any, and with `tiddlers` of its own.
-function emptyWiki(tiddlywiki, { plugin = false, favicon = null, tiddlers = [] } = {}) {
+// build/, as `npm test` compiled it, and its companion, or without any, and with `tiddlers` of
+// its own.
+function emptyWiki(tiddlywiki, { plugin = false, companion = false, favicon = null, tiddlers = [] } = {}) {
 	const folder = mkdtempSync(join(tmpdir(), 'nativesaver-loader-'));
 	writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: ['tiddlywiki/vanilla'] }));
 	mkdirSync(join(folder, 'tiddlers'));
 	if (plugin) {
 		writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText());
+	}
+	if (companion) {
+		writeFileSync(join(folder, 'tiddlers', 'companion.json'), pluginFileText(FILES));
 	}
 	if (favicon) {
 		writeFileSync(join(folder, 'tiddlers', 'favicon.json'), JSON.stringify([{ title: '$:/favicon.ico', ...favicon }]));
@@ -133,6 +137,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		wikis.plugin = emptyWiki('tiddlywiki-oldest', { plugin: true });
 		wikis.favicon = emptyWiki('tiddlywiki-oldest', { favicon: { type: 'image/png', text: PNG_BASE64 } });
 		wikis.uploads = emptyWiki('tiddlywiki-oldest', { tiddlers: [...FILE_UPLOADS, ...PUT_UPLOADER] });
+		// The three plugins, as "Get more plugins" installs them: File Uploads with its own settings.
+		wikis.companion = emptyWiki('tiddlywiki-oldest', { plugin: true, companion: true, tiddlers: FILE_UPLOADS });
 		browser = await launchChrome();
 		context = await browser.newContext();
 		await context.addInitScript(PICKER_STUB);
@@ -1416,6 +1422,34 @@ describe('the loader, in Chrome', { skip }, () => {
 		// The backup opens at its address as a copy, which the plugin does not save.
 		await openWiki(loader + 'w/plugged/' + url);
 		assert.equal((await status()).state, 'copy');
+	});
+
+	test('with the companion, an image of 100 kB or more goes beside the wiki by PUT, and shows from there', async () => {
+		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+		const photo = () => page.evaluate(() => ({
+			text: $tw.wiki.getTiddlerText('my photo.png').length,
+			uri: $tw.wiki.getTiddler('my photo.png').fields._canonical_uri || null,
+			alerts: $tw.wiki.filterTiddlers('[prefix[$:/temp/alerts/]get[text]]')
+		}));
+		await page.goto(loader);
+		await writeFile('pictures/pictures.html', wikis.companion);
+		await addWiki('pictures', 'pictures.html', 'pictures');
+		await openWiki(loader + 'w/pictures/pictures.html');
+		await page.waitForFunction(STATUS => $tw.uploadHandler && ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === 'ready', STATUS);
+		// Nothing to set up: File Uploads' uploader is the companion, and its own uploads are off.
+		assert.deepEqual(await page.evaluate(() => [$tw.wiki.getTiddlerText('$:/config/fileUploader'), $tw.wiki.getTiddlerText('$:/config/fileUploads/uploadsEnabled')]), ['nativesaver', 'no']);
+		const puts = hostRequests.length;
+		// As an imported image: File Uploads' filter takes binary tiddlers of 100 kB and more.
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'my photo.png', type: 'image/png', text: 'iVBORw0KGgo' + 'A'.repeat(120000) }));
+		await waitFor(async () => (await photo()).uri, 'the image to be moved out of the wiki');
+		assert.deepEqual(await photo(), { text: 0, uri: 'files/my%20photo.png', alerts: [] });
+		const file = await request(loader + 'w/pictures/files/my%20photo.png');
+		assert.equal(file.status, 200);
+		assert.equal(file.type, 'image/png');
+		assert.equal(file.bytes.length, 90008, 'the whole image, beside the wiki');
+		assert.equal(await page.evaluate(() => $tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki', '{{my photo.png}}')), '<img src="files/my%20photo.png">');
+		assert.equal(hostRequests.length, puts, 'the service worker took the file: nothing reached the site');
+		assert.deepEqual(browserDialogs, []);
 	});
 
 	// Last: it stops the server.

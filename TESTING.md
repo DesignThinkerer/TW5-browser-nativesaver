@@ -85,9 +85,9 @@ After the Pages workflow has run:
 ## Files beside the wiki
 
 `npm test` runs the saver, the companion and File Uploads together in Chrome, in a copy of the
-demo served from its folder. It cannot open a wiki from disk with Chrome's pickers, and does
-not open File Uploads' plugin library. The demo (`npm run build-site` writes it to
-`dist/site`) has the three plugins, set up.
+demo served from its folder, and in the loader. It cannot open a wiki from disk with Chrome's
+pickers, and does not open File Uploads' plugin library. The demo (`npm run build-site` writes
+it to `dist/site`) has the three plugins; the companion sets File Uploads up.
 
 21. Open the demo: no dialog opens. In the settings of its first note, enable "Keep backups"
     and choose a folder. Open `demo.html` from that folder (`file://`) and choose the folder
@@ -100,8 +100,10 @@ not open File Uploads' plugin library. The demo (`npm run build-site` writes it 
 24. In the demo on the website, and on Android: nothing is moved, and no alert shows.
 25. In a wiki with the companion: "Get more plugins", then "SQ Plugin Library", lists File
     Uploads with the version of `demo/tiddlers/file-uploads.json`. In a wiki that got the
-    three plugins from "Get more plugins", select "nativesaver" for "File uploader" and
-    disable the automatic uploads with "Toggle file uploads": step 21 works there too.
+    three plugins from "Get more plugins", the settings of File Uploads show "nativesaver" as
+    "File uploader", and "Toggle file uploads" in the page toolbar shows the uploads off,
+    with nothing selected by hand: step 21 works there too. Enable the uploads with that
+    button: the wiki keeps "yes" as its own setting, over the companion's.
 
 ## The loader
 
@@ -122,8 +124,10 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     asking.
 29. Give two wikis different icons (`$:/favicon.ico`), and install them as apps from Chrome's
     menu: each opens in its own window, with its own icon, and saves.
-30. With the companion, in step 26's wiki: import an image of 100 kB or more. It is in `files`
-    beside the wiki, and shows from its address in the loader.
+30. With the companion, in step 26's wiki: import an image of 100 kB or more, without choosing
+    or selecting anything. It is in `files` beside the wiki, by PUT, and shows from its address
+    in the loader. In the companion's settings, "Folder beside the wiki file" set to another
+    name: an image is not moved, and the console says that the loader writes under `files`.
 31. In the loader, open a wiki with File Uploads and the PUT uploader, both from the SQ Plugin
     Library, with "PUT" selected as the uploader and no plugin of ours: import an image of 100 kB
     or more. It is in `files` beside the wiki, and shows from its address. Import it again under

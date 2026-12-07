@@ -109,12 +109,10 @@ describe('the demo wiki, which is the plugin library', () => {
 		const uploads = tiddlers.find(tiddler => tiddler.title === UPLOADS);
 		assert.equal(uploads.version, '0.1.8');
 		assert.equal(uploads.author, 'Saq Imtiaz');
-		// Exactly: File Uploads' button compares the text as it is.
-		const text = title => (tiddlers.find(tiddler => tiddler.title === title) || { text: '' }).text;
-		// The companion's uploader, and no uploads on File Uploads' own initiative: see companion/startup.ts.
-		assert.match(buildPlugin(FILES).tiddlers[COMPANION + '/uploader.js'].text, /exports\.name = "nativesaver";/);
-		assert.equal(text('$:/config/fileUploader'), 'nativesaver');
-		assert.equal(text('$:/config/fileUploads/uploadsEnabled'), 'no');
+		// Its settings for the companion come from the companion's own shadows, not from the demo.
+		for (const title of ['$:/config/fileUploader', '$:/config/fileUploads/uploadsEnabled']) {
+			assert.equal(tiddlers.find(tiddler => tiddler.title === title), undefined, title);
+		}
 	});
 
 	test('says how to try moving files out, in a copy opened from its folder', () => {
