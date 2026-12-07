@@ -172,14 +172,14 @@ export const DEFAULT_SITE_FOLDER = fileURLToPath(new URL('dist/site', ROOT));
 const README_URL = 'https://github.com/DesignThinkerer/TW5-browser-nativesaver#readme';
 
 // The GitHub release notes for `version`: how to install the attached file, then the changes
-// listed under "## VERSION" in README.md. README.md is wrapped at 95 columns; GitHub shows
-// line breaks in release notes, so each paragraph and list item is joined onto one line.
-export function releaseNotes(version, readme) {
+// listed under "## VERSION" in CHANGELOG.md. CHANGELOG.md is wrapped at 95 columns; GitHub
+// shows line breaks in release notes, so each paragraph and list item is joined onto one line.
+export function releaseNotes(version, changelog) {
 	const heading = '## ' + version;
-	const lines = readme.replace(/\r\n/g, '\n').split('\n');
+	const lines = changelog.replace(/\r\n/g, '\n').split('\n');
 	const start = lines.findIndex(line => line.trim() === heading);
 	if (start === -1) {
-		throw new Error(`README.md has no "${heading}" section to make the release notes from`);
+		throw new Error(`CHANGELOG.md has no "${heading}" section to make the release notes from`);
 	}
 	const end = lines.findIndex((line, index) => index > start && /^#{1,2} /.test(line));
 	const blocks = [];
@@ -196,7 +196,7 @@ export function releaseNotes(version, readme) {
 	}
 	const changes = blocks.reduce((text, block) => block === null ? text.replace(/\n?$/, '\n\n') : text + block + '\n', '').trim();
 	if (!changes) {
-		throw new Error(`README.md's "${heading}" section is empty`);
+		throw new Error(`CHANGELOG.md's "${heading}" section is empty`);
 	}
 	const file = `${SAVER.file}-${version}.json`;
 	return `## Install
@@ -237,7 +237,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		buildSite(file || DEFAULT_SITE_FOLDER);
 		console.log('Wrote the site to ' + (file || DEFAULT_SITE_FOLDER) + ' with plugin version ' + buildPlugin().fields.version);
 	} else if (command === 'release-notes' && file) {
-		process.stdout.write(releaseNotes(file, readFileSync(new URL('README.md', ROOT), 'utf8')));
+		process.stdout.write(releaseNotes(file, readFileSync(new URL('CHANGELOG.md', ROOT), 'utf8')));
 	} else {
 		console.error('Usage: node scripts/plugin-files.mjs build [FILE] | update-docs | build-site [FOLDER] | release-notes VERSION');
 		process.exit(1);

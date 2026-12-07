@@ -271,9 +271,8 @@ describe('plugin documentation and settings text', () => {
 		}
 		for (const text of docs) {
 			for (const gone of ['Reset file save location', 'Single file with versioned backups', 'welcome dialog', 'One file, with backups', 'Wiki file name']) {
-				// README.md's change log names them when saying what replaced them.
-				const current = text.split(/^# Changes/m)[0];
-				assert.ok(!current.includes(gone), 'still names: ' + gone);
+				// CHANGELOG.md names them when saying what replaced them; the docs do not.
+				assert.ok(!text.includes(gone), 'still names: ' + gone);
 			}
 		}
 	});

@@ -112,8 +112,8 @@ together.
   writes the library's index while the wiki is rendered, and is left out of the file.
   `src/library.tid` gives wikis the library's address: changing it cuts off the wikis that
   have the old one.
-- `README.md`: user docs, the Roadmap, the Changes section (source of the release notes),
-  development notes. `TESTING.md`: checks to do by hand.
+- `README.md`: user docs, the Roadmap, development notes. `CHANGELOG.md`: the changes of each
+  version, newest first, the source of the release notes. `TESTING.md`: checks to do by hand.
 
 ## Commands
 
@@ -238,7 +238,7 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 
 1. Set the version in `src/plugin.info`, `package.json` (`npm version X --no-git-tag-version`)
    and `docs/index.html` (the download's file name and two "Version X").
-2. Describe the changes under `## X` at the top of Changes in `README.md`.
+2. Describe the changes under `## X` at the top of `CHANGELOG.md`.
 3. If the settings changed their look or their words, run `npm run screenshot`, look at
    `docs/settings.webp`, and check its alt text in `docs/index.html`.
 4. Run `npm run update-docs`, then `npm test`.
