@@ -108,10 +108,12 @@ for (const { name, make } of IMPLEMENTATIONS) {
 			assert.deepEqual(world.filesUnder('notes/'), ['notes/notes.html']);
 		});
 
-		test('a failed write leaves no file', async () => {
+		test('a failed write leaves no file, even when Chrome still holds the aborted writable\'s lock', async () => {
 			const { world, storage } = setUp();
 			world.failNextWrite = true;
 			await assert.rejects(storage.write('files/x.txt', 'x'));
+			// The server removes its own file; the handle's first removal is refused by the fake.
+			assert.equal(world.removalsRefused, name === IMPLEMENTATIONS[0].name ? 1 : 0);
 			assert.equal(world.files.has('notes/files/x.txt'), false);
 			await storage.write('files/x.txt', 'x');
 			assert.equal(world.content('notes/files/x.txt'), 'x');
