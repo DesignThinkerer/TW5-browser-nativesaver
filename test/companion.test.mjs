@@ -126,6 +126,8 @@ describe('the uploader for File Uploads, on ' + core, () => {
 		const { results } = await upload([item('photo.png', 'image/png', 'PNGDATA')], { world });
 		assert.ok(results[0].error);
 		assert.deepEqual(results[0].info, { title: 'photo.png' });
+		// The writable is aborted: while one is open, Chrome keeps a swap file beside the file.
+		assert.equal(world.openWritables, 0);
 	});
 
 	test('a file that is not whole on the disk gives an error too', async () => {
@@ -342,7 +344,7 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 			$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'yes' });
 			assert.match(text(), /Files go into files beside the wiki file(?! ?\.)/);
 			$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'no' });
-			assert.match(text(), /Nothing is moved yet\. The wiki has to save to its folder, and be opened from there(?! ?\.)/);
+			assert.match(text(), /Nothing is moved yet: the wiki has to save to its folder, and be opened from there(?! ?\.)/);
 			assert.match(text(), /Needs the Native Saver plugin(?! ?\.)/, 'the saver is not in this wiki');
 		} finally {
 			before ? $tw.wiki.addTiddler(before) : $tw.wiki.deleteTiddler(CAN_MOVE);

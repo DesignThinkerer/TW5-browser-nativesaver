@@ -1,14 +1,9 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
-\define action(message, label, class:"")
-<$button class="$class$" actions="""<$action-sendmessage $message="$message$"/>"""><$text text=<<__label__>>/></$button>
-\end
 \define leaf-link(full-title,chunk,separator: "/")
 <!-- The backups are shown with TiddlyWiki's tree macro. It calls this for each file: here the link opens the backup, where the core's opens a tiddler. --><a class="tc-tiddlylink-external" href={{{ [<__full-title__>get[url]] }}} target="_blank" rel="noopener noreferrer" title={{{ [<__full-title__>get[saved]format:date[YYYY-0MM-0DD 0hh:0mm:0ss]addprefix[Saved ]] }}}><$text text=<<__chunk__>>/></a> <span class="tc-nativesaver-backup-size"><$text text={{{ [<__full-title__>get[size]] }}}/></span>
 \end
-<$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
-<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status" nativeSaverSlash="[/\\]" nativeSaverHtml="(?i)\.html?$" nativeSaverWholeNumber="^\d+$">
-<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} inloader={{{ [<status>get[loader]!is[blank]then[yes]] }}} folder={{{ [<status>get[loader]!is[blank]then[yes]] [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] +[limit[1]] }}} backups={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
+<$vars nativeSaverSlash="[/\\]" nativeSaverHtml="(?i)\.html?$" nativeSaverWholeNumber="^\d+$">
 {{$:/plugins/slaymaker1907/browser-nativesaver/ui/status}}
 
 <$list filter="[<state>!match[unsupported]!match[copy]]" variable="ignore">
@@ -101,5 +96,3 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <div class="tc-nativesaver-note">Details in the [[readme|$:/plugins/slaymaker1907/browser-nativesaver]]</div>
 </$vars>
-</$vars>
-</$set>

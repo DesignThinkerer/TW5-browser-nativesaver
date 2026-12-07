@@ -142,7 +142,13 @@ class Uploader {
         if (!place.written) {
             const handle = await dir.getFileHandle(place.name, { create: true });
             const writable = await handle.createWritable();
-            await writable.write(blob);
+            try {
+                await writable.write(blob);
+            } catch (err) {
+                // While the writable is open, Chrome keeps a swap file beside the file.
+                await writable.abort().catch(() => {});
+                throw err;
+            }
             await writable.close();
             if ((await handle.getFile()).size !== blob.size) {
                 throw new Error(`"${place.name}" was not written whole.`);

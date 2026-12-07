@@ -1,0 +1,21 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/ui/folder/view
+
+<$vars show={{{ [<folder>match[yes]] [<state>match[off]] [<state>match[unsupported]] [<state>match[copy]] +[limit[1]then[status]] ~[[button]] }}}>
+<div class="tc-nativesaver">
+<$list filter="[<show>match[status]]" variable="ignore">
+{{$:/plugins/slaymaker1907/browser-nativesaver/ui/status}}
+</$list>
+<$list filter="[<show>match[button]]" variable="ignore">
+<div class="tc-nativesaver-status tc-nativesaver-status-choose">
+<span class="tc-nativesaver-icon">{{$:/core/images/file}}</span>
+<div class="tc-nativesaver-status-body">
+<div class="tc-nativesaver-headline" role="status">No wiki folder chosen yet</div>
+<div>Your browser then asks for access to the whole folder</div>
+<div class="tc-nativesaver-actions">
+<$button class="tc-btn-big-green" actions="""<$action-setfield $tiddler=<<nativeSaverSettings>> save-style="single-file-folder"/><$action-sendmessage $message="ns-choose-file"/>""">Choose the wiki folder</$button>
+</div>
+</div>
+</div>
+</$list>
+</div>
+</$vars>

@@ -9,14 +9,22 @@ The file or folder remembered for this wiki between visits, in the browser's Ind
 import { ALLOW_INDEXED_DB_FIELD, logDebug, setting, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
 import { isServedFromFS } from "./page";
 
+// The database has one store, where each wiki's handle is under a key made from its address.
+// The names are those of the fork's origin: wikis have handles stored under them.
+const DB_NAME = `FileHandles-${UNIQUE_PLUGIN_ID}`;
+const DB_VERSION = 1;
+const STORE_NAME = "FileHandles";
+const KEY_PREFIX = "CURRENT_FILE_HANDLE";
+
 // Whether the file may be remembered between visits: always over http(s), and from disk only
-// with "Remember the wiki file between visits".
+// with "Remember the wiki file between visits". Pages opened from disk are one origin in
+// Chromium browsers (crbug.com/1202597): any of them could read the handle.
 export function canUseIndexedDB(wiki: TWWiki): boolean {
     return !isServedFromFS() || setting(wiki, ALLOW_INDEXED_DB_FIELD) === YES;
 }
 
 // The result of an IndexedDB request.
-function idbRequestToPromise<T>(request: IDBRequest<T>): Promise<T> {
+function result<T>(request: IDBRequest<T>): Promise<T> {
     return new Promise((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
@@ -24,52 +32,53 @@ function idbRequestToPromise<T>(request: IDBRequest<T>): Promise<T> {
 }
 
 // Settles when the transaction is committed, or fails or is aborted.
-const getTransactionCommitPromise = (transaction: IDBTransaction) => {
-    return new Promise<void>((resolve, reject) => {
+function committed(transaction: IDBTransaction): Promise<void> {
+    return new Promise((resolve, reject) => {
         transaction.oncomplete = () => resolve();
-        transaction.onerror = transaction.onabort = () => reject(transaction.error || "Transaction aborted/failed");
+        transaction.onerror = transaction.onabort = () => reject(transaction.error || new Error("The transaction was aborted"));
     });
-};
+}
 
-const DB_VERSION = 1;
-const DB_NAME = `FileHandles-${UNIQUE_PLUGIN_ID}`;
-const DB_HANDLE_OBJECT_STORE_NAME = "FileHandles";
-const CURRENT_FILE_HANDLE_NAME = "CURRENT_FILE_HANDLE";
-const IDB_READWRITE = "readwrite";
-const IDB_READONLY = "readonly";
-export const tryCreateHandleStore = async (wiki: TWWiki) => {
-    if (!window.indexedDB) {
-        const message = "Cannot save file handle across browser sessions because your browser does not support IndexedDB.";
-        logDebug(message);
-        return Promise.reject(message);
-    } else if (!canUseIndexedDB(wiki)) {
-        const message = "It is not secure to save sensitive data to IndexedDB for a page that is not from a web server.";
-        logDebug(message);
-        logDebug("This is a security issue because anything served via file:/ share a single origin in Chromium browsers.");
-        logDebug("See https://bugs.chromium.org/p/chromium/issues/detail?id=1202597#c3 for details.")
-        return Promise.reject(message);
-    }
-
-    logDebug("Browser supports IndexedDB so will attempt to create/retrieve a DB for storing a file handle.");
-    return openHandleStore();
-};
-
-const openHandleStore = async () => {
-    const dbOpenRequest = window.indexedDB.open(DB_NAME, DB_VERSION);
-
-    dbOpenRequest.onupgradeneeded = () => {
+// Opens the database, with its store the first time.
+async function openDatabase(): Promise<IDBDatabase> {
+    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
         // No keyPath or autoIncrement: keys are stored apart from values, which can then be of
         // any kind.
-        dbOpenRequest.result.createObjectStore(DB_HANDLE_OBJECT_STORE_NAME);
+        request.result.createObjectStore(STORE_NAME);
     };
-
-    const db = await idbRequestToPromise(dbOpenRequest);
+    const db = await result(request);
     // Never block a version change, or the deletion of the database, while holding a connection.
     db.onversionchange = () => db.close();
     return db;
-};
+}
 
-export const getIndexedDBKey = async () => CURRENT_FILE_HANDLE_NAME + (await pageHash());
+// Opens the database for this wiki's handle. Fails where the browser has no IndexedDB, or the
+// page may not use it (see canUseIndexedDB).
+async function openHandleStore(wiki: TWWiki): Promise<IDBDatabase> {
+    if (!window.indexedDB) {
+        throw new Error("This browser has no IndexedDB");
+    }
+    if (!canUseIndexedDB(wiki)) {
+        throw new Error("A page opened from disk may not remember the file");
+    }
+    return openDatabase();
+}
+
+// Runs `operation` on the store of handles, in a transaction of `mode`, and closes `db` once the
+// transaction is over.
+async function inStore<T>(db: IDBDatabase, mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    try {
+        const transaction = db.transaction([STORE_NAME], mode);
+        const [value] = await Promise.all([result(operation(transaction.objectStore(STORE_NAME))), committed(transaction)]);
+        return value;
+    } finally {
+        db.close();
+    }
+}
+
+// The key of this wiki's handle.
+const storageKey = async () => KEY_PREFIX + (await pageHash());
 
 // The hash of the page's address, without the #fragment: it changes with permalinks and
 // navigation, not with the wiki file.
@@ -82,21 +91,16 @@ async function hashToString(text: string): Promise<string> {
     return Array.from(new Uint8Array(hashBytes), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function readStoredHandle(db: IDBDatabase, storageKey: string): Promise<unknown> {
+// Remembers `handle` for this wiki, for the next visits: whether it could be.
+export async function rememberHandle(wiki: TWWiki, handle: FileSystemHandle): Promise<boolean> {
     try {
-        const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READONLY);
-        return await idbRequestToPromise(transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME).get(storageKey));
+        const key = await storageKey();
+        await inStore(await openHandleStore(wiki), "readwrite", store => store.put(handle, key));
+        return true;
     } catch (err) {
-        logDebug("Could not read the stored file handle: %o", err);
-        return undefined;
+        logDebug("Could not remember the %s: %o", handle.kind, err);
+        return false;
     }
-}
-
-// Remembers `handle` for this wiki.
-export async function storeHandle(db: IDBDatabase, storageKey: string, handle: FileSystemHandle): Promise<void> {
-    const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READWRITE);
-    transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME).put(handle, storageKey);
-    await getTransactionCommitPromise(transaction);
 }
 
 // Forgets the file or folder remembered for this wiki. Other wikis on the same site keep theirs.
@@ -106,16 +110,9 @@ export async function forgetRememberedHandle(): Promise<void> {
         return;
     }
     try {
-        const storageKey = await getIndexedDBKey();
-        const db = await openHandleStore();
-        try {
-            const transaction = db.transaction([DB_HANDLE_OBJECT_STORE_NAME], IDB_READWRITE);
-            transaction.objectStore(DB_HANDLE_OBJECT_STORE_NAME).delete(storageKey);
-            await getTransactionCommitPromise(transaction);
-            logDebug("Forgot the remembered file or folder");
-        } finally {
-            db.close();
-        }
+        const key = await storageKey();
+        await inStore(await openDatabase(), "readwrite", store => store.delete(key));
+        logDebug("Forgot the remembered file or folder");
     } catch (err) {
         logDebug("Could not forget the remembered file or folder: %o", err);
     }
@@ -123,16 +120,12 @@ export async function forgetRememberedHandle(): Promise<void> {
 
 // The handle remembered for this wiki, if any, without asking the user for anything.
 export async function readRememberedHandle(wiki: TWWiki): Promise<FileSystemHandle | null> {
-    let db: IDBDatabase;
     try {
-        db = await tryCreateHandleStore(wiki);
-    } catch (err) {
-        return null;
-    }
-    try {
-        const handle = await readStoredHandle(db, await getIndexedDBKey());
+        const key = await storageKey();
+        const handle: unknown = await inStore(await openHandleStore(wiki), "readonly", store => store.get(key));
         return handle && typeof handle === "object" && "kind" in handle ? handle as FileSystemHandle : null;
-    } finally {
-        db.close();
+    } catch (err) {
+        logDebug("Could not read the remembered file or folder: %o", err);
+        return null;
     }
 }

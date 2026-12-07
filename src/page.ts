@@ -3,10 +3,10 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/page.js
 type: application/javascript
 module-type: library
 
-What the page's address, and the server it came from, tell about the wiki file.
+What the page's address tells about the wiki file.
 
 \*/
-import { logDebug, setting, TWWiki, wikiFileNameSetting } from "./config";
+import { TWWiki, wikiFileNameSetting } from "./config";
 
 // Whether the page came from a web server. Any other page is a file on the device: at a
 // file:// address on a computer, at a content:// one on Android.
@@ -70,29 +70,6 @@ export async function getWikiFileName(wiki: TWWiki): Promise<string> {
     }
     const siteTitle = wiki.getTiddler("$:/SiteTitle");
     return fileNameFromTitle(siteTitle ? siteTitle.getFieldString("text") : "");
-}
-
-// How long the server gets to answer about this page.
-const SERVER_ANSWER_MS = 3000;
-
-// Whether the web server that sent this page serves `wikiFile`, the wiki file in the chosen
-// folder, as a local server run in that folder does. Its answer for this page's address then
-// has that file's size and time, which the answer of a website with a copy of its own does not.
-// Only this page's headers are asked for, so the server learns nothing new.
-export async function pageIsServedFrom(wikiFile: File): Promise<boolean> {
-    try {
-        // A save that finds a conflict waits for the answer, so the request gives up after a
-        // while (Chrome 103 and later).
-        const signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(SERVER_ANSWER_MS) : undefined;
-        const response = await window.fetch(window.location.href.split("#")[0], { method: "HEAD", cache: "no-store", signal });
-        const size = response.headers.get("content-length");
-        // HTTP gives the time to the second.
-        const modified = Date.parse(response.headers.get("last-modified") || "");
-        return response.ok && size !== null && Number(size) === wikiFile.size && Math.abs(modified - wikiFile.lastModified) < 2000;
-    } catch (err) {
-        logDebug("Could not ask the server about this page: %o", err);
-        return false;
-    }
 }
 
 // Whether reloading this page opens the file `name`, in the folder named `folder` if it is in

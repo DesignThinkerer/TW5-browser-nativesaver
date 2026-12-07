@@ -10,6 +10,7 @@ import { getSaverStyle, isEnabled, logDebug, TWWiki, usesFolder } from "./config
 import { IsThisPage, knownWikiFileName, SaveLocation } from "./location";
 import { readRememberedHandle } from "./remembered";
 import { loaderWiki } from "./loader";
+import { pageIsIn } from "./server";
 
 // What the saver tells this module about itself.
 interface Source {
@@ -17,8 +18,6 @@ interface Source {
     // The place of the last save in this page, if any.
     location(): SaveLocation | null;
     isThisPage: IsThisPage;
-    // Whether the page's address reaches the files of a folder.
-    pageIsIn(dir: FileSystemDirectoryHandle, wikiFileName: string | null): Promise<boolean>;
 }
 
 let source: Source | null = null;
@@ -57,7 +56,7 @@ export async function wikiFolder(): Promise<FileSystemDirectoryHandle | null> {
             return folder;
         }
         const wikiFile = location ? location.fileHandle.name : await knownWikiFileName(folder, wiki, source.isThisPage);
-        return await source.pageIsIn(folder, wikiFile) ? folder : null;
+        return await pageIsIn(folder, wikiFile) ? folder : null;
     } catch (err) {
         logDebug("Could not tell the wiki's folder: %o", err);
         return null;

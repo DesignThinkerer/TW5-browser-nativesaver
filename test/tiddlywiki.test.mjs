@@ -642,6 +642,14 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(wiki.dialog.html, /class="[^"]*tc-nativesaver-dialog/);
 	});
 
+	test('the buttons of the action macro close the dialog first, and only there', () => {
+		assert.ok(wiki, 'no plugin file to load');
+		assert.deepEqual(wiki.actionMacro, {
+			dialog: { label: 'Label', received: ['tm-close-tiddler', 'ns-test'] },
+			settings: { label: 'Label', received: ['ns-test'] }
+		});
+	});
+
 	test('the stylesheet is applied and uses the wiki palette', () => {
 		assert.ok(wiki, 'no plugin file to load');
 		assert.ok(wiki.stylesheet, 'no stylesheet tagged $:/tags/Stylesheet');

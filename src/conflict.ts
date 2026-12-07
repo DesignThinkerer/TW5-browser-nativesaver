@@ -7,7 +7,8 @@ The check before a save: whether the wiki file has changes this page does not ha
 
 \*/
 import { CHECK_CONSISTENCY_FIELD, logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID } from "./config";
-import { isServedFromFS, pageIsServedFrom, reloadOpensFile } from "./page";
+import { isServedFromFS, reloadOpensFile } from "./page";
+import { pageIsServedFrom } from "./server";
 import { ConflictHelp, errorName, SaveError } from "./errors";
 import { isOwnWrite, SaveLocation } from "./location";
 import { loaderWiki } from "./loader";
@@ -107,7 +108,6 @@ export class ConflictCheck {
     private revision: string | null;
     // For a conflict on a page from a web server: whether the server serves the wiki file, and
     // what the file looked like when it was asked.
-    private servedFile: { stamp: string, served: boolean } | null = null;
 
     constructor(private wiki: TWWiki) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
@@ -171,7 +171,7 @@ export class ConflictCheck {
 
     // What a conflict over `file`, at `where`, means for this page (see ConflictHelp). `fresh`:
     // the page has not saved to the file, so it may be the website's version of a wiki whose
-    // saved version is the file. The server is asked once for each state of the file.
+    // saved version is the file.
     private async conflictHelp(file: File, where: { fileHandle: FileSystemFileHandle, dirHandle?: FileSystemDirectoryHandle }, fresh: boolean): Promise<ConflictHelp> {
         // The loader serves the page from the file.
         if (await loaderWiki()) {
@@ -183,11 +183,8 @@ export class ConflictCheck {
         if (isServedFromFS()) {
             return { reload: false, website: false };
         }
-        const stamp = `${file.size} ${file.lastModified}`;
-        if (!this.servedFile || this.servedFile.stamp !== stamp) {
-            this.servedFile = { stamp, served: await pageIsServedFrom(file) };
-        }
-        return { reload: this.servedFile.served, website: fresh && !this.servedFile.served };
+        const served = await pageIsServedFrom(file);
+        return { reload: served, website: fresh && !served };
     }
 
     // Whether `file` cannot be the file this page was opened from, whatever its name: it was

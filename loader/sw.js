@@ -1,9 +1,11 @@
 // The loader's service worker. It serves each wiki that the loader page added at an address of
 // its own, w/<name>/<file>, from the wiki's folder, through the handle kept in IndexedDB, and
-// the files beside it at theirs, in parts when asked (a video seeks that way). Only the wiki's
-// own address takes PUT (TiddlyWiki's own saver for http(s)), has the manifest link, and gives
-// the folder to the plugin (a "nativesaver-loader" message). Every other file of the folder is
-// read-only, so that a backup opened at its address is never saved over.
+// the files beside it at theirs, in parts when asked (a video seeks that way). It is a file
+// server with rules. Only the wiki's own address takes PUT with If-Match (TiddlyWiki's own saver
+// for http(s)), has the manifest link, and gives the folder to the plugin (a "nativesaver-loader"
+// message). Under files/, PUT creates or replaces a file; under backups/, it only creates one,
+// and DELETE deletes a dated backup. A folder lists itself as JSON. Every other file of the
+// folder is read-only, so that a backup opened at its address is never saved over.
 'use strict';
 
 // The version of the handoff, for a plugin newer or older than this copy of the loader.
@@ -11,6 +13,11 @@ const PROTOCOL = 1;
 // The flag 404.html puts in the address when it reloads a page after a hard reload.
 const RETRY = 'loader-retry';
 const MANIFEST = 'manifest.webmanifest';
+// The folders of the wiki's folder that take new files: the companion's, and the plugin's.
+const FILES = 'files';
+const BACKUPS = 'backups';
+// The time in a dated backup's name, as the plugin writes it: notes.2026-11-29T10-15-00-000Z.html.
+const BACKUP_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
 // The tag the manifest link goes after, and how much of the wiki's file is read to find it:
 // TiddlyWiki writes it near the top.
 const HEAD_TAG = /<head(\s[^>]*)?>/i;
@@ -27,19 +34,42 @@ self.addEventListener('install', event => {
 });
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
+// The database the loader page writes the wikis to, opened once for all requests: a page with
+// thirty images asks for thirty files. Opened again after the browser closes it.
+let database = null;
+function openDatabase() {
+	if (!database) {
+		database = new Promise((resolve, reject) => {
+			const open = indexedDB.open('nativesaver-loader', 1);
+			open.onupgradeneeded = () => open.result.createObjectStore('wikis', { keyPath: 'name' });
+			open.onerror = () => { database = null; reject(open.error); };
+			open.onsuccess = () => {
+				const db = open.result;
+				db.onclose = db.onversionchange = () => { db.close(); database = null; };
+				resolve(db);
+			};
+		});
+	}
+	return database;
+}
+
 // The wiki added under `name`: { name, folder, file }, or null. The loader page writes them.
-function readWiki(name) {
+async function readWiki(name, retry = true) {
+	const db = await openDatabase();
+	let get;
+	try {
+		get = db.transaction('wikis').objectStore('wikis').get(name);
+	} catch (error) {
+		// The connection closed since: once more, on a new one.
+		database = null;
+		if (!retry) {
+			throw error;
+		}
+		return readWiki(name, false);
+	}
 	return new Promise((resolve, reject) => {
-		const open = indexedDB.open('nativesaver-loader', 1);
-		open.onupgradeneeded = () => open.result.createObjectStore('wikis', { keyPath: 'name' });
-		open.onerror = () => reject(open.error);
-		open.onsuccess = () => {
-			const db = open.result;
-			const get = db.transaction('wikis').objectStore('wikis').get(name);
-			get.onsuccess = () => resolve(get.result || null);
-			get.onerror = () => reject(get.error);
-			db.close();
-		};
+		get.onsuccess = () => resolve(get.result || null);
+		get.onerror = () => reject(get.error);
 	});
 }
 
@@ -65,6 +95,30 @@ function addressOf(url) {
 const folderAddress = wiki => new URL(wikisPath() + encodeURIComponent(wiki.name) + '/', self.location.origin).href;
 const wikiAddress = wiki => folderAddress(wiki) + encodeURIComponent(wiki.file);
 const isWikiPath = (wiki, path) => path.length === 1 && path[0] === wiki.file;
+// A folder's address ends with a slash: the wiki's folder itself, or one in it.
+const isFolderPath = path => path.length === 0 || path[path.length - 1] === '';
+// A dated backup, as the plugin names them: <stem>.<time>.html in backups/<stem>/. Only these
+// are ever deleted.
+const isDatedBackup = path => path.length === 3 && path[0] === BACKUPS
+	&& path[2].startsWith(path[1] + '.') && BACKUP_TIME.test(path[2].slice(path[1].length + 1));
+
+// The methods an address answers. The wiki's own takes PUT. Under files/ and backups/, a file
+// takes PUT, and under backups/ DELETE. Everything else is read-only.
+function methodsOf(wiki, path) {
+	if (isWikiPath(wiki, path)) {
+		return 'GET, HEAD, PUT, OPTIONS';
+	}
+	if (path.length < 2 || isFolderPath(path)) {
+		return 'GET, HEAD, OPTIONS';
+	}
+	return path[0] === FILES ? 'GET, HEAD, PUT, OPTIONS'
+		: path[0] === BACKUPS ? 'GET, HEAD, PUT, DELETE, OPTIONS'
+		: 'GET, HEAD, OPTIONS';
+}
+
+// Whether the request asks for JSON: a folder's listing, rather than a file.
+const wantsJSON = request => (request.headers.get('accept') || '').split(',')
+	.some(type => type.split(';')[0].trim() === 'application/json');
 
 self.addEventListener('fetch', event => {
 	const url = new URL(event.request.url);
@@ -115,27 +169,40 @@ async function respond(request, url, { name, path }) {
 	if (!wiki) {
 		return notFound(request, `No wiki has the name "${name}" in the loader`);
 	}
-	if (path.length === 0) {
+	const listing = isFolderPath(path) && wantsJSON(request);
+	if (path.length === 0 && !listing && (request.method === 'GET' || request.method === 'HEAD')) {
 		return Response.redirect(wikiAddress(wiki), 302);
 	}
 	if (path.length === 1 && path[0] === MANIFEST) {
 		return manifest(wiki);
 	}
 	const isWiki = isWikiPath(wiki, path);
-	const allow = isWiki ? 'GET, HEAD, PUT, OPTIONS' : 'GET, HEAD, OPTIONS';
+	const allow = methodsOf(wiki, path);
 	if (request.method === 'OPTIONS') {
 		return new Response(null, { headers: isWiki ? { allow, dav: '1' } : { allow } });
 	}
 	if (!allow.split(', ').includes(request.method)) {
-		return text(405, 'Only the wiki\'s own address can be saved', { allow });
+		return text(405, request.method === 'DELETE'
+			? 'Only dated backups under "backups/" can be deleted'
+			: 'Only the wiki, and files under "files/" and "backups/", can be written', { allow });
 	}
 	// The wiki's page needs to write, so that TiddlyWiki's saver is not refused later. A wiki kept
 	// in the browser's storage needs no permission, and Firefox's handles cannot be asked.
-	const mode = request.method === 'PUT' || (isWiki && request.mode === 'navigate') ? 'readwrite' : 'read';
+	const writes = request.method === 'PUT' || request.method === 'DELETE';
+	const mode = writes || (isWiki && request.mode === 'navigate') ? 'readwrite' : 'read';
 	if (wiki.storage !== 'browser' && await wiki.folder.queryPermission({ mode }) !== 'granted') {
 		return request.mode === 'navigate'
 			? accessPage(wiki, isWiki)
 			: text(403, `Chrome asks again for access to the folder "${wiki.folder.name}". Reload the wiki to allow it.`);
+	}
+	if (listing) {
+		return list(request, wiki, path);
+	}
+	if (request.method === 'DELETE') {
+		return remove(request, wiki, path);
+	}
+	if (request.method === 'PUT' && !isWiki) {
+		return write(request, wiki, path);
 	}
 	let handle, file;
 	try {
@@ -148,7 +215,7 @@ async function respond(request, url, { name, path }) {
 				? Response.redirect(icon.uri, 302)
 				: new Response(request.method === 'HEAD' ? null : icon.bytes, { headers: { 'content-type': icon.type, 'cache-control': 'no-cache' } });
 		}
-		return notFound(request, `The folder "${wiki.folder.name}" has no file "${path.join('/')}"`);
+		return noFile(request, wiki, path);
 	}
 	if (request.method === 'PUT') {
 		return save(request, wiki, handle);
@@ -194,45 +261,159 @@ function rangeOf(header, size) {
 	return start < size ? { start, end } : false;
 }
 
-// The file at `path` in `folder`. Refuses "." and "..", and names with a slash.
-async function fileIn(folder, path) {
-	if (path.some(part => !part || part === '.' || part === '..' || /[\/\\]/.test(part))) {
-		throw new TypeError('Not a file name');
+// A name of one entry of a folder: not "." or "..", and nothing with a slash.
+const isName = part => !!part && part !== '.' && part !== '..' && !/[\/\\]/.test(part);
+
+// The folder at `parts` in `folder`, created on the way with `create`.
+async function folderIn(folder, parts, create = false) {
+	if (!parts.every(isName)) {
+		throw new TypeError('Not a folder name');
 	}
 	let dir = folder;
-	for (const part of path.slice(0, -1)) {
-		dir = await dir.getDirectoryHandle(part);
+	for (const part of parts) {
+		dir = await dir.getDirectoryHandle(part, { create });
 	}
-	return dir.getFileHandle(path[path.length - 1]);
+	return dir;
 }
+
+// The file at `path` in `folder`, created with its folders with `create`.
+async function fileIn(folder, path, create = false) {
+	const name = path[path.length - 1];
+	if (!isName(name)) {
+		throw new TypeError('Not a file name');
+	}
+	return (await folderIn(folder, path.slice(0, -1), create)).getFileHandle(name, { create });
+}
+
+const noFile = (request, wiki, path) => notFound(request, `The folder "${wiki.folder.name}" has no file "${path.join('/')}"`);
 
 const etagOf = file => `"${file.lastModified}-${file.size}"`;
 
-// Saves for one wiki run one after the other, so that a save checks the file it replaces.
-const saving = new Map();
+// The writes to one wiki's folder run one after the other, so that a save checks the file it
+// replaces, and a write that creates a file checks that none has its name.
+const writing = new Map();
 
+function queued(wiki, task) {
+	const next = (writing.get(wiki.name) || Promise.resolve()).then(task);
+	writing.set(wiki.name, next.catch(() => {}));
+	return next;
+}
+
+// Writes `body` as the file's whole content. A failed write is abandoned: a writable closed
+// after one would keep a part.
+async function writeWhole(handle, body) {
+	const writable = await handle.createWritable();
+	try {
+		await writable.write(body);
+		await writable.close();
+	} catch (error) {
+		await writable.abort().catch(() => {});
+		throw error;
+	}
+}
+
+// Removes `name` from `folder`. Chrome answers abort() on a writable before it releases the
+// file's lock, so a removal right after can be refused: it is tried again, for half a second.
+async function removeFromFolder(folder, name) {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await folder.removeEntry(name);
+		} catch (error) {
+			if (error.name !== 'NoModificationAllowedError' || attempt === 10) {
+				throw error;
+			}
+			await new Promise(resolve => setTimeout(resolve, 50));
+		}
+	}
+}
+
+// Saves the wiki, for TiddlyWiki's own saver: with If-Match, only the version the page read.
 function save(request, wiki, handle) {
-	const previous = saving.get(wiki.name) || Promise.resolve();
-	const next = previous.then(async () => {
+	return queued(wiki, async () => {
 		const match = request.headers.get('if-match');
 		if (match && match.replace(/^W\//, '') !== etagOf(await handle.getFile())) {
-			return text(412, 'The file changed since this page read it');
+			// TiddlyWiki's own saver shows this after "File changed on server", and cannot save
+			// again from that tab until the page is reloaded.
+			return text(412, `Another tab or program saved "${wiki.file}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
 		}
 		// The body first: an open writable is a swap file beside the wiki until it is closed.
-		const body = await request.blob();
-		const writable = await handle.createWritable();
-		try {
-			await writable.write(body);
-			await writable.close();
-		} catch (error) {
-			await writable.abort().catch(() => {});
-			throw error;
-		}
+		await writeWhole(handle, await request.blob());
 		// The new ETag: with the old one, the next save would find a false conflict.
 		return new Response(null, { status: 204, headers: { etag: etagOf(await handle.getFile()) } });
 	});
-	saving.set(wiki.name, next.catch(() => {}));
-	return next;
+}
+
+// Writes a file under files/ or backups/: created (201), or under files/ replaced (204). Under
+// backups/, and with If-None-Match: *, an existing file is kept (412). The folders on the way
+// are created, and nothing before the body is read: a request cut off leaves no file.
+function write(request, wiki, path) {
+	return queued(wiki, async () => {
+		let handle = null;
+		try {
+			handle = await fileIn(wiki.folder, path);
+		} catch (error) {
+			if (error.name !== 'NotFoundError') {
+				return noFile(request, wiki, path);
+			}
+		}
+		if (handle && (path[0] === BACKUPS || request.headers.get('if-none-match') === '*')) {
+			return text(412, `The folder "${wiki.folder.name}" already has the file "${path.join('/')}". Nothing was replaced.`);
+		}
+		const body = await request.blob();
+		const created = !handle;
+		if (created) {
+			handle = await fileIn(wiki.folder, path, true);
+		}
+		try {
+			await writeWhole(handle, body);
+		} catch (error) {
+			if (created) {
+				// Not an empty file where the plugin would see a backup.
+				await folderIn(wiki.folder, path.slice(0, -1)).then(dir => removeFromFolder(dir, path[path.length - 1])).catch(() => {});
+			}
+			throw error;
+		}
+		return new Response(null, { status: created ? 201 : 204, headers: { etag: etagOf(await handle.getFile()) } });
+	});
+}
+
+// Deletes a dated backup (204), or finds none (404). Any other name is refused (403): nothing
+// else is ever deleted.
+async function remove(request, wiki, path) {
+	if (!isDatedBackup(path)) {
+		return text(403, 'Only dated backups, "backups/<name>/<name>.<time>.html", can be deleted');
+	}
+	try {
+		await (await folderIn(wiki.folder, path.slice(0, -1))).removeEntry(path[path.length - 1]);
+	} catch (error) {
+		if (!['NotFoundError', 'TypeMismatchError', 'TypeError'].includes(error.name)) {
+			throw error;
+		}
+		return noFile(request, wiki, path);
+	}
+	return new Response(null, { status: 204 });
+}
+
+// The content of a folder, for a page that asks for JSON: its folders, then its files, by name,
+// each file with its size and time. TiddlyStow's shape, plus the size and the time.
+async function list(request, wiki, path) {
+	let dir;
+	try {
+		dir = await folderIn(wiki.folder, path.slice(0, -1));
+	} catch (error) {
+		return notFound(request, `The folder "${wiki.folder.name}" has no folder "${path.join('/')}"`);
+	}
+	const entries = [];
+	for await (const [name, handle] of dir.entries()) {
+		if (handle.kind === 'directory') {
+			entries.push({ kind: 'directory', name });
+		} else {
+			const file = await handle.getFile();
+			entries.push({ kind: 'file', name, size: file.size, lastModified: file.lastModified });
+		}
+	}
+	entries.sort((a, b) => a.kind !== b.kind ? (a.kind === 'directory' ? -1 : 1) : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+	return new Response(request.method === 'HEAD' ? null : JSON.stringify(entries), { headers: { 'content-type': 'application/json', 'cache-control': 'no-cache' } });
 }
 
 // Lets the wiki be installed as an app of its own: one manifest per wiki, at its folder. Its
@@ -407,9 +588,44 @@ function page(status, title, body, { headers = {}, head = '', script = '' } = {}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title>${head}
 <style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
-body { max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }
-button { font: inherit; padding: .4rem 1rem; }
+@font-face {
+	font-family: "Atkinson Hyperlegible Next";
+	src: url("${escape(new URL('../fonts/', loaderAddress()).href)}atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2");
+	font-weight: 200 800;
+	font-display: swap;
+}
+</style>
+<style>
+:root {
+	color-scheme: light dark;
+	--paper: #f5f6f8; --panel: #ffffff; --ink: #1b2230; --muted: #566072; --rule: #cfd5de;
+	--link: #2f50c2; --on-link: #ffffff; --warn: #d97706;
+	--text: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+	--mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--paper: #14171c; --panel: #1b1f26; --ink: #e3e6eb; --muted: #a0a9b8; --rule: #343b46;
+		--link: #93abf6; --on-link: #10131a; --warn: #f0a63a;
+	}
+}
+html { background: var(--paper); color: var(--ink); font-family: var(--text); line-height: 1.55; accent-color: var(--link); }
+body { max-width: 42rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2rem) 3rem; font-size: 1.0625rem; }
+a { color: var(--link); text-underline-offset: 0.18em; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+[hidden] { display: none !important; }
+h1 { margin: 1.75rem 0 0.5rem; font-size: 2rem; font-weight: 760; line-height: 1.1; letter-spacing: -0.02em; }
+h2 { margin: 2rem 0 0.75rem; font-size: 1.375rem; line-height: 1.25; }
+p { margin: 0 0 0.75rem; }
+code { font-family: var(--mono); font-size: 0.92em; padding: 0.05em 0.35em; border: 1px solid var(--rule); border-radius: 4px; background: var(--panel); }
+button, input, select { font: inherit; }
+button { min-block-size: 2.5rem; padding: 0.45rem 1rem; border: 2px solid var(--link); border-radius: 6px; background: transparent; color: var(--link); font-weight: 650; cursor: pointer; }
+button.primary { background: var(--link); color: var(--on-link); }
+button:disabled { opacity: 0.5; cursor: default; }
+.site { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; justify-content: space-between; align-items: baseline; padding: 1.25rem 0; border-bottom: 1px solid var(--rule); }
+.site-name { color: inherit; font-weight: 700; text-decoration: none; }
+.muted { color: var(--muted); }
+.warning { margin: 1rem 0; border-left: 4px solid var(--warn); padding-left: 0.75rem; }
 </style>
 <main>
 <h1>${escape(title)}</h1>

@@ -1,15 +1,16 @@
 # TW5-browser-nativesaver
 
-A TiddlyWiki plugin, "Native Saver" (`$:/plugins/slaymaker1907/browser-nativesaver`), that saves
-a single-file wiki to its HTML file with Chrome's File System Access API. Fork of
+A TiddlyWiki plugin, "Native Saver" (`$:/plugins/slaymaker1907/browser-nativesaver`), that
+saves a single-file wiki to its HTML file with Chrome's File System Access API. Fork of
 slaymaker1907/TW5-fsa-saver. It needs TiddlyWiki 5.2.2 or later. Two ways of opening a wiki
 matter: from disk (`file://`), which the maintainer uses, and over http(s), as the demo. A page
 that is not http(s) counts as opened from disk, e.g. a file opened on Android (`content://`).
 
 The repository also holds its optional companion, `$:/plugins/theophile.dev/nativesaver-files`
-("Native Saver Companion"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by Saq
-Imtiaz, from his plugin library at https://saqimtiaz.github.io/SQPL/), it moves images out of
-the wiki into a folder beside it. The two plugins have one version and are released together.
+("Native Saver Companion"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by
+Saq Imtiaz, from his plugin library at https://saqimtiaz.github.io/SQPL/), it moves images out
+of the wiki into a folder beside it. The two plugins have one version and are released
+together.
 
 ## Layout
 
@@ -18,7 +19,8 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   libraries. Each file's header says what it holds:
   - `config.ts`: settings, the debug log, what TiddlyWiki asks of a saver. `status.ts`: the
     status tiddler.
-  - `page.ts`: what the page's address and its server tell. `errors.ts`: `SaveError`, messages.
+  - `page.ts`: what the page's address tells. `server.ts`: whether the page's web server serves
+    the wiki file, and so its folder, asked once for both. `errors.ts`: `SaveError`, messages.
   - `files.ts`: reading, writing and permission through handles.
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
   - `conflict.ts`: the check before a save, the revision mark.
@@ -29,6 +31,10 @@ the wiki into a folder beside it. The two plugins have one version and are relea
     name are a promise to them: see "For other plugins" in `README.md`. So is the title of
     `ui-folder.tid`, which they transclude to let the user choose the folder.
 - `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
+  `ui-state.tid` derives the variables every template reads (`state`, `file`, `folder`...) and
+  defines the `action` macro, once: it shows the view named by `nativeSaverView`. The settings
+  page, the dialog (its title, footer and body) and `ui/folder` go through it. `ui-conflict.tid`
+  is the conflict text of the status and the dialog.
   `save-style` is `single-file`, `single-file-folder` or `single-file-version-backup` (the
   folder with backups). `ui-save-to.tid` is the choice of the file or the folder, and of
   backups, in the settings and the dialog.
@@ -47,7 +53,11 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - `scripts/plugin-files.mjs`: builds the two plugin files, the demo wiki and the site, updates
   `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins, `SITE` gives
   the site's address. `scripts/screenshot.mjs` retakes `docs/settings.webp` in Chrome.
-- `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
+- `test/`: `harness.mjs` is the fake browser behind the saver's tests, and holds their shared
+  steps (`savedOnce`, `reopen`, `status`): `saver.test.mjs` (saving, its status and dialog,
+  autosaves, the buttons), `location.test.mjs` (choosing and remembering the file or the
+  folder), `conflict.test.mjs` (the check before a save, the website's version, two tabs),
+  `backups.test.mjs`, `loader-plugin.test.mjs` (the plugin in the loader). `tiddlywiki.test.mjs`
   loads the plugin into TiddlyWiki, current and oldest supported. `companion.test.mjs` does so
   for the companion (`companion-oldest.test.mjs` runs it on the oldest), with a stand-in for
   the saver's `folder.js`, and calls the uploader as File Uploads does. `plugin.test.mjs`
@@ -58,10 +68,13 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   `screenshot.test.mjs` runs `scripts/screenshot.mjs` into a temporary file.
 - `loader/`: the loader of issue #110 (`index.html`, `sw.js`, `404.html`, `icon.svg`): its
   service worker serves wikis from folders, and hands the folder to the plugin
-  (`src/loader.ts`). `npm run loader` serves it on localhost with `scripts/serve-loader.mjs`,
-  as GitHub Pages does. `test/loader.test.mjs` runs it in Chrome, with and without the
-  plugin. A release attaches its files as `loader-X.zip`. The site serves it at `loader/`
-  (`buildSite`), with its `404.html` at the site's root, the only one GitHub Pages uses.
+  (`src/loader.ts`). It is a file server with rules (README, "The loader"): PUT creates files
+  under `files/` and `backups/`, and replaces them under `files/` only; DELETE deletes dated
+  backups only; a folder lists itself as JSON. `npm run loader` serves it on localhost with
+  `scripts/serve-loader.mjs`, as GitHub Pages does. `test/loader.test.mjs` runs it in Chrome,
+  with and without the plugin. A release attaches its files as `loader-X.zip`. The site serves
+  it at `loader/` (`buildSite`), with its `404.html` at the site's root, the only one GitHub
+  Pages uses.
 - `.github/workflows/`: `test.yml` on pushes and pull requests, `pages.yml` deploys the site
   from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
@@ -176,6 +189,10 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - Chrome offers "Allow on every visit" to a page opened from disk, but does not keep it: access
   ends with the last tab of `file:///`. Over http(s) it keeps it. See "What Chrome keeps" in
   `README.md`.
+- Chrome answers `abort()` on a writable before it releases the file's lock: a `removeEntry()`
+  right after can be refused with `NoModificationAllowedError` (about 1 in 200 locally). A file
+  whose writable was aborted is removed with `removeFromFolder` (the loader's page and worker),
+  which tries again. The fakes refuse the first such removal.
 - Firefox's handles, of the browser's private storage, have no `queryPermission()` or
   `requestPermission()`: a wiki kept in the browser is never asked, on the loader page or in
   `sw.js`. Everything else the loader calls on a handle must exist in Firefox too. It also

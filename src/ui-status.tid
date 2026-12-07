@@ -1,12 +1,8 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 
-\define action(message, label, class:"")
-<$button class="$class$" actions="""<$action-sendmessage $message="$message$"/>"""><$text text=<<__label__>>/></$button>
-\end
 \define icon(name)
 <span class="tc-nativesaver-icon">{{$:/core/images/$name$}}</span>
 \end
-<$vars inloader={{{ [<status>get[loader]!is[blank]then[yes]] }}} name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[keeps]] ~[[downloads]] }}} how={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[as a backup]] ~[[first]] }}}>
 <div class={{{ [[tc-nativesaver-status tc-nativesaver-status-]addsuffix<state>] }}}>
 <$list filter="[<state>match[ready]]" variable="ignore"><<icon done-button>></$list>
 <$list filter="[<state>match[choose]]" variable="ignore"><<icon file>></$list>
@@ -47,16 +43,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </div>
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
-<$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="""<div><$text text={{{ [<status>get[error]] }}}/></div>
-<div>"Replace" <$text text=<<keeps>>/> the file's version <$text text=<<how>>/>. <$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="To keep that version instead, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac)."><$list filter="[<status>get[page-folder]!is[blank]]" variable="ignore" emptyMessage='"Reload" opens that version instead.'>"Reload" opens <code><$text text={{{ [<status>get[page-folder]] [<status>get[page-file]] +[join[/]search-replace[//],[/]] }}}/></code> again.</$list></$list></div>""">
-<div>Your saved version is in <code><$text text=<<name>>/></code>. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</div>
-<div>"Replace" <$text text=<<keeps>>/> your saved version <$text text=<<how>>/>.</div>
-</$list>
-<div class="tc-nativesaver-actions">
-<$list filter="[<inloader>!match[yes]]" variable="ignore"><$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/></$list>
-<$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
-<$macrocall $name="action" message="ns-overwrite" label={{{ [<name>addprefix[Replace ]] }}}/>
-</div>
+{{$:/plugins/slaymaker1907/browser-nativesaver/ui/conflict}}
 </$list>
 <$list filter="[<state>match[error]]" variable="ignore">
 <div class="tc-nativesaver-actions">
@@ -72,4 +59,3 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </$list>
 </div>
 </div>
-</$vars>

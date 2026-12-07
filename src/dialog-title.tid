@@ -1,9 +1,6 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/dialog/title
 
 \whitespace trim
-<$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
-<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
-<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}}>
 <$list filter="[<state>match[ready]]" variable="ignore">Saving to the wiki file</$list>
 <$list filter="[<state>match[choose]]" variable="ignore">Choose where to save this wiki</$list>
 <$list filter="[<state>match[allow]]" variable="ignore">Allow saving again</$list>
@@ -12,6 +9,3 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/dialog/title
 <$list filter="[<state>match[unsupported]]" variable="ignore">This browser cannot save to files directly</$list>
 <$list filter="[<state>match[copy]]" variable="ignore">A copy of the wiki, opened from a backup</$list>
 <$list filter="[<state>match[off]]" variable="ignore">Saving to the wiki file is disabled</$list>
-</$vars>
-</$vars>
-</$set>

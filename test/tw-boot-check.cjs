@@ -118,5 +118,25 @@ $tw.boot.boot(() => {
 	result.partialSettings = read({ 'show-welcome-modal?': 'no' });
 	result.emptySettings = read({ 'enable-saver?': '', 'show-welcome-modal?': '' });
 	$tw.wiki.deleteTiddler(P + '/settings-data');
+	// A button of the action macro, in a view shown through ui/state, clicked: the messages that
+	// reach the root widget, with nativeSaverClose set to yes (the dialog) and not (the settings).
+	const clicked = close => {
+		$tw.wiki.addTiddler({ title: '$:/temp/test/view', text: '<<action "ns-test" "Label">>' });
+		const text = '<$vars nativeSaverView="$:/temp/test/view"' + (close ? ' nativeSaverClose="yes"' : '') + '><$transclude tiddler="' + P + '/ui/state" mode="inline"/></$vars>';
+		const widget = $tw.wiki.makeWidget($tw.wiki.parseText('text/vnd.tiddlywiki', text, { parseAsInline: true }), { parentWidget: $tw.rootWidget, document: $tw.fakeDocument });
+		widget.render($tw.fakeDocument.createElement('div'), null);
+		const find = node => node.parseTreeNode.type === 'button' ? node : node.children.map(find).find(Boolean);
+		const button = find(widget);
+		const received = [];
+		const listen = type => $tw.rootWidget.addEventListener(type, event => { received.push(event.type); });
+		listen('tm-close-tiddler');
+		listen('ns-test');
+		button.invokeActionString(button.actions, button, {}, {});
+		delete $tw.rootWidget.eventListeners['tm-close-tiddler'];
+		delete $tw.rootWidget.eventListeners['ns-test'];
+		$tw.wiki.deleteTiddler('$:/temp/test/view');
+		return { label: button.domNodes[0].textContent, received };
+	};
+	result.actionMacro = { dialog: clicked(true), settings: clicked(false) };
 	process.stdout.write(JSON.stringify(result));
 });
