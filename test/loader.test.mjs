@@ -25,8 +25,8 @@ import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs
 const require = createRequire(import.meta.url);
 
 // An empty wiki from the `tiddlywiki` package given (current or oldest), with the plugin from
-// build/, as `npm test` compiled it, or without any.
-function emptyWiki(tiddlywiki, { plugin = false, favicon = null } = {}) {
+// build/, as `npm test` compiled it, or without any, and with `tiddlers` of its own.
+function emptyWiki(tiddlywiki, { plugin = false, favicon = null, tiddlers = [] } = {}) {
 	const folder = mkdtempSync(join(tmpdir(), 'nativesaver-loader-'));
 	writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: ['tiddlywiki/vanilla'] }));
 	mkdirSync(join(folder, 'tiddlers'));
@@ -35,6 +35,9 @@ function emptyWiki(tiddlywiki, { plugin = false, favicon = null } = {}) {
 	}
 	if (favicon) {
 		writeFileSync(join(folder, 'tiddlers', 'favicon.json'), JSON.stringify([{ title: '$:/favicon.ico', ...favicon }]));
+	}
+	if (tiddlers.length) {
+		writeFileSync(join(folder, 'tiddlers', 'own.json'), JSON.stringify(tiddlers));
 	}
 	execFileSync(process.execPath, [
 		require.resolve(tiddlywiki + '/tiddlywiki.js'), folder,
@@ -56,6 +59,35 @@ const ICO = (() => {
 })();
 
 const BACKUP = 'backups/notes/notes.2026-01-01T00-00-00-000Z.html';
+
+// The File Uploads plugin, as the demo has it, and an uploader that sends what the PUT uploader
+// of Saq Imtiaz's plugin library sends: a bare PUT of the file under files/, with no header; a
+// 404 means to it that the upload folder does not exist. The wiki's settings select it, and
+// upload every image, not only the large ones.
+const FILE_UPLOADS = [].concat(JSON.parse(readFileSync(new URL('../demo/tiddlers/file-uploads.json', import.meta.url), 'utf8')));
+const PUT_UPLOADER = [
+	{
+		title: '$:/plugins/test/put-uploader.js', type: 'application/javascript', 'module-type': 'uploader',
+		text: `exports.name = "put";
+exports.create = function() {
+	return {
+		initialize: function(callback) { callback(null); },
+		uploadFile: function(item, callback) {
+			var path = "files/" + encodeURIComponent(item.filename);
+			fetch(path, { method: "PUT", body: item.getBlob() }).then(function(response) {
+				(window.__puts = window.__puts || []).push(response.status);
+				if(response.status === 404) { return callback(new Error("The upload directory does not exist")); }
+				if(!response.ok) { return callback(new Error("PUT " + path + ": " + response.status)); }
+				callback(null, { title: item.title, canonical_uri: path, uploadComplete: true });
+			}, callback);
+		},
+		deinitialize: function(callback) { callback(null); }
+	};
+};`
+	},
+	{ title: '$:/config/fileUploader', text: 'put' },
+	{ title: '$:/config/fileUploadFilter', text: '[all[tiddlers]is[binary]!is[draft]!has[_canonical_uri]]' }
+];
 // A video beside a wiki: 10 seconds of 32×32 WebM at one frame per second, made with
 // `ffmpeg -f lavfi -i testsrc=duration=10:size=32x32:rate=1 -c:v libvpx -b:v 5k -an clip.webm`.
 const CLIP = [...readFileSync(new URL('./clip.webm', import.meta.url))];
@@ -100,6 +132,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		wikis.current = emptyWiki('tiddlywiki');
 		wikis.plugin = emptyWiki('tiddlywiki-oldest', { plugin: true });
 		wikis.favicon = emptyWiki('tiddlywiki-oldest', { favicon: { type: 'image/png', text: PNG_BASE64 } });
+		wikis.uploads = emptyWiki('tiddlywiki-oldest', { tiddlers: [...FILE_UPLOADS, ...PUT_UPLOADER] });
 		browser = await launchChrome();
 		context = await browser.newContext();
 		await context.addInitScript(PICKER_STUB);
@@ -261,10 +294,15 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await page.isHidden('#add'), true);
 		assert.equal(await page.locator('button:has-text("Select a folder")').evaluate(button => button === document.activeElement), true);
 		assert.equal(await page.textContent('.warning'), 'Every wiki opened in the loader can read and change the folders of the others, and so can any page of its site. Install only plugins you trust.');
-		// A TiddlyWiki saves without a plugin; the plugins add backups and files out of the wiki.
-		const intro = await page.$$eval('h1 ~ p:not(.warning)', paragraphs => paragraphs.slice(0, 2).map(p => p.textContent));
-		assert.equal(intro[0], 'Opens wikis from folders on this computer, or keeps them in the browser. Each wiki has an address of its own: bookmark it, or install it as an app. A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.');
-		assert.equal(intro[1], 'With the Native Saver plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. Native Saver Companion moves images out of the wiki file, into a folder beside it.');
+		// The headline says what the loader does; the buttons come before the explanations, with
+		// the warning beside them. A TiddlyWiki saves without a plugin; the plugins add backups and
+		// files out of the wiki: at the end.
+		assert.equal(await page.textContent('h1 + p'), 'Opens wikis from folders on this computer, or keeps them in the browser. Each wiki has an address of its own: bookmark it, or install it as an app.');
+		const order = await page.$$eval('h2, .actions, .warning, #from-folder, .about p', elements => elements.map(element => element.textContent.split(/[.:]/)[0]));
+		assert.deepEqual(order, ['Wikis', 'Add a wiki', 'Select a folderKeep it in this browser', 'Every wiki opened in the loader can read and change the folders of the others, and so can any page of its site', 'Select the folder of the wiki file, or a folder for a new wiki, or drop one anywhere on this page', 'A single-file TiddlyWiki saves to its file as it is, with no plugin to install', 'With the Native Saver plugin, the wiki also keeps backups in its folder']);
+		const about = await page.$$eval('.about p', paragraphs => paragraphs.map(p => p.textContent));
+		assert.equal(about[0], 'A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.');
+		assert.equal(about[1], 'With the Native Saver plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. Native Saver Companion moves images out of the wiki file, into a folder beside it.');
 		assert.equal(await page.getByRole('link', { name: 'Native Saver', exact: true }).getAttribute('href'), SITE);
 		// The companion links to its section of the site, which says what it needs and has its file.
 		assert.equal(await page.getByRole('link', { name: 'Native Saver Companion' }).getAttribute('href'), SITE + '#files');
@@ -609,7 +647,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		await openWiki(loader + 'w/notes/notes.html');
 	});
 
-	test('the files beside the wiki are served, and only the wiki takes PUT', async () => {
+	test('the files beside the wiki are served, files/ and backups/ take new files, and only the wiki is saved over', async () => {
 		const photo = await request('files/photo.png');
 		assert.equal(photo.status, 200);
 		assert.equal(photo.type, 'image/png');
@@ -621,18 +659,39 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal((await request('missing.png')).status, 404);
 		assert.equal((await request('files/')).status, 404);
 		assert.equal((await request('files/..%2Fnotes.html')).status, 404);
+		// Asked for JSON, a folder's address lists it: folders first, then files.
+		const files = await request('files/', { headers: { accept: 'application/json' } });
+		assert.equal(files.status, 200);
+		assert.equal(files.type, 'application/json');
+		assert.deepEqual(JSON.parse(files.text).map(({ kind, name, size }) => [kind, name, size]), [['file', 'photo.png', PNG.length]]);
+		assert.deepEqual(JSON.parse((await request('./', { headers: { accept: 'application/json' } })).text).map(entry => entry.name), ['backups', 'files', 'index.html', 'notes.html']);
 
 		const wikiOptions = await request('notes.html', { method: 'OPTIONS' });
 		assert.equal(wikiOptions.status, 200);
 		assert.ok(wikiOptions.dav, 'the wiki\'s address answers OPTIONS with DAV');
 		for (const path of ['files/photo.png', BACKUP, 'index.html']) {
-			const options = await request(path, { method: 'OPTIONS' });
-			assert.equal(options.dav, null, path + ' has no DAV');
-			const put = await request(path, { method: 'PUT', body: 'replaced' });
-			assert.equal(put.status, 405, path + ' refuses PUT');
+			assert.equal((await request(path, { method: 'OPTIONS' })).dav, null, path + ' has no DAV');
 		}
+		// Under backups/, a file is only created; under files/, a second PUT replaces it, unless
+		// If-None-Match: * asks not to. Elsewhere, nothing is written.
+		assert.equal((await request('index.html', { method: 'PUT', body: 'replaced' })).status, 405);
+		assert.equal((await request(BACKUP, { method: 'PUT', body: 'replaced' })).status, 412);
+		const dated = 'backups/notes/notes.2026-01-02T00-00-00-000Z.html';
+		assert.equal((await request(dated, { method: 'PUT', body: 'a new backup' })).status, 201);
+		assert.equal(await readFile('notes/' + dated), 'a new backup');
+		assert.equal((await request('files/sub/note.txt', { method: 'PUT', body: 'one' })).status, 201);
+		assert.equal((await request('files/sub/note.txt', { method: 'PUT', body: 'two' })).status, 204);
+		assert.equal((await request('files/sub/note.txt', { method: 'PUT', body: 'three', headers: { 'if-none-match': '*' } })).status, 412);
+		assert.equal(await readFile('notes/files/sub/note.txt'), 'two');
+		// Only dated backups are deleted.
+		assert.equal((await request('files/sub/note.txt', { method: 'DELETE' })).status, 405);
+		assert.equal((await request('backups/notes/other.html', { method: 'DELETE' })).status, 403);
+		assert.equal((await request(dated, { method: 'DELETE' })).status, 204);
+		assert.equal((await request(dated, { method: 'DELETE' })).status, 404);
+		assert.equal((await request(dated)).status, 404);
 		assert.deepEqual((await request('files/photo.png')).bytes, PNG);
 		assert.match(await readFile('notes/index.html'), /An index of my own/);
+		assert.equal(await readFile('notes/' + BACKUP), wikis.oldest);
 	});
 
 	test('a video beside the wiki seeks: Chrome asks for part of the file, and gets that part', async () => {
@@ -717,6 +776,57 @@ describe('the loader, in Chrome', { skip }, () => {
 		await fileContains('journal/journal.html', 'saved in the journal');
 		assert.ok(!(await readFile('notes/notes.html')).includes('saved in the journal'));
 		assert.equal(new URL(JSON.parse((await request('manifest.webmanifest')).text).id, loader).href, loader + 'w/journal/');
+		// On a conflict, the current TiddlyWiki shows the loader's text after its own line (the
+		// oldest shows its line only), and that tab cannot save again until it is reloaded.
+		const elsewhere = (await readFile('journal/journal.html')) + '<!-- changed elsewhere -->';
+		await writeFile('journal/journal.html', elsewhere);
+		await save('a save that must not replace the other version');
+		await waitFor(() => browserDialogs.length, 'an alert');
+		const alert = browserDialogs.pop();
+		assert.ok(alert.endsWith('File changed on server\n\nAnother tab or program saved "journal.html" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.'), alert);
+		assert.equal(await readFile('journal/journal.html'), elsewhere);
+	});
+
+	test('with File Uploads and a PUT uploader, an imported image lands in files/ beside the wiki, and shows from there', async () => {
+		await page.goto(loader);
+		await writeFile('uploads/uploads.html', wikis.uploads);
+		await addWiki('uploads', 'uploads.html', 'uploads');
+		await openWiki(loader + 'w/uploads/uploads.html');
+		// Imports the image, and waits for File Uploads to move it out of the tiddler.
+		const imported = async base64 => {
+			await page.evaluate(text => $tw.wiki.addTiddler({ title: 'photo.png', type: 'image/png', text }), base64);
+			return waitFor(() => page.evaluate(() => {
+				const tiddler = $tw.wiki.getTiddler('photo.png');
+				return tiddler && !tiddler.fields.text ? tiddler.fields._canonical_uri : null;
+			}), 'the image to be moved out of the wiki');
+		};
+		assert.equal(await imported(PNG_BASE64), 'files/photo.png');
+		const photo = await request('files/photo.png');
+		assert.equal(photo.status, 200);
+		assert.equal(photo.type, 'image/png');
+		assert.deepEqual(photo.bytes, PNG);
+		const shows = () => page.evaluate(() => new Promise(resolve => {
+			const image = new Image();
+			image.onload = () => resolve(image.naturalWidth);
+			image.onerror = () => resolve(0);
+			image.src = $tw.wiki.getTiddler('photo.png').fields._canonical_uri + '?' + Date.now();
+		}));
+		assert.equal(await shows(), 1);
+		// Imported again under the same title, the file is replaced: the uploader sends no header.
+		const red = await page.evaluate(() => {
+			const canvas = document.createElement('canvas');
+			canvas.width = canvas.height = 1;
+			const context = canvas.getContext('2d');
+			context.fillStyle = '#f00';
+			context.fillRect(0, 0, 1, 1);
+			return canvas.toDataURL('image/png').split(',')[1];
+		});
+		assert.notEqual(red, PNG_BASE64);
+		assert.equal(await imported(red), 'files/photo.png');
+		assert.deepEqual((await request('files/photo.png')).bytes, [...Buffer.from(red, 'base64')]);
+		assert.equal(await shows(), 1);
+		assert.deepEqual(await page.evaluate(() => window.__puts), [201, 204]);
+		assert.deepEqual(browserDialogs, []);
 	});
 
 	test('a name has letters of any language, digits, "-" and "_", but no space', async () => {

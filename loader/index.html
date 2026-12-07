@@ -5,25 +5,72 @@
 <title>Wiki loader</title>
 <link rel="icon" href="icon.svg">
 <style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
-body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+@font-face {
+	font-family: "Atkinson Hyperlegible Next";
+	src: url("../fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2");
+	font-weight: 200 800;
+	font-display: swap;
+}
+</style>
+<style>
+:root {
+	color-scheme: light dark;
+	--paper: #f5f6f8; --panel: #ffffff; --ink: #1b2230; --muted: #566072; --rule: #cfd5de;
+	--link: #2f50c2; --on-link: #ffffff; --warn: #d97706;
+	--text: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+	--mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--paper: #14171c; --panel: #1b1f26; --ink: #e3e6eb; --muted: #a0a9b8; --rule: #343b46;
+		--link: #93abf6; --on-link: #10131a; --warn: #f0a63a;
+	}
+}
+html { background: var(--paper); color: var(--ink); font-family: var(--text); line-height: 1.55; accent-color: var(--link); }
+body { max-width: 42rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2rem) 3rem; font-size: 1.0625rem; }
+a { color: var(--link); text-underline-offset: 0.18em; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+[hidden] { display: none !important; }
+h1 { margin: 1.75rem 0 0.5rem; font-size: 2rem; font-weight: 760; line-height: 1.1; letter-spacing: -0.02em; }
+h2 { margin: 2rem 0 0.75rem; font-size: 1.375rem; line-height: 1.25; }
+p { margin: 0 0 0.75rem; }
+code { font-family: var(--mono); font-size: 0.92em; padding: 0.05em 0.35em; border: 1px solid var(--rule); border-radius: 4px; background: var(--panel); }
 button, input, select { font: inherit; }
-button { padding: .3rem .9rem; }
-.warning { border-left: 4px solid #d97706; padding-left: .75rem; }
-#wikis { list-style: none; padding: 0; }
-#wikis li { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; padding: .5rem 0; border-bottom: 1px solid #8886; }
-#wikis .where { flex: 1; opacity: .75; }
+button { min-block-size: 2.5rem; padding: 0.45rem 1rem; border: 2px solid var(--link); border-radius: 6px; background: transparent; color: var(--link); font-weight: 650; cursor: pointer; }
+button.primary { background: var(--link); color: var(--on-link); }
+button:disabled { opacity: 0.5; cursor: default; }
+.site { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; justify-content: space-between; align-items: baseline; padding: 1.25rem 0; border-bottom: 1px solid var(--rule); }
+.site-name { color: inherit; font-weight: 700; text-decoration: none; }
+.muted { color: var(--muted); }
+.warning { margin: 1rem 0; border-left: 4px solid var(--warn); padding-left: 0.75rem; }
+/* This page. */
+.site { margin-bottom: 0.5rem; }
+.lede { font-size: 1.125rem; color: var(--muted); }
+#wikis { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+#wikis:empty { display: none; }
+#wikis li { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; padding: .6rem .9rem; border-top: 1px solid var(--rule); }
+#wikis li:first-child { border-top: 0; }
+#wikis .where { flex: 1; color: var(--muted); font-size: 0.9375rem; }
 #wikis .missing { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }
-label, .label { display: block; margin: .75rem 0 .25rem; }
+#wikis button, #change { min-block-size: 2rem; padding: .2rem .7rem; font-size: 0.9375rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0 0 1rem; }
+label, .label { display: block; margin: .75rem 0 .25rem; font-weight: 650; }
+input, select { box-sizing: border-box; max-width: 100%; padding: .4rem .6rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); color: inherit; }
 #folder-row { margin: 0; }
 #change, #keep { margin-left: .5rem; }
-#add { margin: 1rem 0; }
+#add { margin: 1rem 0; padding: 1rem 1.1rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+#add button[type="submit"] { margin-top: 1rem; }
+#message:empty { display: none; }
+.note { font-size: 0.9375rem; color: var(--muted); }
+.about { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); font-size: 0.9375rem; color: var(--muted); }
 </style>
 
+<header class="site">
+	<a class="site-name" href="https://designthinkerer.github.io/TW5-browser-nativesaver/">Native Saver for TiddlyWiki</a>
+	<a href="https://github.com/DesignThinkerer/TW5-browser-nativesaver">Source on GitHub</a>
+</header>
 <h1>Wiki loader</h1>
-<p>Opens wikis from folders on this computer, or keeps them in the browser. Each wiki has an address of its own: bookmark it, or install it as an app. A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.</p>
-<p>With the <a href="https://designthinkerer.github.io/TW5-browser-nativesaver/">Native Saver</a> plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. <a href="https://designthinkerer.github.io/TW5-browser-nativesaver/#files">Native Saver Companion</a> moves images out of the wiki file, into a folder beside it.</p>
-<p class="warning">Every wiki opened in the loader can read and change the folders of the others, and so can any page of its site. Install only plugins you trust.</p>
+<p class="lede">Opens wikis from folders on this computer, or keeps them in the browser. Each wiki has an address of its own: bookmark it, or install it as an app.</p>
 <p id="unsupported" hidden>The loader needs a current browser, at an https address or on localhost</p>
 
 <div id="main" hidden>
@@ -32,9 +79,8 @@ label, .label { display: block; margin: .75rem 0 .25rem; }
 <p id="none" hidden>No wiki yet</p>
 
 <h2>Add a wiki</h2>
-<p id="from-folder">Select the folder of the wiki file, or a folder for a new wiki, or drop one anywhere on this page. Chrome then asks to allow saving to it.</p>
-<p id="in-browser">A wiki kept in this browser is in its own storage, where clearing the site's data deletes it: download it now and then. When a wiki is added, your browser may ask to keep the site's data: allow it, or the wiki may be lost when the disk runs low.</p>
-<p><button id="choose">Select a folder</button><button id="keep">Keep it in this browser</button></p>
+<p class="actions"><button id="choose" class="primary">Select a folder</button><button id="keep">Keep it in this browser</button></p>
+<p class="warning">Every wiki opened in the loader can read and change the folders of the others, and so can any page of its site. Install only plugins you trust.</p>
 <form id="add" hidden>
 	<span class="label" id="folder-label">Folder</span>
 	<p id="folder-row" role="group" aria-labelledby="folder-label"><strong id="folder"></strong><button type="button" id="change" aria-label="Change the folder" aria-describedby="folder">Change</button></p>
@@ -45,10 +91,17 @@ label, .label { display: block; margin: .75rem 0 .25rem; }
 	<label for="name">Name</label>
 	<input id="name" required pattern="\s*[\p{L}\p{M}\p{N}_\-]+\s*" autocomplete="off" aria-describedby="address">
 	<p id="address"></p>
-	<button type="submit">Add</button>
+	<button type="submit" class="primary">Add</button>
 </form>
 <p id="message" role="status"></p>
+<p id="from-folder" class="note">Select the folder of the wiki file, or a folder for a new wiki, or drop one anywhere on this page. Chrome then asks to allow saving to it.</p>
+<p id="in-browser" class="note">A wiki kept in this browser is in its own storage, where clearing the site's data deletes it: download it now and then. When a wiki is added, your browser may ask to keep the site's data: allow it, or the wiki may be lost when the disk runs low.</p>
 </div>
+
+<section class="about">
+<p>A single-file TiddlyWiki saves to its file as it is, with no plugin to install. The files beside it open from it too, e.g. images.</p>
+<p>With the <a href="https://designthinkerer.github.io/TW5-browser-nativesaver/">Native Saver</a> plugin, the wiki also keeps backups in its folder. The plugin needs version 0.37.0 or later in the loader. <a href="https://designthinkerer.github.io/TW5-browser-nativesaver/#files">Native Saver Companion</a> moves images out of the wiki file, into a folder beside it.</p>
+</section>
 
 <script>
 'use strict';

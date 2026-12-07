@@ -1,7 +1,7 @@
 # Checking by hand
 
-`npm test` covers the saver's logic, the pages as TiddlyWiki renders them, and the main flows in
-Chrome with a stand-in file picker. It cannot reach Chrome's real file picker and permission
+`npm test` covers the saver's logic, the pages as TiddlyWiki renders them, and the main flows
+in Chrome with a stand-in file picker. It cannot reach Chrome's real file picker and permission
 prompt, files on a real disk, Edge or Android. Before a release that changes saving, go through
 this list in Chrome on a computer, with the plugin built by `npm run build`.
 
@@ -25,9 +25,9 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 
 ## A wiki from a website
 
-8. On the project site, open the demo, save it to a file, edit, then refresh the page. The dialog
-   says "This page is the website's version" and names the file. Open that file with Ctrl+O: it
-   has the changes.
+8. On the project site, open the demo, save it to a file, edit, then refresh the page. The
+   dialog says "This page is the website's version" and names the file. Open that file with
+   Ctrl+O: it has the changes.
 
 ## One file, from disk (`file://`)
 
@@ -49,12 +49,12 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
     "Backups to keep".
 14. Change "Wiki filename": the next save writes the new file, and backups go to a folder named
     after it.
-15. The settings show the backups as a tree: folders that open and close, then the files, oldest
-    first. Click a file: it opens in a new tab, its settings say it is a copy, and saving there
-    downloads it. For a wiki opened from disk, or served from its folder as in steps 1 to 7, the
-    tab's address is the backup file. For the demo on
-    the project site, the address starts with `blob:`; leave the wiki's tab in the background
-    until Chrome asks for permission again, then click a backup: it still opens.
+15. The settings show the backups as a tree: folders that open and close, then the files,
+    oldest first. Click a file: it opens in a new tab, its settings say it is a copy, and
+    saving there downloads it. For a wiki opened from disk, or served from its folder as in
+    steps 1 to 7, the tab's address is the backup file. For the demo on the project site, the
+    address starts with `blob:`; leave the wiki's tab in the background until Chrome asks for
+    permission again, then click a backup: it still opens.
 
 ## A wiki that is slow to render
 
@@ -79,8 +79,8 @@ After the Pages workflow has run:
     With backups, change the wiki's title and save: the same file is written, and a refresh
     shows the new title. Change the file in another tab and save: the dialog offers "Reload"
     when the folder chosen is the file's own, and not when it is another folder.
-20. Firefox or Safari: the settings say the browser can't save to files, and saving downloads the
-    wiki as TiddlyWiki does without the plugin.
+20. Firefox or Safari: the settings say the browser cannot save to files, and saving downloads
+    the wiki as TiddlyWiki does without the plugin.
 
 ## Files beside the wiki
 
@@ -122,23 +122,27 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     menu: each opens in its own window, with its own icon, and saves.
 30. With the companion, in step 26's wiki: import an image of 100 kB or more. It is in `files`
     beside the wiki, and shows from its address in the loader.
-31. In step 26's wiki, delete the wiki file and save: it is back. Move the folder elsewhere and
+31. In the loader, open a wiki with File Uploads and the PUT uploader, both from the SQ Plugin
+    Library, with "PUT" selected as the uploader and no plugin of ours: import an image of 100 kB
+    or more. It is in `files` beside the wiki, and shows from its address. Import it again under
+    the same title: the file is replaced.
+32. In step 26's wiki, delete the wiki file and save: it is back. Move the folder elsewhere and
     save: the dialog says to add it again, without an alert.
-32. On the loader's page, select an empty folder: the form shows its name under "Folder", and
+33. On the loader's page, select an empty folder: the form shows its name under "Folder", and
     "Wiki file" offers "New empty wiki, from tiddlywiki.com". Click "Add": the folder gets the
     latest TiddlyWiki, named after the wiki, and the wiki opens and saves. In another empty
     folder, select "New empty wiki, prerelease from tiddlywiki.com": the new wiki's version, in
     Control Panel, Info, ends with "-prerelease".
-33. Drag a wiki's folder from the file manager onto the loader's page: Chrome asks to allow
-    saving to it, then the form shows the folder and its HTML files, as after "Select a folder".
-    Refuse the next drop: the page says Chrome did not allow it, and shows no form. Drop a file:
-    the page says to drop its folder.
-34. In Firefox, open the loader: no "Select a folder", and no question about the site's data.
+34. Drag a wiki's folder from the file manager onto the loader's page: Chrome asks to allow
+    saving to it, then the form shows the folder and its HTML files, as after "Select a
+    folder". Refuse the next drop: the page says Chrome did not allow it, and shows no form.
+    Drop a file: the page says to drop its folder.
+35. In Firefox, open the loader: no "Select a folder", and no question about the site's data.
     Click "Keep it in this browser", choose a wiki file of your computer under "File from this
     computer" and add it: Firefox asks to keep the site's data; the wiki opens and saves, and
-    "Download" gives the saved version. "Remove" asks, then deletes it. Then the same in Safari,
-    which may not save: its service worker may lack `createWritable()`. Note what each browser
-    does in the issue.
-35. Put a video of a few minutes, e.g. an MP4, in `files` beside a wiki in the loader, and
+    "Download" gives the saved version. "Remove" asks, then deletes it. Then the same in
+    Safari, which may not save: its service worker may lack `createWritable()`. Note what each
+    browser does in the issue.
+36. Put a video of a few minutes, e.g. an MP4, in `files` beside a wiki in the loader, and
     show it in a tiddler: `<video controls src="files/clip.mp4"></video>`. Jump ahead in it: it
     plays from there at once.

@@ -7,6 +7,7 @@
 //   (and only shows a prompt after a recent interaction);
 // - writes go to a buffer that replaces the file on close(), so a failed write keeps the old file;
 // - file handles survive being stored in IndexedDB (fake-indexeddb, with a structuredClone shim).
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
@@ -740,3 +741,24 @@ export function wikiPage(body, revision = null) {
 	return '<!doctype html>\n<html lang="en">\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8" />\n' + mark + '<title>My Wiki</title>\n</head>\n<body>' + body + '</body>\n</html>\n';
 }
 
+// The status tiddler of `wiki`, as the saver last wrote it.
+export const status = wiki => wiki.tiddlers.get(STATUS) || {};
+
+// Picks wiki.html with a click and saves `text` once, returning the parts for further steps.
+export async function savedOnce(text = 'v1', { url, settings, world = new World(), indexedDB } = {}) {
+	const browser = createBrowser({ url, world, indexedDB });
+	const wiki = createWiki(settings);
+	const { saver } = startSaver(browser, wiki);
+	const first = await save(saver, text);
+	assert.equal(first.error, null, 'first save should succeed');
+	await saver.ready; // the startup check (status, welcome dialog) has finished too
+	return { browser, wiki, saver, world: browser.world };
+}
+
+// Simulates closing the tab and opening the wiki again: same disk, same IndexedDB. `revision`
+// is the mark in the page that was opened: the file's own when it was opened from that file.
+export function reopen(previous, { url, settings, revision = null } = {}) {
+	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision });
+	const wiki = createWiki(settings ?? previous.wiki.settings);
+	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };
+}

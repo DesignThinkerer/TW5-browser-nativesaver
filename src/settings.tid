@@ -4,6 +4,10 @@ caption: Native Saver
 
 <div class="tc-nativesaver">
 
-<$transclude tiddler="$:/plugins/slaymaker1907/browser-nativesaver/ui/settings" mode="inline"/>
+<$vars nativeSaverView="$:/plugins/slaymaker1907/browser-nativesaver/ui/settings">
+
+<$transclude tiddler="$:/plugins/slaymaker1907/browser-nativesaver/ui/state" mode="inline"/>
+
+</$vars>
 
 </div>

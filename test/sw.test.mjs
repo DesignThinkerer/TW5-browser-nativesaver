@@ -14,6 +14,7 @@ const SCOPE = 'https://example.test/loader/';
 // The service worker, loaded afresh: `call(name, ...args)` runs one of its functions. `wikis`
 // holds the records it reads from IndexedDB, by name.
 function serviceWorker(wikis = {}) {
+	const idb = fakeIndexedDB(wikis);
 	const context = vm.createContext({
 		self: {
 			addEventListener() {},
@@ -23,23 +24,43 @@ function serviceWorker(wikis = {}) {
 			clients: { claim: async () => {} }
 		},
 		caches: { open: async () => ({ addAll: async () => {}, put: async () => {}, match: async () => undefined }) },
-		indexedDB: fakeIndexedDB(wikis),
+		indexedDB: idb,
 		fetch: () => Promise.reject(new Error('No network in the test')),
 		Response, Request, Blob, TextDecoder, TextEncoder, URL, atob
 	});
 	vm.runInContext(SOURCE, context, { filename: 'sw.js' });
-	return { call: (name, ...args) => vm.runInContext(name, context)(...args) };
+	return { call: (name, ...args) => vm.runInContext(name, context)(...args), idb };
 }
 
 // IndexedDB with the loader's records: `open()` and `get()` answer on the next tick, as the real
-// one does, once their `onsuccess` is set.
+// one does, once their `onsuccess` is set. `opens` counts the connections, `last` is the latest,
+// which the browser may close (`onclose`).
 function fakeIndexedDB(wikis) {
 	const answer = (request, result) => {
 		setTimeout(() => { request.result = result; request.onsuccess?.(); });
 		return request;
 	};
 	const store = { get: name => answer({}, wikis[name]) };
-	return { open: () => answer({}, { createObjectStore() {}, transaction: () => ({ objectStore: () => store }), close() {} }) };
+	const idb = {
+		opens: 0,
+		last: null,
+		open() {
+			idb.opens++;
+			idb.last = {
+				closed: false,
+				createObjectStore() {},
+				transaction() {
+					if (this.closed) {
+						throw new DOMException('The database connection is closing.', 'InvalidStateError');
+					}
+					return { objectStore: () => store };
+				},
+				close() { this.closed = true; }
+			};
+			return answer({}, idb.last);
+		}
+	};
+	return idb;
 }
 
 // A file as a handle gives it: a Blob of its text, that a Response takes as a body, read as a
@@ -60,19 +81,28 @@ function fakeFile(text, lastModified = 1000) {
 	return file;
 }
 
-// A file's handle whose writable records what the save does with it. `fails` names the step
-// that fails: "write" or "close".
+// A file's handle whose writable records what a save does with it, and whose file is the body
+// once the writable is closed, a tick later. `fails` names the step that fails: "write" or
+// "close".
 function fakeHandle(file, fails = null) {
 	const log = [];
+	let current = file;
 	return {
+		kind: 'file',
 		log,
-		getFile: async () => file,
+		getFile: async () => current,
 		createWritable: async () => {
 			log.push('open');
-			const step = name => async () => {
+			let body = null;
+			const step = name => async written => {
 				log.push(name);
 				if (fails === name) {
 					throw new Error(`The ${name} failed`);
+				}
+				if (name === 'write') {
+					body = written;
+				} else if (name === 'close') {
+					current = fakeFile(await new Blob([body]).text(), current.lastModified + 1);
 				}
 			};
 			return { write: step('write'), close: step('close'), abort: step('abort') };
@@ -80,17 +110,59 @@ function fakeHandle(file, fails = null) {
 	};
 }
 
-// A folder of files: `getFileHandle` gives a handle for each, and NotFoundError for any other.
-function fakeFolder(files) {
+// A folder, as a directory handle gives it. `files` maps each name to a file (a Blob, or its
+// text) or to a folder (an object). Files and folders are created with { create: true }, deleted
+// with removeEntry(), and listed with entries(); `children` is the content now. With `failing`,
+// the writes of every file created here fail at that step.
+function fakeFolder(files, { name = 'folder', failing = null } = {}) {
+	const children = new Map(Object.entries(files).map(([entryName, content]) => [entryName,
+		content instanceof Blob ? fakeHandle(content)
+		: typeof content === 'string' ? fakeHandle(fakeFile(content))
+		: fakeFolder(content, { name: entryName, failing })]));
+	const notFound = entryName => new DOMException(`No entry "${entryName}"`, 'NotFoundError');
+	const entry = (kind, entryName, create, make) => {
+		let found = children.get(entryName);
+		if (!found && create) {
+			found = make();
+			children.set(entryName, found);
+		}
+		if (!found) {
+			throw notFound(entryName);
+		}
+		if (found.kind !== kind) {
+			throw new DOMException(`"${entryName}" is not a ${kind}`, 'TypeMismatchError');
+		}
+		return found;
+	};
 	return {
-		name: 'folder',
-		getFileHandle: async name => {
-			if (!(name in files)) {
-				throw new DOMException(`No file "${name}"`, 'NotFoundError');
+		kind: 'directory',
+		name,
+		children,
+		getFileHandle: async (entryName, { create = false } = {}) => entry('file', entryName, create, () => fakeHandle(fakeFile('', 0), failing)),
+		getDirectoryHandle: async (entryName, { create = false } = {}) => entry('directory', entryName, create, () => fakeFolder({}, { name: entryName, failing })),
+		removeEntry: async entryName => {
+			if (!children.delete(entryName)) {
+				throw notFound(entryName);
 			}
-			return fakeHandle(files[name]);
+		},
+		async *entries() {
+			yield* children;
 		}
 	};
+}
+
+// The text of the file at `path` in a fake folder, or null without it.
+async function textAt(folder, path) {
+	const parts = path.split('/');
+	let dir = folder;
+	for (const part of parts.slice(0, -1)) {
+		dir = dir.children.get(part);
+		if (!dir || dir.kind !== 'directory') {
+			return null;
+		}
+	}
+	const handle = dir.children.get(parts[parts.length - 1]);
+	return handle && handle.kind === 'file' ? (await handle.getFile()).text() : null;
 }
 
 // A wiki file whose $:/favicon.ico is `text`, an SVG, in the store as TiddlyWiki writes it.
@@ -100,6 +172,40 @@ const wikiWithIcon = text => `<html><script class="tiddlywiki-tiddler-store" typ
 
 const put = (body, headers = {}) => new Request(SCOPE + 'w/notes/notes.html', { method: 'PUT', body, headers, duplex: 'half' });
 const wiki = { name: 'notes', file: 'notes.html' };
+
+// The answers of a service worker whose wiki "notes", kept in the browser, is in `folder`, to a
+// request at `path` in that folder, through respond() as the fetch event calls it: with the
+// address it reads from the URL, or with `address` given, as a URL cannot carry "." or "..".
+function servedFrom(folder, record = {}) {
+	const { call } = serviceWorker({ notes: { ...wiki, folder, storage: 'browser', ...record } });
+	return (path, init = {}, address = null) => {
+		const url = new URL(SCOPE + 'w/notes/' + path);
+		return call('respond', new Request(url, { duplex: 'half', ...init }), url, address || call('addressOf', url));
+	};
+}
+
+describe('readWiki() of the service worker', () => {
+	test('opens IndexedDB once for all its requests, and sees a wiki the page changed', async () => {
+		const wikis = { notes: { name: 'notes', file: 'notes.html' } };
+		const { call, idb } = serviceWorker(wikis);
+		assert.equal((await call('readWiki', 'notes')).file, 'notes.html');
+		assert.equal(await call('readWiki', 'other'), null);
+		assert.equal(idb.opens, 1);
+		wikis.notes = { name: 'notes', file: 'renamed.html' };
+		assert.equal((await call('readWiki', 'notes')).file, 'renamed.html');
+		assert.equal(idb.opens, 1);
+	});
+
+	test('opens it again after the browser closes the connection', async () => {
+		const { call, idb } = serviceWorker({ notes: { name: 'notes', file: 'notes.html' } });
+		await call('readWiki', 'notes');
+		// Chrome closes a connection it needs to, e.g. when the storage is cleared.
+		idb.last.close();
+		idb.last.onclose?.();
+		assert.equal((await call('readWiki', 'notes')).file, 'notes.html');
+		assert.equal(idb.opens, 2);
+	});
+});
 
 describe('respond() of the service worker', () => {
 	const address = SCOPE + 'w/notes/notes.html';
@@ -163,13 +269,169 @@ describe('respond() of the service worker', () => {
 	});
 });
 
+describe('the files of the folder, in respond() of the service worker', () => {
+	const DATED = 'backups/notes/notes.2026-01-01T00-00-00-000Z.html';
+	const folderOf = (extra = {}) => fakeFolder({
+		'notes.html': '<html>wiki</html>', 'index.html': 'An index', files: { 'photo.png': 'PNG' },
+		backups: { notes: { 'notes.2026-01-01T00-00-00-000Z.html': 'a backup', 'other.html': 'not dated' } }, ...extra
+	});
+
+	test('PUT under backups/ creates the file and the folders on the way, and never replaces a file', async () => {
+		const folder = folderOf();
+		const serve = servedFrom(folder);
+		const created = await serve('backups/notes/notes.2026-02-02T00-00-00-000Z.html', { method: 'PUT', body: 'new backup' });
+		assert.equal(created.status, 201);
+		assert.match(created.headers.get('etag'), /^"\d+-10"$/);
+		assert.equal(await textAt(folder, 'backups/notes/notes.2026-02-02T00-00-00-000Z.html'), 'new backup');
+		assert.equal((await serve('backups/sub/deeper/notes.html', { method: 'PUT', body: 'deep' })).status, 201);
+		assert.equal(await textAt(folder, 'backups/sub/deeper/notes.html'), 'deep');
+		// An existing file is kept, whatever the headers say.
+		for (const headers of [{}, { 'if-match': '*' }, { 'if-none-match': '*' }]) {
+			const kept = await serve(DATED, { method: 'PUT', body: 'replaced', headers });
+			assert.equal(kept.status, 412, JSON.stringify(headers));
+			assert.equal(await kept.text(), 'The folder "folder" already has the file "backups/notes/notes.2026-01-01T00-00-00-000Z.html". Nothing was replaced.');
+		}
+		assert.equal(await textAt(folder, DATED), 'a backup');
+	});
+
+	test('PUT under files/ creates a file (201) or replaces it (204); with If-None-Match: * it keeps an existing one (412)', async () => {
+		const folder = folderOf();
+		const serve = servedFrom(folder);
+		const created = await serve('files/sub/note.txt', { method: 'PUT', body: 'one' });
+		assert.equal(created.status, 201);
+		assert.equal(await textAt(folder, 'files/sub/note.txt'), 'one');
+		const replaced = await serve('files/sub/note.txt', { method: 'PUT', body: 'two' });
+		assert.equal(replaced.status, 204);
+		assert.match(replaced.headers.get('etag'), /^"\d+-3"$/);
+		assert.equal(await textAt(folder, 'files/sub/note.txt'), 'two');
+		const kept = await serve('files/sub/note.txt', { method: 'PUT', body: 'three', headers: { 'if-none-match': '*' } });
+		assert.equal(kept.status, 412);
+		assert.equal(await textAt(folder, 'files/sub/note.txt'), 'two');
+		// As the PUT uploader of File Uploads sends a file: the same name again replaces it.
+		assert.equal((await serve('files/photo.png', { method: 'PUT', body: 'PNG2' })).status, 204);
+		assert.equal(await textAt(folder, 'files/photo.png'), 'PNG2');
+	});
+
+	test('a write that fails (a 500 for the page) leaves no new file, and keeps a replaced one', async () => {
+		const folder = fakeFolder({ 'notes.html': '<html>wiki</html>', files: { 'photo.png': 'PNG' } }, { failing: 'write' });
+		const serve = servedFrom(folder);
+		await assert.rejects(serve('files/new.txt', { method: 'PUT', body: 'x' }), { message: 'The write failed' });
+		assert.equal(folder.children.get('files').children.has('new.txt'), false);
+		// The writable of a file that is replaced is aborted, and the file stays.
+		const handle = folder.children.get('files').children.get('photo.png');
+		handle.createWritable = async () => ({ write: async () => { throw new Error('Disk full'); }, close: async () => {}, abort: async () => { handle.log.push('abort'); } });
+		await assert.rejects(serve('files/photo.png', { method: 'PUT', body: 'x' }), { message: 'Disk full' });
+		assert.deepEqual(handle.log, ['abort']);
+		assert.equal(await textAt(folder, 'files/photo.png'), 'PNG');
+	});
+
+	test('DELETE deletes a dated backup, backups/<name>/<name>.<time>.html, and nothing else', async () => {
+		const folder = folderOf();
+		const serve = servedFrom(folder);
+		assert.equal((await serve(DATED, { method: 'DELETE' })).status, 204);
+		assert.equal(await textAt(folder, DATED), null);
+		assert.equal((await serve(DATED, { method: 'DELETE' })).status, 404);
+		// A name that is not dated, a backup named after another wiki than its folder, a backup
+		// at the top of backups/, a file elsewhere, the wiki.
+		for (const [path, status] of [
+			['backups/notes/other.html', 403], ['backups/other/notes.2026-01-01T00-00-00-000Z.html', 403],
+			['backups/notes.2026-01-01T00-00-00-000Z.html', 403], ['files/photo.png', 405], ['index.html', 405], ['notes.html', 405]
+		]) {
+			assert.equal((await serve(path, { method: 'DELETE' })).status, status, path);
+		}
+		assert.equal(await (await serve('backups/notes/other.html', { method: 'DELETE' })).text(), 'Only dated backups, "backups/<name>/<name>.<time>.html", can be deleted');
+		assert.equal(await textAt(folder, 'backups/notes/other.html'), 'not dated');
+		assert.equal(await textAt(folder, 'files/photo.png'), 'PNG');
+		assert.equal(await textAt(folder, 'notes.html'), '<html>wiki</html>');
+	});
+
+	test('a folder\'s address with Accept: application/json lists it: folders first, then files, names in order', async () => {
+		const folder = folderOf({ 'a.txt': 'aa', zebra: {} });
+		const serve = servedFrom(folder);
+		const listing = async path => {
+			const got = await serve(path, { headers: { accept: 'application/json' } });
+			assert.equal(got.status, 200, path);
+			assert.equal(got.headers.get('content-type'), 'application/json', path);
+			return got.json();
+		};
+		assert.deepEqual(await listing(''), [
+			{ kind: 'directory', name: 'backups' }, { kind: 'directory', name: 'files' }, { kind: 'directory', name: 'zebra' },
+			{ kind: 'file', name: 'a.txt', size: 2, lastModified: 1000 },
+			{ kind: 'file', name: 'index.html', size: 8, lastModified: 1000 },
+			{ kind: 'file', name: 'notes.html', size: 17, lastModified: 1000 }
+		]);
+		assert.deepEqual(await listing('backups/notes/'), [
+			{ kind: 'file', name: 'notes.2026-01-01T00-00-00-000Z.html', size: 8, lastModified: 1000 },
+			{ kind: 'file', name: 'other.html', size: 9, lastModified: 1000 }
+		]);
+		assert.deepEqual(await listing('zebra/'), []);
+		assert.equal((await serve('files/', { method: 'HEAD', headers: { accept: 'application/json' } })).status, 200);
+		// Without that Accept, a folder's address has no file, and the wiki's folder opens the wiki.
+		assert.equal((await serve('files/')).status, 404);
+		assert.equal((await serve('')).status, 302);
+		// A folder that is not there, and a file's address, which serves the file.
+		assert.equal((await serve('missing/', { headers: { accept: 'application/json' } })).status, 404);
+		assert.equal(await (await serve('index.html', { headers: { accept: 'application/json' } })).text(), 'An index');
+	});
+
+	test('PUT elsewhere is refused with the methods allowed, and only the wiki\'s address answers dav', async () => {
+		const folder = folderOf();
+		const serve = servedFrom(folder);
+		for (const path of ['index.html', 'other/new.txt', 'files/', 'backups/', 'files', '']) {
+			const refused = await serve(path, { method: 'PUT', body: 'x' });
+			assert.equal(refused.status, 405, path);
+			assert.equal(refused.headers.get('allow'), 'GET, HEAD, OPTIONS', path);
+			assert.equal(await refused.text(), 'Only the wiki, and files under "files/" and "backups/", can be written', path);
+		}
+		assert.equal(await textAt(folder, 'index.html'), 'An index');
+		assert.equal(folder.children.has('other'), false);
+		assert.equal((await serve('files/photo.png', { method: 'POST', body: 'x' })).status, 405);
+		const allows = async path => {
+			const got = await serve(path, { method: 'OPTIONS' });
+			return [got.status, got.headers.get('allow'), got.headers.get('dav')];
+		};
+		assert.deepEqual(await allows('notes.html'), [200, 'GET, HEAD, PUT, OPTIONS', '1']);
+		assert.deepEqual(await allows('files/photo.png'), [200, 'GET, HEAD, PUT, OPTIONS', null]);
+		assert.deepEqual(await allows('files/new/one.txt'), [200, 'GET, HEAD, PUT, OPTIONS', null]);
+		assert.deepEqual(await allows(DATED), [200, 'GET, HEAD, PUT, DELETE, OPTIONS', null]);
+		assert.deepEqual(await allows('index.html'), [200, 'GET, HEAD, OPTIONS', null]);
+		assert.deepEqual(await allows('files/'), [200, 'GET, HEAD, OPTIONS', null]);
+	});
+
+	test('a write needs access to write to the folder, and a path of names', async () => {
+		const folder = { ...folderOf(), queryPermission: async ({ mode }) => mode === 'read' ? 'granted' : 'prompt' };
+		const serve = servedFrom(folder, { storage: 'folder' });
+		assert.equal((await serve('files/photo.png')).status, 200);
+		assert.equal((await serve('files/new.txt', { method: 'PUT', body: 'x' })).status, 403);
+		assert.equal((await serve(DATED, { method: 'DELETE' })).status, 403);
+		assert.equal(await textAt(folder, DATED), 'a backup');
+		assert.equal(folder.children.get('files').children.has('new.txt'), false);
+		// A name with a slash, encoded, is not one: nothing is there (404). Nor are "." and
+		// "..", which a URL cannot carry (its parser resolves them): as an address of their own.
+		const granted = folderOf();
+		const serveGranted = servedFrom(granted);
+		for (const path of ['files/a%2Fb.txt', 'files/a%5Cb.txt', 'files/..%2Fnew.txt']) {
+			assert.equal((await serveGranted(path, { method: 'PUT', body: 'x' })).status, 404, path);
+		}
+		const at = path => ({ name: 'notes', path });
+		assert.equal((await serveGranted('files/new.txt', { method: 'PUT', body: 'x' }, at(['files', '..', 'new.txt']))).status, 404);
+		assert.equal((await serveGranted('files/new.txt', { method: 'PUT', body: 'x' }, at(['files', '.', 'new.txt']))).status, 404);
+		assert.equal((await serveGranted('files/new.txt', { method: 'PUT', body: 'x' }, at(['.', 'new.txt']))).status, 405, 'not under files/ or backups/');
+		assert.equal((await serveGranted(DATED, { method: 'DELETE' }, at(['backups', '..', '...2026-01-01T00-00-00-000Z.html']))).status, 404);
+		assert.equal((await serveGranted('files/', { headers: { accept: 'application/json' } }, at(['files', '..', '']))).status, 404);
+		assert.equal(await textAt(granted, 'new.txt'), null);
+		assert.equal(await textAt(granted, 'files/new.txt'), null);
+		assert.equal(await textAt(granted, DATED), 'a backup');
+	});
+});
+
 describe('save() of the service worker', () => {
 	test('writes the body, then closes the writable, and answers with the new ETag', async () => {
 		const { call } = serviceWorker();
 		const handle = fakeHandle(fakeFile('old'));
 		const response = await call('save', put('new'), wiki, handle);
 		assert.equal(response.status, 204);
-		assert.equal(response.headers.get('etag'), '"1000-3"');
+		assert.equal(response.headers.get('etag'), '"1001-3"');
 		assert.deepEqual(handle.log, ['open', 'write', 'close']);
 	});
 
@@ -196,6 +458,9 @@ describe('save() of the service worker', () => {
 		const response = await call('save', put('new', { 'if-match': '"999-3"' }), wiki, handle);
 		assert.equal(response.status, 412);
 		assert.deepEqual(handle.log, []);
+		// TiddlyWiki shows the text after its own line, "File changed on server": it names the
+		// file and says what to do, since that tab cannot save again until it is reloaded.
+		assert.equal(await response.text(), 'Another tab or program saved "notes.html" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.');
 	});
 });
 

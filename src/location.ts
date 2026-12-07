@@ -10,7 +10,7 @@ import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, wikiFileNameSe
 import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
 import { errorName, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
 import { folderExists, hasFile } from "./files";
-import { getIndexedDBKey, pageHash, readRememberedHandle, readStoredHandle, storeHandle, tryCreateHandleStore } from "./remembered";
+import { pageHash, readRememberedHandle, rememberHandle } from "./remembered";
 
 // The pickers' id. Chrome opens a picker in the folder chosen last with the same id on the same
 // site, and all pages opened from disk are one site: each wiki has its own, from its address.
@@ -155,14 +155,6 @@ export async function wikiFileNameIn(dir: FileSystemDirectoryHandle, wiki: TWWik
     return all[0];
 }
 
-interface IndexedDBCacheable<T> {
-    // Asks the user; `previous` is the handle remembered for the other save style, if any.
-    requestNew(previous?: FileSystemHandle): Promise<T>;
-    oldIsValid(old: any): old is T;
-    // What the user chooses, for messages: "file" or "folder".
-    kind: string;
-}
-
 // A handle, whether the user just picked it, and whether it is stored for the next visits.
 interface CachedHandle<T> {
     handle: T;
@@ -170,108 +162,70 @@ interface CachedHandle<T> {
     remembered: boolean;
 }
 
-// The remembered handle, or a new one the user picks. `interactive` is false for autosaves,
-// which never open a picker or a permission prompt: they stop, for a save to ask.
-async function getCachedHandle<T extends FileSystemHandle>(wiki: TWWiki, cacheable: IndexedDBCacheable<T>, skipRemembered = false, interactive = true): Promise<CachedHandle<T>> {
-    const storageKey = await getIndexedDBKey();
-    logDebug("Computed storage key to be: [%s]", storageKey);
-    const requestNew = (previous?: FileSystemHandle) => {
-        if (!interactive) {
-            throw new SaveError(`Not saved: no ${cacheable.kind} chosen yet.`, undefined, "choose");
-        }
-        return cacheable.requestNew(previous);
-    };
-
-    let db: IDBDatabase;
+// Whether the browser allows writing to `handle`, the remembered one. It is asked when it does
+// not yet, and `interactive` allows: autosaves never show a prompt, they stop for a save to ask.
+// A refusal stops the save too, rather than opening a picker the user did not ask for. False
+// when the handle cannot be asked at all: another one is picked.
+async function allowsWriting(handle: FileSystemHandle, interactive: boolean): Promise<boolean> {
+    const needed = `Your browser needs permission to save to "${handle.name}".`;
     try {
-        db = await tryCreateHandleStore(wiki);
+        let status = await handle.queryPermission({ mode: "readwrite" });
+        if (status !== "granted" && !interactive) {
+            throw new SaveError(needed, undefined, "allow");
+        }
+        if (status !== "granted") {
+            status = await handle.requestPermission({ mode: "readwrite" });
+        }
+        logDebug("Permission to write to the remembered %s: %o", handle.kind, status);
+        if (status === "granted") {
+            return true;
+        }
+        throw new SaveError(notAllowedMessage(handle.name), undefined, "allow");
     } catch (err) {
-        logDebug("Could not get handle store due to error, must request file location from user: %o", err);
-        return { handle: await requestNew(), picked: true, remembered: false };
-    }
-
-    try {
-        const previousHandle = skipRemembered ? undefined : await readStoredHandle(db, storageKey);
-
-        if (cacheable.oldIsValid(previousHandle)) {
-            logDebug("Found a previous file handle so try to avoid duplicate requests to user for file location %o", previousHandle);
-            try {
-                // Only ask when needed: requesting needs a click and may show a prompt.
-                let status = await previousHandle.queryPermission({ mode: "readwrite" });
-                if (status !== "granted" && !interactive) {
-                    throw new SaveError(`Your browser needs permission to save to "${previousHandle.name}".`, undefined, "allow");
-                }
-                if (status !== "granted") {
-                    status = await previousHandle.requestPermission({ mode: "readwrite" });
-                }
-                logDebug("Permission for RW on the previous handle: %o", status);
-                if (status === "granted") {
-                    return { handle: previousHandle, picked: false, remembered: true };
-                }
-                // Refused: say so, rather than opening a picker the user did not ask for.
-                throw new SaveError(notAllowedMessage(previousHandle.name), undefined, "allow");
-            } catch (err) {
-                logDebug("Could not get permission for the previous handle: %o", err);
-                if (err instanceof SaveError) {
-                    throw err;
-                }
-                if (errorName(err) === "SecurityError") {
-                    // Asking needs a click. Ask for permission then, rather than for another file.
-                    throw new SaveError(`Your browser needs permission to save to "${previousHandle.name}".`, err, "allow");
-                }
-            }
+        if (err instanceof SaveError) {
+            throw err;
         }
-
-        const previous = previousHandle && typeof previousHandle === "object" && "kind" in previousHandle ? previousHandle as FileSystemHandle : undefined;
-        const handle = await requestNew(previous);
-        let remembered = false;
-        try {
-            await storeHandle(db, storageKey, handle);
-            remembered = true;
-            logDebug("Successfully saved file handle %o to object store.", handle);
-        } catch (err) {
-            logDebug("Could not save file handle %o to object store (user will have to select file once they refresh): %o",
-                handle, err);
+        logDebug("Could not ask for permission on the remembered %s: %o", handle.kind, err);
+        if (errorName(err) === "SecurityError") {
+            // Asking needs a click. Ask for permission then, rather than for another file.
+            throw new SaveError(needed, err, "allow");
         }
-
-        return { handle, picked: true, remembered };
-    } finally {
-        db.close();
+        return false;
     }
 }
 
-export const getFileHandle = (wiki: TWWiki, skipRemembered = false, interactive = true) => {
-    function isFileHandle(obj: any): obj is FileSystemFileHandle {
-        return obj && obj.kind === "file";
+// The handle of `kind` remembered for this wiki, once the browser allows writing to it, or one
+// the user picks with `pick`, remembered in its place. `pick` gets the handle remembered for
+// the other save style, if any, for its picker to start in. `skipRemembered`: the user asked to
+// choose. `interactive` is false for autosaves, which never open a picker or a permission
+// prompt: they stop, for a save to ask.
+async function rememberedOrPicked<T extends FileSystemHandle>(wiki: TWWiki, kind: T["kind"], pick: (previous?: FileSystemHandle) => Promise<T>, skipRemembered: boolean, interactive: boolean): Promise<CachedHandle<T>> {
+    const previous = skipRemembered ? null : await readRememberedHandle(wiki);
+    if (previous && previous.kind === kind && await allowsWriting(previous, interactive)) {
+        return { handle: previous as T, picked: false, remembered: true };
     }
-
-    return getCachedHandle(wiki, {
-        requestNew: () => requestFileHandle(wiki),
-        oldIsValid: isFileHandle,
-        kind: "file"
-    }, skipRemembered, interactive);
+    if (!interactive) {
+        throw new SaveError(`Not saved: no ${kind === "file" ? "file" : "folder"} chosen yet.`, undefined, "choose");
+    }
+    const handle = await pick(previous || undefined);
+    return { handle, picked: true, remembered: await rememberHandle(wiki, handle) };
 }
+
+export const getFileHandle = (wiki: TWWiki, skipRemembered = false, interactive = true) =>
+    rememberedOrPicked<FileSystemFileHandle>(wiki, "file", () => requestFileHandle(wiki), skipRemembered, interactive);
 
 // `startIn`: where the folder picker opens when nothing else is known, such as the file used so far.
 // `fileName` is the wiki file's name in a folder the user just picked. It is found before the
 // folder is remembered, so that a folder whose question the user declines is not kept.
 export const getDirectoryHandle = async (wiki: TWWiki, isThisPage: IsThisPage, skipRemembered = false, startIn?: FileSystemHandle, interactive = true) => {
-    function isDirectoryHandle(obj: any): obj is FileSystemDirectoryHandle {
-        return obj && obj.kind === "directory"
-    }
-
     let fileName: string | undefined;
-    const cached = await getCachedHandle(wiki, {
-        requestNew: async previous => {
-            const handle = await requestDirectoryHandle(previous || startIn);
-            fileName = await wikiFileNameIn(handle, wiki, isThisPage);
-            return handle;
-        },
-        oldIsValid: isDirectoryHandle,
-        kind: "folder"
+    const chosen = await rememberedOrPicked<FileSystemDirectoryHandle>(wiki, "directory", async previous => {
+        const handle = await requestDirectoryHandle(previous || startIn);
+        fileName = await wikiFileNameIn(handle, wiki, isThisPage);
+        return handle;
     }, skipRemembered, interactive);
-    return { ...cached, fileName };
-}
+    return { ...chosen, fileName };
+};
 
 // The size and modification time of the wiki file right after this tab wrote it.
 interface FileStamp {

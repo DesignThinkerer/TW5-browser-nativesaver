@@ -75,11 +75,21 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			if (servedFolder && req.method === 'HEAD' && req.url === (servedFolder.path || '/wiki.html')) {
 				if (servedFolder.live) {
 					// The file in the folder as it is now, as a server run in the folder gives it.
-					Object.assign(servedFolder, await page.evaluate(async () => {
-						const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
-						const file = await (await folder.getFileHandle('wiki.html')).getFile();
-						return { size: file.size, modified: file.lastModified };
-					}));
+					const stats = await page.evaluate(async name => {
+						try {
+							const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+							const file = await (await folder.getFileHandle(name)).getFile();
+							return { size: file.size, modified: file.lastModified };
+						} catch {
+							return null;
+						}
+					}, (servedFolder.path || '/wiki.html').slice(1));
+					if (!stats) {
+						res.writeHead(404);
+						res.end();
+						return;
+					}
+					Object.assign(servedFolder, stats);
 				}
 				res.writeHead(200, {
 					'content-type': 'text/html; charset=utf-8',
@@ -482,11 +492,12 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		// As the demo's note says: "The folder that holds it" in the settings its first note shows,
 		// then a folder.
 		await page.getByLabel('The folder that holds it').first().check();
-		await page.click('.tc-tiddler-frame .tc-nativesaver-status button:has-text("Choose the wiki folder")');
-		const saved = await waitFor(async () => await saverState() === 'ready' && await folder(), 'the demo to be saved in the folder');
+		// From the save on, the page is the copy in the folder, served from it as a server run in
+		// the folder would: the saver's first question about the file gets that answer.
+		servedFolder = { path: '/demo.html', live: true };
 		try {
-			// From now on the page is the copy in the folder, served from it.
-			servedFolder = { path: '/demo.html', size: saved.size, modified: saved.modified };
+			await page.click('.tc-tiddler-frame .tc-nativesaver-status button:has-text("Choose the wiki folder")');
+			await waitFor(async () => await saverState() === 'ready' && await folder(), 'the demo to be saved in the folder');
 			// As an imported image: File Uploads' filter takes binary tiddlers of 100 kB and more.
 			await page.evaluate(() => $tw.wiki.addTiddler({ title: 'my photo.png', type: 'image/png', text: 'iVBORw0KGgo' + 'A'.repeat(120000) }));
 			await waitFor(async () => (await inWiki()).uri, 'the image to be moved out of the wiki');
