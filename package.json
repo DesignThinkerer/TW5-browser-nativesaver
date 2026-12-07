@@ -9,6 +9,7 @@
     "build": "npm run compile && node scripts/plugin-files.mjs build",
     "update-docs": "npm run compile && node scripts/plugin-files.mjs update-docs",
     "build-site": "npm run compile && node scripts/plugin-files.mjs build-site",
+    "screenshot": "npm run compile && node scripts/screenshot.mjs",
     "loader": "node scripts/serve-loader.mjs"
   },
   "repository": {

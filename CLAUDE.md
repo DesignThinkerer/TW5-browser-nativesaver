@@ -46,7 +46,7 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   lists it under File Uploads and installs File Uploads with it, from the same library.
 - `scripts/plugin-files.mjs`: builds the two plugin files, the demo wiki and the site, updates
   `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins, `SITE` gives
-  the site's address.
+  the site's address. `scripts/screenshot.mjs` retakes `docs/settings.webp` in Chrome.
 - `test/`: `harness.mjs` is the fake browser behind `saver.test.mjs`. `tiddlywiki.test.mjs`
   loads the plugin into TiddlyWiki, current and oldest supported. `companion.test.mjs` does so
   for the companion (`companion-oldest.test.mjs` runs it on the oldest), with a stand-in for
@@ -55,6 +55,7 @@ the wiki into a folder beside it. The two plugins have one version and are relea
   workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
   serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
   `sw.test.mjs` runs functions of the loader's service worker in Node, with fake handles.
+  `screenshot.test.mjs` runs `scripts/screenshot.mjs` into a temporary file.
 - `loader/`: the loader of issue #110 (`index.html`, `sw.js`, `404.html`, `icon.svg`): its
   service worker serves wikis from folders, and hands the folder to the plugin
   (`src/loader.ts`). `npm run loader` serves it on localhost with `scripts/serve-loader.mjs`,
@@ -64,7 +65,8 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - `.github/workflows/`: `test.yml` on pushes and pull requests, `pages.yml` deploys the site
   from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
-  `browser-nativesaver.json` the download, `nativesaver-files.json` the companion's.
+  `browser-nativesaver.json` the download, `nativesaver-files.json` the companion's,
+  `settings.webp` the screenshot of the settings.
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki, with
   the two plugins. It also has File Uploads (`demo/tiddlers/file-uploads.json`, 0.1.8,
   unchanged: a test has its hash), with the companion's uploader selected and its automatic
@@ -94,6 +96,8 @@ the wiki into a folder beside it. The two plugins have one version and are relea
 - `npm run update-docs`: puts the current plugins into `docs/browser-nativesaver.json` and
   `docs/nativesaver-files.json`. A test fails when one is out of date.
 - `npm run build-site`: writes the site as it is deployed to `dist/site`.
+- `npm run screenshot`: retakes `docs/settings.webp`, at the size `docs/index.html` gives it
+  (a test).
 
 ## How to work
 
@@ -202,9 +206,11 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 1. Set the version in `src/plugin.info`, `package.json` (`npm version X --no-git-tag-version`)
    and `docs/index.html` (the download's file name and two "Version X").
 2. Describe the changes under `## X` at the top of Changes in `README.md`.
-3. Run `npm run update-docs`, then `npm test`.
-4. Open the pull request and wait for its Tests run.
-5. The merge publishes the release: when the version on `main` has no release yet, the
+3. If the settings changed their look or their words, run `npm run screenshot`, look at
+   `docs/settings.webp`, and check its alt text in `docs/index.html`.
+4. Run `npm run update-docs`, then `npm test`.
+5. Open the pull request and wait for its Tests run.
+6. The merge publishes the release: when the version on `main` has no release yet, the
    Release workflow tags it `vX` and attaches the two plugin files and the loader's zip.
    Pushing the tag by hand still works; Claude sessions cannot push tags. The merge also
    deploys the site, so wikis are offered the new version from then on.
