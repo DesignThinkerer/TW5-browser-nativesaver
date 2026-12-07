@@ -86,6 +86,8 @@ const VARIANTS = [
 	{ name: 'server-no-backups', status: { ...onServer, state: 'ready', 'no-backups': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'server-conflict', status: { ...onServer, state: 'conflict', error: '"notes.html" has changes that this page does not have.', 'can-reload': 'yes' } },
 	{ name: 'server-error', status: { ...onServer, state: 'error', error: 'The folder "notes" was moved or deleted. Add it again in the loader.' } },
+	// In a browser that installs apps, on a page with a manifest, as the loader gives each wiki.
+	{ name: 'server-installable', status: { ...onServer, state: 'ready', install: 'yes' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'copy', status: { state: 'copy' } },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
@@ -303,6 +305,18 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(variant('server-conflict').dialog, /"Reload" opens that version instead\./);
 		assert.ok(variant('server-error').settingsButtons.includes('Try again'));
 		assert.match(variant('server-error').dialog, /The folder "notes" was moved or deleted\. Add it again in the loader\./, 'the server\'s own words');
+	});
+
+	test('settings, where the page can be installed as an app: "Install app", and what it does', () => {
+		const { settings, settingsButtons, folderButtons, dialogButtons } = variant('server-installable');
+		assert.ok(settingsButtons.includes('Install app'), settingsButtons);
+		assert.match(settings, /Puts this wiki among your computer's apps, in a window of its own with its icon(?! ?\.)/);
+		assert.deepEqual(folderButtons, [], 'not in the folder view of other plugins');
+		assert.ok(!dialogButtons.includes('Install app'), 'not in the dialog');
+		for (const name of ['server', 'ready', 'ready-disk', 'off', 'copy']) {
+			assert.ok(!variant(name).settingsButtons.includes('Install app'), name);
+			assert.doesNotMatch(variant(name).settings, /computer's apps/, name);
+		}
 	});
 
 	test('the folder, for other plugins, on a server: the saver\'s status, whatever "Save to" says', () => {

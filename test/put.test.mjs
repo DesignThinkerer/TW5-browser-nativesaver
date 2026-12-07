@@ -411,4 +411,29 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.deepEqual(world.pickerCalls, []);
 		assert.equal(world.files.has('notes/notes.html'), false);
 	});
+
+	test('the status says the page can be installed as an app where the browser installs apps and the page has a manifest link, as the loader gives, and the page is not an app yet', async () => {
+		const installable = async (fields, server = {}) => {
+			const world = Object.assign(new World(), fields);
+			const { saver, wiki } = open({ world, server });
+			await saver.ready;
+			return status(wiki).install;
+		};
+		assert.equal(await installable({ installable: true, manifestLink: true }), 'yes');
+		assert.equal(await installable({ installable: false, manifestLink: true }), '', 'a browser without navigator.install()');
+		assert.equal(await installable({ installable: true, manifestLink: false }), '', 'a page without a manifest: the browser has nothing to install');
+		assert.equal(await installable({ installable: true, manifestLink: true, standalone: true }), '', 'already open as an app');
+		assert.equal(await installable({ installable: true, manifestLink: true }, null), 'yes', 'wherever the page has a manifest link, PUT or not');
+	});
+
+	test('"Install app" calls navigator.install() with no argument, on the click: the browser reads the page\'s own manifest', async () => {
+		const world = Object.assign(new World(), { installable: true, manifestLink: true });
+		const { saver, wiki, browser } = open({ world });
+		await saver.ready;
+		browser.window.$tw.rootWidget.dispatchEvent({ type: 'ns-install-app' });
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.deepEqual(world.installs, [[]]);
+		assert.deepEqual(world.modals, []);
+		assert.equal(status(wiki).state, 'ready');
+	});
 });

@@ -87,6 +87,13 @@ export class World {
 		// Web Locks, shared by the tabs of a site: for each name, the tabs holding or waiting for it.
 		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
 		this.locksRefused = false; // Chrome refuses every request, as on a page without an origin
+		// Installing the page as an app: whether the browser has navigator.install(), whether the
+		// page links a manifest, as the loader gives each wiki, whether it runs as an app already,
+		// and the calls made, each with its arguments.
+		this.installable = false;
+		this.manifestLink = false;
+		this.standalone = false;
+		this.installs = [];
 		this.lockQueues = new Map();
 		this.lockRequests = [];
 		// Wall-clock time in ms. Every write advances it, so a write is always later than
@@ -695,8 +702,12 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			userActivation: { get isActive() { return world.activation; } },
 			get locks() {
 				return world.locksAvailable ? { request: (...args) => world.requestLock(...args) } : undefined;
+			},
+			get install() {
+				return world.installable ? function (...args) { world.installs.push(args); return Promise.resolve(); } : undefined;
 			}
 		},
+		matchMedia: query => ({ matches: query === '(display-mode: standalone)' && world.standalone }),
 		showOpenFilePicker: async () => { throw new Error('not used'); },
 		showSaveFilePicker: options => pick('file', options),
 		showDirectoryPicker: options => pick('directory', options),
@@ -736,6 +747,9 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 				}
 				if (selector === 'meta[name="tw-nativesaver-revision"]') {
 					return revision === null ? null : { content: revision, getAttribute: name => name === 'content' ? revision : null };
+				}
+				if (selector === 'link[rel="manifest"]') {
+					return world.manifestLink ? {} : null;
 				}
 				return null;
 			}
