@@ -166,7 +166,8 @@ tags: $:/tags/Stylesheet
 	min-width: 9em;
 }
 
-.tc-nativesaver-dialog p {
+.tc-nativesaver-dialog p,
+.tc-nativesaver-dialog .tc-nativesaver-text > div:not(.tc-nativesaver-actions) {
 	margin: 0 0 0.75em;
 	line-height: 1.5;
 	overflow-wrap: anywhere;

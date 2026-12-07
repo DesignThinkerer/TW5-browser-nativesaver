@@ -30,6 +30,10 @@ together.
     name are a promise to them: see "For other plugins" in `README.md`. So is the title of
     `ui-folder.tid`, which they transclude to let the user choose the folder.
 - `src/*.tid`, `src/plugin.info`: the settings, status, dialog, readme and styles.
+  `ui-state.tid` derives the variables every template reads (`state`, `file`, `folder`...) and
+  defines the `action` macro, once: it shows the view named by `nativeSaverView`. The settings
+  page, the dialog (its title, footer and body) and `ui/folder` go through it. `ui-conflict.tid`
+  is the conflict text of the status and the dialog.
   `save-style` is `single-file`, `single-file-folder` or `single-file-version-backup` (the
   folder with backups). `ui-save-to.tid` is the choice of the file or the folder, and of
   backups, in the settings and the dialog.

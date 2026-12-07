@@ -1,12 +1,5 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 
-\define action(message, label, class:"")
-<$button class="$class$" actions="""<$action-sendmessage $message="tm-close-tiddler"/><$action-sendmessage $message="$message$"/>"""><$text text=<<__label__>>/></$button>
-\end
-<$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
-<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
-<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} suggested={{{ [<status>get[suggested-name]] ~[[wiki.html]] }}} inloader={{{ [<status>get[loader]!is[blank]then[yes]] }}} folder={{{ [<status>get[loader]!is[blank]then[yes]] [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] +[limit[1]] }}} backups={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
-<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<backups>match[yes]then[keeps]] ~[[downloads]] }}} how={{{ [<backups>match[yes]then[as a backup]] ~[[first]] }}}>
 <$list filter="[<state>match[choose]]" variable="ignore">
 <$list filter="[<status>get[error]]" variable="error"><p><$text text=<<error>>/></p></$list>
 <$list filter="[<folder>match[yes]]" variable="ignore" emptyMessage="""<$list filter="[<status>field:opened-from[disk]]" variable="ignore" emptyMessage="<p>Choose a file for this wiki, e.g. <code><$text text=<<suggested>>/></code>.</p>"><p>Choose <$list filter="[<status>get[page-file]]" variable="pagefile"><code><$text text=<<pagefile>>/></code>, </$list>the file you opened.</p></$list>""">
@@ -37,21 +30,14 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 </div>
 </$list>
 <$list filter="[<state>match[conflict]]" variable="ignore">
-<$list filter="[<status>field:website-version[yes]]" variable="ignore" emptyMessage="""<p><$text text={{{ [<status>get[error]] }}}/></p>
-<p>"Replace" <$text text=<<keeps>>/> the file's version <$text text=<<how>>/>. <$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="To keep that version instead, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac)."><$list filter="[<status>get[page-folder]!is[blank]]" variable="ignore" emptyMessage='"Reload" opens that version instead.'>"Reload" opens <code><$text text={{{ [<status>get[page-folder]] [<status>get[page-file]] +[join[/]search-replace[//],[/]] }}}/></code> again.</$list></$list></p>""">
-<p>Your saved version is in <code><$text text=<<name>>/></code>. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</p>
-<p>"Replace" <$text text=<<keeps>>/> your saved version <$text text=<<how>>/>.</p>
-</$list>
-<div class="tc-nativesaver-actions">
-<$list filter="[<inloader>!match[yes]]" variable="ignore"><$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/></$list>
-<$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
-<$macrocall $name="action" message="ns-overwrite" label={{{ [<name>addprefix[Replace ]] }}}/>
+<div class="tc-nativesaver-text">
+{{$:/plugins/slaymaker1907/browser-nativesaver/ui/conflict}}
 </div>
 </$list>
 <$list filter="[<state>match[error]]" variable="ignore">
 <p><$text text={{{ [<status>get[error]] }}}/></p>
 <div class="tc-nativesaver-actions">
-<$button actions="""<$action-sendmessage $message="tm-close-tiddler"/><$action-sendmessage $message="tm-save-wiki"/>""">Try again</$button>
+<<action "tm-save-wiki" "Try again">>
 </div>
 </$list>
 <$list filter="[<state>match[ready]]" variable="ignore">
@@ -65,7 +51,3 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/dialog
 <$checkbox tiddler=<<nativeSaverSettings>> field="show-welcome-modal?" checked="yes" unchecked="no" default="yes"> Show this when the wiki opens</$checkbox>
 </div>
 </$list>
-</$vars>
-</$vars>
-</$vars>
-</$set>

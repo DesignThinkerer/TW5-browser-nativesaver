@@ -9,7 +9,7 @@ import { readTid, buildPlugin, pluginFileText, writePluginFile, SAVER, FILES, PL
 const src = name => new URL('../src/' + name, import.meta.url);
 const COMPANION = '$:/plugins/theophile.dev/nativesaver-files';
 // The settings page, with the tiddlers it shows (it is split to render without stray paragraphs).
-const settingsText = () => ['settings.tid', 'ui-settings.tid', 'ui-status.tid'].map(name => readTid(src(name)).text).join('\n');
+const settingsText = () => ['settings.tid', 'ui-state.tid', 'ui-settings.tid', 'ui-status.tid'].map(name => readTid(src(name)).text).join('\n');
 
 describe('plugin sources', () => {
 	test('the settings page has no inline onclick handler ($button ignores it)', () => {
@@ -300,7 +300,7 @@ describe('plugin documentation and settings text', () => {
 	});
 
 	test('the folder\'s button, with the file only, turns to the folder before it asks for it', () => {
-		const text = readTid(src('ui-folder.tid')).text;
+		const text = readTid(src('ui-folder-view.tid')).text;
 		const button = text.match(/<\$button [^>]*actions="""(.*?)"""[^>]*>Choose the wiki folder<\/\$button>/);
 		assert.ok(button, 'button not found');
 		assert.equal(button[1], '<$action-setfield $tiddler=<<nativeSaverSettings>> save-style="single-file-folder"/><$action-sendmessage $message="ns-choose-file"/>');
@@ -330,10 +330,36 @@ describe('plugin documentation and settings text', () => {
 });
 
 describe('Reload button', () => {
-	test('sends TiddlyWiki\'s own tm-browser-refresh message, in the dialog and the status panel', () => {
-		for (const name of ['ui-dialog.tid', 'ui-status.tid']) {
-			assert.match(readTid(src(name)).text, /<\$button message="tm-browser-refresh">Reload<\/\$button>/, name);
+	test('sends TiddlyWiki\'s own tm-browser-refresh message, in the conflict text the dialog and the status panel share', () => {
+		assert.match(readTid(src('ui-conflict.tid')).text, /<\$button message="tm-browser-refresh">Reload<\/\$button>/);
+	});
+});
+
+describe('the templates', () => {
+	// The settings, the status, the dialog, its title and footer, and the folder for other plugins
+	// all show the same state: it is derived once, in ui/state, which shows the view named by
+	// nativeSaverView. So are the action macro, and the text of a conflict.
+	const templates = () => readdirSync(src('.')).filter(name => name.endsWith('.tid')).map(name => readTid(src(name)).text).join('\n');
+	test('derive the state once, define the action macro once, and write the conflict once', () => {
+		for (const [what, piece] of [['the state', 'get[enable-saver?]match[no]then[off]'], ['the action macro', '\\define action('], ['the conflict', 'Your saved version is in']]) {
+			assert.equal(templates().split(piece).length - 1, 1, what);
 		}
+	});
+
+	test('every view is shown through ui/state, with its own variable naming it', () => {
+		const state = '<$transclude tiddler="$:/plugins/slaymaker1907/browser-nativesaver/ui/state" mode="inline"/>';
+		const views = {
+			'settings.tid': ['ui/settings'], 'dialog.tid': ['dialog/title', 'dialog/footer', 'ui/dialog'], 'ui-folder.tid': ['ui/folder/view']
+		};
+		for (const [name, shown] of Object.entries(views)) {
+			const text = readTid(src(name)).text + '\n' + Object.values(readTid(src(name)).fields).join('\n');
+			assert.equal(text.split(state).length - 1, shown.length, name);
+			for (const view of shown) {
+				assert.ok(text.includes('nativeSaverView="$:/plugins/slaymaker1907/browser-nativesaver/' + view + '"'), name + ' shows ' + view);
+			}
+		}
+		// The dialog's buttons close it first.
+		assert.match(readTid(src('dialog.tid')).text, /nativeSaverView="[^"]*\/ui\/dialog" nativeSaverClose="yes"/);
 	});
 });
 

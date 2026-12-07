@@ -1,0 +1,16 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/ui/state
+
+\whitespace trim
+\define action(message, label, class:"")
+<$button class="$class$" actions="""<$list filter="[<nativeSaverClose>match[yes]]" variable="ignore"><$action-sendmessage $message="tm-close-tiddler"/></$list><$action-sendmessage $message="$message$"/>"""><$text text=<<__label__>>/></$button>
+\end
+<!-- Every view shows the state and what it concerns, from the status tiddler and the settings: here they are derived once, and the view named by nativeSaverView is shown. With nativeSaverClose set to yes, the action macro's buttons close the dialog first. -->
+<$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
+<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
+<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} suggested={{{ [<status>get[suggested-name]] ~[[wiki.html]] }}} inloader={{{ [<status>get[loader]!is[blank]then[yes]] }}} folder={{{ [<status>get[loader]!is[blank]then[yes]] [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] +[limit[1]] }}} backups={{{ [<nativeSaverSettings>get[save-style]match[single-file-version-backup]then[yes]] }}}>
+<$vars name={{{ [<file>split[/]last[]] }}} picker={{{ [<folder>match[yes]then[folder]] ~[[file]] }}} keeps={{{ [<backups>match[yes]then[keeps]] ~[[downloads]] }}} how={{{ [<backups>match[yes]then[as a backup]] ~[[first]] }}}>
+<$transclude tiddler=<<nativeSaverView>> mode="inline"/>
+</$vars>
+</$vars>
+</$vars>
+</$set>

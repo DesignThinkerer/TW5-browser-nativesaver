@@ -1,28 +1,8 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/ui/folder
 
 <!-- For other plugins that write files beside the wiki: the wiki's folder, and a button to choose it. Its title does not change. -->
-<$set name="nativeSaverSettings" value=<<nativeSaverSettings>> emptyValue="$:/plugins/slaymaker1907/browser-nativesaver/settings-data">
-<$vars status="$:/temp/plugins/slaymaker1907/browser-nativesaver/status">
-<$vars state={{{ [<nativeSaverSettings>get[enable-saver?]match[no]then[off]] ~[<status>get[state]] ~[[choose]] }}} file={{{ [<status>get[file]] }}} inloader={{{ [<status>get[loader]!is[blank]then[yes]] }}} folder={{{ [<status>get[loader]!is[blank]then[yes]] [<nativeSaverSettings>get[save-style]prefix[single-file-]then[yes]] +[limit[1]] }}}>
-<$vars show={{{ [<folder>match[yes]] [<state>match[off]] [<state>match[unsupported]] [<state>match[copy]] +[limit[1]then[status]] ~[[button]] }}}>
-<div class="tc-nativesaver">
-<$list filter="[<show>match[status]]" variable="ignore">
-{{$:/plugins/slaymaker1907/browser-nativesaver/ui/status}}
-</$list>
-<$list filter="[<show>match[button]]" variable="ignore">
-<div class="tc-nativesaver-status tc-nativesaver-status-choose">
-<span class="tc-nativesaver-icon">{{$:/core/images/file}}</span>
-<div class="tc-nativesaver-status-body">
-<div class="tc-nativesaver-headline" role="status">No wiki folder chosen yet</div>
-<div>Your browser then asks for access to the whole folder</div>
-<div class="tc-nativesaver-actions">
-<$button class="tc-btn-big-green" actions="""<$action-setfield $tiddler=<<nativeSaverSettings>> save-style="single-file-folder"/><$action-sendmessage $message="ns-choose-file"/>""">Choose the wiki folder</$button>
-</div>
-</div>
-</div>
-</$list>
-</div>
+<$vars nativeSaverView="$:/plugins/slaymaker1907/browser-nativesaver/ui/folder/view">
+
+<$transclude tiddler="$:/plugins/slaymaker1907/browser-nativesaver/ui/state" mode="inline"/>
+
 </$vars>
-</$vars>
-</$vars>
-</$set>

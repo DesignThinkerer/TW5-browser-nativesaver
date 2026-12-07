@@ -1,9 +1,13 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/dialog
-subtitle: {{$:/plugins/slaymaker1907/browser-nativesaver/dialog/title}}
-footer: {{$:/plugins/slaymaker1907/browser-nativesaver/dialog/footer}}
+subtitle: <$vars nativeSaverView="$:/plugins/slaymaker1907/browser-nativesaver/dialog/title"><$transclude tiddler="$:/plugins/slaymaker1907/browser-nativesaver/ui/state" mode="inline"/></$vars>
+footer: <$vars nativeSaverView="$:/plugins/slaymaker1907/browser-nativesaver/dialog/footer"><$transclude tiddler="$:/plugins/slaymaker1907/browser-nativesaver/ui/state" mode="inline"/></$vars>
 
 <div class="tc-nativesaver tc-nativesaver-dialog">
 
-<$transclude tiddler="$:/plugins/slaymaker1907/browser-nativesaver/ui/dialog" mode="inline"/>
+<$vars nativeSaverView="$:/plugins/slaymaker1907/browser-nativesaver/ui/dialog" nativeSaverClose="yes">
+
+<$transclude tiddler="$:/plugins/slaymaker1907/browser-nativesaver/ui/state" mode="inline"/>
+
+</$vars>
 
 </div>
