@@ -1,35 +1,102 @@
 # TW5-browser-nativesaver
 
-Native Saver is a TiddlyWiki plugin that saves a single-file wiki straight to its HTML file,
-with Chrome's File System Access API. It is a fork of
-[slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver) 0.7.1, unchanged
-since February 2022.
+Native Saver saves a TiddlyWiki straight to its file. TiddlyWiki usually saves by downloading
+a new copy. In Chrome and Edge, it can save straight to its file instead, with the File System
+Access API. Three parts, each of use on its own:
 
-This fork was made with Claude Fable 5.2 & Opus 5.5, guided and tested by its maintainer.
-
-It needs TiddlyWiki 5.2.2 or later, and is tested in Chrome on a computer (86+). Edge 86+ and
-Chrome on Android 132+ have the same file access and should work, but are untested. Other
-browsers use TiddlyWiki's other savers.
+- **The loader** opens wikis from folders on your computer, each at an address of its own,
+  with lasting access and nothing to install: see
+  "[Opening wikis in the loader](#opening-wikis-in-the-loader)".
+- **The plugin**, Native Saver, saves a wiki opened from disk or from a website to its file,
+  asks before replacing a file changed elsewhere, and keeps dated backups: see
+  "[The plugin](#the-plugin)".
+- **The companion**, Native Saver Companion, moves images out of the wiki into a folder beside
+  it, so that the wiki file stays small: see
+  "[Moving images out of the wiki](#moving-images-out-of-the-wiki)".
 
 Project site, with a live demo: https://designthinkerer.github.io/TW5-browser-nativesaver/
 
-# Installing
+The plugins need TiddlyWiki 5.2.2 or later, and are tested in Chrome on a computer (86+). Edge
+86+ and Chrome on Android 132+ have the same file access and should work, but are untested.
+Other browsers use TiddlyWiki's other savers. The loader needs Chrome or Edge for folders, and
+keeps the wiki in the browser elsewhere.
+
+The plugin is a fork of
+[slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver) 0.7.1, unchanged
+since February 2022. This fork was made with Claude Fable 5.2 & Opus 5.5, guided and tested by
+its maintainer. What each version changed is in [CHANGELOG.md](CHANGELOG.md).
+
+# Opening wikis in the loader
+
+The loader opens wikis from folders on your computer, each at an address of its own: bookmark
+it, or install it as an app. Chrome keeps the access between visits, which it does not do for a
+wiki opened from disk. Chrome may clear a site's data when the disk runs low: the loader asks
+to keep its own, which Chrome grants from how the site is used, e.g. bookmarked or installed.
+Firefox asks you instead, when a wiki is added: allow it. Folders need Chrome or Edge on a
+computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser. It is inspired by
+[TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), by btheado.
+
+1. Open the loader at https://designthinkerer.github.io/TW5-browser-nativesaver/loader/. Click
+   "Select a folder", select the folder of a wiki and allow saving, or drop the folder onto the
+   page. The form shows the folder's name, with "Change" to select another. Name the wiki, e.g.
+   `notes`, and click "Add". For a new wiki, select "New empty wiki, from tiddlywiki.com" as
+   "Wiki file": the loader writes the latest empty TiddlyWiki into the folder, without any
+   plugin, as a file named after the wiki, e.g. `notes.html`. It never replaces a file. "New
+   empty wiki, prerelease from tiddlywiki.com" writes the next version, still in testing.
+2. Open the wiki at its address, e.g. `…/loader/w/notes/notes.html`. Bookmark it, or install it
+   as an app, with "Install app" in the plugin's settings or from Chrome's address bar or menu
+   on its page: the app has the wiki's own icon, `$:/favicon.ico`. When Chrome asks for access
+   again, select "Allow on every visit". The loader's page also shows "Allow access" beside
+   each wiki that needs it: you can allow them all from there. When a wiki's file is renamed or
+   gone, its row says so, and offers the folder's other HTML files.
+
+The wiki saves to its file, by PUT, as on any web server that takes it. With this plugin, a save
+first checks the file, and a conflict shows in the plugin's dialog, with "Reload" and
+"Replace"; "Keep backups" writes the backups beside the wiki, by PUT too. No picker opens, and
+the settings show the file: it cannot be changed there. Without the plugin, TiddlyWiki's own
+saver for http(s) saves it: when the file changed since the page read it, e.g. in another tab,
+it shows "File changed on server" and what to do, and that tab cannot save again until you
+reload it. The files beside
+the wiki open from it too, e.g. images and the companion's `files`, and you can jump ahead in a
+video there. Plugins that save files by PUT write them beside the wiki, under `files` and
+`backups`: Native Saver Companion moves images out of the wiki there, and so does File Uploads
+with the PUT uploader of its plugin library, with no plugin of ours.
+
+"Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from
+a file of your computer or as a new empty wiki. Browsers without folders have only this. The
+wiki then lives inside the browser: clearing the site's data deletes it, and "Download" is the
+way to take it out. Its "Remove" deletes the file. Checked in Chrome only: see `TESTING.md`.
+
+Every wiki opened in the loader can read and change the folders of the others. Install only
+plugins you trust. Any page of the loader's site can too: for the loader above, every page of
+`designthinkerer.github.io`, this project's and its maintainer's other ones.
+
+## A loader of your own
+
+On a site of its own, no other page can read your folders.
+
+1. Create a GitHub repository for the loader alone and publish it with GitHub Pages, on a site
+   of its own: an organization's site or a custom domain, rather than `<user>.github.io`, which
+   your other repositories share.
+2. Copy the files of `loader-VERSION.zip`, from a
+   [release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases), into it.
+3. Open its page, e.g. `https://<org>.github.io/`, and add your wikis as above.
+
+# The plugin
+
+## Installing
 
 Drag the plugin into your wiki, from the
 [project site](https://designthinkerer.github.io/TW5-browser-nativesaver/), a
 [release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases) or the
 [demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html), then save
-and reload. A new version replaces the old one and keeps your settings. What each version
-changed is in [CHANGELOG.md](CHANGELOG.md).
+and reload. A new version replaces the old one and keeps your settings.
 
 From 0.23.0, new versions also arrive in TiddlyWiki: Control Panel, Plugins, "Get more
 plugins", then "Native Saver" ("HTML Native File System Saver" up to 0.39.0). It needs a
 connection to the project site.
 
-An optional plugin, Native Saver Companion, moves images out of the wiki: see "[Moving images
-out of the wiki](#moving-images-out-of-the-wiki)".
-
-# Using it
+## Using it
 
 - The first save asks for the wiki file. Chrome needs a click for that, so when the wiki
   opens, a dialog offers "Choose the wiki file".
@@ -44,15 +111,6 @@ out of the wiki](#moving-images-out-of-the-wiki)".
 - "Forget the file" makes the next save ask for the file; other wikis keep theirs. A file that
   was moved or deleted is forgotten too.
 - Settings and status are in the plugin's settings tab, and in Control Panel, Saving.
-- Keep "Ask before replacing a file changed elsewhere" on. If the file has changes the page
-  lacks, saved from another tab or because the page is an older copy, the dialog lets you save
-  to a different file or replace it. "Replace" first keeps the file's version: as a backup,
-  or without backups as a download named `wiki.replaced-<time>.html`. Each save puts a
-  `<meta name="tw-nativesaver-revision">` mark at the top of the file to tell versions apart.
-- Two tabs of the same wiki save one at a time: the second finds the first one's changes and
-  asks, instead of replacing them.
-- A wiki from a website, such as the demo, is the website's version again after a refresh. The
-  dialog says so: your saved version is in the file, and you carry on by opening it.
 
 ## Remembering the file
 
@@ -107,7 +165,32 @@ and saving downloads the copy as TiddlyWiki does on its own. For a wiki opened f
 served from its folder by a web server, the tab is the backup file itself, and its address
 shows where it is. For a wiki from a website, the backup is read from the folder.
 
-## Moving images out of the wiki
+## Special cases
+
+- **A file changed elsewhere.** Keep "Ask before replacing a file changed elsewhere" on. If
+  the file has changes the page lacks, saved from another tab or because the page is an older
+  copy, the dialog lets you save to a different file or replace it. "Replace" first keeps the
+  file's version: as a backup, or without backups as a download named
+  `wiki.replaced-<time>.html`. Each save puts a `<meta name="tw-nativesaver-revision">` mark at
+  the top of the file to tell versions apart.
+- **Two tabs** of the same wiki save one at a time: the second finds the first one's changes
+  and asks, instead of replacing them.
+- **A wiki from a website**, such as the demo, is the website's version again after a refresh.
+  The dialog says so: your saved version is in the file, and you carry on by opening it.
+- **A file opened on Android** (`content://`) has an address without a folder, and sometimes
+  without a filename: the plugin saves without them, and the companion moves nothing there.
+
+## Other servers that take PUT
+
+Where the web server that sent the page takes PUT at its address, the plugin saves there as in
+the loader: [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), WebDAV servers, and any
+server made for TiddlyWiki's own saver for http(s). The plugin asks with OPTIONS, as that saver
+does, and looks for a `DAV` header. A server that gives no `ETag` cannot refuse a save over a
+version the page does not know: the settings say "This server does not check saves", and the
+plugin reads the start of the file before each save instead. Backups need a server that lists a
+folder as the loader does; elsewhere, the settings say that none are kept.
+
+# Moving images out of the wiki
 
 An optional plugin, Native Saver Companion
 (`$:/plugins/theophile.dev/nativesaver-files`), moves images and other files out of the wiki,
@@ -144,72 +227,6 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
   or opened in the loader. Elsewhere, such as on Android, nothing is moved.
 - The `files` folder has to move with the wiki file.
 - Backups do not hold the files. A backup opened from the `backups` folder does not show them.
-
-## Opening wikis in the loader
-
-The loader opens wikis from folders on your computer, each at an address of its own: bookmark
-it, or install it as an app. Chrome keeps the access between visits, which it does not do for a
-wiki opened from disk. Chrome may clear a site's data when the disk runs low: the loader asks
-to keep its own, which Chrome grants from how the site is used, e.g. bookmarked or installed.
-Firefox asks you instead, when a wiki is added: allow it. Folders need Chrome or Edge on a
-computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser. It is inspired by
-[TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), by btheado.
-
-1. Open the loader at https://designthinkerer.github.io/TW5-browser-nativesaver/loader/. Click
-   "Select a folder", select the folder of a wiki and allow saving, or drop the folder onto the
-   page. The form shows the folder's name, with "Change" to select another. Name the wiki, e.g.
-   `notes`, and click "Add". For a new wiki, select "New empty wiki, from tiddlywiki.com" as
-   "Wiki file": the loader writes the latest empty TiddlyWiki into the folder, without any
-   plugin, as a file named after the wiki, e.g. `notes.html`. It never replaces a file. "New
-   empty wiki, prerelease from tiddlywiki.com" writes the next version, still in testing.
-2. Open the wiki at its address, e.g. `…/loader/w/notes/notes.html`. Bookmark it, or install it
-   as an app, with "Install app" in the plugin's settings or from Chrome's address bar or menu
-   on its page: the app has the wiki's own icon, `$:/favicon.ico`. When Chrome asks for access
-   again, select "Allow on every visit". The loader's page also shows "Allow access" beside
-   each wiki that needs it: you can allow them all from there. When a wiki's file is renamed or
-   gone, its row says so, and offers the folder's other HTML files.
-
-The wiki saves to its file, by PUT, as on any web server that takes it. With this plugin, a save
-first checks the file, and a conflict shows in the plugin's dialog, with "Reload" and
-"Replace"; "Keep backups" writes the backups beside the wiki, by PUT too. No picker opens, and
-the settings show the file: it cannot be changed there. Without the plugin, TiddlyWiki's own
-saver for http(s) saves it: when the file changed since the page read it, e.g. in another tab,
-it shows "File changed on server" and what to do, and that tab cannot save again until you
-reload it. The files beside
-the wiki open from it too, e.g. images and the companion's `files`, and you can jump ahead in a
-video there. Plugins that save files by PUT write them beside the wiki, under `files` and
-`backups`: Native Saver Companion moves images out of the wiki there, and so does File Uploads
-with the PUT uploader of its plugin library, with no plugin of ours.
-
-"Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from
-a file of your computer or as a new empty wiki. Browsers without folders have only this. The
-wiki then lives inside the browser: clearing the site's data deletes it, and "Download" is the
-way to take it out. Its "Remove" deletes the file. Checked in Chrome only: see `TESTING.md`.
-
-Every wiki opened in the loader can read and change the folders of the others. Install only
-plugins you trust. Any page of the loader's site can too: for the loader above, every page of
-`designthinkerer.github.io`, this project's and its maintainer's other ones.
-
-### A loader of your own
-
-On a site of its own, no other page can read your folders.
-
-1. Create a GitHub repository for the loader alone and publish it with GitHub Pages, on a site
-   of its own: an organization's site or a custom domain, rather than `<user>.github.io`, which
-   your other repositories share.
-2. Copy the files of `loader-VERSION.zip`, from a
-   [release](https://github.com/DesignThinkerer/TW5-browser-nativesaver/releases), into it.
-3. Open its page, e.g. `https://<org>.github.io/`, and add your wikis as above.
-
-## Other servers that take PUT
-
-Where the web server that sent the page takes PUT at its address, the plugin saves there as in
-the loader: [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), WebDAV servers, and any
-server made for TiddlyWiki's own saver for http(s). The plugin asks with OPTIONS, as that saver
-does, and looks for a `DAV` header. A server that gives no `ETag` cannot refuse a save over a
-version the page does not know: the settings say "This server does not check saves", and the
-plugin reads the start of the file before each save instead. Backups need a server that lists a
-folder as the loader does; elsewhere, the settings say that none are kept.
 
 # Roadmap
 
@@ -263,11 +280,12 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   (`companion-oldest.test.mjs`), with File Uploads for its settings. They call the uploader as
   File Uploads does, on the saver's storage over the fake folders and the fake server of
   `test/harness.mjs`, and read the messages the companion sends to it.
-- `release.test.mjs` checks the release notes made from this README and the Release workflow.
+- `release.test.mjs` checks the release notes made from `CHANGELOG.md` and the Release workflow.
 - `loader.test.mjs` runs the loader (`loader/`) in Chrome, served as GitHub Pages serves it:
   adding a wiki, its address and the files beside it, saving a wiki without the plugin and
-  one with it, the handoff to the plugin, and a hard reload. Its picker gives a folder of the
-  browser's private storage; one test drops a folder of the real disk instead.
+  one with it, by PUT, the companion moving an image beside the wiki, "Install app", and a
+  hard reload. Its picker gives a folder of the browser's private storage; one test drops a
+  folder of the real disk instead.
 - `docs.test.mjs` checks the project site as it is deployed: the plugin download matches the
   sources, the page's metadata and links are complete, and in Chrome the page loads without
   errors, fits a 320 px screen, and its save example, download and demo link work. Served as

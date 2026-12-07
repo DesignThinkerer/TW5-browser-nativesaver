@@ -277,6 +277,25 @@ describe('plugin documentation and settings text', () => {
 		}
 	});
 
+	test('README.md opens with what the three parts do, in the site\'s order, with a link to each, then the loader first', () => {
+		const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+		const sections = [...readme.matchAll(/^# (.*)$/gm)].map(match => match[1]);
+		assert.deepEqual(sections, ['TW5-browser-nativesaver', 'Opening wikis in the loader', 'The plugin', 'Moving images out of the wiki', 'Roadmap', 'Development']);
+		const opening = readme.split('\n# ')[0].replace(/\n/g, ' ');
+		assert.match(opening, /^# TW5-browser-nativesaver {2}Native Saver saves a TiddlyWiki straight to its file\./, 'what it does comes first');
+		for (const anchor of ['#opening-wikis-in-the-loader', '#the-plugin', '#moving-images-out-of-the-wiki']) {
+			assert.ok(opening.includes('](' + anchor + ')'), 'no link to ' + anchor);
+		}
+		assert.ok(opening.indexOf('The loader') < opening.indexOf('The plugin') && opening.indexOf('The plugin') < opening.indexOf('The companion'), 'the site\'s order');
+		assert.ok(opening.indexOf('straight to its file') < opening.indexOf('fork of'), 'the history comes after');
+		// The plugin's normal use, then its special cases, apart.
+		const plugin = readme.split('\n# The plugin\n')[1].split('\n# ')[0];
+		const subsections = [...plugin.matchAll(/^## (.*)$/gm)].map(match => match[1]);
+		assert.deepEqual(subsections, ['Installing', 'Using it', 'Remembering the file', 'The wiki\'s folder', 'Backups', 'Special cases', 'Other servers that take PUT']);
+		assert.doesNotMatch(plugin.split('\n## Using it\n')[1].split('\n## ')[0], /Two tabs|from a website|Android/, 'special cases in the normal flow');
+		assert.match(plugin.split('\n## Special cases\n')[1], /Two tabs[\s\S]*from a website[\s\S]*Android/);
+	});
+
 	test('the description fits on one line and, with both readmes, says the fork was made with Claude Fable 5.2 & Opus 5.5', () => {
 		const { fields, tiddlers } = built();
 		assert.equal(fields.description, 'Saves the wiki to its file, in Chrome and Edge. Made with Claude Fable 5.2 & Opus 5.5');
