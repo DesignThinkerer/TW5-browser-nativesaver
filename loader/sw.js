@@ -27,19 +27,42 @@ self.addEventListener('install', event => {
 });
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
+// The database the loader page writes the wikis to, opened once for all requests: a page with
+// thirty images asks for thirty files. Opened again after the browser closes it.
+let database = null;
+function openDatabase() {
+	if (!database) {
+		database = new Promise((resolve, reject) => {
+			const open = indexedDB.open('nativesaver-loader', 1);
+			open.onupgradeneeded = () => open.result.createObjectStore('wikis', { keyPath: 'name' });
+			open.onerror = () => { database = null; reject(open.error); };
+			open.onsuccess = () => {
+				const db = open.result;
+				db.onclose = db.onversionchange = () => { db.close(); database = null; };
+				resolve(db);
+			};
+		});
+	}
+	return database;
+}
+
 // The wiki added under `name`: { name, folder, file }, or null. The loader page writes them.
-function readWiki(name) {
+async function readWiki(name, retry = true) {
+	const db = await openDatabase();
+	let get;
+	try {
+		get = db.transaction('wikis').objectStore('wikis').get(name);
+	} catch (error) {
+		// The connection closed since: once more, on a new one.
+		database = null;
+		if (!retry) {
+			throw error;
+		}
+		return readWiki(name, false);
+	}
 	return new Promise((resolve, reject) => {
-		const open = indexedDB.open('nativesaver-loader', 1);
-		open.onupgradeneeded = () => open.result.createObjectStore('wikis', { keyPath: 'name' });
-		open.onerror = () => reject(open.error);
-		open.onsuccess = () => {
-			const db = open.result;
-			const get = db.transaction('wikis').objectStore('wikis').get(name);
-			get.onsuccess = () => resolve(get.result || null);
-			get.onerror = () => reject(get.error);
-			db.close();
-		};
+		get.onsuccess = () => resolve(get.result || null);
+		get.onerror = () => reject(get.error);
 	});
 }
 

@@ -14,6 +14,7 @@ const SCOPE = 'https://example.test/loader/';
 // The service worker, loaded afresh: `call(name, ...args)` runs one of its functions. `wikis`
 // holds the records it reads from IndexedDB, by name.
 function serviceWorker(wikis = {}) {
+	const idb = fakeIndexedDB(wikis);
 	const context = vm.createContext({
 		self: {
 			addEventListener() {},
@@ -23,23 +24,43 @@ function serviceWorker(wikis = {}) {
 			clients: { claim: async () => {} }
 		},
 		caches: { open: async () => ({ addAll: async () => {}, put: async () => {}, match: async () => undefined }) },
-		indexedDB: fakeIndexedDB(wikis),
+		indexedDB: idb,
 		fetch: () => Promise.reject(new Error('No network in the test')),
 		Response, Request, Blob, TextDecoder, TextEncoder, URL, atob
 	});
 	vm.runInContext(SOURCE, context, { filename: 'sw.js' });
-	return { call: (name, ...args) => vm.runInContext(name, context)(...args) };
+	return { call: (name, ...args) => vm.runInContext(name, context)(...args), idb };
 }
 
 // IndexedDB with the loader's records: `open()` and `get()` answer on the next tick, as the real
-// one does, once their `onsuccess` is set.
+// one does, once their `onsuccess` is set. `opens` counts the connections, `last` is the latest,
+// which the browser may close (`onclose`).
 function fakeIndexedDB(wikis) {
 	const answer = (request, result) => {
 		setTimeout(() => { request.result = result; request.onsuccess?.(); });
 		return request;
 	};
 	const store = { get: name => answer({}, wikis[name]) };
-	return { open: () => answer({}, { createObjectStore() {}, transaction: () => ({ objectStore: () => store }), close() {} }) };
+	const idb = {
+		opens: 0,
+		last: null,
+		open() {
+			idb.opens++;
+			idb.last = {
+				closed: false,
+				createObjectStore() {},
+				transaction() {
+					if (this.closed) {
+						throw new DOMException('The database connection is closing.', 'InvalidStateError');
+					}
+					return { objectStore: () => store };
+				},
+				close() { this.closed = true; }
+			};
+			return answer({}, idb.last);
+		}
+	};
+	return idb;
 }
 
 // A file as a handle gives it: a Blob of its text, that a Response takes as a body, read as a
@@ -100,6 +121,29 @@ const wikiWithIcon = text => `<html><script class="tiddlywiki-tiddler-store" typ
 
 const put = (body, headers = {}) => new Request(SCOPE + 'w/notes/notes.html', { method: 'PUT', body, headers, duplex: 'half' });
 const wiki = { name: 'notes', file: 'notes.html' };
+
+describe('readWiki() of the service worker', () => {
+	test('opens IndexedDB once for all its requests, and sees a wiki the page changed', async () => {
+		const wikis = { notes: { name: 'notes', file: 'notes.html' } };
+		const { call, idb } = serviceWorker(wikis);
+		assert.equal((await call('readWiki', 'notes')).file, 'notes.html');
+		assert.equal(await call('readWiki', 'other'), null);
+		assert.equal(idb.opens, 1);
+		wikis.notes = { name: 'notes', file: 'renamed.html' };
+		assert.equal((await call('readWiki', 'notes')).file, 'renamed.html');
+		assert.equal(idb.opens, 1);
+	});
+
+	test('opens it again after the browser closes the connection', async () => {
+		const { call, idb } = serviceWorker({ notes: { name: 'notes', file: 'notes.html' } });
+		await call('readWiki', 'notes');
+		// Chrome closes a connection it needs to, e.g. when the storage is cleared.
+		idb.last.close();
+		idb.last.onclose?.();
+		assert.equal((await call('readWiki', 'notes')).file, 'notes.html');
+		assert.equal(idb.opens, 2);
+	});
+});
 
 describe('respond() of the service worker', () => {
 	const address = SCOPE + 'w/notes/notes.html';
