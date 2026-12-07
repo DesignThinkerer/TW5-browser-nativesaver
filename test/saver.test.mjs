@@ -689,6 +689,30 @@ describe('versioned backups', () => {
 		assert.equal(world.blobs.size, 5);
 	});
 
+	test('the server\'s answer serves both questions: a conflict does not ask again what the backups\' addresses asked', async () => {
+		const world = new World();
+		world.served = 'folder';
+		const { saver, wiki } = await savedOnce(wikiPage('v1', 'r1'), { url: 'http://localhost:8000/wiki.html', world, settings });
+		assert.equal(world.fetches.length, 1, 'asked for the backups\' addresses');
+		world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki)['can-reload'], 'yes', 'the server serves the file: reloading opens it');
+		assert.equal(world.fetches.length, 1, 'not asked again');
+	});
+
+	test('...and the two questions count together: a website with its own copy, asked twice, is not asked about a conflict', async () => {
+		const world = new World();
+		const { saver, wiki } = await savedOnce(wikiPage('v1', 'r1'), { url: 'https://example.com/wiki.html', world, settings });
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(world.fetches.length, 2);
+		world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
+		await save(saver, wikiPage('v3', 'r3'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki)['can-reload'], 'no');
+		assert.equal(world.fetches.length, 2, 'not asked again');
+	});
+
 	test('a server that cannot be reached does not fail the save or the list', async () => {
 		const world = new World();
 		world.offline = true;

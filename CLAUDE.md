@@ -19,7 +19,8 @@ together.
   libraries. Each file's header says what it holds:
   - `config.ts`: settings, the debug log, what TiddlyWiki asks of a saver. `status.ts`: the
     status tiddler.
-  - `page.ts`: what the page's address and its server tell. `errors.ts`: `SaveError`, messages.
+  - `page.ts`: what the page's address tells. `server.ts`: whether the page's web server serves
+    the wiki file, and so its folder, asked once for both. `errors.ts`: `SaveError`, messages.
   - `files.ts`: reading, writing and permission through handles.
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
   - `conflict.ts`: the check before a save, the revision mark.

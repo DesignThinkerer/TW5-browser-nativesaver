@@ -7,12 +7,11 @@ The wiki's dated backups: their names, which ones to delete, and their list in t
 
 \*/
 import { logDebug, setting, TWWiki } from "./config";
-import { hasFilePath, isServedFromFS, pageFileName, pageIsServedFrom } from "./page";
 import { errorName } from "./errors";
 import { ensurePermission, hasFile, writeFile } from "./files";
 import { isOwnWrite, SaveLocation } from "./location";
 import { SaverStatus } from "./status";
-import { loaderWiki } from "./loader";
+import { forgetServerAnswers, pageIsIn } from "./server";
 
 declare const $tw: any;
 
@@ -25,8 +24,6 @@ const DEFAULT_MINUTES_BETWEEN_BACKUPS = 10;
 // of its save, its size, and an address that opens it. At most this many, the newest.
 const BACKUP_LIST_PREFIX = "$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/";
 const MAX_LISTED_BACKUPS = 100;
-// How many times the page's web server is asked whether it serves the chosen folder, at most.
-const MAX_SERVED_CHECKS = 2;
 // The settings show them with TiddlyWiki's tree macro, as the sidebar's Explorer shows tiddlers,
 // so each is titled by its path from the chosen folder: <prefix>notes/backups/wiki/<file name>.
 // The macro keeps a folder closed until the tiddler <this prefix><path of the folder> says "show".
@@ -203,10 +200,6 @@ export class Backups {
     // is outdated.
     private listedBackups = new Map<string, { url: string, size: string }>();
     private listRun = 0;
-    // For a wiki from a web server: whether the server serves the chosen folder, so that backups
-    // have an address of their own, and how many times it was asked.
-    private folderServed = false;
-    private servedChecks = 0;
     // The dated backups in the folder of the wiki's backups, as this page last listed them and
     // changed them since, so that a save does not list the folder. Null until listed, and when
     // the folder may have changed elsewhere.
@@ -402,40 +395,7 @@ export class Backups {
     // when the page's address reaches the folder. A backup then opens as the file it is, and the
     // tab shows where it is. Otherwise a backup is read from the folder instead.
     private async backupsAddress(top: FileSystemDirectoryHandle, prefix: string, wikiFileName: string): Promise<string | null> {
-        return await this.pageIsIn(top, wikiFileName) ? `${BACKUP_FOLDER_NAME}/${encodeURIComponent(prefix)}/` : null;
-    }
-
-    // Whether the page's address reaches the files of `top`, the chosen folder, so that a file
-    // there has an address relative to the page. It does when the page is the wiki file
-    // `wikiFileName` in `top`, since the folder is then the page's own:
-    // - for a wiki opened at a file:// address, when the page's file name is in the folder;
-    // - for a wiki from a web server, when the server serves the folder.
-    // A wiki from a website, or from a file whose address is not a path (Android), does not.
-    async pageIsIn(top: FileSystemDirectoryHandle, wikiFileName: string | null): Promise<boolean> {
-        // The loader serves the files beside the wiki.
-        if (await loaderWiki()) {
-            return true;
-        }
-        if (hasFilePath()) {
-            const pageFile = pageFileName();
-            return !!pageFile && await hasFile(top, pageFile);
-        }
-        if (isServedFromFS() || !wikiFileName) {
-            return false;
-        }
-        if (!this.folderServed && this.servedChecks < MAX_SERVED_CHECKS) {
-            try {
-                const wikiFile = await (await top.getFileHandle(wikiFileName)).getFile();
-                // A file just created has nothing to compare yet.
-                if (wikiFile.size > 0) {
-                    this.servedChecks++;
-                    this.folderServed = await pageIsServedFrom(wikiFile);
-                }
-            } catch (err) {
-                logDebug("Could not read the wiki file to compare: %o", err);
-            }
-        }
-        return this.folderServed;
+        return await pageIsIn(top, wikiFileName) ? `${BACKUP_FOLDER_NAME}/${encodeURIComponent(prefix)}/` : null;
     }
 
     // In the tree, opens the folders from the chosen one down to the backups, so that the files
@@ -468,8 +428,7 @@ export class Backups {
     clear() {
         this.listRun++;
         this.unlist(() => true);
-        this.folderServed = false;
-        this.servedChecks = 0;
+        forgetServerAnswers();
         this.updateStatus({ "backup-folder": "", "backups-more": "" });
     }
 }

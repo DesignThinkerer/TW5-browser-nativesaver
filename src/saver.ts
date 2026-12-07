@@ -65,7 +65,7 @@ class FileSystemSaver implements TWSaver {
     constructor(private wiki: TWWiki) {
         this.backups = new Backups(wiki, changes => this.updateStatus(changes));
         this.conflicts = new ConflictCheck(wiki);
-        provideWikiFolder({ wiki, location: () => this.location, isThisPage: this.isThisPage, pageIsIn: (dir, name) => this.backups.pageIsIn(dir, name) });
+        provideWikiFolder({ wiki, location: () => this.location, isThisPage: this.isThisPage });
         setupLogging(wiki);
         logDebug("Constructing a FileSystemSaver");
     }
