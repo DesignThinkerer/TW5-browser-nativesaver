@@ -67,6 +67,15 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <div class="tc-nativesaver-note">For example by another tab. Without this, the last save wins.</div>
 
+<$list filter="[<status>get[install]match[yes]]" variable="ignore">
+<h3 class="tc-nativesaver-heading">App</h3>
+
+<div class="tc-nativesaver-actions">
+<<action "ns-install-app" "Install app">>
+<span class="tc-nativesaver-note">Puts this wiki among your computer's apps, in a window of its own with its icon</span>
+</div>
+</$list>
+
 <$list filter="[<onserver>!match[yes]]" variable="ignore">
 <h3 class="tc-nativesaver-heading">Remembered File</h3>
 

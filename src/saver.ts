@@ -19,6 +19,7 @@ import { findLocation, followWikiFileName, knownWikiFileName, locationName, pick
 import { ServerWiki, serverWiki } from "./put";
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
+import { canInstallApp, installApp } from "./install";
 import { ConflictCheck, withSaveLock } from "./conflict";
 import { BackupPlace, Backups, downloadReplaced, isBackupCopy, placeIn, placeOf, replacedFile } from "./backups";
 import { handleStorage } from "./storage";
@@ -173,7 +174,8 @@ class FileSystemSaver implements TWSaver {
             "ns-choose-file": () => this.chooseFile(),
             "ns-allow-access": () => this.allowAccess(),
             "ns-overwrite": () => this.overwrite(),
-            "ns-forget-file": () => this.reset()
+            "ns-forget-file": () => this.reset(),
+            "ns-install-app": () => installApp()
         };
         for (const [message, action] of Object.entries(actions)) {
             $tw.rootWidget.addEventListener(message, () => {
@@ -304,7 +306,8 @@ class FileSystemSaver implements TWSaver {
                 "opened-from": isServedFromFS() ? "disk" : "web",
                 "page-file": pageFileName() || "",
                 "page-folder": pageFolder(),
-                "suggested-name": pageFileName() || await getWikiFileName(this.wiki)
+                "suggested-name": pageFileName() || await getWikiFileName(this.wiki),
+                install: canInstallApp() ? "yes" : ""
             };
             this.updateStatus(this.saveSettled ? where : { ...where, state });
             const server = await this.server;
@@ -551,7 +554,8 @@ class FileSystemSaver implements TWSaver {
             "suggested-name": this.status["suggested-name"],
             "page-file": this.status["page-file"],
             "page-folder": this.status["page-folder"],
-            server: this.status.server
+            server: this.status.server,
+            install: this.status.install
         });
         logDebug("The next save asks for a file.");
     }

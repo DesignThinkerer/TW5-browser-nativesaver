@@ -122,8 +122,10 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
 28. Close Chrome, open it, and open the wiki's bookmark. Select "Allow access", then "Allow on
     every visit". Restart Chrome and open the bookmark again: the wiki opens and saves without
     asking.
-29. Give two wikis different icons (`$:/favicon.ico`), and install them as apps from Chrome's
-    menu: each opens in its own window, with its own icon, and saves.
+29. Give two wikis different icons (`$:/favicon.ico`), and install them as apps with "Install
+    app" in the plugin's settings: Chrome's prompt shows the wiki's title and icon, and each
+    app opens in its own window, with its own icon, and saves. In the app, the settings have
+    no "Install app". Chrome's menu installs a wiki too.
 30. With the companion, in step 26's wiki: import an image of 100 kB or more, without choosing
     or selecting anything. It is in `files` beside the wiki, by PUT, and shows from its address
     in the loader. In the companion's settings, "Folder beside the wiki file" set to another

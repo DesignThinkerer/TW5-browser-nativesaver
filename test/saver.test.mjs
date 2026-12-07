@@ -623,12 +623,12 @@ describe("the buttons' messages, heard at TiddlyWiki's root widget", () => {
 		assert.ok(done(), what);
 	};
 
-	test('the saver listens for its four messages once TiddlyWiki has started', async () => {
+	test('the saver listens for its five messages once TiddlyWiki has started', async () => {
 		const browser = createBrowser();
 		const { saver } = startSaver(browser, createWiki());
 		await saver.ready;
 		assert.deepEqual(Object.keys(browser.window.$tw.rootWidget.listeners).sort(),
-			['ns-allow-access', 'ns-choose-file', 'ns-forget-file', 'ns-overwrite']);
+			['ns-allow-access', 'ns-choose-file', 'ns-forget-file', 'ns-install-app', 'ns-overwrite']);
 	});
 
 	test('"ns-choose-file" opens the picker on the click, then saves; the message stops there', async () => {
