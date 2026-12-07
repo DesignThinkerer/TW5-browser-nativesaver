@@ -77,6 +77,14 @@ for (const { plugin, title: pluginTitle, types, others } of SHIPPED) {
 			}
 		});
 
+		test('fails with errors: no promise is rejected with a string', () => {
+			for (const name of sources) {
+				const code = readFileSync(source(name), 'utf8');
+				assert.doesNotMatch(code, /Promise\.reject\(/, name + ': an async function throws instead');
+				assert.doesNotMatch(code, /reject\([^)]*\|\| "/, name + ': rejects with an Error');
+			}
+		});
+
 		test('no source file is long: a task reads only the part it touches', () => {
 			for (const name of sources) {
 				const lines = readFileSync(source(name), 'utf8').split('\n').length;
