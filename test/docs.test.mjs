@@ -78,6 +78,18 @@ describe('docs/ files', () => {
 		assert.match(hero.slice(loader, plugin), /Install only plugins you trust/);
 	});
 
+	test('index.html gives the loader its steps beside the plugin\'s, and says which of the two has each feature', () => {
+		const html = indexHtml();
+		const start = html.slice(html.indexOf('<section aria-labelledby="start">'), html.indexOf('<section aria-labelledby="features">'));
+		assert.match(start, /<h3 id="use">Use the loader<\/h3>\s*<ol class="steps">/);
+		assert.ok(start.indexOf('id="use"') < start.indexOf('id="install"'), 'the loader\'s steps first');
+		assert.match(start, /<h3 id="install">Install the plugin<\/h3>\s*<ol class="steps">/);
+		const features = html.slice(html.indexOf('<section aria-labelledby="features">'), html.indexOf('<section aria-labelledby="files">'));
+		assert.match(features, /<h2 id="features">What they do<\/h2>/);
+		const who = [...features.matchAll(/<dt>[^<]+<small>([^<]+)<\/small><\/dt>/g)].map(match => match[1]);
+		assert.deepEqual(who, ['both', 'loader; plugin over http(s)', 'both', 'plugin', 'plugin']);
+	});
+
 	test('index.html stays short, since people read about a fifth of a page: half its 948 words of 0.39.0', () => {
 		const text = indexHtml().replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ');
 		const words = text.split(/\s+/).filter(Boolean).length;
