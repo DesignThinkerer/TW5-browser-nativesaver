@@ -1,26 +1,29 @@
 // The companion plugin that moves files out of the wiki, loaded into a real TiddlyWiki: the
 // current one, or the one named by COMPANION_CORE (see companion-oldest.test.mjs). In place of
-// the saver plugin there is a folder.js that gives the folder the test chose, from the fake file
-// system of harness.mjs. In place of the File Uploads plugin, the tests call the uploader as
-// File Uploads does, and read what the plugin sends to it.
+// the saver plugin there is a folder.js that gives the storage the test chose: the saver's own
+// storage module (build/storage.js) on the fake file system or the fake server of harness.mjs.
+// File Uploads is loaded, as the demo has it, for its settings; the tests call the uploader as it
+// does, and read what the plugin sends to it.
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FILES, pluginFileText } from '../scripts/plugin-files.mjs';
-import { World, FakeDirectoryHandle } from './harness.mjs';
+import { World, FakeDirectoryHandle, createBrowser, loadModule } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const core = process.env.COMPANION_CORE || 'tiddlywiki';
 const P = '$:/plugins/theophile.dev/nativesaver-files';
+const UPLOADS = '$:/plugins/commons/file-uploads';
 const SAVER_FOLDER = '$:/plugins/slaymaker1907/browser-nativesaver/folder.js';
 const SAVER_STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
 // Whether files can be moved: "yes" or "no", for the settings.
 const CAN_MOVE = '$:/temp/plugins/theophile.dev/nativesaver-files/can-move';
-// File Uploads' own filter: the binary tiddlers of 100 kB and more that are not external yet.
-const FILTER = '[all[tiddlers]is[binary]!is[draft]!has[_canonical_uri]] :filter[get[text]length[]compare:integer:gteq[100000]]';
+// File Uploads' two settings, which the companion ships.
+const UPLOADER_CONFIG = '$:/config/fileUploader';
+const ENABLED_CONFIG = '$:/config/fileUploads/uploadsEnabled';
 
 let $tw;
 
@@ -30,26 +33,47 @@ before(async () => {
 	writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: [] }));
 	// From build/, as `npm test` compiled it.
 	writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText(FILES));
+	writeFileSync(join(folder, 'tiddlers', 'file-uploads.json'), readFileSync(new URL('../demo/tiddlers/file-uploads.json', import.meta.url)));
 	writeFileSync(join(folder, 'tiddlers', 'saver-folder.js'), [
 		'/*\\', 'title: ' + SAVER_FOLDER, 'type: application/javascript', 'module-type: library', '\\*/',
-		'exports.wikiFolder = function() { return Promise.resolve($tw.testWikiFolder || null); };', ''
+		'exports.wikiStorage = function() { return Promise.resolve($tw.testWikiStorage || null); };', ''
 	].join('\n'));
 	$tw = require(core + '/boot/boot.js').TiddlyWiki();
 	$tw.boot.argv = [folder];
 	await new Promise(resolve => $tw.boot.boot(resolve));
 });
 
-// The wiki's folder, "notes", as the saver gives it when it can be written to.
-const notesFolder = world => {
-	world.dirs.add('notes');
-	return new FakeDirectoryHandle(world, 'notes');
-};
+const ADDRESS = 'https://me.github.io/loader/w/notes/notes.html';
+// The files beside the wiki, as the saver gives them when they can be written: through the handle
+// of the wiki's folder, "notes", or by HTTP on a server that takes PUT, which holds that folder.
+const STORAGES = [
+	{
+		name: 'the folder\'s handle',
+		make(world) {
+			world.dirs.add('notes');
+			const { window } = createBrowser({ world });
+			return loadModule('storage.js', window).handleStorage(new FakeDirectoryHandle(world, 'notes'));
+		}
+	},
+	{
+		name: 'a server that takes PUT',
+		make(world) {
+			world.dirs.add('notes');
+			world.writeFile('notes/notes.html', '<html>the wiki</html>');
+			world.served = 'notes';
+			world.putServer = { etags: true, listing: true };
+			const { window } = createBrowser({ url: ADDRESS, world });
+			return loadModule('storage.js', window).fetchStorage(ADDRESS);
+		}
+	}
+];
+const notesStorage = world => STORAGES[0].make(world);
 
-describe('the uploader for File Uploads, on ' + core, () => {
+for (const kind of STORAGES) describe('the uploader for File Uploads, on ' + core + ', through ' + kind.name, () => {
 	const item = (title, type, content) => ({ title, filename: title, type, getBlob: () => new Blob([content], { type }) });
 	// One upload task for `items`, run as File Uploads runs it.
-	const upload = async (items, { world = new World(), folder = notesFolder(world), noLogger = false } = {}) => {
-		$tw.testWikiFolder = folder;
+	const upload = async (items, { world = new World(), storage = kind.make(world), noLogger = false } = {}) => {
+		$tw.testWikiStorage = storage;
 		// File Uploads gives its logger, which writes to the console.
 		const logged = [];
 		const logger = { log: (...parts) => logged.push(parts.map(part => String(part && part.message || part)).join(' ')) };
@@ -80,6 +104,13 @@ describe('the uploader for File Uploads, on ' + core, () => {
 		const { world, results } = await upload([item('photo.png', 'image/png', 'PNGDATA')]);
 		assert.equal(world.content('notes/files/photo.png'), 'PNGDATA');
 		assert.deepEqual(results, [{ error: null, info: { title: 'photo.png', canonical_uri: 'files/photo.png', uploadComplete: true } }]);
+		assert.deepEqual(world.pickerCalls, [], 'nothing asked');
+		if (kind === STORAGES[1]) {
+			// By PUT, never over another file: the storage's own rule.
+			const puts = world.fetches.filter(asked => asked.method === 'PUT');
+			assert.deepEqual(puts.map(asked => asked.url), ['https://me.github.io/loader/w/notes/files/photo.png']);
+			assert.equal(puts[0].headers['if-none-match'], '*');
+		}
 	});
 
 	test('names the file after the tiddler: the extension of its type, and nothing that is a path', async () => {
@@ -97,6 +128,7 @@ describe('the uploader for File Uploads, on ' + core, () => {
 
 	test('never replaces a file: beside another file with the name, the new one gets "-2"', async () => {
 		const world = new World();
+		world.dirs.add('notes/files');
 		world.writeFile('notes/files/photo.png', 'ANOTHER PHOTO');
 		const first = await uploaded('photo.png', 'image/png', { world });
 		assert.equal(first.uri, 'files/photo-2.png');
@@ -114,8 +146,8 @@ describe('the uploader for File Uploads, on ' + core, () => {
 		assert.equal(world.files.get('notes/files/photo.png').mtime, written);
 	});
 
-	test('without the wiki\'s folder, the task stops before any file', async () => {
-		const { results, initError } = await upload([item('photo.png', 'image/png', 'PNGDATA')], { folder: null });
+	test('while the saver gives no storage, the task stops before any file', async () => {
+		const { results, initError } = await upload([item('photo.png', 'image/png', 'PNGDATA')], { storage: null });
 		assert.ok(initError, 'an error for File Uploads');
 		assert.deepEqual(results, []);
 	});
@@ -130,25 +162,12 @@ describe('the uploader for File Uploads, on ' + core, () => {
 		assert.equal(world.openWritables, 0);
 	});
 
-	test('a file that is not whole on the disk gives an error too', async () => {
+	test('a file that is not whole once written gives an error too', async () => {
 		const world = new World();
-		// A folder whose files keep only the start of what is written.
-		const lossy = handle => new Proxy(handle, {
-			get(target, key) {
-				if (key === 'getDirectoryHandle' || key === 'getFileHandle') {
-					return async (...args) => lossy(await target[key](...args));
-				}
-				if (key === 'createWritable') {
-					return async () => {
-						const writable = await target.createWritable();
-						return { write: async data => writable.write((await data.text()).slice(0, 3)), close: () => writable.close() };
-					};
-				}
-				const value = target[key];
-				return typeof value === 'function' ? value.bind(target) : value;
-			}
-		});
-		const { results } = await upload([item('photo.png', 'image/png', 'PNGDATA')], { world, folder: lossy(notesFolder(world)) });
+		// A storage that keeps only the start of what is written.
+		const storage = kind.make(world);
+		const lossy = { ...storage, write: (path, blob) => storage.write(path, blob.slice(0, 3)) };
+		const { results } = await upload([item('photo.png', 'image/png', 'PNGDATA')], { world, storage: lossy });
 		assert.match(results[0].error, /not written whole/);
 		assert.deepEqual(results[0].info, { title: 'photo.png' });
 	});
@@ -160,8 +179,8 @@ describe('the uploader for File Uploads, on ' + core, () => {
 		assert.equal(failed.logged.length, 1);
 		assert.ok(failed.logged[0].startsWith('Could not move "photo.png" out of the wiki: '), failed.logged[0]);
 		assert.ok(failed.logged[0].endsWith(failed.results[0].error), 'with the reason: ' + failed.logged[0]);
-		const noFolder = await upload([item('photo.png', 'image/png', 'PNGDATA')], { folder: null });
-		assert.deepEqual(noFolder.logged, [String(noFolder.initError)]);
+		const noStorage = await upload([item('photo.png', 'image/png', 'PNGDATA')], { storage: null });
+		assert.deepEqual(noStorage.logged, [String(noStorage.initError)]);
 		assert.deepEqual((await upload([item('photo.png', 'image/png', 'PNGDATA')])).logged, [], 'nothing when all went well');
 		// Called without a logger, it still gives its errors.
 		const silent = new World();
@@ -173,11 +192,19 @@ describe('the uploader for File Uploads, on ' + core, () => {
 		const FOLDER = '$:/config/nativesaver-files/folder';
 		try {
 			$tw.wiki.addTiddler({ title: FOLDER, text: 'my attachments' });
-			const named = await uploaded('photo.png', 'image/png');
-			assert.equal(named.uri, 'my%20attachments/photo.png');
-			assert.equal(named.world.content('notes/my attachments/photo.png'), 'DATA');
-			$tw.wiki.addTiddler({ title: FOLDER, text: '../elsewhere/x' });
-			assert.equal((await uploaded('photo.png', 'image/png')).uri, '_elsewhere_x/photo.png');
+			if (kind === STORAGES[1]) {
+				// The loader writes under "files" and "backups" only, and says so: nothing is moved.
+				const { world, results } = await upload([item('photo.png', 'image/png', 'DATA')]);
+				assert.match(results[0].error, /^Could not write "my attachments\/photo.png": 405 Only the wiki, and files under "files\/"/);
+				assert.deepEqual(results[0].info, { title: 'photo.png' });
+				assert.deepEqual(world.filesUnder('notes/my attachments/'), []);
+			} else {
+				const named = await uploaded('photo.png', 'image/png');
+				assert.equal(named.uri, 'my%20attachments/photo.png');
+				assert.equal(named.world.content('notes/my attachments/photo.png'), 'DATA');
+				$tw.wiki.addTiddler({ title: FOLDER, text: '../elsewhere/x' });
+				assert.equal((await uploaded('photo.png', 'image/png')).uri, '_elsewhere_x/photo.png');
+			}
 			$tw.wiki.addTiddler({ title: FOLDER, text: ' ' });
 			assert.equal((await uploaded('photo.png', 'image/png')).uri, 'files/photo.png', 'empty: the default');
 		} finally {
@@ -201,23 +228,22 @@ describe('starting the uploads, on ' + core, () => {
 		$tw.rootWidget = $tw.wiki.makeWidget($tw.wiki.parseText('text/vnd.tiddlywiki', ''));
 		$tw.rootWidget.dispatchEvent = event => { sent.push(event); return true; };
 		$tw.uploadHandler = { isDirty: () => busy };
-		$tw.wiki.addTiddler({ title: '$:/config/fileUploader', text: 'nativesaver' });
-		$tw.wiki.addTiddler({ title: '$:/config/fileUploadFilter', text: FILTER });
+		// File Uploads' settings are the plugins' own: its filter, and the uploader the companion selects.
 		$tw.modules.execute(P + '/startup.js').startup();
 	});
 
-	// Each test starts with no image in the wiki, a folder that can be written to, and nothing sent.
+	// Each test starts with no image in the wiki, a storage that can be written to, and nothing sent.
 	const start = async () => {
 		for (const title of $tw.wiki.filterTiddlers('[all[tiddlers]type[image/png]]')) {
 			$tw.wiki.deleteTiddler(title);
 		}
-		$tw.testWikiFolder = notesFolder(new World());
+		$tw.testWikiStorage = notesStorage(new World());
 		busy = false;
 		await settle();
 		sent = [];
 	};
 
-	test('sends the tiddlers to File Uploads when the wiki\'s folder can be written to', async () => {
+	test('sends the tiddlers to File Uploads when the files beside the wiki can be written', async () => {
 		await start();
 		image('my photo.png');
 		image('small.png', 'AAAA');
@@ -227,13 +253,13 @@ describe('starting the uploads, on ' + core, () => {
 		assert.deepEqual(titles(sent[0]), ['my photo.png'], 'the tiddlers that File Uploads\' filter gives');
 	});
 
-	test('waits while the folder cannot be written to, and sends once the saver says it can', async () => {
+	test('waits while they cannot be written, and sends once the saver says they can', async () => {
 		await start();
-		$tw.testWikiFolder = null;
+		$tw.testWikiStorage = null;
 		image('photo.png');
 		await settle();
 		assert.deepEqual(sent, []);
-		$tw.testWikiFolder = notesFolder(new World());
+		$tw.testWikiStorage = notesStorage(new World());
 		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready' });
 		await settle();
 		assert.equal(sent.length, 1);
@@ -259,11 +285,11 @@ describe('starting the uploads, on ' + core, () => {
 
 	test('tells the settings whether files can be moved, at each change of the saver\'s status', async () => {
 		await start();
-		$tw.testWikiFolder = null;
+		$tw.testWikiStorage = null;
 		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'choose' });
 		await settle();
 		assert.equal($tw.wiki.getTiddlerText(CAN_MOVE), 'no');
-		$tw.testWikiFolder = notesFolder(new World());
+		$tw.testWikiStorage = notesStorage(new World());
 		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready' });
 		await settle();
 		assert.equal($tw.wiki.getTiddlerText(CAN_MOVE), 'yes');
@@ -284,7 +310,8 @@ describe('starting the uploads, on ' + core, () => {
 	test('sends nothing for another uploader, when switched off in the settings, or without File Uploads', async () => {
 		const quiet = async (title, text, what) => {
 			await start();
-			const before = $tw.wiki.getTiddler(title);
+			// The wiki's own tiddler, if any: the plugins' shadows stay.
+			const before = $tw.wiki.tiddlerExists(title) ? $tw.wiki.getTiddler(title) : null;
 			$tw.wiki.addTiddler({ title, text });
 			try {
 				image('photo.png');
@@ -327,6 +354,27 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 		assert.ok($tw.wiki.isShadowTiddler('$:/config/nativesaver-files/folder'));
 	});
 
+	test('sets up File Uploads: its uploader is this one, and its own uploads are off, by shadows that win over its', () => {
+		// File Uploads ships the second, as "yes". Shadows go in the order of plugin-priority, then
+		// title, and a plugin with a priority comes first: File Uploads has 0, the companion none.
+		assert.equal($tw.wiki.getTiddler(UPLOADS).fields['plugin-priority'], '0');
+		assert.equal($tw.wiki.getTiddler(P).fields['plugin-priority'], undefined);
+		assert.equal($tw.wiki.getSubTiddler(UPLOADS, ENABLED_CONFIG).fields.text, 'yes', 'File Uploads\' own');
+		for (const title of [UPLOADER_CONFIG, ENABLED_CONFIG]) {
+			assert.equal($tw.wiki.tiddlerExists(title), false, title + ' is not a tiddler of the wiki');
+			assert.equal($tw.wiki.getShadowSource(title), P);
+		}
+		assert.equal($tw.wiki.getTiddlerText(UPLOADER_CONFIG), 'nativesaver');
+		assert.equal($tw.wiki.getTiddlerText(ENABLED_CONFIG), 'no');
+		// The user's own choice, with "Toggle file uploads", is a tiddler of the wiki: it wins over both.
+		$tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+		try {
+			assert.equal($tw.wiki.getTiddlerText(ENABLED_CONFIG), 'yes');
+		} finally {
+			$tw.wiki.deleteTiddler(ENABLED_CONFIG);
+		}
+	});
+
 	test('its readme and its settings render, without a link to a missing tiddler', () => {
 		for (const title of [P + '/readme', P + '/settings']) {
 			const html = render(title);
@@ -344,7 +392,7 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 			$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'yes' });
 			assert.match(text(), /Files go into files beside the wiki file(?! ?\.)/);
 			$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'no' });
-			assert.match(text(), /Nothing is moved yet: the wiki has to save to its folder, and be opened from there(?! ?\.)/);
+			assert.match(text(), /Nothing is moved yet: the wiki has to be saved to its folder, or by a server, and opened from there(?! ?\.)/);
 			assert.match(text(), /Needs the Native Saver plugin(?! ?\.)/, 'the saver is not in this wiki');
 		} finally {
 			before ? $tw.wiki.addTiddler(before) : $tw.wiki.deleteTiddler(CAN_MOVE);

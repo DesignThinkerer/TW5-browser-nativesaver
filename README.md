@@ -114,20 +114,22 @@ into a `files` folder beside it. Each tiddler then points to its file, and the w
 smaller. It comes from the same places as this plugin: the project site, a release, or "Get
 more plugins".
 
-It needs this plugin, saving to the wiki's folder, and the File Uploads plugin by Saq Imtiaz
-(`$:/plugins/commons/file-uploads`), which finds the tiddlers to move: by default the binary
-ones of 100 kB and more. In "Get more plugins", then "Native Saver", the
-companion is listed under File Uploads, and installing it installs the three plugins. File
-Uploads is also in its author's [SQ Plugin Library](https://saqimtiaz.github.io/SQPL/), which
-the companion adds to "Get more plugins".
+It needs this plugin, saving to the wiki's folder or by PUT to a server such as the loader, and
+the File Uploads plugin by Saq Imtiaz (`$:/plugins/commons/file-uploads`), which finds the
+tiddlers to move: by default the binary ones of 100 kB and more. In "Get more plugins", then
+"Native Saver", the companion is listed under File Uploads, and installing it installs the
+three plugins. File Uploads is also in its author's
+[SQ Plugin Library](https://saqimtiaz.github.io/SQPL/), which the companion adds to "Get more
+plugins".
 
-1. In the settings of File Uploads, select "nativesaver" for "File uploader".
-2. Disable its automatic uploads, with "Toggle file uploads" in the page toolbar. The companion
-   starts the uploads when the folder can be written to. File Uploads calls them uploads:
-   here, the files are moved out of the wiki.
-3. In the companion's settings, click "Choose the wiki folder", then allow access. The wiki is
-   saved there, and the files are moved.
-4. Save again. The wiki file is now smaller.
+The companion sets up File Uploads itself: it selects "nativesaver" as the uploader, and
+disables the automatic uploads, which it starts once the files can be written. File Uploads
+calls them uploads: here, the files are moved out of the wiki. What is left:
+
+1. In the companion's settings, click "Choose the wiki folder", then allow access. The wiki is
+   saved there, and the files are moved. In the loader, there is nothing to choose: the files
+   go beside the wiki by PUT, under `files`.
+2. Save again. The wiki file is now smaller.
 
 A file is named after its tiddler's title, such as `files/photo.png`. A tiddler is emptied only
 once its file is written. A file is never replaced: beside another file with its name, the new
@@ -175,8 +177,8 @@ it shows "File changed on server" and what to do, and that tab cannot save again
 reload it. The files beside
 the wiki open from it too, e.g. images and the companion's `files`, and you can jump ahead in a
 video there. Plugins that save files by PUT write them beside the wiki, under `files` and
-`backups`: File Uploads with the PUT uploader of its plugin library moves images out of the wiki
-there, with no plugin of ours.
+`backups`: Native Saver Companion moves images out of the wiki there, and so does File Uploads
+with the PUT uploader of its plugin library, with no plugin of ours.
 
 "Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from
 a file of your computer or as a new empty wiki. Browsers without folders have only this. The
@@ -808,9 +810,10 @@ Each file in `src/` is one TiddlyWiki module: `saver.ts` is the saver, and the o
 libraries it requires. The header of each says what it holds.
 
 `companion/` is the companion plugin, Native Saver Companion: `uploader.ts` writes the files
-for the File Uploads plugin, and `startup.ts` starts its uploads when the wiki's folder can be
-written to. `library.tid` adds the plugin library that has File Uploads. Its version is this
-plugin's, from `src/plugin.info`.
+for the File Uploads plugin, through the storage `wikiStorage()` gives, and `startup.ts` starts
+its uploads when the files beside the wiki can be written. Two `config-*.tid` set File Uploads
+up, as shadows: its uploader, and its automatic uploads off. `library.tid` adds the plugin
+library that has File Uploads. Its version is this plugin's, from `src/plugin.info`.
 
 ## Testing
 
@@ -836,9 +839,9 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
 - `plugin.test.mjs` checks the tiddlers and the modules of the two plugins, and
   `package.json`.
 - `companion.test.mjs` loads the companion into TiddlyWiki, current and oldest
-  (`companion-oldest.test.mjs`). They do not load File Uploads: they call the uploader as it
-  does, with the fake folders of `test/harness.mjs`, and read the messages the companion
-  sends to it.
+  (`companion-oldest.test.mjs`), with File Uploads for its settings. They call the uploader as
+  File Uploads does, on the saver's storage over the fake folders and the fake server of
+  `test/harness.mjs`, and read the messages the companion sends to it.
 - `release.test.mjs` checks the release notes made from this README and the Release workflow.
 - `loader.test.mjs` runs the loader (`loader/`) in Chrome, served as GitHub Pages serves it:
   adding a wiki, its address and the files beside it, saving a wiki without the plugin and
@@ -852,7 +855,7 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
 - `library.test.mjs` checks the demo wiki, which is the plugin library: it is on the oldest
   TiddlyWiki, the bytes its index names are the two plugins and File Uploads, and in Chrome a
   wiki finds a later version of each plugin in it and installs it. The demo has File Uploads,
-  set up for the companion, and opened from the website it moves nothing. In a wiki without
+  which the companion sets up, and opened from the website it moves nothing. In a wiki without
   the plugins, installing the companion from the library installs the three.
 
 The test files run side by side on what `npm test` compiled, so none of them compiles again.

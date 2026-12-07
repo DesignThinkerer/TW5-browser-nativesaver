@@ -166,13 +166,20 @@ describe('the companion plugin', () => {
 		assert.equal(companion().fields.description, 'Moves images into a folder beside the wiki. Made with Claude Fable 5.2 & Opus 5.5');
 	});
 
-	test('has readme and settings tabs, and ships its two settings', () => {
+	test('has readme and settings tabs, and ships its two settings and File Uploads\' two', () => {
 		const { fields, tiddlers } = companion();
 		assert.equal(fields.list, 'readme settings');
 		assert.ok(tiddlers[COMPANION + '/readme'].text.length > 500, 'readme short');
 		assert.ok(tiddlers[COMPANION + '/settings']);
-		// Outside its own titles: its two settings, and the plugin library of File Uploads.
-		assert.deepEqual(Object.keys(tiddlers).filter(title => !title.startsWith(COMPANION + '/')).sort(), ['$:/config/nativesaver-files/enabled', '$:/config/nativesaver-files/folder', 'SQPL']);
+		// Outside its own titles: its two settings, File Uploads' two, and the plugin library of
+		// File Uploads.
+		assert.deepEqual(Object.keys(tiddlers).filter(title => !title.startsWith(COMPANION + '/')).sort(), ['$:/config/fileUploader', '$:/config/fileUploads/uploadsEnabled', '$:/config/nativesaver-files/enabled', '$:/config/nativesaver-files/folder', 'SQPL']);
+		// Exactly: File Uploads' button compares the text as it is.
+		assert.equal(tiddlers['$:/config/fileUploader'].text, 'nativesaver');
+		assert.equal(tiddlers['$:/config/fileUploads/uploadsEnabled'].text, 'no');
+		assert.match(tiddlers[COMPANION + '/uploader.js'].text, /exports\.name = "nativesaver";/);
+		// No plugin-priority: File Uploads has one, 0, and a plugin with one gets its shadows first.
+		assert.equal(fields['plugin-priority'], undefined);
 	});
 
 	test('its readme names the two plugins it needs, and what it never does', () => {
@@ -181,7 +188,9 @@ describe('the companion plugin', () => {
 		assert.match(readme, /File Uploads/);
 		assert.match(readme, /"Choose the wiki folder"/);
 		assert.doesNotMatch(readme, /"Keep backups"/, 'backups are not needed');
-		assert.match(readme, /"Toggle file uploads"/);
+		// Set up by the plugin: nothing to select or disable in File Uploads.
+		assert.doesNotMatch(readme, /"Toggle file uploads"|"File uploader"/);
+		assert.match(readme, /the loader/);
 		assert.match(readme, /never replaced/);
 		assert.match(readme, /never deleted/);
 		assert.match(readme, /Backups do not hold/);
@@ -208,7 +217,7 @@ describe('the companion plugin', () => {
 	test('writes its readme as TiddlyWiki writes its own interface', () => {
 		const readme = companion().tiddlers[COMPANION + '/readme'].text;
 		assert.doesNotMatch(readme, /Control Panel/, 'the core writes "control panel"');
-		assert.match(readme, /select ''nativesaver'' for "File uploader"/, 'a value to recognise is in bold');
+		assert.match(readme, /selects ''nativesaver''/, 'a value to recognise is in bold');
 		assert.doesNotMatch(readme, /\b(can't|don't|doesn't|won't|isn't)\b|\bi\.e\.|\betc\b|…|—/);
 	});
 });
