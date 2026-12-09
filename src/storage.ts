@@ -32,6 +32,9 @@ export interface WikiStorage {
     read(path: string): Promise<File>;
     // Writes a new file at `path`, and the folders on the way.
     write(path: string, content: Blob | string): Promise<void>;
+    // Whether a new file can be written at `path`: false where the server says it does not take
+    // one there. True through the folder's handle, and where the server does not say.
+    canWrite(path: string): Promise<boolean>;
     // Deletes the file at `path`.
     delete(path: string): Promise<void>;
 }
@@ -105,6 +108,10 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
                 await removeFile(dir, name).catch(() => {});
                 throw err;
             }
+        },
+        async canWrite(path) {
+            namesOf(path, true);
+            return true;
         },
         async delete(path) {
             const { dir, name } = await parentOf(path, false);
@@ -182,6 +189,16 @@ export function fetchStorage(address: string): WikiStorage {
             }
             if (!response.ok) {
                 throw await failure(`Could not write "${path}"`, response);
+            }
+        },
+        // By the methods its answer to OPTIONS allows, as the loader gives them for each address.
+        async canWrite(path) {
+            const url = urlOf(namesOf(path, true), false);
+            try {
+                const allow = (await window.fetch(url, { method: "OPTIONS", cache: "no-store" })).headers.get("allow");
+                return allow === null || allow.split(",").some(method => method.trim().toUpperCase() === "PUT");
+            } catch (err) {
+                return true;
             }
         },
         async delete(path) {
