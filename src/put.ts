@@ -189,7 +189,7 @@ export class ServerWiki {
         const message = this.saved
             ? `"${this.name}" was changed elsewhere since this tab last saved it.`
             : `"${this.name}" has changes that this page does not have.`;
-        return new SaveError(message, undefined, "conflict", HELP);
+        return new SaveError(message, undefined, "conflict", { ...HELP, file: () => this.current() });
     }
 
     // A save, or the read before it, that the server refused. Its text says what to do, e.g. that

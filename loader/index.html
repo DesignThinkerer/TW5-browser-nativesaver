@@ -60,6 +60,8 @@ input, select { box-sizing: border-box; max-width: 100%; padding: .4rem .6rem; b
 #change, #keep { margin-left: .5rem; }
 #add { margin: 1rem 0; padding: 1rem 1.1rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
 #add button[type="submit"] { margin-top: 1rem; }
+label.check { font-weight: inherit; }
+label.check input { margin: 0 .4rem 0 0; }
 #message:empty { display: none; }
 .note { font-size: 0.9375rem; color: var(--muted); }
 .about { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); font-size: 0.9375rem; color: var(--muted); }
@@ -86,6 +88,7 @@ input, select { box-sizing: border-box; max-width: 100%; padding: .4rem .6rem; b
 	<p id="folder-row" role="group" aria-labelledby="folder-label"><strong id="folder"></strong><button type="button" id="change" aria-label="Change the folder" aria-describedby="folder">Change</button></p>
 	<label for="file">Wiki file</label>
 	<select id="file"></select>
+	<label class="check" id="with-saver-label" hidden><input type="checkbox" id="with-saver" checked>With the Native Saver plugin</label>
 	<label for="upload" id="upload-label" hidden>File from this computer</label>
 	<input type="file" id="upload" accept=".html,.htm" hidden>
 	<label for="name">Name</label>
@@ -113,6 +116,9 @@ const $ = id => document.getElementById(id);
 // browser), where a wiki can be kept instead.
 const hasPicker = typeof window.showDirectoryPicker === 'function';
 const hasStorage = !!(navigator.storage && typeof navigator.storage.getDirectory === 'function');
+// Native Saver saves only where the browser has file pickers: elsewhere, e.g. in Firefox, a new
+// empty wiki does not get it.
+const pluginSaves = typeof window.showSaveFilePicker === 'function';
 // A name has letters of any language, digits, "-" and "_": no space, "." or "/", which the
 // address would change. Spaces at either end are dropped, as the field's pattern allows them.
 // The same letter is always written the same way (NFC).
@@ -342,8 +348,9 @@ const likelyWiki = files => files.reduce((a, b) => (b.mark || a.mark ? b.mark > 
 const nameFor = file => file.normalize('NFC').replace(/\.html?$/i, '').replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'wiki';
 
 // The choices of a new wiki under "Wiki file", always the last ones: the empty wiki of the
-// latest TiddlyWiki, then of its prerelease, without any plugin. The value of each is that
-// wiki's address, which has a "/", as no filename has. The new wiki's file is named after it.
+// latest TiddlyWiki, then of its prerelease, with Native Saver where it saves, unless unticked.
+// The value of each is that wiki's address, which has a "/", as no filename has. The new wiki's
+// file is named after it.
 const EMPTY_WIKIS = [
 	['https://tiddlywiki.com/empty.html', 'New empty wiki, from tiddlywiki.com'],
 	['https://tiddlywiki.com/prerelease/empty.html', 'New empty wiki, prerelease from tiddlywiki.com']
@@ -373,9 +380,12 @@ function showAddress() {
 	$('address').textContent = !file ? '' : NAME.test(name) ? `Its address: ${decodeURI(addressOf({ name, file }))}` : 'A name has only letters, digits, "-" and "_"';
 }
 
+// The file input, for a file of this computer, and the plugin's checkbox, for a new empty wiki
+// where the plugin saves.
 function showUpload(shown) {
 	$('upload-label').hidden = $('upload').hidden = !shown;
 	$('upload').required = shown;
+	$('with-saver-label').hidden = !pluginSaves || !isEmptyWiki($('file').value);
 }
 
 // A filename as a disk that ignores case and how accents are written compares it, as on Windows
@@ -528,12 +538,49 @@ async function writeFile(folder, file, blob) {
 	}
 }
 
-// Writes the empty wiki at `address` into `folder` as `file`, unless the folder has something of
-// that name already. Gives whether it did.
-async function createWiki(folder, file, address) {
+// Native Saver, as the project site offers it, whatever site the loader is on.
+const PLUGIN_ADDRESS = 'https://designthinkerer.github.io/TW5-browser-nativesaver/browser-nativesaver.json';
+const PLUGIN_TITLE = '$:/plugins/slaymaker1907/browser-nativesaver';
+
+// The text of the plugin's file: a JSON list of tiddlers, the plugin among them.
+async function nativeSaver() {
+	const response = await fetch(PLUGIN_ADDRESS, { cache: 'no-cache' });
+	if (!response.ok) {
+		throw new Error(`${response.status} ${response.statusText}`);
+	}
+	const text = await response.text();
+	const tiddlers = JSON.parse(text);
+	if (!Array.isArray(tiddlers) || !tiddlers.some(tiddler => tiddler && tiddler.title === PLUGIN_TITLE)) {
+		throw new Error('not the plugin');
+	}
+	return text;
+}
+
+// The empty wiki `html` with the tiddlers `json` in a store of their own, right after the wiki's:
+// TiddlyWiki reads the stores before the rest of the page, which boots it, and its next save
+// writes them with the others. "<" is escaped, as TiddlyWiki writes stores.
+function withTiddlers(html, json) {
+	const store = /<script class="tiddlywiki-tiddler-store"[^>]*>[\s\S]*?<\/script>/.exec(html);
+	if (!store) {
+		throw new Error('the empty wiki has no tiddler store');
+	}
+	const at = store.index + store[0].length;
+	return new Blob([html.slice(0, at), `\n<script class="tiddlywiki-tiddler-store" type="application/json">${json.replace(/</g, '\\u003C')}<\/script>`, html.slice(at)]);
+}
+
+// Whether `folder` has nothing that is `file` on a disk that ignores case. Else the page says so.
+async function isFree(folder, file) {
 	const existing = await sameNameIn(folder, file);
 	if (existing) {
 		say(`The folder "${folder.name}" already has a file "${existing}"`);
+	}
+	return !existing;
+}
+
+// Writes the empty wiki at `address` into `folder` as `file`, with Native Saver if `withSaver`,
+// unless the folder has something of that name already. Gives whether it did.
+async function createWiki(folder, file, address, withSaver) {
+	if (!await isFree(folder, file)) {
 		return false;
 	}
 	say('Downloading the empty wiki from tiddlywiki.com');
@@ -546,6 +593,26 @@ async function createWiki(folder, file, address) {
 		empty = await response.blob();
 	} catch (error) {
 		say(`The loader cannot download the empty wiki from tiddlywiki.com: ${error.message}`);
+		return false;
+	}
+	if (withSaver) {
+		say('Downloading Native Saver');
+		let plugin;
+		try {
+			plugin = await nativeSaver();
+		} catch (error) {
+			say(`The loader cannot download Native Saver: ${error.message}`);
+			return false;
+		}
+		try {
+			empty = withTiddlers(await empty.text(), plugin);
+		} catch (error) {
+			say(`The loader cannot add Native Saver: ${error.message}`);
+			return false;
+		}
+	}
+	// Once more: a file of that name may have come during the downloads, e.g. from another tab.
+	if (!await isFree(folder, file)) {
 		return false;
 	}
 	try {
@@ -647,6 +714,7 @@ async function useFolder(folder) {
 	$('folder').textContent = folder.name;
 	$('change').hidden = false;
 	$('change').setAttribute('aria-label', 'Change the folder');
+	$('with-saver').checked = true;
 	showUpload(false);
 	$('name').value = nameFor(offered ? offered.name : folder.name);
 	showForm(true);
@@ -666,6 +734,7 @@ function keepInBrowser() {
 	$('change').setAttribute('aria-label', 'Change where the wiki is kept');
 	$('file').replaceChildren(new Option('A file from this computer', UPLOAD, false, true), ...EMPTY_WIKIS.map(([address, label]) => new Option(label, address)));
 	$('upload').value = '';
+	$('with-saver').checked = true;
 	showUpload(true);
 	$('name').value = '';
 	showForm(true);
@@ -699,7 +768,7 @@ $('name').addEventListener('input', showAddress);
 // Adds the wiki as the form was when "Add" was clicked (`token`: its folder, or "browser"):
 // another folder may be selected while the new wiki downloads. Without a folder, the wiki is kept
 // in the browser, from the file `upload` or as a new empty wiki.
-async function add({ folder, name, file, emptyWiki, upload, token }) {
+async function add({ folder, name, file, emptyWiki, withSaver, upload, token }) {
 	// Neither a name in use, nor a file in the loader already: at two addresses, saves at the
 	// same moment would not wait for each other, and one could replace the other's changes.
 	for (const other of await withWikis('readonly', store => store.getAll())) {
@@ -721,7 +790,7 @@ async function add({ folder, name, file, emptyWiki, upload, token }) {
 	try {
 		if (upload) {
 			await writeFile(folder, file, upload);
-		} else if (emptyWiki && !await createWiki(folder, file, emptyWiki)) {
+		} else if (emptyWiki && !await createWiki(folder, file, emptyWiki, withSaver)) {
 			return;
 		}
 		await withWikis('readwrite', store => store.add(wiki));
@@ -762,7 +831,7 @@ $('add').addEventListener('submit', async event => {
 		if (value === UPLOAD && !upload) {
 			return;
 		}
-		await add({ folder: chosen, name, file: chosenFile(), emptyWiki: isEmptyWiki(value) ? value : null, upload, token: keptInBrowser ? 'browser' : chosen });
+		await add({ folder: chosen, name, file: chosenFile(), emptyWiki: isEmptyWiki(value) ? value : null, withSaver: pluginSaves && $('with-saver').checked, upload, token: keptInBrowser ? 'browser' : chosen });
 	} catch (error) {
 		say(error.message);
 	} finally {

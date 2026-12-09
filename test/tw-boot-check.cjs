@@ -138,5 +138,22 @@ $tw.boot.boot(() => {
 		return { label: button.domNodes[0].textContent, received };
 	};
 	result.actionMacro = { dialog: clicked(true), settings: clicked(false) };
+	// "Export this page's changes" in a conflict, clicked: the message, and the tiddlers its filter
+	// gives. Delta and T5 exist on this page, T9 was deleted here.
+	$tw.wiki.addTiddler({ title: 'Delta', text: 'd' });
+	$tw.wiki.addTiddler({ title: 'T5', text: 't' });
+	$tw.wiki.addTiddler(new $tw.Tiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/status', state: 'conflict', file: 'wiki.html', 'changed-in-file': 'Alpha', 'changed-on-page': 'Delta', 'changed-on-both': 'T5 T9' }));
+	const conflictWidget = $tw.wiki.makeWidget($tw.wiki.parseText('text/vnd.tiddlywiki', '<$vars nativeSaverView="' + P + '/ui/conflict"><$transclude tiddler="' + P + '/ui/state" mode="inline"/></$vars>', { parseAsInline: true }), { parentWidget: $tw.rootWidget, document: $tw.fakeDocument });
+	conflictWidget.render($tw.fakeDocument.createElement('div'), null);
+	const exportButton = (function find(node) {
+		return node.parseTreeNode.type === 'button' && node.domNodes[0] && node.domNodes[0].textContent === "Export this page's changes" ? node : node.children.map(find).find(Boolean);
+	})(conflictWidget);
+	if (exportButton) {
+		$tw.rootWidget.addEventListener('tm-download-file', event => {
+			result.exportChanges = { type: event.type, param: event.param, filename: event.paramObject.filename, exported: $tw.wiki.filterTiddlers(event.paramObject.exportFilter) };
+			return false;
+		});
+		exportButton.invokeActionString(exportButton.actions, exportButton, {}, {});
+	}
 	process.stdout.write(JSON.stringify(result));
 });

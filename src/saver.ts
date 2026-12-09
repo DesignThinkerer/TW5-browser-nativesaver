@@ -17,12 +17,13 @@ import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from ".
 import { provideWikiFolder } from "./folder";
 import { fileOfOtherStyle, fileToStartIn, findLocation, followWikiFileName, knownWikiFileName, locationName, pickerId, SaveLocation } from "./location";
 import { ServerWiki, serverWiki } from "./put";
-import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
+import { canSaveHere, EMPTY_STATUS, SaverState, SaverStatus, statusAfterReset, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
 import { canInstallApp, installApp } from "./install";
-import { ConflictCheck, withSaveLock } from "./conflict";
-import { BackupPlace, Backups, downloadReplaced, fileToReplace, isBackupCopy, placeIn, placeOf, replacedFile } from "./backups";
+import { ConflictCheck, onPageShown, withSaveLock } from "./conflict";
+import { BackupPlace, Backups, downloadReplaced, fileToReplace, placeIn, placeOf, replacedFile } from "./backups";
 import { handleStorage } from "./storage";
+import { ChangeReport } from "./merge";
 
 // TiddlyWiki gives every module its $tw object.
 declare const $tw: any;
@@ -56,6 +57,8 @@ class FileSystemSaver implements TWSaver {
     private dialogShownFor: string | null = null;
     private backups: Backups;
     private conflicts: ConflictCheck;
+    // For a conflict: what each side changed.
+    private changes = new ChangeReport(this.wiki, () => this.status, changes => this.updateStatus(changes));
     // Whether a file is the one this page was opened from, or last saved.
     private isThisPage = (file: File) => this.conflicts.hasSameRevision(file);
     // The save style the status shows, until the setting changes.
@@ -232,7 +235,8 @@ class FileSystemSaver implements TWSaver {
         const keepsBackup = getSaverStyle(this.wiki) === SaverStyle.SingleFileVersionBackup && !(server && this.status["no-backups"] === "yes");
         if (!keepsBackup) {
             try {
-                const file = server ? await server.current() : await fileToReplace(this.wiki, this.location, this.isThisPage);
+                const found = this.rememberedPlace && this.rememberedPlace.wikiFileName;
+                const file = server ? await server.current() : await fileToReplace(this.wiki, this.location, this.isThisPage, found);
                 if (file) {
                     await downloadReplaced(file);
                 }
@@ -247,6 +251,25 @@ class FileSystemSaver implements TWSaver {
         }
         this.overwriteNext = true;
         this.saveNow();
+    }
+
+    // When the page comes back into view: whether the wiki file was changed elsewhere meanwhile,
+    // shown as an autosave shows it. Only while the wiki saves as it is, and nothing is asked. A
+    // look that fails stops nothing queued after it.
+    private lookAtFile(): Promise<void> {
+        const look = this.queue.then(async () => {
+            if (this.status.state !== "ready" || !isEnabled(this.wiki) || !this.conflicts.shouldCheck()) {
+                return;
+            }
+            const wikiFile = this.rememberedPlace && this.rememberedPlace.wikiFileName;
+            const where = { server: await this.server, location: this.location, useRemembered: !this.askForLocation, wikiFile, isThisPage: this.isThisPage };
+            const conflict = await this.conflicts.changedElsewhere(where);
+            if (conflict && this.status.state === "ready") {
+                this.reportFailure(conflict, false);
+            }
+        });
+        this.queue = look.catch(() => {});
+        return look;
     }
 
     // Settles when the saves started so far are over.
@@ -271,7 +294,9 @@ class FileSystemSaver implements TWSaver {
         pickerId();
         // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
+        this.changes.opened();
         this.listenToButtons();
+        onPageShown(() => this.lookAtFile());
         onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
         onSettingChange(this.wiki, SAVER_STYLE_FIELD, () => this.styleChanged());
         let state: SaverState = "choose";
@@ -295,6 +320,7 @@ class FileSystemSaver implements TWSaver {
                 state = shown.state;
                 if (!this.saveSettled) {
                     this.updateStatus(shown);
+                    this.changes.describe(state === "conflict" ? { reload: true, website: false, file: () => server.current() } : undefined);
                 }
                 if (style === SaverStyle.SingleFileVersionBackup) {
                     backupsIn = server.backupPlace;
@@ -330,6 +356,7 @@ class FileSystemSaver implements TWSaver {
                         state, file, remembered: "yes", permission,
                         ...(conflict ? { error: conflict.message, "can-reload": conflict.help.reload ? "yes" : "no", "website-version": conflict.help.website ? "yes" : "" } : {})
                     });
+                    this.changes.describe(conflict ? conflict.help : undefined);
                 }
             }
         } catch (err) {
@@ -430,6 +457,7 @@ class FileSystemSaver implements TWSaver {
         }
 
         logDebug("Saving with method %o", method);
+        const written = this.changes.rendered();
         const interactive = method !== SaverCapability.AutoSave;
         const run = () => this.saveToDisk(text, interactive, overwrite);
         const resets = this.resets;
@@ -439,6 +467,7 @@ class FileSystemSaver implements TWSaver {
         result.then(() => {
             this.saveSettled = true;
             this.dialogShownFor = null;
+            this.changes.saved(written);
             logDebug("Successfully saved to file system");
             if (resets === this.resets) {
                 this.updateStatus({ state: "ready", permission: "granted", "last-saved": $tw.utils.stringifyDate(new Date()), error: "", "can-reload": "", "website-version": "" });
@@ -473,6 +502,7 @@ class FileSystemSaver implements TWSaver {
                 "can-reload": needs === "conflict" ? (help && help.reload ? "yes" : "no") : "",
                 "website-version": help && help.website ? "yes" : ""
             });
+            this.changes.describe(help, interactive);
             if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {
                 this.showDialog();
             }
@@ -538,16 +568,8 @@ class FileSystemSaver implements TWSaver {
         this.askForLocation = true;
         this.rememberedPlace = null;
         this.backups.clear();
-        this.updateStatus({
-            ...EMPTY_STATUS,
-            state: "choose",
-            "opened-from": this.status["opened-from"],
-            "suggested-name": this.status["suggested-name"],
-            "page-file": this.status["page-file"],
-            "page-folder": this.status["page-folder"],
-            server: this.status.server,
-            install: this.status.install
-        });
+        this.updateStatus(statusAfterReset(this.status));
+        this.changes.forget();
         logDebug("The next save asks for a file.");
     }
 }
@@ -555,25 +577,7 @@ class FileSystemSaver implements TWSaver {
 // TiddlyWiki asks this once, when the wiki opens. The saver is created whenever the browser
 // can save files, even with the plugin turned off: save() then passes saves on to the other
 // savers, and turning the plugin on works without reloading.
-export const canSave = (handler: SaverHandler) => {
-    try {
-        setupLogging(handler.wiki);
-        // A backup opened in a tab is a copy to look at, and stays as it was saved: saving it is
-        // left to TiddlyWiki's other savers, which download it.
-        if (isBackupCopy()) {
-            writeStatus(handler.wiki, { ...EMPTY_STATUS, state: "copy" });
-            return false;
-        }
-        const supported = typeof window.showSaveFilePicker === "function" && window.isSecureContext;
-        if (!supported) {
-            writeStatus(handler.wiki, { ...EMPTY_STATUS, state: "unsupported" });
-        }
-        return supported;
-    } catch(err) {
-        logDebug(err);
-        return false;
-    }
-};
+export const canSave = (handler: SaverHandler) => canSaveHere(handler.wiki);
 
 export const create = (wiki: TWWiki) => {
     const result = new FileSystemSaver(wiki);

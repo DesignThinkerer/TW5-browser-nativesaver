@@ -133,6 +133,16 @@ const CLIP = [...readFileSync(new URL('./clip.webm', import.meta.url))];
 const EMPTY_WIKI = 'https://tiddlywiki.com/empty.html';
 const PRERELEASE = 'https://tiddlywiki.com/prerelease/empty.html';
 const NEW_WIKIS = [EMPTY_WIKI, PRERELEASE];
+// Native Saver, as the project site offers it: a new empty wiki gets it, from beside the loader,
+// else from there.
+const SITE_PLUGIN = SITE + 'browser-nativesaver.json';
+// The empty wiki `html` as the loader writes it with Native Saver: a store of the plugin's own,
+// right after the wiki's, "<" escaped as TiddlyWiki writes stores.
+const withPlugin = html => {
+	const store = /<script class="tiddlywiki-tiddler-store" type="application\/json">[\s\S]*?<\/script>/.exec(html);
+	const at = store.index + store[0].length;
+	return html.slice(0, at) + '\n<script class="tiddlywiki-tiddler-store" type="application/json">' + pluginFileText().replace(/</g, '\\u003C') + '</script>' + html.slice(at);
+};
 
 // The folder picker gives a folder of the private file system: "notes", or the name set in
 // window.__nextFolder.
@@ -162,6 +172,10 @@ describe('the loader, in Chrome', { skip }, () => {
 	// Dialogs are dismissed, e.g. "Cancel" in a confirmation, unless a test accepts them.
 	let acceptDialogs = false;
 	const wikis = {};
+	// The requests for Native Saver that reached the project site, and how it answers: with the
+	// plugin's file, else `body`, or with a network error when `offline`; after `hold`, if set.
+	const pluginRequests = [];
+	const pluginSite = { offline: false, body: null, hold: null };
 
 	before(async () => {
 		wikis.oldest = emptyWiki('tiddlywiki-oldest');
@@ -174,6 +188,12 @@ describe('the loader, in Chrome', { skip }, () => {
 		browser = await launchChrome();
 		context = await browser.newContext();
 		await context.addInitScript(PICKER_STUB);
+		pluginRequests.length = 0;
+		await context.route(SITE_PLUGIN, async route => {
+			pluginRequests.push(route.request().url());
+			await pluginSite.hold;
+			return pluginSite.offline ? route.abort('internetdisconnected') : route.fulfill({ headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: pluginSite.body ?? pluginFileText() });
+		});
 		page = await newPage();
 	}, { timeout: 180000 });
 
@@ -261,8 +281,14 @@ describe('the loader, in Chrome', { skip }, () => {
 		$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 	}, text);
 
+	// A read while a save replaces the file can fail (NotReadableError): it is read again.
 	const fileContains = (path, text) => waitFor(async () => {
-		const saved = await readFile(path);
+		const saved = await readFile(path).catch(error => {
+			if (!/NotReadableError/.test(error.message)) {
+				throw error;
+			}
+			return '';
+		});
 		return saved.includes(text) ? saved : null;
 	}, path + ' to contain: ' + text);
 
@@ -493,6 +519,9 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.fill('input#name', 'trip');
 			assert.equal(await page.textContent('#address'), 'Its address: w/trip/trip.html');
 			assert.equal(counted.downloads, 0);
+			// Without the plugin: TiddlyWiki as tiddlywiki.com gives it.
+			assert.equal(await page.isChecked('input#with-saver'), true);
+			await page.uncheck('input#with-saver');
 			await page.click('button:text-is("Add")');
 			// While it downloads, "Add" waits, so that a second click adds nothing.
 			await page.waitForSelector('#message:text-is("Downloading the empty wiki from tiddlywiki.com")');
@@ -511,6 +540,89 @@ describe('the loader, in Chrome', { skip }, () => {
 		await putSaverReady();
 		await save('A first note');
 		await fileContains('Trip 2027/trip.html', 'A first note');
+	});
+
+	test('a new empty wiki has Native Saver, unless unticked: it opens with the plugin, and saves by PUT', async () => {
+		try {
+			await page.goto(loader);
+			await page.evaluate(() => { window.__nextFolder = 'With saver'; });
+			await page.click('button:has-text("Select a folder")');
+			await page.waitForSelector('#add', { state: 'visible' });
+			assert.equal(await page.isVisible('label:has-text("With the Native Saver plugin")'), true);
+			assert.equal(await page.isChecked('input#with-saver'), true);
+			// When the empty wiki has no store to add the plugin to, or the plugin cannot be had,
+			// nothing is written.
+			await serveEmptyWiki('<!doctype html><title>Not a wiki</title>');
+			try {
+				await page.click('button:text-is("Add")');
+				await page.waitForSelector('#message:text-is("The loader cannot add Native Saver: the empty wiki has no tiddler store")');
+			} finally {
+				await context.unroute(EMPTY_WIKI);
+			}
+			const counted = await serveEmptyWiki(wikis.current);
+			try {
+				pluginSite.offline = true;
+				await page.click('button:text-is("Add")');
+				await page.waitForSelector('#message:has-text("The loader cannot download Native Saver")');
+				pluginSite.offline = false;
+				// Only a list of tiddlers is taken: not the plugin's tiddler alone.
+				pluginSite.body = JSON.stringify(JSON.parse(pluginFileText())[0]);
+				await page.click('button:text-is("Add")');
+				await page.waitForSelector('#message:text-is("The loader cannot download Native Saver: not the plugin")');
+				pluginSite.body = null;
+				assert.deepEqual(await filesIn('With saver'), []);
+				// While the plugin downloads, the page says so.
+				let release;
+				pluginSite.hold = new Promise(resolve => { release = resolve; });
+				pluginRequests.length = 0;
+				await page.click('button:text-is("Add")');
+				await page.waitForSelector('#message:text-is("Downloading Native Saver")');
+				release();
+				await page.waitForSelector('#wikis a[href="w/With-saver/With-saver.html"]');
+				assert.equal(counted.downloads, 3);
+				// From the project site, whatever site the loader is on.
+				assert.deepEqual(pluginRequests, [SITE_PLUGIN]);
+				assert.deepEqual(hostRequests.filter(request => request.endsWith('/browser-nativesaver.json')), []);
+				assert.equal(await readFile('With saver/With-saver.html'), withPlugin(wikis.current));
+			} finally {
+				await context.unroute(EMPTY_WIKI);
+			}
+		} finally {
+			Object.assign(pluginSite, { offline: false, body: null, hold: null });
+		}
+		await openWiki(loader + 'w/With-saver/With-saver.html');
+		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+		await page.waitForFunction(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === 'ready', STATUS);
+		assert.equal(await page.evaluate(STATUS => $tw.wiki.getTiddler(STATUS).fields.server, STATUS), 'checks');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddler('$:/plugins/slaymaker1907/browser-nativesaver').fields.version), JSON.parse(pluginFileText())[0].version);
+		await save('Saved by the plugin');
+		const saved = await fileContains('With saver/With-saver.html', 'Saved by the plugin');
+		assert.match(saved, /<meta name="tw-nativesaver-revision"/, 'saved by the plugin');
+		// The checkbox is for a new empty wiki only, and each new form has it ticked again.
+		const label = 'label:has-text("With the Native Saver plugin")';
+		await page.goto(loader);
+		await page.click('button:has-text("Keep it in this browser")');
+		assert.equal(await page.isHidden(label), true);
+		await page.selectOption('select#file', EMPTY_WIKI);
+		assert.equal(await page.isVisible(label), true);
+		await page.uncheck('input#with-saver');
+		await page.click('#change');
+		await page.click('button:has-text("Keep it in this browser")');
+		await page.selectOption('select#file', EMPTY_WIKI);
+		assert.equal(await page.isChecked('input#with-saver'), true);
+		await page.click('#change');
+		await page.evaluate(() => { window.__nextFolder = 'With saver'; });
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		assert.equal(await page.inputValue('select#file'), 'With-saver.html');
+		assert.equal(await page.isHidden(label), true);
+		await page.selectOption('select#file', EMPTY_WIKI);
+		assert.equal(await page.isVisible(label), true);
+		await page.uncheck('input#with-saver');
+		await page.click('#change');
+		await page.waitForFunction(() => document.getElementById('file').value === 'With-saver.html');
+		await page.selectOption('select#file', EMPTY_WIKI);
+		assert.equal(await page.isChecked('input#with-saver'), true);
 	});
 
 	test('in a folder with wikis, the new empty wikis come last, and never replace a file', async () => {
@@ -540,9 +652,28 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.click('button:text-is("Add")');
 			await page.waitForSelector('#wikis a[href="w/later/later.html"]');
 			assert.deepEqual(await filesIn('marked'), ['export.html', 'journal.html', 'later.html', 'older.html']);
-			assert.equal(await readFile('marked/later.html'), wikis.current);
+			assert.equal(await readFile('marked/later.html'), withPlugin(wikis.current));
 		} finally {
 			await context.unroute(EMPTY_WIKI);
+		}
+		// Nor a file that came while the new wiki downloaded, e.g. from another tab.
+		let release;
+		await serveEmptyWiki(wikis.current, new Promise(resolve => { release = resolve; }));
+		try {
+			await page.click('button:has-text("Select a folder")');
+			await page.waitForSelector('#add', { state: 'visible' });
+			await page.selectOption('select#file', EMPTY_WIKI);
+			await page.fill('input#name', 'meanwhile');
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#message:text-is("Downloading the empty wiki from tiddlywiki.com")');
+			await writeFile('marked/Meanwhile.html', 'Written meanwhile');
+			release();
+			await page.waitForSelector('#message:text-is("The folder \\"marked\\" already has a file \\"Meanwhile.html\\"")');
+			assert.equal(await readFile('marked/Meanwhile.html'), 'Written meanwhile');
+			assert.equal(await page.isVisible('#wikis a[href="w/meanwhile/meanwhile.html"]'), false);
+		} finally {
+			await context.unroute(EMPTY_WIKI);
+			await page.evaluate(async () => (await (await navigator.storage.getDirectory()).getDirectoryHandle('marked')).removeEntry('Meanwhile.html')).catch(() => {});
 		}
 	});
 
@@ -653,7 +784,7 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.click('button:text-is("Add")');
 			await page.waitForSelector('#wikis a[href="w/beta/beta.html"]');
 			assert.deepEqual([prerelease.downloads, release.downloads], [1, 0]);
-			assert.equal(await readFile('beta/beta.html'), wikis.oldest);
+			assert.equal(await readFile('beta/beta.html'), withPlugin(wikis.oldest));
 		} finally {
 			await context.unroute(PRERELEASE);
 			await context.unroute(EMPTY_WIKI);
@@ -1384,7 +1515,7 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.click('button:text-is("Add")');
 			await page.waitForSelector('#wikis a[href="w/fresh/fresh.html"]');
 			assert.equal(counted.downloads, 1);
-			assert.equal(await readFile('wikis/fresh/fresh.html'), wikis.current);
+			assert.equal(await readFile('wikis/fresh/fresh.html'), withPlugin(wikis.current));
 		} finally {
 			await context.unroute(EMPTY_WIKI);
 		}
@@ -1412,6 +1543,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		try {
 			await other.addInitScript(() => {
 				Object.defineProperty(window, 'showDirectoryPicker', { value: undefined });
+				// Nor files: Native Saver does not save there.
+				Object.defineProperty(window, 'showSaveFilePicker', { value: undefined });
 				// Firefox's handles, of the private storage, cannot be asked for permission.
 				Object.defineProperty(FileSystemHandle.prototype, 'queryPermission', { value: undefined });
 				Object.defineProperty(FileSystemHandle.prototype, 'requestPermission', { value: undefined });
@@ -1451,15 +1584,30 @@ describe('the loader, in Chrome', { skip }, () => {
 			await other.click('button:text-is("Add")');
 			await other.waitForSelector('#wikis a[href="w/asked/asked.html"]');
 			assert.equal(await other.evaluate(() => window.__persistCalls), 1);
+			// A new empty wiki has no plugin, which would not save there, and no checkbox for it.
+			await serveEmptyWiki(wikis.current);
+			try {
+				await other.click('button:has-text("Keep it in this browser")');
+				await other.selectOption('select#file', EMPTY_WIKI);
+				assert.equal(await other.isHidden('label:has-text("With the Native Saver plugin")'), true);
+				await other.fill('input#name', 'plain');
+				await other.click('button:text-is("Add")');
+				await other.waitForSelector('#wikis a[href="w/plain/plain.html"]');
+			} finally {
+				await context.unroute(EMPTY_WIKI);
+			}
+			assert.equal(await readFile('wikis/plain/plain.html'), wikis.current);
 			// Removed again, so that the storage holds only "fresh".
 			acceptDialogs = true;
 			try {
-				await other.locator('#wikis li', { hasText: 'asked.html' }).getByRole('button', { name: 'Remove' }).click();
-				await other.waitForSelector('#wikis a[href="w/asked/asked.html"]', { state: 'detached' });
+				for (const name of ['asked', 'plain']) {
+					await other.locator('#wikis li', { hasText: `${name}.html` }).getByRole('button', { name: 'Remove' }).click();
+					await other.waitForSelector(`#wikis a[href="w/${name}/${name}.html"]`, { state: 'detached' });
+					browserDialogs.pop();
+				}
 			} finally {
 				acceptDialogs = false;
 			}
-			browserDialogs.pop();
 		} finally {
 			await other.close();
 		}
