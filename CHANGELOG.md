@@ -17,6 +17,8 @@ notes of a version are made from its section: see "Releasing" in the README.
   size and date without its content, and whether the server takes a new file at a path.
 - **In Firefox and Safari, a wiki file dropped on the loader's page fills its form**, as one
   chosen with "Keep it in this browser". The browser used to open the file instead.
+- **The project site shows what the plugin does with changes made elsewhere**, beside a
+  screenshot of its dialog. `npm run screenshot` retakes it with the settings'.
 
 ## 0.43.0
 
