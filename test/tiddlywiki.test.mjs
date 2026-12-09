@@ -49,6 +49,8 @@ const VARIANTS = [
 	{ name: 'conflict-changes-many', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') }, tiddlers: [{ title: 'T5', text: 't' }] },
 	// Titles that are not on this page, with wikitext in them; and only deletions on this page.
 	{ name: 'conflict-changes-deleted', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': "HelloWorld [[My ''bold'' note]]", 'changed-on-page': 'Gone', 'changed-on-both': '' } },
+	// Found as the tab came back into view.
+	{ name: 'conflict-on-return', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'on-return': 'yes' } },
 	// While the file is read for the lists.
 	{ name: 'conflict-reading', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', changes: 'reading' } },
 	// System tiddlers among them; and more than the dialog lists, with system ones.
@@ -489,6 +491,14 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			assert.match(text, /Changed on this page: Mine \(new\) ?, Removed \(deleted\)/);
 			assert.match(text, /Changed on both sides: Both1 \(new\) ?, Both2 \(deleted in the file\) ?, Both3 \(deleted on this page\)/);
 		}
+	});
+
+	test('settings and dialog, a conflict found as the tab came back into view: says so', () => {
+		const LINE = /last saved it\. While this tab was in the background, the file was changed, e\.g\. in another tab or by a sync tool\. "Replace"/;
+		for (const text of [variant('conflict-on-return').settings, variant('conflict-on-return').dialog]) {
+			assert.match(text, LINE);
+		}
+		assert.doesNotMatch(variant('conflict-changes').dialog, /in the background/);
 	});
 
 	test('settings and dialog, a conflict while the file is read: "Reading the file…" in place of the lists', () => {

@@ -449,6 +449,18 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 		assert.equal(world.pickerCalls.length, 1, 'the first save\'s only');
 	});
 
+	test('says it was found while the tab was in the background; a save that meets it again says so no more', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		assert.equal(status(wiki)['on-return'], '');
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki)['on-return'], 'yes');
+		await save(saver, wikiPage('v2', 'r3'), 'autosave');
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki)['on-return'], '');
+	});
+
 	test('...also for a remembered file this visit has not saved to yet', async () => {
 		const first = await savedOnce(wikiPage('v1', 'r1'));
 		const second = reopen(first, { revision: 'r1' });

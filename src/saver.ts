@@ -291,7 +291,7 @@ class FileSystemSaver implements TWSaver {
             const where = { server: await this.server, location: this.location, useRemembered: !this.askForLocation, wikiFile, isThisPage: this.isThisPage };
             const conflict = await this.conflicts.changedElsewhere(where);
             if (conflict && this.status.state === "ready") {
-                this.reportFailure(conflict, false);
+                this.reportFailure(conflict, false, true);
             }
         });
         this.queue = look.catch(() => {});
@@ -483,9 +483,9 @@ class FileSystemSaver implements TWSaver {
 
     // Shows why a save, or choosing the file, failed. What the user can act on goes in the status
     // and, unless they cancelled, in the dialog; autosaves show the dialog once per situation, so
-    // that "Not now" holds. Returns null then, and otherwise the message for TiddlyWiki's alert,
-    // which already says "Error while saving": the browser's message is enough.
-    private reportFailure(err: unknown, interactive: boolean): string | null {
+    // that "Not now" holds; `onReturn` when the tab found it coming back into view. Returns null
+    // then, else the message for TiddlyWiki's alert, which already says "Error while saving".
+    private reportFailure(err: unknown, interactive: boolean, onReturn = false): string | null {
         this.saveSettled = true;
         logDebug("Encountered error while saving: %o", err);
         const message = err instanceof SaveError ? err.message : errorText(err);
@@ -496,7 +496,7 @@ class FileSystemSaver implements TWSaver {
             this.updateStatus({
                 state, error: message,
                 "can-reload": needs === "conflict" ? (help && help.reload ? "yes" : "no") : "",
-                "website-version": help && help.website ? "yes" : ""
+                "website-version": help && help.website ? "yes" : "", "on-return": onReturn ? "yes" : ""
             });
             this.changes.describe(help, interactive);
             if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {

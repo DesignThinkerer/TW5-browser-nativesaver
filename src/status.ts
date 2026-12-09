@@ -40,6 +40,8 @@ export interface SaverStatus {
     // For a conflict, from ConflictHelp: "yes" when this page is a website's version of the wiki
     // and the file holds the version the user saved.
     "website-version": "" | "yes";
+    // For a conflict: "yes" when the tab found it coming back into view, not at a save.
+    "on-return": "" | "yes";
     // Where the listed backups are, as "folder/backups/wiki", or "" while none are listed, and
     // how many older ones the list leaves out, or "".
     "backup-folder": string;
@@ -72,7 +74,7 @@ export interface SaverStatus {
 }
 
 export const EMPTY_STATUS: SaverStatus = {
-    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": "", install: "",
+    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "on-return": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": "", install: "",
     "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", added: "", "deleted-in-file": "", "deleted-on-page": "", "can-combine": "", changes: ""
 };
 
