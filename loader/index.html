@@ -392,11 +392,11 @@ async function writeFile(folder, file, blob) {
 	const writable = await (await folder.getFileHandle(file, { create: true })).createWritable();
 	try {
 		await writable.write(blob);
+		await writable.close();
 	} catch (error) {
 		await writable.abort().catch(() => {});
 		throw error;
 	}
-	await writable.close();
 }
 
 // Writes the empty wiki at `address` into `folder` as `file`, unless the folder has something of
@@ -453,8 +453,13 @@ async function selectFolder() {
 
 // A folder dropped anywhere on the page, from the file manager, is used as a selected one. Chrome
 // gives it with access to read only, and the drop counts as a click: saving to it is asked now.
-document.addEventListener('dragover', event => event.preventDefault());
+// A browser whose dropped items give no handle, e.g. Firefox, does what it does with a drop.
+const takesDrops = typeof DataTransferItem !== 'undefined' && typeof DataTransferItem.prototype.getAsFileSystemHandle === 'function';
+document.addEventListener('dragover', event => takesDrops && event.preventDefault());
 document.addEventListener('drop', async event => {
+	if (!takesDrops) {
+		return;
+	}
 	const item = event.dataTransfer.items[0];
 	if (!item || item.kind !== 'file') {
 		return;

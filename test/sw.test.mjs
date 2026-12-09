@@ -408,6 +408,13 @@ describe('the files of the folder, in respond() of the service worker', () => {
 		assert.equal(await (await serve('index.html', { headers: { accept: 'application/json' } })).text(), 'An index');
 	});
 
+	test('DELETE tries again a removal Chrome refuses while it still holds the lock of an aborted writable', async () => {
+		const folder = folderOf();
+		folder.children.get('backups').children.get('notes').children.get('notes.2026-01-01T00-00-00-000Z.html').lockLingers = true;
+		assert.equal((await servedFrom(folder)(DATED, { method: 'DELETE' })).status, 204);
+		assert.equal(await textAt(folder, DATED), null);
+	});
+
 	test('a listing leaves out a file that cannot be read, e.g. one deleted while the folder is listed', async () => {
 		const folder = folderOf({ 'a.txt': 'aa' });
 		folder.children.set('gone.txt', { kind: 'file', getFile: async () => { throw new DOMException('Gone', 'NotFoundError'); } });
@@ -529,6 +536,31 @@ describe('faviconOf() of the service worker', () => {
 		assert.equal(file.reads, 1);
 		wiki.folder = fakeFolder({ 'notes.html': fakeFile(wikiWithIcon('<svg>2</svg>'), 2000) });
 		assert.equal(new TextDecoder().decode((await call('faviconOf', wiki)).bytes), '<svg>2</svg>');
+	});
+
+	test('a read that fails after a newer one failed leaves no error behind', async () => {
+		const rejections = [];
+		const unhandled = reason => rejections.push(reason);
+		process.on('unhandledRejection', unhandled);
+		try {
+			const { call } = serviceWorker();
+			let failOlder;
+			const older = fakeFile(wikiWithIcon('<svg/>'), 1000);
+			older.text = () => new Promise((resolve, reject) => { failOlder = reject; });
+			const newer = fakeFile(wikiWithIcon('<svg/>'), 2000);
+			newer.text = async () => { throw new Error('The disk went away'); };
+			const wiki = { name: 'notes', file: 'notes.html', folder: fakeFolder({ 'notes.html': older }) };
+			const first = call('faviconOf', wiki);
+			await new Promise(resolve => setTimeout(resolve, 10));
+			wiki.folder = fakeFolder({ 'notes.html': newer });
+			await assert.rejects(call('faviconOf', wiki), { message: 'The disk went away' });
+			failOlder(new Error('Gone too'));
+			await assert.rejects(first, { message: 'Gone too' });
+			await new Promise(resolve => setTimeout(resolve, 10));
+			assert.deepEqual(rejections, []);
+		} finally {
+			process.off('unhandledRejection', unhandled);
+		}
 	});
 
 	test('prefers the file favicon.ico beside the wiki, without reading the wiki', async () => {

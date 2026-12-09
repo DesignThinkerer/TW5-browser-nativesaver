@@ -75,11 +75,11 @@ export async function writeFile(fileHandle: FileSystemFileHandle, content: strin
     const writable = await fileHandle.createWritable();
     try {
         await writable.write(content);
+        await writable.close();
     } catch (err) {
         await writable.abort().catch(() => {});
         throw err;
     }
-    await writable.close();
 }
 
 // Removes the file `name` from `dir`. Chrome answers abort() on a writable before it releases
