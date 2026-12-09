@@ -498,7 +498,7 @@ class FileSystemSaver implements TWSaver {
                 "can-reload": needs === "conflict" ? (help && help.reload ? "yes" : "no") : "",
                 "website-version": help && help.website ? "yes" : ""
             });
-            this.changes.describe(help);
+            this.changes.describe(help, interactive);
             if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {
                 this.showDialog();
             }
@@ -565,6 +565,7 @@ class FileSystemSaver implements TWSaver {
         this.rememberedPlace = null;
         this.backups.clear();
         this.updateStatus(statusAfterReset(this.status));
+        this.changes.forget();
         logDebug("The next save asks for a file.");
     }
 }

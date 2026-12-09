@@ -20,7 +20,8 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 6. Open the wiki in two tabs. Save in the first, then switch to the second: before any edit,
    its dialog says the file was changed elsewhere. Edit a tiddler in each tab, then save the
    second: the dialog lists each side's tiddler, and "Export this page's changes" downloads the
-   second's. Try "Save to a different file", "Reload" and "Replace", which
+   second's. Delete a tiddler in the second: the dialog lists it, and says the export does not
+   include it. Try "Save to a different file", "Reload" and "Replace", which
    first downloads the file's version as `<name>.replaced-<time>.html`. Then
    add a line to the file in a text editor and click the save button: the same dialog.
 7. Delete the file on disk, then save: the plugin asks for a file, without an alert box.

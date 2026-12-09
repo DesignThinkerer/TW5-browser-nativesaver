@@ -46,7 +46,9 @@ const VARIANTS = [
 	{ name: 'error', status: { ...base, state: 'error', error: 'Disk full' } },
 	// Once the file is read: what each side changed.
 	{ name: 'conflict-changes', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': 'Alpha [[Beta gamma]]', 'changed-on-page': 'Delta', 'changed-on-both': '' }, tiddlers: [{ title: 'Beta gamma', text: 'b' }, { title: 'Delta', text: 'd' }] },
-	{ name: 'conflict-changes-many', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') } },
+	{ name: 'conflict-changes-many', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') }, tiddlers: [{ title: 'T5', text: 't' }] },
+	// Titles that are not on this page, with wikitext in them; and only deletions on this page.
+	{ name: 'conflict-changes-deleted', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': "HelloWorld [[My ''bold'' note]]", 'changed-on-page': 'Gone', 'changed-on-both': '' } },
 	{ name: 'choose-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' } },
 	{ name: 'choose-disk-remembering', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' }, settings: { 'allow-indexedDB?': 'yes' } },
 	{ name: 'choose-folder-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'demo2.html', 'page-file': 'demo2.html', 'page-folder': '/home/me/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
@@ -440,10 +442,22 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		// A link to a tiddler of this page; plain text for one it does not have, e.g. one added in the file.
 		assert.ok(settingsLinks.some(link => link.text === 'Beta gamma' && link.href === '#Beta%20gamma'), JSON.stringify(settingsLinks));
 		assert.ok(!settingsLinks.some(link => link.text === 'Alpha'), 'no link to a missing tiddler');
+		assert.doesNotMatch(settings, /The export does not include/);
 		const many = variant('conflict-changes-many');
-		assert.match(many.dialog, /Changed on both sides: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10 and 3 more/);
+		assert.match(many.dialog, /Changed on both sides: T1, T2, T3, T4, T5 ?, T6, T7, T8, T9, T10 and 3 more/);
 		assert.doesNotMatch(many.dialog, /T11/);
 		assert.ok(many.dialogButtons.includes('Export this page\'s changes'));
+		// Some were deleted here: the export cannot carry them.
+		assert.match(many.dialog, /The export does not include the tiddlers deleted on this page/);
+		// Titles as text, whatever they hold; and no export when this page only deleted tiddlers.
+		const deleted = variant('conflict-changes-deleted');
+		assert.match(deleted.settings, /Changed in the file: HelloWorld, My ''bold'' note/);
+		assert.ok(!deleted.settingsLinks.some(link => link.text === 'HelloWorld'), JSON.stringify(deleted.settingsLinks));
+		assert.doesNotMatch(deleted.settingsHtml, /<strong>/);
+		assert.match(deleted.settings, /Changed on this page: Gone/);
+		assert.doesNotMatch(deleted.settings, /The export does not include/, 'there is no export');
+		assert.ok(!deleted.settingsButtons.includes('Export this page\'s changes'), deleted.settingsButtons);
+		assert.ok(!deleted.dialogButtons.includes('Export this page\'s changes'), deleted.dialogButtons);
 		// Before the file is read, or when it cannot be: neither.
 		const { settings: plain, settingsButtons: plainButtons } = variant('conflict');
 		assert.doesNotMatch(plain, /Changed (in the file|on this page|on both sides)/);
