@@ -3,6 +3,30 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.43.0
+
+- **On a conflict, the lists say which tiddlers are new or deleted**, and show yours first: up
+  to 10 in the dialog, then a count such as "and 2 system tiddlers", which opens the settings
+  with the full lists. "Reading the file…" stands in their place until they are known.
+- **A title in the conflict dialog opens its tiddler**, and closes the dialog: it used to open
+  behind it. The conflict stays in the status.
+- **The likely action is the main button**: "Reload" first, when this page changed nothing,
+  else "Combine and save", where it is offered.
+- **The conflict text says more**: that the file changed while the tab was in the background,
+  when the tab finds it coming back into view; that "Combine and save" keeps the file's version
+  first too; and how to keep this page's changes after "Reload", with the export.
+- **A dialog that opens by itself puts the focus on its text**, not on an action: a key
+  pressed while typing does nothing. One opened by a click or a save still focuses its first
+  action.
+- **A backup opened from disk says where its images show**: when its tiddlers point to
+  `files`, its settings say that the loader shows them.
+- **In the loader, "Download" always gives the wiki file**, and "Download with files (ZIP)"
+  beside it the ZIP, for a wiki kept in the browser that has files. After the ZIP, the page says
+  to unzip it and keep `files` beside the wiki file.
+- **The loader says what "With the Native Saver plugin" gives**: backups, and a question before
+  replacing a file changed elsewhere. When the plugin cannot be downloaded or added, the
+  message says how to add the wiki without it.
+
 ## 0.42.0
 
 - **A tab that comes back into view tells when the file changed meanwhile**, e.g. in another
