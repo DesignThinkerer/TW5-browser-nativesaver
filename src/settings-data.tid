@@ -8,3 +8,4 @@ wiki-file-name:
 show-welcome-modal?: yes
 backups-to-keep: 20
 minutes-between-backups: 10
+compress-backups?: yes

@@ -230,6 +230,14 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 	});
 
+	test('...and with "Compress backups" disabled, as it was', async () => {
+		const elsewhere = wikiPage(Array.from({ length: 3000 }, (_, i) => `<div title="Note ${i}">changed elsewhere, note ${i}</div>`).join('\n'), 'r9');
+		const { saver, world, changedAt } = await inConflict({ settings: { ...backupMode, 'compress-backups?': 'no' } }, elsewhere);
+		await saver.overwrite();
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html'), elsewhere);
+	});
+
 	test('with backups, less than 10 minutes after the last backup: the version replaced is still kept', async () => {
 		const { saver, world, changedAt } = await inConflict({ settings: { 'save-style': 'single-file-version-backup' } });
 		await saver.overwrite();

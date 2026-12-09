@@ -367,6 +367,17 @@ describe('plugin documentation and settings text', () => {
 		assert.match(input[0], /default="20"/);
 	});
 
+	test('offers to compress backups, enabled by default as shipped, after the other backup settings', () => {
+		assert.equal(readTid(src('settings-data.tid')).fields['compress-backups?'], 'yes');
+		const text = settingsText();
+		const box = text.match(/<\$checkbox tiddler=<<nativeSaverSettings>> field="compress-backups\?" checked="yes" unchecked="no" default="yes"> Compress backups<\/\$checkbox>/);
+		assert.ok(box, 'no checkbox for compress-backups?');
+		assert.ok(box.index > text.indexOf('field="minutes-between-backups"'), 'after "Minutes between backups"');
+		assert.ok(text.indexOf('About 4 times smaller. A compressed backup opens in a browser, not in a text editor.', box.index) > box.index, 'its note');
+		const block = text.slice(text.indexOf('<$list filter="[<backups>match[yes]]"'), text.indexOf('field="minutes-between-backups"'));
+		assert.ok(block.includes('field="backups-to-keep"'), 'shown with the other backup settings, only with backups');
+	});
+
 	test('shows the saver status', () => {
 		assert.match(settingsText(), /\$:\/temp\/plugins\/slaymaker1907\/browser-nativesaver\/status/);
 	});

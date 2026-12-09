@@ -872,6 +872,25 @@ describe('versioned backups', () => {
 		assert.deepEqual(backups(world).map(name => world.content('folder/backups/wiki/' + name)), ['v1', noise]);
 	});
 
+	test('with "Compress backups" disabled, a backup is the wiki as it is', async () => {
+		const text = bigWiki();
+		const { world } = await savedOnce(text, { settings: { ...settings, 'compress-backups?': 'no' } });
+		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), text);
+	});
+
+	test('...from the next backup, without reloading, and the backups already made stay as they are', async () => {
+		const texts = [bigWiki('v1'), bigWiki('v2'), bigWiki('v3')];
+		const { saver, wiki, world } = await savedOnce(texts[0], { settings: keepAll });
+		const contents = () => backups(world).map(name => world.content('folder/backups/wiki/' + name));
+		wiki.changeSetting('compress-backups?', 'no');
+		assert.equal((await save(saver, texts[1])).error, null);
+		assert.equal(unzipped(contents()[0]), texts[0], 'the backup made before stays compressed');
+		assert.equal(contents()[1], texts[1], 'a plain copy');
+		wiki.changeSetting('compress-backups?', 'yes');
+		assert.equal((await save(saver, texts[2])).error, null);
+		assert.equal(unzipped(contents()[2]), texts[2]);
+	});
+
 	test('in a browser without CompressionStream, a backup is the wiki as it is', async () => {
 		const world = new World();
 		world.compressionAvailable = false;

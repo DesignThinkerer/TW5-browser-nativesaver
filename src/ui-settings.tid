@@ -48,6 +48,10 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <$list filter="[<nativeSaverSettings>get[minutes-between-backups]trim[]!regexp<nativeSaverWholeNumber>]" variable="ignore"><div class="tc-nativesaver-note">Not a whole number: 10 minutes</div></$list>
 
+<$checkbox tiddler=<<nativeSaverSettings>> field="compress-backups?" checked="yes" unchecked="no" default="yes"> Compress backups</$checkbox>
+
+<div class="tc-nativesaver-note">About 4 times smaller. A compressed backup opens in a browser, not in a text editor.</div>
+
 <$list filter="[<status>field:no-backups[yes]]" variable="ignore">
 <div class="tc-nativesaver-note">This server does not list its files, so no backups are kept</div>
 </$list>
