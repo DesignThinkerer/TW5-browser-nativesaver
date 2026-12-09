@@ -51,7 +51,7 @@ export async function wikiStorage(): Promise<WikiStorage | null> {
 const onePart = (text: string) => text.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^[. ]+|[. ]+$/g, "");
 
 // The folder for the files, beside the wiki file: the one named in the settings.
-function filesFolderName(): string {
+export function filesFolderName(): string {
     return onePart($tw.wiki.getTiddlerText(FOLDER_CONFIG, DEFAULT_FOLDER)) || DEFAULT_FOLDER;
 }
 
