@@ -121,7 +121,8 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     in a second tab and save there, then save in the first: its dialog says the file was
     changed elsewhere, "Reload" opens the second tab's version, and nothing was replaced.
 27. Enable "Keep backups" and save: `backups/<wiki name>/` gets a copy, and the settings list
-    it. Click it: it opens in a new tab at its address in the loader, as a copy.
+    it. Click it: it opens in a new tab at its address in the loader, as a copy. With the
+    companion, an image moved out shows in it.
 28. Close Chrome, open it, and open the wiki's bookmark. Select "Allow access", then "Allow on
     every visit". Restart Chrome and open the bookmark again: the wiki opens and saves without
     asking.
