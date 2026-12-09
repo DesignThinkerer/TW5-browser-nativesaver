@@ -434,13 +434,14 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 
 	test('is told at once, as an autosave tells it: the dialog once, and nothing written or asked', async () => {
 		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
-		world.hidden = true;
+		browser.hidePage();
 		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
 		browser.showPage();
 		await saver.idle();
 		assert.equal(status(wiki).state, 'conflict');
 		assert.equal(status(wiki).error, '"wiki.html" was changed elsewhere since this tab last saved it.');
 		assert.deepEqual(world.modals, [DIALOG]);
+		browser.hidePage();
 		browser.showPage();
 		await saver.idle();
 		assert.deepEqual(world.modals, [DIALOG], 'once');
@@ -453,6 +454,7 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 		const second = reopen(first, { revision: 'r1' });
 		await second.saver.ready;
 		assert.equal(status(second.wiki).state, 'ready');
+		second.browser.hidePage();
 		first.world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
 		second.browser.showPage();
 		await second.saver.idle();
@@ -462,9 +464,11 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 
 	test('nothing is told while the file is as this tab left it, nor asked while Chrome asks again for access', async () => {
 		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		browser.hidePage();
 		browser.showPage();
 		await saver.idle();
 		assert.equal(status(wiki).state, 'ready');
+		browser.hidePage();
 		world.permission = 'prompt';
 		const asked = world.permissionRequests;
 		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
@@ -475,12 +479,51 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 		assert.deepEqual(world.modals, []);
 	});
 
-	test('is not looked for with "Ask before replacing" unticked', async () => {
-		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings: { 'check-consistency?': 'no' } });
-		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
-		browser.showPage();
+	test('a tab switch is looked at once, though Chrome tells the document, then the window; leaving it, not at all', async () => {
+		const { browser, saver, world } = await savedOnce(wikiPage('v1', 'r1'));
+		const reads = world.reads;
+		browser.hidePage();
 		await saver.idle();
-		assert.equal(status(wiki).state, 'ready');
+		assert.equal(world.reads, reads, 'nothing when the tab is left');
+		browser.showTab();
+		await saver.idle();
+		await new Promise(resolve => setTimeout(resolve, 0)); // the focus comes in a task of its own
+		browser.focusPage();
+		await saver.idle();
+		assert.equal(world.reads, reads + 1, 'one look when it comes back');
+	});
+
+	test('...also when only the window gets the focus back, e.g. from a text editor beside it', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		browser.blurPage();
+		world.writeFile('wiki.html', 'edited in a text editor');
+		browser.focusPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'conflict');
+	});
+
+	test('...also for a page opened in a tab out of view, the first time it is shown', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		const second = reopen(first, { revision: 'r1', hidden: true });
+		await second.saver.ready;
+		first.world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		second.browser.showPage();
+		await second.saver.idle();
+		assert.equal(status(second.wiki).state, 'conflict');
+	});
+
+	test('is not looked for with "Ask before replacing" unticked', async () => {
+		// The remembered file has another mark: the check would find it, as on opening.
+		const first = await savedOnce(wikiPage('v1', 'r1'), { settings: { 'check-consistency?': 'no' } });
+		const second = reopen(first, { revision: 'r1' });
+		await second.saver.ready;
+		second.browser.hidePage();
+		first.world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		const reads = first.world.reads;
+		second.browser.showPage();
+		await second.saver.idle();
+		assert.equal(status(second.wiki).state, 'ready');
+		assert.equal(first.world.reads, reads, 'nothing read');
 	});
 
 	test('...also in a remembered folder where the wiki file was found by its revision mark; "Replace" downloads its version first', async () => {
@@ -497,6 +540,7 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 		const second = reopen(first, { url, revision: 'r2' });
 		await second.saver.ready;
 		assert.equal(status(second.wiki).file, 'folder/notes.html');
+		second.browser.hidePage();
 		world.writeFile('folder/notes.html', wikiPage('saved in another tab', 'r3'));
 		second.browser.showPage();
 		await second.saver.idle();
@@ -510,6 +554,7 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 	test('a look that fails does not stop the buttons: "Choose a different file" saves to the file chosen', async () => {
 		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
 		browser.window.$tw.modal.display = () => { throw new Error('the dialog cannot open'); };
+		browser.hidePage();
 		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
 		browser.showPage();
 		await saver.idle().catch(() => {});
