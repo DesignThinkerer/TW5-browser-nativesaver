@@ -201,7 +201,8 @@ server made for TiddlyWiki's own saver for http(s). The plugin asks with OPTIONS
 does, and looks for a `DAV` header. A server that gives no `ETag` cannot refuse a save over a
 version the page does not know: the settings say "This server does not check saves", and the
 plugin reads the start of the file before each save instead. Backups need a server that lists a
-folder as the loader does; elsewhere, the settings say that none are kept.
+folder as the loader does; elsewhere, the settings say that none are kept. A WebDAV server takes
+no file in a folder it lacks: the companion's `files` is created first, with `MKCOL`.
 
 # Moving images out of the wiki
 
