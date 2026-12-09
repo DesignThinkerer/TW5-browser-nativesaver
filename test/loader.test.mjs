@@ -540,15 +540,17 @@ describe('the loader, in Chrome', { skip }, () => {
 		// Writes fail, as on a full disk. While a writable is open, Chrome keeps a swap file beside
 		// the file: the page must abort it. Chrome answers abort() before it releases the file's
 		// lock, and now and then refuses the removal that follows: here, always once.
-		const failWrites = () => page.evaluate(() => {
+		// `step`: the write, or closing the file once written.
+		const failWrites = (step = 'write') => page.evaluate(step => {
 			window.__openWritables = 0;
 			const createWritable = FileSystemFileHandle.prototype.createWritable;
 			FileSystemFileHandle.prototype.createWritable = async function (...args) {
 				const writable = await createWritable.apply(this, args);
 				window.__openWritables++;
+				const full = () => Promise.reject(new DOMException('Disk full', 'QuotaExceededError'));
 				return {
-					write: () => Promise.reject(new DOMException('Disk full', 'QuotaExceededError')),
-					close: () => { window.__openWritables--; return writable.close(); },
+					write: step === 'write' ? full : data => writable.write(data),
+					close: step === 'close' ? full : () => { window.__openWritables--; return writable.close(); },
 					abort: () => { window.__openWritables--; return writable.abort(); }
 				};
 			};
@@ -560,7 +562,7 @@ describe('the loader, in Chrome', { skip }, () => {
 				}
 				return removeEntry.apply(this, args);
 			};
-		});
+		}, step);
 		const openWritables = () => page.evaluate(() => window.__openWritables);
 		const removalsRefused = () => page.evaluate(() => window.__removalsRefused);
 		const counted = await serveEmptyWiki(wikis.current);
@@ -577,6 +579,16 @@ describe('the loader, in Chrome', { skip }, () => {
 			assert.ok(await removalsRefused() >= 1, 'the first removal was refused');
 			assert.deepEqual(await filesIn('full'), []);
 			assert.equal(await page.isEnabled('button:text-is("Add")'), true);
+			// The same when the write goes through, and closing the file fails.
+			await page.goto(loader);
+			await failWrites('close');
+			await page.evaluate(() => { window.__nextFolder = 'full'; });
+			await page.click('button:has-text("Select a folder")');
+			await page.waitForSelector('#add', { state: 'visible' });
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#message:text-is("Disk full")');
+			assert.equal(await openWritables(), 0, 'the writable is aborted');
+			assert.deepEqual(await filesIn('full'), []);
 			// A file from this computer, kept in the browser.
 			await page.goto(loader);
 			await failWrites();
@@ -1065,6 +1077,42 @@ describe('the loader, in Chrome', { skip }, () => {
 		}
 	});
 
+	test('the access page shows the error of a request that fails, closes the database once read, and says when the wiki is gone', async () => {
+		const failing = await newPage();
+		try {
+			await failing.addInitScript(() => {
+				window.__closed = 0;
+				const close = IDBDatabase.prototype.close;
+				IDBDatabase.prototype.close = function () {
+					window.__closed++;
+					return close.call(this);
+				};
+				FileSystemHandle.prototype.requestPermission = async () => { throw new DOMException('User activation is required', 'SecurityError'); };
+			});
+			await failing.goto(loader + 'w/real/real.html');
+			await failing.click('button:has-text("Allow access")');
+			await failing.waitForSelector('#text:text-is("User activation is required")');
+			assert.equal(await failing.evaluate(() => window.__closed), 1);
+		} finally {
+			await failing.close();
+		}
+		const removed = await newPage();
+		try {
+			// As when another tab removed the wiki meanwhile: its record is not found.
+			await removed.addInitScript(() => {
+				const get = IDBObjectStore.prototype.get;
+				IDBObjectStore.prototype.get = function () {
+					return get.call(this, 'no such wiki');
+				};
+			});
+			await removed.goto(loader + 'w/real/real.html');
+			await removed.waitForSelector('#text:text-is("No wiki has the name \\"real\\" in the loader")');
+			assert.equal(await removed.isDisabled('button:has-text("Allow access")'), true);
+		} finally {
+			await removed.close();
+		}
+	});
+
 	test('"Allow access" says when Chrome does not allow access, and shows the error of a request that fails', async () => {
 		await page.goto(loader);
 		await page.waitForSelector('#wikis li');
@@ -1263,6 +1311,10 @@ describe('the loader, in Chrome', { skip }, () => {
 				// Firefox's handles, of the private storage, cannot be asked for permission.
 				Object.defineProperty(FileSystemHandle.prototype, 'queryPermission', { value: undefined });
 				Object.defineProperty(FileSystemHandle.prototype, 'requestPermission', { value: undefined });
+				// Nor can a dropped item give a handle.
+				Object.defineProperty(DataTransferItem.prototype, 'getAsFileSystemHandle', { value: undefined });
+				window.__rejections = [];
+				window.addEventListener('unhandledrejection', event => window.__rejections.push(String(event.reason)));
 			});
 			await other.goto(loader);
 			await other.waitForSelector('#wikis li');
@@ -1276,6 +1328,14 @@ describe('the loader, in Chrome', { skip }, () => {
 			// Nothing to change to.
 			assert.equal(await other.isHidden('#change'), true);
 			assert.equal(await other.evaluate(() => document.activeElement.id), 'file');
+			// The page does not take a drop it cannot use: the browser does what it does with it.
+			assert.deepEqual(await other.evaluate(() => {
+				const transfer = new DataTransfer();
+				transfer.items.add(new File(['<html></html>'], 'dropped.html', { type: 'text/html' }));
+				const events = ['dragover', 'drop'].map(type => new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }));
+				events.forEach(event => document.body.dispatchEvent(event));
+				return new Promise(resolve => setTimeout(() => resolve([...events.map(event => event.defaultPrevented), window.__rejections]), 50));
+			}), [false, false, []]);
 			// The wikis of this browser's storage are listed with their "Download": they were not
 			// added from a folder.
 			assert.deepEqual(await other.locator('#wikis li', { hasText: 'fresh.html' }).locator('button').allTextContents(), ['Download', 'Remove']);

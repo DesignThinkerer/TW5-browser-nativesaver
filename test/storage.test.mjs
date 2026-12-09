@@ -128,6 +128,18 @@ for (const { name, make } of IMPLEMENTATIONS) {
 	});
 }
 
+describe('the wiki\'s storage on the folder\'s handle', () => {
+	test('a write whose file cannot be closed is aborted, and leaves no file', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		const storage = IMPLEMENTATIONS[0].make(world);
+		world.failNextClose = true;
+		await assert.rejects(storage.write('files/x.txt', 'x'), { name: 'QuotaExceededError' });
+		assert.equal(world.openWritables, 0, 'no swap file stays');
+		assert.equal(world.files.has('notes/files/x.txt'), false);
+	});
+});
+
 describe('the wiki\'s storage on a server that takes PUT', () => {
 	const serverOnly = IMPLEMENTATIONS[1];
 

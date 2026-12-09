@@ -389,21 +389,23 @@ function write(request, wiki, path) {
 	});
 }
 
-// Deletes a dated backup (204), or finds none (404). Any other name is refused (403): nothing
-// else is ever deleted.
-async function remove(request, wiki, path) {
+// Deletes a dated backup (204), or finds none (404), after the writes before it. Any other name
+// is refused (403): nothing else is ever deleted.
+function remove(request, wiki, path) {
 	if (!isDatedBackup(path)) {
 		return text(403, 'Only dated backups, "backups/<name>/<name>.<time>.html", can be deleted');
 	}
-	try {
-		await (await folderIn(wiki.folder, path.slice(0, -1))).removeEntry(path[path.length - 1]);
-	} catch (error) {
-		if (!['NotFoundError', 'TypeMismatchError', 'TypeError'].includes(error.name)) {
-			throw error;
+	return queued(wiki, async () => {
+		try {
+			await removeFromFolder(await folderIn(wiki.folder, path.slice(0, -1)), path[path.length - 1]);
+		} catch (error) {
+			if (!['NotFoundError', 'TypeMismatchError', 'TypeError'].includes(error.name)) {
+				throw error;
+			}
+			return noFile(request, wiki, path);
 		}
-		return noFile(request, wiki, path);
-	}
-	return new Response(null, { status: 204 });
+		return new Response(null, { status: 204 });
+	});
 }
 
 // The content of a folder, for a page that asks for JSON: its folders, then its files, by name,
@@ -479,7 +481,8 @@ async function faviconTiddler(wiki) {
 	const icon = faviconIn(file, wikiAddress(wiki));
 	favicons.set(wiki.name, { etag, icon });
 	icon.catch(() => {
-		if (favicons.get(wiki.name).icon === icon) {
+		const kept = favicons.get(wiki.name);
+		if (kept && kept.icon === icon) {
 			favicons.delete(wiki.name);
 		}
 	});
@@ -644,17 +647,27 @@ const text = document.getElementById('text'), allow = document.getElementById('a
 let folder;
 const open = indexedDB.open('nativesaver-loader', 1);
 open.onsuccess = () => {
-	const get = open.result.transaction('wikis').objectStore('wikis').get(name);
+	const db = open.result;
+	const get = db.transaction('wikis').objectStore('wikis').get(name);
 	get.onsuccess = () => {
+		db.close();
+		if (!get.result) {
+			text.textContent = 'No wiki has the name "' + name + '" in the loader';
+			return;
+		}
 		folder = get.result.folder;
 		allow.disabled = false;
 	};
 };
 allow.onclick = async () => {
-	if (await folder.requestPermission({ mode: 'readwrite' }) === 'granted') {
-		location.reload();
-	} else {
-		text.textContent = 'Chrome did not allow access to the folder';
+	try {
+		if (await folder.requestPermission({ mode: 'readwrite' }) === 'granted') {
+			location.reload();
+		} else {
+			text.textContent = 'Chrome did not allow access to the folder';
+		}
+	} catch (error) {
+		text.textContent = error.message;
 	}
 };`;
 	return page(200, wiki.name, `<p id="text">Chrome asks again for access to the folder "${escape(wiki.folder.name)}"</p>

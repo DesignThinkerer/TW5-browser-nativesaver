@@ -83,6 +83,7 @@ export class World {
 		this.longestWait = null; // a cap in ms on how long the page waits for it, so that tests need not
 		this.requestDeadlines = true; // AbortSignal.timeout(), which Chrome has from version 103
 		this.failNextWrite = false;
+		this.failNextClose = false; // the write goes through, and closing the file fails
 		this.failWritesTo = new Set(); // paths whose writes fail, e.g. the wiki file and not its backups
 		this.openWritables = 0; // created and neither closed nor aborted: Chrome keeps a swap file for each
 		// Chrome answers abort() before it releases the file's lock: the next removeEntry() of the
@@ -310,6 +311,11 @@ export class FakeFileHandle extends FakeHandle {
 			close: async () => {
 				if (state !== 'writable') {
 					throw new TypeError('Stream is ' + state);
+				}
+				if (world.failNextClose) {
+					world.failNextClose = false;
+					state = 'errored';
+					throw domError('QuotaExceededError', 'Disk full');
 				}
 				if (world.permission !== 'granted') {
 					throw domError('NotAllowedError', 'The request is not allowed.');
