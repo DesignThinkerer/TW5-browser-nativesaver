@@ -3,6 +3,13 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.45.0
+
+- **Backups are about 4 times smaller.** Each one is a page that holds the wiki compressed, and
+  unzips it as it opens, in Chrome 80, Firefox 113, Safari 16.4 and later. It keeps its name
+  and place, and opens as a copy, as before. Dropped onto a wiki, a backup imports as a single
+  tiddler: to take tiddlers from one, open it first.
+
 ## 0.44.0
 
 - **The companion says when the server takes no files in its folder.** In the loader, a folder
