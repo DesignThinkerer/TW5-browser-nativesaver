@@ -192,14 +192,16 @@ async function showWikis() {
 		}
 		const kept = wiki.storage === 'browser';
 		if (kept) {
-			// The way out of the browser: the file as it is, under its name.
+			// The way out of the browser: the file as it is, under its name, or with the files
+			// beside it, as the companion moves them out, a ZIP of both.
 			row.append(button('Download', async () => {
 				say('');
 				try {
 					const file = await (await wiki.folder.getFileHandle(wiki.file)).getFile();
+					const files = await filesIn(wiki.folder, ['files']);
 					const link = document.createElement('a');
-					link.href = URL.createObjectURL(file);
-					link.download = wiki.file;
+					link.href = URL.createObjectURL(files.length ? await zipOf([[wiki.file, file], ...files]) : file);
+					link.download = files.length ? wiki.file.replace(/\.html?$/i, '') + '.zip' : wiki.file;
 					link.click();
 					setTimeout(() => URL.revokeObjectURL(link.href), 60 * 1000);
 				} catch (error) {
@@ -384,6 +386,82 @@ async function removeFromFolder(folder, name, options) {
 			await new Promise(resolve => setTimeout(resolve, 50));
 		}
 	}
+}
+
+// The files under the folder at `path` in `folder`, in its folders too, each as [its path from
+// `folder`, the file], names in order. None when there is no such folder.
+async function filesIn(folder, path) {
+	let dir;
+	try {
+		dir = await path.reduce(async (parent, name) => (await parent).getDirectoryHandle(name), Promise.resolve(folder));
+	} catch (error) {
+		if (error.name === 'NotFoundError') {
+			return [];
+		}
+		throw error;
+	}
+	const found = [];
+	const entries = [];
+	for await (const entry of dir.entries()) {
+		entries.push(entry);
+	}
+	entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	for (const [name, handle] of entries) {
+		found.push(...(handle.kind === 'directory' ? await filesIn(folder, [...path, name]) : [[[...path, name].join('/'), await handle.getFile()]]));
+	}
+	return found;
+}
+
+// The CRC-32 of `bytes`, as a ZIP file gives each file's.
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+	for (let bit = 0; bit < 8; bit++) {
+		n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1;
+	}
+	return n >>> 0;
+});
+function crc32(bytes) {
+	let crc = 0xFFFFFFFF;
+	for (let i = 0; i < bytes.length; i++) {
+		crc = CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+	}
+	return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+// A ZIP of `files`, each [its path, the file], stored as they are: images and videos do not
+// shrink, and any unzip tool reads it. Names are UTF-8, times as the file's, sizes under 4 GB.
+async function zipOf(files) {
+	const encoder = new TextEncoder();
+	const parts = [], directory = [];
+	let offset = 0;
+	for (const [path, file] of files) {
+		const bytes = new Uint8Array(await file.arrayBuffer());
+		if (bytes.length > 0xFFFFFFFF) {
+			throw new Error(`"${path}" is too large for a ZIP file`);
+		}
+		const name = encoder.encode(path);
+		const when = new Date(file.lastModified);
+		const time = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
+		const date = (Math.max(when.getFullYear() - 1980, 0) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
+		// Version 2.0, the UTF-8 flag, stored, then the time, the CRC and the sizes.
+		const common = [[20, 2], [0x0800, 2], [0, 2], [time, 2], [date, 2], [crc32(bytes), 4], [bytes.length, 4], [bytes.length, 4], [name.length, 2], [0, 2]];
+		parts.push(littleEndian([[0x04034B50, 4], ...common]), name, bytes);
+		directory.push(littleEndian([[0x02014B50, 4], [20, 2], ...common, [0, 2], [0, 2], [0, 2], [0, 4], [offset, 4]]), name);
+		offset += 30 + name.length + bytes.length;
+	}
+	const size = directory.reduce((total, part) => total + part.length, 0);
+	return new Blob([...parts, ...directory, littleEndian([[0x06054B50, 4], [0, 2], [0, 2], [files.length, 2], [files.length, 2], [size, 4], [offset, 4], [0, 2]])], { type: 'application/zip' });
+}
+
+// The numbers `fields`, each [value, bytes], one after the other, least significant byte first.
+function littleEndian(fields) {
+	const bytes = new Uint8Array(fields.reduce((total, [, length]) => total + length, 0));
+	let at = 0;
+	for (const [value, length] of fields) {
+		for (let i = 0; i < length; i++) {
+			bytes[at++] = Math.floor(value / 2 ** (8 * i)) & 0xFF;
+		}
+	}
+	return bytes;
 }
 
 // Writes `blob` into `folder` as `file`. A write that fails is aborted: while the writable is

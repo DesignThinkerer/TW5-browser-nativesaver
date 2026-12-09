@@ -1268,6 +1268,28 @@ describe('the loader, in Chrome', { skip }, () => {
 		const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
 		assert.equal(download.suggestedFilename(), 'Kept notes.html');
 		assert.match(readFileSync(await download.path(), 'utf8'), /kept in the browser/);
+		// With files beside it, as the companion moves them out: a ZIP of the wiki file and its
+		// files/, which an unzip tool reads and checks (Python's zipfile here).
+		const photo = Array.from({ length: 300 }, (_, i) => (i * 7) % 256);
+		await writeFile('wikis/kept/files/photo.png', photo);
+		await writeFile('wikis/kept/files/été/note.txt', 'beside the wiki');
+		const [zipped] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
+		assert.equal(zipped.suggestedFilename(), 'Kept notes.zip');
+		const listed = JSON.parse(execFileSync('python3', ['-I', '-c', [
+			'import base64, json, sys, zipfile',
+			'z = zipfile.ZipFile(sys.argv[1])',
+			'assert z.testzip() is None, "a CRC does not match"',
+			'print(json.dumps([[i.filename, i.compress_type, base64.b64encode(z.read(i)).decode()] for i in z.infolist()]))'
+		].join('\n'), await zipped.path()], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+		assert.deepEqual(listed.map(([name, method]) => [name, method]), [['Kept notes.html', 0], ['files/photo.png', 0], ['files/été/note.txt', 0]]);
+		const content = index => Buffer.from(listed[index][2], 'base64');
+		assert.match(content(0).toString('utf8'), /kept in the browser/);
+		assert.deepEqual([...content(1)], photo);
+		assert.equal(content(2).toString('utf8'), 'beside the wiki');
+		// Without files, the wiki file again.
+		await page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wikis')).getDirectoryHandle('kept')).removeEntry('files', { recursive: true }));
+		const [plain] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
+		assert.equal(plain.suggestedFilename(), 'Kept notes.html');
 		// A new empty wiki, downloaded from tiddlywiki.com into the storage.
 		const counted = await serveEmptyWiki(wikis.current);
 		try {
