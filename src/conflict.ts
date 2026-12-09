@@ -13,6 +13,8 @@ import { ConflictHelp, errorName, SaveError } from "./errors";
 import { IsThisPage, isOwnWrite, knownWikiFileName, SaveLocation } from "./location";
 import { readRememberedHandle } from "./remembered";
 import { ServerWiki } from "./put";
+import { writeFile } from "./files";
+import { Backups, placeOf, replacedFile } from "./backups";
 
 // Leeway for file times that are rounded or come from a slightly different clock.
 const CLOCK_TOLERANCE_MS = 2000;
@@ -126,6 +128,11 @@ export interface SavesTo {
     isThisPage: IsThisPage;
 }
 
+// How the next save treats a wiki file changed elsewhere. "replace": it saves over it, unchecked.
+// "combine": over the version "Combine and save" took into this page, only. Either keeps the
+// file's version as a backup, where backups are kept.
+export type Overwrite = "replace" | "combine" | null;
+
 // Compares the wiki file with what this page knows of it.
 export class ConflictCheck {
     // When this page was opened, and the revision of its content (the opened page's mark, then
@@ -193,6 +200,42 @@ export class ConflictCheck {
         }
         logDebug("The wiki file is as expected, so saving is safe");
         return isOwnWrite(location, file);
+    }
+
+    // After "Combine and save" took `file`, the wiki file as read, into this page: this page has
+    // its content, so the next save goes over that version only, on `server` or at `location`.
+    async adopt(file: File, server: ServerWiki | null, location: SaveLocation | null) {
+        this.revision = await fileRevision(file);
+        if (server) {
+            server.adopt(file);
+        } else if (location) {
+            location.stamp = { lastModified: file.lastModified, size: file.size };
+        }
+    }
+
+    // The check and the save of `text` to `location`, run under the lock shared by the tabs: no
+    // prompt, question or picker in here.
+    async checkAndWrite(location: SaveLocation, text: string, overwrite: Overwrite, backups: Backups) {
+        const checkConsistency = this.shouldCheck();
+        const untouched = checkConsistency && overwrite !== "replace" && await this.check(location) && !overwrite;
+        const write = () => writeFile(location.fileHandle, text);
+        if (location.style === SaverStyle.SingleFileVersionBackup) {
+            // The version "Combine and save" took in is this page's own now, and is kept still.
+            const replaced = overwrite ? () => replacedFile(location.fileHandle, overwrite === "replace" ? location : null) : null;
+            await backups.saveWith(placeOf(location), text, replaced, untouched, write);
+        } else {
+            await write();
+        }
+        // Only remember what the file looks like once the new content is actually on disk.
+        location.writtenFiles.add(location.fileHandle.name);
+        location.unverified = false;
+        this.saved(text);
+        if (checkConsistency) {
+            const written = await location.fileHandle.getFile();
+            location.stamp = { lastModified: written.lastModified, size: written.size };
+        } else {
+            location.stamp = null;
+        }
     }
 
     // What a conflict over `file`, at `where`, means for this page (see ConflictHelp). `fresh`:

@@ -314,6 +314,30 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.deepEqual(browserDialogs, []);
 	});
 
+	test('"Combine and save" takes the file\'s changes into this page, downloads the file\'s version, then saves both', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await clickInDialog('Not now');
+		await dialogClosed();
+		const saved = await saveWith('before the conflict');
+		await editFileElsewhere(saved.replace('</body>', '<script class="tiddlywiki-tiddler-store" type="application/json">[{"title":"Added elsewhere","text":"x"}]</script></body>'));
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'Edited here', text: 'y' }));
+		await startSave('after the conflict');
+		await pluginDialog();
+		await page.waitForSelector('.tc-modal button:has-text("Combine and save")');
+		const downloading = page.waitForEvent('download');
+		await clickInDialog('Combine and save');
+		const download = await downloading;
+		assert.match(download.suggestedFilename(), /^wiki\.replaced-.*\.html$/, 'the file\'s version, kept first');
+		assert.match(readFileSync(await download.path(), 'utf8'), /Added elsewhere/);
+		const combined = await fileContains('Edited here');
+		assert.ok(combined.includes('Added elsewhere') && combined.includes('after the conflict'), 'both sides');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Added elsewhere')), 'x');
+		await waitFor(async () => (await saverState()) === 'ready', 'the save');
+		assert.deepEqual(browserDialogs, []);
+	});
+
 	test('selecting the folder in the dialog changes what it asks for, at once, and offers backups', async () => {
 		await newPage();
 		await openWiki();

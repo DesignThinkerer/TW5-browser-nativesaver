@@ -8,6 +8,8 @@ What the settings page and the dialog show about saving.
 \*/
 import { isBackupCopy } from "./backups";
 import { logDebug, setupLogging, TWWiki } from "./config";
+import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
+import { canInstallApp } from "./install";
 
 // Not saved with the wiki ($:/temp/); the settings page shows it.
 const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
@@ -58,12 +60,26 @@ export interface SaverStatus {
     "changed-in-file": string;
     "changed-on-page": string;
     "changed-on-both": string;
+    // "yes" when the file's changes can be taken into this page (see merge.ts).
+    "can-combine": "" | "yes";
 }
 
 export const EMPTY_STATUS: SaverStatus = {
     state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": "", install: "",
-    "changed-in-file": "", "changed-on-page": "", "changed-on-both": ""
+    "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", "can-combine": ""
 };
+
+// What the page and the browser tell: where the page was opened from, its file and folder, the
+// name to suggest for the wiki file, and whether the browser can install it as an app.
+export async function pageStatus(wiki: TWWiki): Promise<Partial<SaverStatus>> {
+    return {
+        "opened-from": isServedFromFS() ? "disk" : "web",
+        "page-file": pageFileName() || "",
+        "page-folder": pageFolder(),
+        "suggested-name": pageFileName() || await getWikiFileName(wiki),
+        install: canInstallApp() ? "yes" : ""
+    };
+}
 
 // After "Forget the file": nothing chosen, and what the page and the browser tell, as before.
 export function statusAfterReset(status: SaverStatus): SaverStatus {

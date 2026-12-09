@@ -143,13 +143,20 @@ describe('what each side changed since the page last had the file\'s version', (
 
 // Lets the reads of the file, and TiddlyWiki's change events, go through.
 const settled = () => new Promise(resolve => setTimeout(resolve, 10));
+// Waits until `done`, rather than for a fixed time: a read of the file takes what it takes.
+const until = async (done, what) => {
+	for (let tries = 0; tries < 400 && !done(); tries++) {
+		await new Promise(resolve => setTimeout(resolve, 5));
+	}
+	assert.ok(done(), what);
+};
 const lists = status => [status['changed-in-file'], status['changed-on-page'], status['changed-on-both']];
 
 describe('the lists in the status, for a conflict', () => {
 	// The report of a page in a conflict over wiki.html, as the saver makes it; `help.file` gives
 	// the file as `html()` has it, and counts the reads.
 	const inConflict = (wiki, html) => {
-		const status = { state: 'conflict', file: 'wiki.html', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': '' };
+		const status = { state: 'conflict', file: 'wiki.html', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': '', 'can-combine': '' };
 		const report = new merge.ChangeReport(wiki, () => status, changes => Object.assign(status, changes));
 		report.opened();
 		const help = { reload: true, website: false, reads: 0 };
@@ -215,6 +222,97 @@ describe('the lists in the status, for a conflict', () => {
 		assert.deepEqual(lists(status), ['New', '', '']);
 	});
 
+	test('say whether the file\'s changes can be combined with this page\'s: none changed on both sides, none open in edit mode here, none to code or to the saver\'s settings', async () => {
+		const wiki = new $tw.Wiki();
+		wiki.addTiddler({ title: SETTINGS, ...createWiki().settings });
+		wiki.addTiddler({ title: 'Here', text: 'h' });
+		wiki.addTiddler({ title: 'There', text: 't' });
+		wiki.addTiddler({ title: '$:/plugins/x', type: 'application/json', 'plugin-type': 'plugin', text: '{"tiddlers":{}}' });
+		const unchanged = [SETTINGS, 'Here', 'There', '$:/plugins/x'].map(title => saved(wiki.getTiddler(title)));
+		let tiddlers = unchanged;
+		const { status, report, help } = inConflict(wiki, () => file(store(tiddlers)));
+		wiki.addTiddler({ title: 'Here', text: 'changed here' });
+		// The file as `changed` leaves it: the lists it gives, and whether it can be combined.
+		const combinable = async (changed, expected) => {
+			tiddlers = unchanged.map(fields => changed.find(other => other.title === fields.title) || fields).concat(changed.filter(fields => !unchanged.some(other => other.title === fields.title)));
+			report.describe(help, true);
+			await until(() => lists(status).join('|') === expected.join('|'), JSON.stringify(expected) + ', not ' + JSON.stringify(lists(status)));
+			return status['can-combine'];
+		};
+		assert.equal(await combinable([{ title: 'There', text: 'changed there' }], ['There', 'Here', '']), 'yes');
+		assert.equal(await combinable([], ['', 'Here', '']), 'yes', 'nothing in the file: the save replaces it');
+		assert.equal(await combinable([{ title: 'Here', text: 'changed there too' }], ['', '', 'Here']), '', 'a tiddler changed on both sides');
+		assert.equal(await combinable([{ ...unchanged[3], text: '{"tiddlers":{"a":{}}}' }], ['$:/plugins/x', 'Here', '']), '', 'a plugin changed in the file');
+		assert.equal(await combinable([{ title: '$:/my/module.js', type: 'application/javascript', 'module-type': 'macro', text: '' }], ['$:/my/module.js', 'Here', '']), '', 'a module added in the file');
+		assert.equal(await combinable([{ ...unchanged[0], 'save-style': 'single-file-folder' }], [SETTINGS, 'Here', '']), '', 'the saver\'s settings changed in the file: the save would follow them');
+		// A tiddler open in edit mode here: saving it would replace the file's version.
+		wiki.addTiddler({ title: 'Draft of \'There\'', text: 't, being edited', 'draft.of': 'There', 'draft.title': 'There' });
+		assert.equal(await combinable([{ title: 'There', text: 'changed there' }], ['', '[[Draft of \'There\']] Here', 'There']), '', 'a tiddler the file changed, open in edit mode here');
+		wiki.deleteTiddler('Draft of \'There\'');
+		assert.equal(await combinable([{ title: 'There', text: 'changed there' }], ['There', 'Here', '']), 'yes');
+		// The lists follow the edits made here.
+		wiki.addTiddler({ title: 'There', text: 'changed here too' });
+		await until(() => status['changed-on-both'] === 'There', 'an edit here to a tiddler the file changed');
+		assert.equal(status['can-combine'], '');
+	});
+
+	test('"Combine and save" reads the file again, keeps its version, then takes its changes into this page, keeping this page\'s', async () => {
+		const wiki = new $tw.Wiki();
+		for (const title of ['A', 'D', 'Mine']) {
+			wiki.addTiddler({ title, text: title });
+		}
+		let html = file(store([{ title: 'A', text: 'changed in the file' }, { title: 'G', text: 'added in the file' }, { title: 'Mine', text: 'Mine' }]));
+		const { status, report, help } = inConflict(wiki, () => html);
+		wiki.addTiddler({ title: 'Mine', text: 'changed here' });
+		report.describe(help);
+		await until(() => status['can-combine'] === 'yes', 'the lists');
+		const kept = [];
+		const combined = await report.combine(async version => {
+			kept.push(await version.text());
+			assert.equal(wiki.getTiddlerText('A'), 'A', 'nothing taken before the file\'s version is kept');
+		});
+		assert.equal(help.reads, 2, 'read again');
+		assert.deepEqual(kept, [html]);
+		assert.equal(await combined.text(), html, 'the file as read');
+		assert.equal(wiki.getTiddlerText('A'), 'changed in the file');
+		assert.equal(wiki.getTiddlerText('G'), 'added in the file');
+		assert.equal(wiki.getTiddler('D'), undefined, 'deleted in the file');
+		assert.equal(wiki.getTiddlerText('Mine'), 'changed here');
+		// The file changed again meanwhile, now on a tiddler this page changed too: nothing is kept or taken.
+		html = file(store([{ title: 'A', text: 'A' }, { title: 'Mine', text: 'changed there' }]));
+		assert.equal(await report.combine(async () => assert.fail('nothing to keep')), null);
+		assert.equal(wiki.getTiddlerText('A'), 'changed in the file', 'nothing taken');
+		assert.equal(status['changed-on-both'], 'Mine');
+		assert.equal(status['can-combine'], '');
+	});
+
+	test('"Combine and save" takes nothing when this page changed meanwhile, while the file\'s version was being kept', async () => {
+		const wiki = new $tw.Wiki();
+		wiki.addTiddler({ title: 'A', text: 'a' });
+		const { status, report, help } = inConflict(wiki, () => file(store([{ title: 'A', text: 'changed in the file' }, { title: 'G', text: 'added in the file' }])));
+		report.describe(help);
+		await until(() => status['can-combine'] === 'yes', 'the lists');
+		assert.equal(await report.combine(async () => wiki.addTiddler({ title: 'A', text: 'edited meanwhile' })), null);
+		assert.equal(wiki.getTiddler('G'), undefined);
+		assert.equal(wiki.getTiddlerText('A'), 'edited meanwhile');
+		assert.equal(status['changed-on-both'], 'A');
+	});
+
+	test('"Combine and save" says so when it cannot read the file', async () => {
+		const html = file(store([{ title: 'A', text: 'changed in the file' }]));
+		for (const [read, what] of [[async () => null, 'gone'], [async () => new Blob(['<html>not a wiki</html>']), 'not a wiki'], [async () => { throw new Error('unreadable'); }, 'unreadable']]) {
+			const wiki = new $tw.Wiki();
+			wiki.addTiddler({ title: 'A', text: 'a' });
+			const { status, report } = inConflict(wiki, () => '');
+			let reader = async () => new Blob([html]);
+			report.describe({ reload: true, website: false, file: () => reader() });
+			await until(() => status['can-combine'] === 'yes', 'the lists');
+			reader = read;
+			await assert.rejects(report.combine(async () => assert.fail('nothing to keep')), { name: 'SaveError', message: /^Not combined: the file could not be read/ }, what);
+			assert.equal(wiki.getTiddlerText('A'), 'a');
+		}
+	});
+
 	test('none for a file that cannot be read', async () => {
 		const wiki = new $tw.Wiki();
 		wiki.addTiddler({ title: 'Kept', text: 'k' });
@@ -228,16 +326,38 @@ describe('the lists in the status, for a conflict', () => {
 });
 
 describe('the saver, on a real wiki', () => {
-	test('a conflict told as the tab comes back into view lists the file\'s changes, then the edits made here afterwards', async () => {
-		const world = new World();
-		const browser = createBrowser({ world });
+	// The saver of a real wiki with the tiddler "Kept", opened by `world` at `url`, whose page has
+	// the mark `revision`.
+	const realWiki = ({ world = new World(), settings = {}, url, revision, indexedDB } = {}) => {
+		const browser = createBrowser({ world, url, revision, indexedDB });
 		// What the saver uses of TiddlyWiki beyond the harness's stand-in.
 		Object.assign(browser.window.$tw, { Tiddler: $tw.Tiddler, wiki: $tw.wiki });
 		browser.window.$tw.utils.stringifyList = $tw.utils.stringifyList;
 		const wiki = new $tw.Wiki();
-		wiki.addTiddler({ title: SETTINGS, ...createWiki().settings });
+		wiki.addTiddler({ title: SETTINGS, ...createWiki(settings).settings });
 		wiki.addTiddler({ title: 'Kept', text: 'k' });
 		const { saver } = startSaver(browser, wiki);
+		const shown = () => wiki.getTiddler(STATUS).fields;
+		// The wiki file as another tab saves it, with `tiddlers` added, under the mark `mark`.
+		const savedElsewhere = (tiddlers, mark) => wikiPage(store([SETTINGS, 'Kept'].map(title => saved(wiki.getTiddler(title))).concat(tiddlers)), mark);
+		return { world, browser, wiki, saver, shown, savedElsewhere };
+	};
+	// A save of this page that finds the file saved elsewhere with a tiddler added, after an edit
+	// here: "Combine and save" is offered.
+	const conflictAt = async ({ world, wiki, saver, shown, savedElsewhere }, path) => {
+		const elsewhere = savedElsewhere([{ title: 'Added elsewhere', text: 'x' }], 'r2');
+		world.writeFile(path, elsewhere);
+		wiki.addTiddler({ title: 'Edited here', text: 'y' });
+		await save(saver, wikiPage('v2', 'r3'));
+		assert.equal(shown().state, 'conflict');
+		await until(() => shown()['can-combine'] === 'yes', 'the lists');
+		world.closedModals = world.modals.length; // the click closes the dialog
+		world.events.length = 0;
+		return elsewhere;
+	};
+
+	test('a conflict told as the tab comes back into view lists the file\'s changes, then the edits made here afterwards', async () => {
+		const { world, browser, wiki, saver, shown } = realWiki();
 		assert.equal((await save(saver, wikiPage('v1', 'r1'))).error, null);
 		await saver.ready;
 		world.hidden = true;
@@ -245,7 +365,6 @@ describe('the saver, on a real wiki', () => {
 		browser.showPage();
 		await saver.idle();
 		await settled();
-		const shown = () => wiki.getTiddler(STATUS).fields;
 		assert.equal(shown().state, 'conflict');
 		assert.deepEqual(lists(shown()), ['[[Added elsewhere]]', '', '']);
 		wiki.addTiddler({ title: 'Edited here', text: 'y' });
@@ -253,5 +372,155 @@ describe('the saver, on a real wiki', () => {
 		await settled();
 		assert.deepEqual(lists(shown()), ['[[Added elsewhere]]', '[[Edited here]]', '']);
 		assert.equal(world.textReads, 1, 'the file, once');
+	});
+
+	test('"Combine and save" downloads the file\'s version, takes its changes into this page, then saves over that version', async () => {
+		const page = realWiki();
+		const { world, wiki, saver, shown, savedElsewhere } = page;
+		assert.equal((await save(saver, wikiPage('v1', 'r1'))).error, null);
+		await saver.ready;
+		const elsewhere = await conflictAt(page, 'wiki.html');
+		await saver.combine();
+		assert.deepEqual(world.downloads.map(download => download.content), [elsewhere], 'the file\'s version, first');
+		assert.equal(wiki.getTiddlerText('Added elsewhere'), 'x');
+		assert.equal(wiki.getTiddlerText('Edited here'), 'y');
+		assert.deepEqual(world.events, ['tm-save-wiki']);
+		// TiddlyWiki renders the wiki, and saves it.
+		assert.equal((await save(saver, wikiPage('combined', 'r4'))).error, null);
+		assert.equal(world.content('wiki.html'), wikiPage('combined', 'r4'));
+		assert.equal(shown().state, 'ready');
+		// The next conflict: a version saved elsewhere after "Combine and save" read the file is not replaced.
+		const combined = [{ title: 'Added elsewhere', text: 'x' }, { title: 'Edited here', text: 'y' }];
+		world.writeFile('wiki.html', savedElsewhere([...combined, { title: 'Again', text: 'z' }], 'r5'));
+		wiki.addTiddler({ title: 'Edited here', text: 'y again' });
+		await save(saver, wikiPage('v5', 'r6'));
+		await until(() => shown()['can-combine'] === 'yes' && shown()['changed-in-file'] === 'Again', 'the lists');
+		world.events.length = 0;
+		await saver.combine();
+		assert.deepEqual(world.events, ['tm-save-wiki']);
+		const again = savedElsewhere([...combined, { title: 'Again', text: 'z' }, { title: 'Once more', text: 'm' }], 'r7');
+		world.writeFile('wiki.html', again);
+		await save(saver, wikiPage('combined again', 'r8'));
+		assert.equal(shown().state, 'conflict');
+		assert.equal(world.content('wiki.html'), again);
+	});
+
+	test('"Combine and save" on opening, for the remembered file, saves over the version it read only', async () => {
+		const settings = { 'allow-indexedDB?': 'yes' };
+		const first = realWiki({ settings });
+		assert.equal((await save(first.saver, wikiPage('v1', 'r1'))).error, null);
+		await first.saver.ready;
+		const { world } = first;
+		world.writeFile('wiki.html', first.savedElsewhere([{ title: 'Added elsewhere', text: 'x' }], 'r2'));
+		// The wiki opened again from its first version: the remembered file has changes it does not have.
+		const page = realWiki({ world, settings, revision: 'r1', indexedDB: first.browser.indexedDB });
+		await page.saver.ready;
+		assert.equal(page.shown().state, 'conflict');
+		await until(() => page.shown()['can-combine'] === 'yes', 'the lists');
+		await page.saver.combine();
+		assert.equal(page.wiki.getTiddlerText('Added elsewhere'), 'x');
+		assert.equal((await save(page.saver, wikiPage('combined', 'r3'))).error, null);
+		assert.equal(world.content('wiki.html'), wikiPage('combined', 'r3'));
+		// Again, with a version saved elsewhere after the read.
+		world.writeFile('wiki.html', first.savedElsewhere([{ title: 'Added elsewhere', text: 'x' }], 'r4'));
+		const other = realWiki({ world, settings, revision: 'r1', indexedDB: first.browser.indexedDB });
+		await other.saver.ready;
+		await until(() => other.shown()['can-combine'] === 'yes', 'the lists');
+		await other.saver.combine();
+		assert.deepEqual(world.events.slice(-1), ['tm-save-wiki']);
+		world.writeFile('wiki.html', wikiPage('saved elsewhere meanwhile', 'r5'));
+		await save(other.saver, wikiPage('combined', 'r6'));
+		assert.equal(other.shown().state, 'conflict');
+		assert.equal(world.content('wiki.html'), wikiPage('saved elsewhere meanwhile', 'r5'));
+	});
+
+	test('"Combine and save" that can no longer combine says why in the dialog, and saves nothing', async () => {
+		const page = realWiki();
+		const { world, saver, shown, savedElsewhere } = page;
+		await save(saver, wikiPage('v1', 'r1'));
+		await saver.ready;
+		await conflictAt(page, 'wiki.html');
+		// Another tab saved meanwhile, with the tiddler edited here.
+		world.writeFile('wiki.html', savedElsewhere([{ title: 'Edited here', text: 'z' }], 'r5'));
+		const dialogs = world.modals.length;
+		await saver.combine();
+		assert.equal(world.modals.length, dialogs + 1, 'the dialog again');
+		assert.equal(shown()['changed-on-both'], '[[Edited here]]');
+		assert.equal(shown()['can-combine'], '');
+		assert.deepEqual(world.downloads, []);
+		assert.deepEqual(world.events, [], 'no save');
+	});
+
+	test('"Combine and save" says so in the dialog when it cannot read the file', async () => {
+		const page = realWiki();
+		const { world, saver, shown } = page;
+		await save(saver, wikiPage('v1', 'r1'));
+		await saver.ready;
+		await conflictAt(page, 'wiki.html');
+		world.files.delete('wiki.html');
+		const dialogs = world.modals.length;
+		await saver.combine();
+		assert.equal(shown().state, 'error');
+		assert.match(shown().error, /^Not combined: the file could not be read/);
+		assert.equal(world.modals.length, dialogs + 1);
+		assert.deepEqual(world.events, []);
+	});
+
+	test('"Combine and save" runs once at a time: a second click while it reads the file does nothing', async () => {
+		const page = realWiki();
+		const { world, saver } = page;
+		await save(saver, wikiPage('v1', 'r1'));
+		await saver.ready;
+		await conflictAt(page, 'wiki.html');
+		await Promise.all([saver.combine(), saver.combine()]);
+		assert.equal(world.downloads.length, 1);
+		assert.deepEqual(world.events, ['tm-save-wiki']);
+	});
+
+	test('with backups, "Combine and save" keeps the file\'s version as a backup, and downloads nothing', async () => {
+		const page = realWiki({ settings: { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0', 'minutes-between-backups': '0' } });
+		const { world, saver, shown } = page;
+		assert.equal((await save(saver, wikiPage('v1', 'r1'))).error, null);
+		await saver.ready;
+		const path = [...world.files.keys()].find(file => /^folder\/[^/]+\.html$/.test(file));
+		const elsewhere = await conflictAt(page, path);
+		await saver.combine();
+		assert.deepEqual(world.downloads, []);
+		assert.equal((await save(saver, wikiPage('combined', 'r4'))).error, null);
+		assert.equal(world.content(path), wikiPage('combined', 'r4'));
+		assert.ok(world.filesUnder('folder/backups/').some(backup => world.content(backup) === elsewhere), 'the file\'s version, kept');
+		assert.equal(shown().state, 'ready');
+	});
+
+	test('on a server that takes PUT, "Combine and save" saves over the version it read only, by its ETag', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.served = 'notes';
+		world.putServer = { etags: true, listing: true };
+		world.writeFile('notes/notes.html', wikiPage('as opened', 'r1'));
+		const page = realWiki({ world, url: 'https://me.github.io/loader/w/notes/notes.html', revision: 'r1' });
+		const { wiki, saver, shown, savedElsewhere } = page;
+		await saver.ready;
+		const elsewhere = await conflictAt(page, 'notes/notes.html');
+		const read = world.etagOf('notes/notes.html');
+		await saver.combine();
+		assert.deepEqual(world.downloads.map(download => download.content), [elsewhere]);
+		assert.equal((await save(saver, wikiPage('combined', 'r4'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('combined', 'r4'));
+		assert.equal(world.fetches.filter(request => request.method === 'PUT').at(-1).headers['if-match'], read, 'over the version read');
+		// The next conflict: a version saved elsewhere after the read is not replaced.
+		const combined = [{ title: 'Added elsewhere', text: 'x' }, { title: 'Edited here', text: 'y' }];
+		world.writeFile('notes/notes.html', savedElsewhere([...combined, { title: 'Again', text: 'z' }], 'r5'));
+		wiki.addTiddler({ title: 'Edited here', text: 'y again' });
+		await save(saver, wikiPage('v5', 'r6'));
+		await until(() => shown()['can-combine'] === 'yes' && shown()['changed-in-file'] === 'Again', 'the lists');
+		world.events.length = 0;
+		await saver.combine();
+		assert.deepEqual(world.events, ['tm-save-wiki']);
+		const again = savedElsewhere([...combined, { title: 'Again', text: 'z' }, { title: 'Once more', text: 'm' }], 'r7');
+		world.writeFile('notes/notes.html', again);
+		await save(saver, wikiPage('combined again', 'r8'));
+		assert.equal(shown().state, 'conflict');
+		assert.equal(world.content('notes/notes.html'), again);
 	});
 });

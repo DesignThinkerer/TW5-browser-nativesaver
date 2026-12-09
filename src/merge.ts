@@ -7,8 +7,8 @@ What changed between this page and the wiki file, for a conflict: the tiddlers e
 changed or deleted since this page last had the file's version.
 
 \*/
-import { logDebug, TWWiki } from "./config";
-import { ConflictHelp } from "./errors";
+import { logDebug, PLUGIN_SETTINGS_DATA, TWWiki } from "./config";
+import { ConflictHelp, errorText, SaveError } from "./errors";
 import { SaverStatus } from "./status";
 
 declare const $tw: any;
@@ -143,16 +143,23 @@ function same(a: any, b: any): boolean {
 }
 
 // What each side added, changed or deleted since `baseline`, the file's version being `theirs`.
-// A change made alike on both sides is no difference.
+// A change made alike on both sides is no difference. A tiddler open in edit mode on this page
+// counts as changed here: saving it there would replace the file's version.
 export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<string, any>): Changes {
     const base = baseline.tiddlers || new Map<string, any>();
     const ours = baseline.snapshot(wiki) || new Map<string, any>();
+    const editing = new Set<string>();
+    wiki.each(tiddler => {
+        if (tiddler.fields["draft.of"]) {
+            editing.add(tiddler.fields["draft.of"]).add(tiddler.fields["draft.title"]);
+        }
+    });
     const titles = new Set([...base.keys(), ...ours.keys(), ...[...theirs].filter(([title, tiddler]) => isContent(title, tiddler)).map(([title]) => title)]);
     const changes: Changes = { file: [], page: [], both: [] };
     for (const title of [...titles].sort()) {
         const was = base.get(title), mine = ours.get(title), file = theirs.get(title);
         const inFile = !same(was, file);
-        const onPage = !same(was, mine);
+        const onPage = !same(was, mine) || (inFile && editing.has(title));
         if (inFile && onPage) {
             if (!same(mine, file)) {
                 changes.both.push(title);
@@ -166,10 +173,22 @@ export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<strin
     return changes;
 }
 
-type Lists = Pick<SaverStatus, "changed-in-file" | "changed-on-page" | "changed-on-both">;
+// Code TiddlyWiki runs as the wiki opens, which only a reload takes in: a plugin, the core, a
+// module.
+const isCode = (tiddler: any) => !!tiddler && !!(tiddler.fields["plugin-type"] || tiddler.fields["module-type"] || /^\$:\/core(\/|$)/.test(tiddler.fields.title));
+
+// The file's changes to take into this page, or null when they cannot be combined with its own:
+// one was made on both sides, or is to code, or to the saver's settings, which the save that
+// follows would obey.
+function toCombine(changes: Changes, base: Map<string, any>, theirs: Map<string, any>): string[] | null {
+    const kept = (title: string) => title === PLUGIN_SETTINGS_DATA || isCode(base.get(title)) || isCode(theirs.get(title));
+    return changes.both.length || changes.file.some(kept) ? null : changes.file;
+}
+
+type Lists = Pick<SaverStatus, "changed-in-file" | "changed-on-page" | "changed-on-both" | "can-combine">;
 
 // No lists: before the file is read, or when it cannot be.
-const NO_CHANGES: Lists = { "changed-in-file": "", "changed-on-page": "", "changed-on-both": "" };
+const NO_CHANGES: Lists = { "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", "can-combine": "" };
 
 // The tiddlers of the file `read` gives, or null when it gives none or they cannot be read,
 // e.g. for an encrypted wiki with another password.
@@ -183,14 +202,20 @@ async function readTiddlers(read: () => Promise<Blob | null>): Promise<Map<strin
     }
 }
 
+interface Read {
+    situation: string;
+    from?: () => Promise<File | null>;
+    tiddlers?: Map<string, any> | null;
+}
+
 // What each side changed, in the status, for the saver. The base is taken on opening and at
 // each save. The file is read once for a conflict, and again at each save the user starts, not
 // at the autosaves. This page's side follows its edits as they are made.
 export class ChangeReport {
     readonly baseline = new Baseline();
-    // The latest read of the file, for a conflict: its state and file, and the file's tiddlers,
-    // undefined until they are read.
-    private read: { situation: string, tiddlers?: Map<string, any> | null } | null = null;
+    // The latest read of the file, for a conflict: its state and file, how to read the file, and
+    // its tiddlers, undefined until they are read.
+    private read: Read | null = null;
 
     constructor(private wiki: TWWiki, private status: () => SaverStatus, private update: (changes: Partial<SaverStatus>) => void) {
         wiki.addEventListener("change", changes => {
@@ -243,7 +268,7 @@ export class ChangeReport {
         if (!help || !help.file || !this.baseline.tiddlers) {
             return;
         }
-        const reading: { situation: string, tiddlers?: Map<string, any> | null } = { situation, tiddlers: known ? known.tiddlers : undefined };
+        const reading: Read = { situation, from: help.file, tiddlers: known ? known.tiddlers : undefined };
         this.read = reading;
         readTiddlers(help.file).then(tiddlers => {
             if (this.read === reading) {
@@ -253,23 +278,65 @@ export class ChangeReport {
         });
     }
 
-    // The lists, from the file as read and this page as it is now, while the conflict shows.
-    private refresh() {
+    // The lists, from the file as read and this page as it is now, while the conflict shows. Gives
+    // the file's changes to take into this page, when they can be combined with its own.
+    private refresh(): string[] | null {
         const read = this.read;
         if (!read || read.tiddlers === undefined || read.situation !== this.situation()) {
-            return;
+            return null;
         }
-        let lists = NO_CHANGES;
+        let lists = NO_CHANGES, take: string[] | null = null;
         try {
             if (read.tiddlers) {
-                const { file, page, both } = changesSince(this.baseline, this.wiki, read.tiddlers);
+                const changes = changesSince(this.baseline, this.wiki, read.tiddlers);
+                take = toCombine(changes, this.baseline.tiddlers || new Map<string, any>(), read.tiddlers);
                 const list = (titles: string[]) => $tw.utils.stringifyList(titles);
-                lists = { "changed-in-file": list(file), "changed-on-page": list(page), "changed-on-both": list(both) };
+                lists = { "changed-in-file": list(changes.file), "changed-on-page": list(changes.page), "changed-on-both": list(changes.both), "can-combine": take ? "yes" : "" };
             }
         } catch (err) {
             logDebug("Could not tell what changed: %o", err);
         }
         this.show(lists);
+        return take;
+    }
+
+    // "Combine and save": reads the file again, for the conflict the status shows. When its
+    // changes can still be combined with this page's, `keep` keeps its version first, then they
+    // are taken in: gives the file as read. Else null, and the lists say why not.
+    async combine(keep: (file: File) => Promise<void>): Promise<File | null> {
+        const read = this.read;
+        if (!read || !read.from || read.situation !== this.situation()) {
+            return null;
+        }
+        let file: File | null, theirs: Map<string, any> | null;
+        try {
+            file = await read.from();
+            theirs = file && fileTiddlers(await file.text());
+        } catch (err) {
+            throw new SaveError(`Not combined: the file could not be read (${errorText(err)}).`, err);
+        }
+        if (!file || !theirs) {
+            throw new SaveError("Not combined: the file could not be read.");
+        }
+        if (this.read !== read) {
+            return null;
+        }
+        read.tiddlers = theirs;
+        if (!this.refresh()) {
+            return null;
+        }
+        await keep(file);
+        // This page may have changed meanwhile.
+        const take = this.read === read ? this.refresh() : null;
+        for (const title of take || []) {
+            const tiddler = theirs.get(title);
+            if (tiddler) {
+                this.wiki.addTiddler(tiddler);
+            } else {
+                this.wiki.deleteTiddler(title);
+            }
+        }
+        return take && file;
     }
 
     // Writes the lists into the status, unless it has them already.

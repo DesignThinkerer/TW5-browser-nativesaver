@@ -33,7 +33,7 @@ export interface ConflictHelp {
     reload: boolean;
     website: boolean;
     // The file as it is now, to tell what changed: null when it is gone.
-    file?: () => Promise<Blob | null>;
+    file?: () => Promise<File | null>;
 }
 
 export function errorName(err: unknown): string | undefined {

@@ -45,7 +45,7 @@ const VARIANTS = [
 	{ name: 'conflict-website-folder', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" has changes that this page does not have.', 'can-reload': 'no', 'website-version': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'error', status: { ...base, state: 'error', error: 'Disk full' } },
 	// Once the file is read: what each side changed.
-	{ name: 'conflict-changes', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': 'Alpha [[Beta gamma]]', 'changed-on-page': 'Delta', 'changed-on-both': '' }, tiddlers: [{ title: 'Beta gamma', text: 'b' }, { title: 'Delta', text: 'd' }] },
+	{ name: 'conflict-changes', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': 'Alpha [[Beta gamma]]', 'changed-on-page': 'Delta', 'changed-on-both': '', 'can-combine': 'yes' }, tiddlers: [{ title: 'Beta gamma', text: 'b' }, { title: 'Delta', text: 'd' }] },
 	{ name: 'conflict-changes-many', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') }, tiddlers: [{ title: 'T5', text: 't' }] },
 	// Titles that are not on this page, with wikitext in them; and only deletions on this page.
 	{ name: 'conflict-changes-deleted', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': "HelloWorld [[My ''bold'' note]]", 'changed-on-page': 'Gone', 'changed-on-both': '' } },
@@ -431,13 +431,14 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		}
 	});
 
-	test('settings and dialog, a conflict once the file is read: what each side changed, and "Export this page\'s changes"', () => {
+	test('settings and dialog, a conflict once the file is read: what each side changed, "Combine and save" and "Export this page\'s changes"', () => {
 		const { settings, settingsButtons, settingsLinks, dialog, dialogButtons } = variant('conflict-changes');
 		for (const [text, buttons] of [[settings, settingsButtons], [dialog, dialogButtons]]) {
 			assert.match(text, /Changed in the file: Alpha ?, Beta gamma(?! and)/);
 			assert.match(text, /Changed on this page: Delta/);
 			assert.doesNotMatch(text, /Changed on both sides/);
 			assert.ok(buttons.includes('Export this page\'s changes'), buttons);
+			assert.equal(buttons[0], 'Combine and save', 'first: none changed on both sides');
 		}
 		// A link to a tiddler of this page; plain text for one it does not have, e.g. one added in the file.
 		assert.ok(settingsLinks.some(link => link.text === 'Beta gamma' && link.href === '#Beta%20gamma'), JSON.stringify(settingsLinks));
@@ -447,6 +448,7 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(many.dialog, /Changed on both sides: T1, T2, T3, T4, T5 ?, T6, T7, T8, T9, T10 and 3 more/);
 		assert.doesNotMatch(many.dialog, /T11/);
 		assert.ok(many.dialogButtons.includes('Export this page\'s changes'));
+		assert.ok(!many.dialogButtons.includes('Combine and save'), 'some changed on both sides');
 		// Some were deleted here: the export cannot carry them.
 		assert.match(many.dialog, /The export does not include the tiddlers deleted on this page/);
 		// Titles as text, whatever they hold; and no export when this page only deleted tiddlers.

@@ -6,8 +6,8 @@ module-type: library
 The wiki's dated backups: their names, which ones to delete, and their list in the settings.
 
 \*/
-import { logDebug, setting, TWWiki } from "./config";
-import { errorName, SaveError } from "./errors";
+import { getSaverStyle, logDebug, SaverStyle, setting, TWWiki } from "./config";
+import { errorName, errorText, SaveError } from "./errors";
 import { ensurePermission } from "./files";
 import { IsThisPage, isOwnWrite, rememberedWikiFile, SaveLocation } from "./location";
 import { SaverStatus } from "./status";
@@ -82,6 +82,25 @@ export async function fileToReplace(wiki: TWWiki, location: SaveLocation | null,
     }
     await ensurePermission(handle, true);
     return replacedFile(handle, location);
+}
+
+// "Replace" and "Combine and save", on the click: the file's version is kept first. With backups,
+// the save keeps it; without, or where the server does not list its files (`noBackups`), `file`
+// gives it, or null when it has none, and it is downloaded now. If it cannot be, nothing is
+// replaced: this throws.
+export async function keepFirst(wiki: TWWiki, noBackups: boolean, file: () => Promise<File | null>): Promise<void> {
+    if (getSaverStyle(wiki) === SaverStyle.SingleFileVersionBackup && !noBackups) {
+        return;
+    }
+    try {
+        const version = await file();
+        if (version) {
+            await downloadReplaced(version);
+        }
+    } catch (err) {
+        throw err instanceof SaveError && err.needs ? err
+            : new SaveError(`Not replaced: the file's version could not be downloaded first (${errorText(err)}).`, err);
+    }
 }
 
 // "Replace" without backups, where the plugin writes no other file: downloads `file`, the wiki

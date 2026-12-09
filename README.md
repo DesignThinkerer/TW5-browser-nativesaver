@@ -174,8 +174,11 @@ shows where it is. For a wiki from a website, the backup is read from the folder
   the file has changes the page lacks, saved from another tab or because the page is an older
   copy, the dialog lets you save to a different file or replace it. It lists the tiddlers
   changed in the file and on the page, and "Export this page's changes" downloads this page's
-  as JSON, to import after a reload: the tiddlers it deleted are not in it. "Replace" first
-  keeps the file's version: as a backup, or without backups as a download named
+  as JSON, to import after a reload: the tiddlers it deleted are not in it. When none changed
+  on both sides, "Combine and save" takes the file's changes into the page, then saves both. A
+  tiddler open for editing counts as changed on the page. A plugin, a module or the settings of
+  Native Saver changed in the file need a reload instead. It and "Replace" first keep the
+  file's version: as a backup, or without backups as a download named
   `wiki.replaced-<time>.html`. Each save puts a `<meta name="tw-nativesaver-revision">` mark at
   the top of the file to tell versions apart.
 - **Two tabs** of the same wiki save one at a time: the second finds the first one's changes
