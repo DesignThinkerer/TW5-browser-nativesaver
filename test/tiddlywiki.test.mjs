@@ -42,6 +42,7 @@ const VARIANTS = [
 	{ name: 'conflict-reload-root', status: { ...base, state: 'conflict', 'opened-from': 'disk', 'page-file': 'wiki.html', 'page-folder': '/', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
 	{ name: 'conflict-reload-windows', status: { ...base, state: 'conflict', 'opened-from': 'disk', 'page-file': 'wiki.html', 'page-folder': 'C:/Users/me', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
 	{ name: 'conflict-website', status: { ...base, state: 'conflict', error: '"wiki.html" has changes that this page does not have.', 'can-reload': 'no', 'website-version': 'yes' } },
+	{ name: 'conflict-website-combine', status: { ...base, state: 'conflict', error: '"wiki.html" has changes that this page does not have.', 'can-reload': 'no', 'website-version': 'yes', changes: 'read', 'changed-in-file': 'Alpha', 'can-combine': 'yes' } },
 	{ name: 'conflict-website-folder', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" has changes that this page does not have.', 'can-reload': 'no', 'website-version': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'error', status: { ...base, state: 'error', error: 'Disk full' } },
 	// Once the file is read: what each side changed.
@@ -527,6 +528,8 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		}
 		assert.match(variant('conflict-combine-backups').dialog, /"Combine and save" and "Replace" keep the file's version as a backup\./);
 		assert.match(variant('conflict').dialog, /(?<!and )"Replace" downloads the file's version first\./, 'not offered');
+		assert.match(variant('conflict-website-combine').dialog, /"Combine and save" and "Replace" download your saved version first\./);
+		assert.match(variant('conflict-website').dialog, /(?<!and )"Replace" downloads your saved version first\./, 'not offered');
 	});
 
 	test('settings and dialog, a conflict: what to do with the export after "Reload"', () => {

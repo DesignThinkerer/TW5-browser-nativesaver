@@ -11,7 +11,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/conflict
 <$list filter="[<status>field:on-return[yes]]" variable="ignore"><div>While this tab was in the background, the file was changed, e.g. in another tab or by a sync tool.</div></$list>
 <div><$text text={{{ [<status>field:can-combine[yes]then<keeps>removesuffix[s]addprefix["Combine and save" and "Replace" ]] ~[<keeps>addprefix["Replace" ]] }}}/> the file's version <$text text=<<how>>/>. <$list filter="[<status>field:can-reload[yes]]" variable="ignore" emptyMessage="To keep that version instead, open <code><$text text=<<name>>/></code> with Ctrl+O (⌘O on a Mac)."><$list filter="[<status>get[page-folder]!is[blank]]" variable="ignore" emptyMessage='"Reload" opens that version instead.'>"Reload" opens <code><$text text={{{ [<status>get[page-folder]] [<status>get[page-file]] +[join[/]search-replace[//],[/]] }}}/></code> again.</$list></$list></div>""">
 <div>Your saved version is in <code><$text text=<<name>>/></code>. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</div>
-<div>"Replace" <$text text=<<keeps>>/> your saved version <$text text=<<how>>/>.</div>
+<div><$text text={{{ [<status>field:can-combine[yes]then<keeps>removesuffix[s]addprefix["Combine and save" and "Replace" ]] ~[<keeps>addprefix["Replace" ]] }}}/> your saved version <$text text=<<how>>/>.</div>
 </$list>
 <$list filter="[<status>field:changes[reading]]" variable="ignore"><div>Reading the file…</div></$list>
 <$list filter="[<status>get[changed-in-file]] [<status>get[changed-on-page]] [<status>get[changed-on-both]] +[!is[blank]limit[1]]" variable="ignore">
