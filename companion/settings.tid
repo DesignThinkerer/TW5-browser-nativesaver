@@ -10,9 +10,9 @@ title: $:/plugins/theophile.dev/nativesaver-files/settings
 
 <$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[yes]]" variable="ignore">
 <p><$button message="nsf-list-unused">List unused files</$button> <$button message="nsf-put-back">Put the files back into the wiki</$button></p>
-<p>Moving files out is then disabled: File Uploads would move them out again. No file is deleted</p>
+<p>Putting them back disables moving files out, or File Uploads would move them out again. No file is deleted.</p>
 <$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/unused]is[tiddler]]">
-<p><$list filter="[all[current]!field:text[]]" variable="ignore" emptyMessage="""<$list filter="[enlist{!!list}limit[1]]" variable="ignore" emptyMessage="Every file in the folder is used by a tiddler">Not used by any tiddler: <$text text={{{ [enlist{!!list}join[, ]] }}}/></$list>"""><$text text={{!!text}}/></$list></p>
+<p><$list filter="[all[current]!field:text[]]" variable="ignore" emptyMessage="""<$list filter="[enlist{!!list}limit[1]]" variable="ignore" emptyMessage="A tiddler points to every file in the folder">No tiddler points to these files: <$text text={{{ [enlist{!!list}join[, ]] }}}/>. Wikitext, or another wiki in this folder, can still use them.</$list>"""><$text text={{!!text}}/></$list></p>
 </$list>
 <$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/put-back]is[tiddler]]"><p><$text text={{!!text}}/></p></$list>
 </$list>

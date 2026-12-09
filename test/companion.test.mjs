@@ -339,17 +339,24 @@ describe('starting the uploads, on ' + core, () => {
 describe('the files moved out, on ' + core, () => {
 	const T = '$:/temp/plugins/theophile.dev/nativesaver-files/';
 	const files = () => $tw.modules.execute(P + '/files.js');
+	// The tiddlers the tests add.
+	const TITLES = ['Used', 'Spaced', 'Elsewhere', 'Dotted', 'Upper', 'Percent', 'Old', 'New'];
 	after(() => {
-		for (const title of ['Used', 'Spaced', 'Elsewhere', '$:/config/nativesaver-files/enabled', T + 'unused', T + 'put-back', CAN_MOVE]) {
+		for (const title of [...TITLES, '$:/config/nativesaver-files/enabled', T + 'unused', T + 'put-back', CAN_MOVE]) {
 			$tw.wiki.deleteTiddler(title);
 		}
+		$tw.testWikiStorage = null;
 	});
 	// A folder with four files, and the tiddlers that point to two of them: one by a name with a
-	// space, encoded as the uploader writes it. One more points elsewhere.
+	// space, encoded as the uploader writes it. One more points elsewhere. The system's own files
+	// are there too.
 	const moved = () => {
+		for (const title of TITLES) {
+			$tw.wiki.deleteTiddler(title);
+		}
 		const world = new World();
 		const storage = notesStorage(world);
-		for (const [path, content] of [['files/used.png', 'PNG\u00e9'], ['files/a b.png', 'spaced'], ['files/unused.png', 'old'], ['files/sub/old.txt', 'older']]) {
+		for (const [path, content] of [['files/used.png', 'PNG\u00e9'], ['files/a b.png', 'spaced'], ['files/unused.png', 'old'], ['files/sub/old.txt', 'older'], ['files/.DS_Store', 'macOS'], ['files/sub/Thumbs.db', 'Windows']]) {
 			world.writeFile('notes/' + path, content);
 		}
 		world.dirs.add('notes/files').add('notes/files/sub');
@@ -361,11 +368,24 @@ describe('the files moved out, on ' + core, () => {
 		return world;
 	};
 
-	test('lists the files of the folder, in its folders too, that no tiddler points to', async () => {
+	test('lists the files of the folder, in its folders too, that no tiddler points to, without the system\'s own', async () => {
 		moved();
 		await files().listUnused();
 		assert.deepEqual($tw.wiki.getTiddler(T + 'unused').fields.list, ['files/sub/old.txt', 'files/unused.png']);
 		assert.equal($tw.wiki.getTiddlerText(T + 'unused'), '');
+	});
+
+	test('takes an address as the browser does: with "./" and "..", a "%" that is no escape, in any letter case', async () => {
+		const world = moved();
+		world.writeFile('notes/files/100%.png', 'percent');
+		$tw.wiki.addTiddler({ title: 'Dotted', type: 'image/png', text: '', _canonical_uri: './files/sub/../unused.png' });
+		$tw.wiki.addTiddler({ title: 'Upper', type: 'text/plain', text: '', _canonical_uri: 'Files/Sub/Old.txt' });
+		$tw.wiki.addTiddler({ title: 'Percent', type: 'image/png', text: '', _canonical_uri: 'files/100%.png' });
+		await files().listUnused();
+		assert.deepEqual($tw.wiki.getTiddler(T + 'unused').fields.list, [], 'Windows and macOS find a file in any letter case');
+		await files().putBack();
+		assert.equal($tw.wiki.getTiddlerText('Dotted'), Buffer.from('old').toString('base64'));
+		assert.equal($tw.wiki.getTiddlerText('Percent'), Buffer.from('percent').toString('base64'));
 	});
 
 	test('puts the files back into the tiddlers that point to them, after disabling moving files out; the files stay', async () => {
@@ -386,7 +406,70 @@ describe('the files moved out, on ' + core, () => {
 		world.files.delete('notes/files/used.png');
 		await files().putBack();
 		assert.equal($tw.wiki.getTiddler('Used').fields._canonical_uri, 'files/used.png');
-		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 1 file back into its tiddler. It stays beside the wiki. Could not read: files/used.png');
+		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 1 file back into its tiddler. It stays beside the wiki. Could not read: files/used.png.');
+	});
+
+	test('puts back the files of another folder beside the wiki too, e.g. the one set before', async () => {
+		const world = moved();
+		world.writeFile('notes/images/old.png', 'OLD');
+		world.dirs.add('notes/images');
+		$tw.wiki.addTiddler({ title: 'Old', type: 'image/png', text: '', _canonical_uri: 'images/old.png' });
+		await files().putBack();
+		assert.equal($tw.wiki.getTiddlerText('Old'), Buffer.from('OLD').toString('base64'));
+		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 3 files back into their tiddlers. They stay beside the wiki.');
+	});
+
+	test('leaves as it is a tiddler deleted, or pointed elsewhere, while its file is read', async () => {
+		moved();
+		const storage = $tw.testWikiStorage;
+		$tw.testWikiStorage = {
+			list: path => storage.list(path),
+			read: async path => {
+				const file = await storage.read(path);
+				$tw.wiki.deleteTiddler('Spaced');
+				$tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler('Used'), { _canonical_uri: 'https://example.com/new.png', tags: 'edited' }));
+				return file;
+			}
+		};
+		await files().putBack();
+		assert.equal($tw.wiki.tiddlerExists('Spaced'), false);
+		assert.equal($tw.wiki.getTiddler('Used').fields._canonical_uri, 'https://example.com/new.png');
+		assert.equal($tw.wiki.getTiddlerText('Used'), '');
+		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'No tiddler points to a file beside the wiki');
+	});
+
+	test('waits for File Uploads to finish a file it is moving out, and puts that one back too', async () => {
+		const world = moved();
+		const handler = $tw.uploadHandler;
+		let busy = true;
+		$tw.uploadHandler = { isDirty: () => busy };
+		try {
+			const putting = files().putBack();
+			await new Promise(resolve => setTimeout(resolve, 50));
+			// File Uploads ends its task: the tiddler points to its file.
+			world.writeFile('notes/files/new.png', 'NEW');
+			$tw.wiki.addTiddler({ title: 'New', type: 'image/png', text: '', _canonical_uri: 'files/new.png' });
+			busy = false;
+			await putting;
+			assert.equal($tw.wiki.getTiddlerText('New'), Buffer.from('NEW').toString('base64'));
+		} finally {
+			$tw.uploadHandler = handler;
+		}
+	});
+
+	test('when the files cannot be read, says so, and leaves moving files out as it was', async () => {
+		moved();
+		$tw.testWikiStorage = null;
+		await files().putBack();
+		assert.equal($tw.wiki.getTiddlerText('$:/config/nativesaver-files/enabled'), 'yes');
+		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'The files beside the wiki cannot be read now.');
+	});
+
+	test('says when no tiddler points to a file beside the wiki', async () => {
+		moved();
+		await files().putBack();
+		await files().putBack();
+		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'No tiddler points to a file beside the wiki');
 	});
 
 	test('on a server that does not list its files, says so', async () => {
@@ -397,18 +480,28 @@ describe('the files moved out, on ' + core, () => {
 		assert.equal($tw.wiki.getTiddlerText(T + 'unused'), 'The server does not list its files.');
 	});
 
-	test('the settings offer both while files can be moved, and the startup hears their messages', () => {
+	test('the settings offer both while files can be moved, say what was found, and the startup hears their messages', () => {
+		const text = () => $tw.wiki.renderTiddler('text/html', P + '/settings').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+		$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'no' });
+		assert.doesNotMatch(text(), /List unused files|Put the files back/);
 		$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'yes' });
-		const html = $tw.wiki.renderTiddler('text/html', P + '/settings');
-		assert.match(html, /List unused files/);
-		assert.match(html, /Put the files back into the wiki/);
+		assert.match(text(), /List unused files/);
+		assert.match(text(), /Put the files back into the wiki/);
+		assert.match(text(), /Putting them back disables moving files out, or File Uploads would move them out again\. No file is deleted\./);
+		$tw.wiki.addTiddler({ title: T + 'unused', list: '[[files/a b.png]] files/x.png', text: '' });
+		assert.match(text(), /No tiddler points to these files: files\/a b\.png, files\/x\.png\. Wikitext, or another wiki in this folder, can still use them\./);
+		$tw.wiki.addTiddler({ title: T + 'unused', list: '', text: '' });
+		assert.match(text(), /A tiddler points to every file in the folder(?! ?\.)/);
 		const listened = [];
 		const rootWidget = $tw.rootWidget;
 		$tw.rootWidget = { addEventListener: type => listened.push(type) };
 		$tw.wiki.addEventListener = () => {};
-		$tw.modules.execute(P + '/startup.js').startup();
-		$tw.rootWidget = rootWidget;
-		delete $tw.wiki.addEventListener;
+		try {
+			$tw.modules.execute(P + '/startup.js').startup();
+		} finally {
+			$tw.rootWidget = rootWidget;
+			delete $tw.wiki.addEventListener;
+		}
 		assert.deepEqual(listened.sort(), ['nsf-list-unused', 'nsf-put-back']);
 	});
 });
