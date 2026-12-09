@@ -86,6 +86,25 @@ const VARIANTS = [
 		settings: { 'save-style': 'single-file-version-backup' },
 		tiddlers: [...listedBackups, folderState('folder/', 'hide'), folderState('folder/backups/', 'show'), folderState('folder/backups/wiki/', 'show')]
 	},
+	// "Backups to keep" against the 33 backups listed (2, and 31 older ones), or the 2 listed.
+	{
+		name: 'backups-fewer-kept',
+		status: { ...base, state: 'ready', file: 'folder/wiki.html', 'backup-folder': 'folder/backups/wiki', 'backups-more': '31' },
+		settings: { 'save-style': 'single-file-version-backup', 'backups-to-keep': '5' },
+		tiddlers: listedBackups
+	},
+	{
+		name: 'backups-keep-all',
+		status: { ...base, state: 'ready', file: 'folder/wiki.html', 'backup-folder': 'folder/backups/wiki', 'backups-more': '31' },
+		settings: { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0' },
+		tiddlers: listedBackups
+	},
+	{
+		name: 'backups-keep-as-many',
+		status: { ...base, state: 'ready', file: 'folder/wiki.html', 'backup-folder': 'folder/backups/wiki' },
+		settings: { 'save-style': 'single-file-version-backup', 'backups-to-keep': '2' },
+		tiddlers: listedBackups
+	},
 	{
 		name: 'invalid-settings',
 		status: { ...base, state: 'ready', file: 'folder/wiki.html' },
@@ -681,6 +700,25 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(variant('choose-folder-web').settings, /Backups are listed here once the folder is chosen and your browser allows access(?! ?\.)/);
 		for (const name of ['ready', 'choose']) {
 			assert.doesNotMatch(variant(name).settings, /backups, in the folder you chose|listed here/);
+		}
+	});
+
+	test('"Backups to keep" lower than the number of backups listed: the next backup deletes all but that many', () => {
+		assert.match(variant('backups-fewer-kept').settings, /Backups to keep[\s\S]*The folder has 33 backups: the next backup deletes all but 5(?! ?\.)/);
+		assert.match(variant('backups-listed').settings, /The folder has 33 backups: the next backup deletes all but 20(?! ?\.)/, 'the default too');
+		// 0 keeps all; as many as there are deletes only the oldest one each time a backup is made.
+		for (const name of ['backups-keep-all', 'backups-keep-as-many', 'backups-closed', 'server-backups']) {
+			assert.doesNotMatch(variant(name).settings, /The folder has|deletes all but|A lower number/, name);
+		}
+	});
+
+	test('...and before the backups are listed: a lower number deletes the others', () => {
+		for (const name of ['choose-folder-web', 'invalid-settings', 'choose-folder-disk']) {
+			assert.match(variant(name).settings, /Backups to keep[\s\S]*A lower number deletes the others at the next backup(?! ?\.)/, name);
+			assert.doesNotMatch(variant(name).settings, /The folder has/, name);
+		}
+		for (const name of ['server-no-backups', 'ready', 'folder-only']) {
+			assert.doesNotMatch(variant(name).settings, /A lower number|The folder has/, name);
 		}
 	});
 

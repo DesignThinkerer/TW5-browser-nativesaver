@@ -161,8 +161,9 @@ after the last backup makes the next one ("Minutes between backups"; 0 makes one
 the saves in between write only the wiki file, which is faster. 20 are kept, spread over time:
 close together for recent saves, further apart for older ones, back to the first. When there
 are too many, the backup whose neighbours are closest together for their age goes first, so the
-last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
-deleted.
+last save before a break, such as yesterday's, stays. 0 keeps all. A lower "Backups to keep"
+deletes the others at the next backup: the settings say how many as you type it. Other files
+are never deleted.
 
 With "Compress backups", enabled by default, a backup is a page that holds the wiki compressed,
 about a quarter of its size, and unzips it as it opens, in Chrome 80, Firefox 113, Safari 16.4
