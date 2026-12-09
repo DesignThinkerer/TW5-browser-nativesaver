@@ -18,11 +18,43 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createRequire } from 'node:module';
+import zlib from 'node:zlib';
 import { serveLoader } from '../scripts/serve-loader.mjs';
 import { FILES, pluginFileText, SITE } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
 const require = createRequire(import.meta.url);
+
+// The files of a ZIP that stores them as they are, each [its name, its bytes], checked as an
+// unzip tool reads them: from the end record, through the directory, to each local header, with
+// the UTF-8 flag, the CRC and the sizes.
+function unzipped(zip) {
+	const end = zip.length - 22;
+	assert.equal(zip.readUInt32LE(end), 0x06054B50, 'no end record');
+	const count = zip.readUInt16LE(end + 10);
+	let at = zip.readUInt32LE(end + 16);
+	assert.equal(at + zip.readUInt32LE(end + 12), end, 'the directory does not end at the end record');
+	const files = [];
+	let local = 0;
+	for (let i = 0; i < count; i++) {
+		assert.equal(zip.readUInt32LE(at), 0x02014B50, 'no directory entry');
+		const flags = zip.readUInt16LE(at + 8), method = zip.readUInt16LE(at + 10), crc = zip.readUInt32LE(at + 16);
+		const stored = zip.readUInt32LE(at + 20), size = zip.readUInt32LE(at + 24), nameLength = zip.readUInt16LE(at + 28);
+		const name = zip.subarray(at + 46, at + 46 + nameLength);
+		assert.equal(zip.readUInt32LE(at + 42), local, 'the directory gives another offset');
+		assert.equal(zip.readUInt32LE(local), 0x04034B50, 'no local header');
+		assert.deepEqual(zip.subarray(local + 4, local + 30), zip.subarray(at + 6, at + 32), 'the local header differs');
+		assert.deepEqual(zip.subarray(local + 30, local + 30 + nameLength), name);
+		assert.deepEqual([flags & 0x0800, method, stored], [0x0800, 0, size]);
+		const data = zip.subarray(local + 30 + nameLength, local + 30 + nameLength + size);
+		assert.equal(zlib.crc32(data), crc, 'a CRC does not match');
+		files.push([name.toString('utf8'), data]);
+		local += 30 + nameLength + size;
+		at += 46 + nameLength;
+	}
+	assert.equal(local, zip.readUInt32LE(end + 16), 'the directory is not after the files');
+	return files;
+}
 
 // An empty wiki from the `tiddlywiki` package given (current or oldest), with the plugin from
 // build/, as `npm test` compiled it, and its companion, or without any, and with `tiddlers` of
@@ -1399,6 +1431,78 @@ describe('the loader, in Chrome', { skip }, () => {
 		const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
 		assert.equal(download.suggestedFilename(), 'Kept notes.html');
 		assert.match(readFileSync(await download.path(), 'utf8'), /kept in the browser/);
+		// With files beside it, as the companion moves them out: a ZIP of the wiki file and its
+		// files/, stored. The photo is read in several parts, as a stream gives a file.
+		const downloadButton = row.getByRole('button', { name: 'Download' });
+		const photo = Buffer.from(Array.from({ length: 300 * 1024 }, (_, i) => (i * 7) % 251));
+		await writeFile('wikis/kept/files/photo.png', [...photo]);
+		await writeFile('wikis/kept/files/été/note.txt', 'beside the wiki');
+		// While the ZIP is made, which takes a while with large files, the button says so and
+		// takes no other click.
+		await page.evaluate(() => {
+			const getFile = FileSystemFileHandle.prototype.getFile;
+			const held = new Promise(resolve => { window.releaseFiles = resolve; });
+			FileSystemFileHandle.prototype.getFile = async function () {
+				if (this.name === 'photo.png') {
+					await held;
+				}
+				return getFile.call(this);
+			};
+			window.restoreGetFile = () => { FileSystemFileHandle.prototype.getFile = getFile; };
+		});
+		const downloading = page.waitForEvent('download');
+		try {
+			await downloadButton.click();
+			await waitFor(async () => await page.textContent('#message') === 'Preparing the ZIP file', 'the message');
+			assert.equal(await downloadButton.isDisabled(), true);
+		} finally {
+			await page.evaluate(() => { window.restoreGetFile(); window.releaseFiles(); });
+		}
+		const zipped = await downloading;
+		assert.equal(zipped.suggestedFilename(), 'Kept notes.zip');
+		const zippedFiles = unzipped(readFileSync(await zipped.path()));
+		assert.deepEqual(zippedFiles.map(([name]) => name), ['Kept notes.html', 'files/photo.png', 'files/été/note.txt']);
+		assert.match(zippedFiles[0][1].toString('utf8'), /kept in the browser/);
+		assert.deepEqual(zippedFiles[1][1], photo);
+		assert.equal(zippedFiles[2][1].toString('utf8'), 'beside the wiki');
+		await waitFor(() => downloadButton.isEnabled(), 'the button');
+		assert.equal(await page.textContent('#message'), '');
+		// Names that differ only in case, which the storage keeps apart: the ZIP has both, and the
+		// page says that Windows and macOS may not.
+		await writeFile('wikis/kept/files/Photo.png', 'another photo');
+		const [clashing] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
+		assert.deepEqual(unzipped(readFileSync(await clashing.path())).map(([name]) => name), ['Kept notes.html', 'files/Photo.png', 'files/photo.png', 'files/été/note.txt']);
+		await waitFor(() => downloadButton.isEnabled(), 'the button');
+		assert.equal(await page.textContent('#message'), 'Windows and macOS may see these names as one: "files/Photo.png", "files/photo.png"');
+		await page.evaluate(async () => (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wikis')).getDirectoryHandle('kept')).getDirectoryHandle('files')).removeEntry('Photo.png'));
+		// A file that cannot be read, e.g. replaced meanwhile: the wiki file alone, with the reason.
+		await page.evaluate(() => {
+			const getFile = FileSystemFileHandle.prototype.getFile;
+			FileSystemFileHandle.prototype.getFile = function () {
+				return this.name === 'note.txt' ? Promise.reject(new DOMException('The file cannot be read', 'NotReadableError')) : getFile.call(this);
+			};
+			window.restoreGetFile = () => { FileSystemFileHandle.prototype.getFile = getFile; };
+		});
+		try {
+			const [alone] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
+			assert.equal(alone.suggestedFilename(), 'Kept notes.html');
+			assert.match(readFileSync(await alone.path(), 'utf8'), /kept in the browser/);
+		} finally {
+			await page.evaluate(() => window.restoreGetFile());
+		}
+		await waitFor(() => downloadButton.isEnabled(), 'the button');
+		assert.equal(await page.textContent('#message'), 'The wiki file is downloaded without its files: The file cannot be read');
+		// A ZIP of 4 GB or more, or of more than 65,535 files, is refused, before the file over it
+		// is read. The limit counts the headers: 30 and 46 bytes a file, with its name twice, and 22
+		// at the end.
+		const zipOfSize = size => page.evaluate(size => zipOf([['big.mp4', async () => ({ size, lastModified: 0, stream: () => new Blob().stream() })]]).then(() => 'made', error => error.message), size);
+		assert.equal(await zipOfSize(2 ** 32 - 1 - 30 - 46 - 22 - 2 * 7), 'made');
+		assert.equal(await zipOfSize(2 ** 32 - 30 - 46 - 22 - 2 * 7), 'they make 4 GB or more, too much for a ZIP file');
+		assert.equal(await page.evaluate(() => zipOf(Array.from({ length: 0x10000 }, (_, i) => [`${i}.png`, null])).catch(error => error.message)), 'there are more than 65,535, too many for a ZIP file');
+		// Without files, the wiki file again.
+		await page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wikis')).getDirectoryHandle('kept')).removeEntry('files', { recursive: true }));
+		const [plain] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
+		assert.equal(plain.suggestedFilename(), 'Kept notes.html');
 		// A new empty wiki, downloaded from tiddlywiki.com into the storage.
 		const counted = await serveEmptyWiki(wikis.current);
 		try {
@@ -1415,8 +1519,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		} finally {
 			await context.unroute(EMPTY_WIKI);
 		}
-		// "Remove" deletes the file with the wiki, once confirmed.
-		const question = 'Remove "kept" from this browser? Its file is deleted: download it first. Its bookmark and app stop working.';
+		// "Remove" deletes the wiki, with its files, once confirmed.
+		const question = 'Remove "kept" from this browser? It is deleted, with its files and backups: download it first. Its bookmark and app stop working.';
 		await row.getByRole('button', { name: 'Remove' }).click();
 		await waitFor(() => browserDialogs.length, 'the question');
 		assert.equal(browserDialogs.pop(), question);

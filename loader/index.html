@@ -198,24 +198,45 @@ async function showWikis() {
 		}
 		const kept = wiki.storage === 'browser';
 		if (kept) {
-			// The way out of the browser: the file as it is, under its name.
-			row.append(button('Download', async () => {
+			// The way out of the browser: the file as it is, under its name, or with the files
+			// beside it, as the companion moves them out, a ZIP of both. When the files cannot go
+			// in a ZIP, the wiki file comes alone: it can always be taken out.
+			row.append(button('Download', async event => {
+				const download = event.currentTarget;
+				download.disabled = true;
 				say('');
 				try {
-					const file = await (await wiki.folder.getFileHandle(wiki.file)).getFile();
+					const handle = await wiki.folder.getFileHandle(wiki.file);
+					let zip = null, note = '';
+					try {
+						const files = await filesIn(wiki.folder, ['files']);
+						if (files.length) {
+							say('Preparing the ZIP file');
+							// The wiki file is copied, as each save changes it. The others go in as
+							// they are, for the download to read.
+							zip = await zipOf([[wiki.file, async () => copyOf(await handle.getFile())], ...files.map(([path, file]) => [path, () => file.getFile()])]);
+							const same = sameNames(files.map(([path]) => path));
+							note = same.length ? `Windows and macOS may see these names as one: ${same.map(path => `"${path}"`).join(', ')}` : '';
+						}
+					} catch (error) {
+						note = `The wiki file is downloaded without its files: ${error.message}`;
+					}
 					const link = document.createElement('a');
-					link.href = URL.createObjectURL(file);
-					link.download = wiki.file;
+					link.href = URL.createObjectURL(zip || await handle.getFile());
+					link.download = zip ? wiki.file.replace(/\.html?$/i, '') + '.zip' : wiki.file;
 					link.click();
 					setTimeout(() => URL.revokeObjectURL(link.href), 60 * 1000);
+					say(note);
 				} catch (error) {
 					say(error.message);
+				} finally {
+					download.disabled = false;
 				}
 			}));
 		}
 		row.append(button('Remove', async () => {
 			const question = kept
-				? `Remove "${wiki.name}" from this browser? Its file is deleted: download it first. Its bookmark and app stop working.`
+				? `Remove "${wiki.name}" from this browser? It is deleted, with its files and backups: download it first. Its bookmark and app stop working.`
 				: `Remove "${wiki.name}" from the loader? Its folder stays as it is. Its bookmark and app stop working.`;
 			if (!window.confirm(question)) {
 				return;
@@ -394,6 +415,114 @@ async function removeFromFolder(folder, name, options) {
 			await new Promise(resolve => setTimeout(resolve, 50));
 		}
 	}
+}
+
+// The files under the folder at `path` in `folder`, in its folders too, each as [its path from
+// `folder`, its handle], names in order, added to `found`. None when there is no such folder.
+async function filesIn(folder, path, found = []) {
+	let dir;
+	try {
+		dir = await path.reduce(async (parent, name) => (await parent).getDirectoryHandle(name), Promise.resolve(folder));
+	} catch (error) {
+		if (error.name === 'NotFoundError') {
+			return found;
+		}
+		throw error;
+	}
+	const entries = [];
+	for await (const entry of dir.entries()) {
+		entries.push(entry);
+	}
+	entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	for (const [name, handle] of entries) {
+		if (handle.kind === 'directory') {
+			await filesIn(folder, [...path, name], found);
+		} else {
+			found.push([[...path, name].join('/'), handle]);
+		}
+	}
+	return found;
+}
+
+// The paths among `paths` that Windows or macOS may take for another of them: the private
+// storage keeps apart names that differ only in case, or in how accents are written.
+function sameNames(paths) {
+	const counts = new Map();
+	for (const path of paths) {
+		counts.set(fileKey(path), (counts.get(fileKey(path)) || 0) + 1);
+	}
+	return paths.filter(path => counts.get(fileKey(path)) > 1);
+}
+
+// A copy of `file` in memory, which a change of the file does not affect.
+const copyOf = async file => new File([await file.arrayBuffer()], file.name, { lastModified: file.lastModified });
+
+// The CRC-32 of `file`, as a ZIP file gives each file's, read a part at a time.
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+	for (let bit = 0; bit < 8; bit++) {
+		n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1;
+	}
+	return n >>> 0;
+});
+async function crc32Of(file) {
+	let crc = 0xFFFFFFFF;
+	const reader = file.stream().getReader();
+	for (let part = await reader.read(); !part.done; part = await reader.read()) {
+		crc = crcAfter(crc, part.value);
+	}
+	return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+// The CRC so far, after `bytes`. A function of its own: Chrome runs the loop 2.5 times faster.
+function crcAfter(crc, bytes) {
+	for (let i = 0; i < bytes.length; i++) {
+		crc = CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+	}
+	return crc;
+}
+
+// A ZIP of `files`, each [its path, a function giving the file], stored as they are: images and
+// videos do not shrink, and any unzip tool reads it. Each file is asked for right before it is
+// read for its CRC, then goes in the ZIP as it is, for the download to read: the page holds a
+// part of one file at a time. Names are UTF-8, times as the files'. A ZIP of 4 GB or more, or of
+// more than 65,535 files, is refused, as it would need ZIP64.
+async function zipOf(files) {
+	if (files.length > 0xFFFF) {
+		throw new Error('there are more than 65,535, too many for a ZIP file');
+	}
+	const encoder = new TextEncoder();
+	const names = files.map(([path]) => encoder.encode(path));
+	const directorySize = names.reduce((total, name) => total + 46 + name.length, 0);
+	const parts = [], directory = [];
+	let offset = 0;
+	for (const [index, [, fileOf]] of files.entries()) {
+		const name = names[index];
+		const file = await fileOf();
+		// The files so far, this one, the directory and its end record.
+		if (offset + 30 + name.length + file.size + directorySize + 22 > 0xFFFFFFFF) {
+			throw new Error('they make 4 GB or more, too much for a ZIP file');
+		}
+		const when = new Date(file.lastModified);
+		const time = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
+		const date = (Math.max(when.getFullYear() - 1980, 0) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
+		// Version 2.0, the UTF-8 flag, stored, then the time, the CRC and the sizes.
+		const common = [[20, 2], [0x0800, 2], [0, 2], [time, 2], [date, 2], [await crc32Of(file), 4], [file.size, 4], [file.size, 4], [name.length, 2], [0, 2]];
+		parts.push(littleEndian([[0x04034B50, 4], ...common]), name, file);
+		directory.push(littleEndian([[0x02014B50, 4], [20, 2], ...common, [0, 2], [0, 2], [0, 2], [0, 4], [offset, 4]]), name);
+		offset += 30 + name.length + file.size;
+	}
+	return new Blob([...parts, ...directory, littleEndian([[0x06054B50, 4], [0, 2], [0, 2], [files.length, 2], [files.length, 2], [directorySize, 4], [offset, 4], [0, 2]])], { type: 'application/zip' });
+}
+
+// The numbers `fields`, each [value, bytes], one after the other, least significant byte first.
+function littleEndian(fields) {
+	const bytes = new Uint8Array(fields.reduce((total, [, length]) => total + length, 0));
+	let at = 0;
+	for (const [value, length] of fields) {
+		for (let i = 0; i < length; i++) {
+			bytes[at++] = Math.floor(value / 2 ** (8 * i)) & 0xFF;
+		}
+	}
+	return bytes;
 }
 
 // Writes `blob` into `folder` as `file`. A write that fails is aborted: while the writable is
