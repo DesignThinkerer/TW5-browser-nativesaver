@@ -3,6 +3,23 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.44.0
+
+- **The companion says when the server takes no files in its folder.** In the loader, a folder
+  other than `files` was accepted, but nothing was ever written there. The settings now say
+  "Nothing is moved: the server does not take files in …", and that the loader takes them in
+  `files` only.
+- **On a WebDAV server, the folders a file goes into are created first**, with `MKCOL`: the
+  companion moved nothing until `files` existed.
+- **On a server, the companion no longer downloads each image it moves.** It read the file
+  back twice, to find a free name and to check the write: it now asks for its size, by HEAD.
+- **For other plugins, the files beside the wiki have `entry()` and `canWrite()`**: a file's
+  size and date without its content, and whether the server takes a new file at a path.
+- **In Firefox and Safari, a wiki file dropped on the loader's page fills its form**, as one
+  chosen with "Keep it in this browser". The browser used to open the file instead.
+- **The project site shows what the plugin does with changes made elsewhere**, beside a
+  screenshot of its dialog. `npm run screenshot` retakes it with the settings'.
+
 ## 0.43.0
 
 - **On a conflict, the lists say which tiddlers are new or deleted**, and show yours first: up
