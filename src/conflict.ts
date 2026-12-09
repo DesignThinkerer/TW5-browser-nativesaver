@@ -128,6 +128,11 @@ export interface SavesTo {
     isThisPage: IsThisPage;
 }
 
+// How the next save treats a wiki file changed elsewhere. "replace": it saves over it, unchecked.
+// "combine": over the version "Combine and save" took into this page, only. Either keeps the
+// file's version as a backup, where backups are kept.
+export type Overwrite = "replace" | "combine" | null;
+
 // Compares the wiki file with what this page knows of it.
 export class ConflictCheck {
     // When this page was opened, and the revision of its content (the opened page's mark, then
@@ -197,14 +202,26 @@ export class ConflictCheck {
         return isOwnWrite(location, file);
     }
 
+    // After "Combine and save" took `file`, the wiki file as read, into this page: this page has
+    // its content, so the next save goes over that version only, on `server` or at `location`.
+    async adopt(file: File, server: ServerWiki | null, location: SaveLocation | null) {
+        this.revision = await fileRevision(file);
+        if (server) {
+            server.adopt(file);
+        } else if (location) {
+            location.stamp = { lastModified: file.lastModified, size: file.size };
+        }
+    }
+
     // The check and the save of `text` to `location`, run under the lock shared by the tabs: no
-    // prompt, question or picker in here. `overwrite`: "Replace" skips the check, once.
-    async checkAndWrite(location: SaveLocation, text: string, overwrite: boolean, backups: Backups) {
+    // prompt, question or picker in here.
+    async checkAndWrite(location: SaveLocation, text: string, overwrite: Overwrite, backups: Backups) {
         const checkConsistency = this.shouldCheck();
-        const untouched = checkConsistency && !overwrite && await this.check(location);
+        const untouched = checkConsistency && overwrite !== "replace" && await this.check(location) && !overwrite;
         const write = () => writeFile(location.fileHandle, text);
         if (location.style === SaverStyle.SingleFileVersionBackup) {
-            const replaced = overwrite ? () => replacedFile(location.fileHandle, location) : null;
+            // The version "Combine and save" took in is this page's own now, and is kept still.
+            const replaced = overwrite ? () => replacedFile(location.fileHandle, overwrite === "replace" ? location : null) : null;
             await backups.saveWith(placeOf(location), text, replaced, untouched, write);
         } else {
             await write();

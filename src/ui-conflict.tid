@@ -19,6 +19,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/conflict
 </$list>
 <$list filter="[subfilter<exported>limit[1]]" variable="ignore"><$list filter="[subfilter<changed>!is[tiddler]limit[1]]" variable="ignore"><div>The export does not include the tiddlers deleted on this page</div></$list></$list>
 <div class="tc-nativesaver-actions">
+<$list filter="[<status>field:can-combine[yes]]" variable="ignore"><$macrocall $name="action" message="ns-combine" label="Combine and save"/></$list>
 <$list filter="[<onserver>!match[yes]]" variable="ignore"><$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/></$list>
 <$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
 <$macrocall $name="action" message="ns-overwrite" label={{{ [<name>addprefix[Replace ]] }}}/>

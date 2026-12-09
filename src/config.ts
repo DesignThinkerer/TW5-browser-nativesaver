@@ -74,7 +74,7 @@ export function onMessages(actions: {[message: string]: () => unknown}) {
 
 export const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";
 const BASE_TIDDLER_PATH = `$:/plugins/${PLUGIN_NAME}`;
-const PLUGIN_SETTINGS_DATA = `${BASE_TIDDLER_PATH}/settings-data`
+export const PLUGIN_SETTINGS_DATA = `${BASE_TIDDLER_PATH}/settings-data`
 const ENABLE_LOGGING_FIELD = "enable-logging?";
 const ENABLE_SAVER_FIELD = "enable-saver?";
 export const CHECK_CONSISTENCY_FIELD = "check-consistency?";

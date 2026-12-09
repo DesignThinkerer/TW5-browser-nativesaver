@@ -19,8 +19,8 @@ import { ServerWiki, serverWiki } from "./put";
 import { canSaveHere, EMPTY_STATUS, pageStatus, SaverState, SaverStatus, statusAfterReset, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
 import { installApp } from "./install";
-import { ConflictCheck, onPageShown, withSaveLock } from "./conflict";
-import { BackupPlace, Backups, downloadReplaced, fileToReplace, placeIn, placeOf } from "./backups";
+import { ConflictCheck, onPageShown, Overwrite, withSaveLock } from "./conflict";
+import { BackupPlace, Backups, fileToReplace, keepFirst, placeIn, placeOf } from "./backups";
 import { handleStorage } from "./storage";
 import { ChangeReport } from "./merge";
 
@@ -41,9 +41,11 @@ class FileSystemSaver implements TWSaver {
     private status: SaverStatus = { ...EMPTY_STATUS };
     // Settles once the startup check (status and dialog) is done.
     public ready: Promise<void> = Promise.resolve();
-    // Set by "Replace": the save it starts skips the check before saving. Taken by the next save,
-    // whatever its result, and cleared by choosing another file or forgetting it.
-    private overwriteNext = false;
+    // Set by "Replace" and "Combine and save" for the save they start (see Overwrite). Taken by the
+    // next save, whatever its result, and cleared by choosing another file or forgetting it.
+    private overwriteNext: Overwrite = null;
+    // Set while "Combine and save" runs: a second click does nothing.
+    private combining = false;
     // How many times "Forget the file" was used: a save that started before shows nothing.
     private resets = 0;
     // Set when the remembered file or folder must not be used: after "Forget the file", or when
@@ -162,6 +164,7 @@ class FileSystemSaver implements TWSaver {
             "ns-choose-file": () => this.chooseFile(),
             "ns-allow-access": () => this.allowAccess(),
             "ns-overwrite": () => this.overwrite(),
+            "ns-combine": () => this.combine(),
             "ns-forget-file": () => this.reset(),
             "ns-install-app": () => installApp()
         });
@@ -196,7 +199,7 @@ class FileSystemSaver implements TWSaver {
         if (await this.server) {
             return;
         }
-        this.overwriteNext = false;
+        this.overwriteNext = null;
         const style = getSaverStyle(this.wiki);
         let location: SaveLocation;
         try {
@@ -223,25 +226,57 @@ class FileSystemSaver implements TWSaver {
     // nothing is replaced.
     async overwrite() {
         const server = await this.server;
-        const keepsBackup = getSaverStyle(this.wiki) === SaverStyle.SingleFileVersionBackup && !(server && this.status["no-backups"] === "yes");
-        if (!keepsBackup) {
-            try {
-                const found = this.rememberedPlace && this.rememberedPlace.wikiFileName;
-                const file = server ? await server.current() : await fileToReplace(this.wiki, this.location, this.isThisPage, found);
-                if (file) {
-                    await downloadReplaced(file);
-                }
-            } catch (err) {
-                const failure = err instanceof SaveError && err.needs ? err
-                    : new SaveError(`Not replaced: the file's version could not be downloaded first (${errorText(err)}).`, err);
-                if (this.reportFailure(failure, true) !== null) {
-                    this.showDialog();
-                }
-                return;
-            }
+        const found = this.rememberedPlace && this.rememberedPlace.wikiFileName;
+        try {
+            await keepFirst(this.wiki, this.noBackups(server), () => server ? server.current() : fileToReplace(this.wiki, this.location, this.isThisPage, found));
+        } catch (err) {
+            this.failed(err);
+            return;
         }
-        this.overwriteNext = true;
+        this.overwriteNext = "replace";
         this.saveNow();
+    }
+
+    // "Combine and save": when the file's changes can still be combined with this page's, keeps
+    // the file's version first, as "Replace" does, takes them in, then saves over that version
+    // only: a newer one is a conflict again. Else the dialog says why not.
+    async combine() {
+        if (this.combining) {
+            return;
+        }
+        this.combining = true;
+        try {
+            const server = await this.server;
+            // Chrome's prompt, if needed, on the click, before the file is read.
+            const handle = server ? null : this.location ? this.location.permissionHandle : await this.rememberedHandle();
+            if (handle) {
+                await ensurePermission(handle, true);
+            }
+            const file = await this.changes.combine(version => keepFirst(this.wiki, this.noBackups(server), async () => version));
+            if (file) {
+                await this.conflicts.adopt(file, server, this.location);
+                this.overwriteNext = "combine";
+                this.saveNow();
+            } else if (this.status.state === "conflict") {
+                this.showDialog();
+            }
+        } catch (err) {
+            this.failed(err);
+        } finally {
+            this.combining = false;
+        }
+    }
+
+    // Whether the server does not list its files, so that backups cannot be kept there.
+    private noBackups(server: ServerWiki | null): boolean {
+        return !!server && this.status["no-backups"] === "yes";
+    }
+
+    // A button's action that failed: the dialog says why.
+    private failed(err: unknown) {
+        if (this.reportFailure(err, true) !== null) {
+            this.showDialog();
+        }
     }
 
     // When the page comes back into view: whether the wiki file was changed elsewhere meanwhile,
@@ -363,7 +398,7 @@ class FileSystemSaver implements TWSaver {
 
     // `interactive` is false for autosaves: they never open a picker, a permission prompt or a
     // question, so that declining one doesn't bring it back after every edit.
-    async saveToDisk(text: string, interactive = true, overwrite = false) {
+    async saveToDisk(text: string, interactive = true, overwrite: Overwrite = null) {
         const server = await this.server;
         if (server) {
             return this.saveToServer(server, text, overwrite);
@@ -390,9 +425,9 @@ class FileSystemSaver implements TWSaver {
     // On a server that takes PUT, which serialises the saves of the tabs and refuses one over a
     // version this page does not know: no lock, and nothing in here asks the user. "Keep
     // backups" applies whatever "Save to" says.
-    private async saveToServer(server: ServerWiki, text: string, overwrite: boolean) {
-        const check = this.conflicts.shouldCheck() && !overwrite;
-        const untouched = check ? await server.check(this.conflicts) : false;
+    private async saveToServer(server: ServerWiki, text: string, overwrite: Overwrite) {
+        const check = this.conflicts.shouldCheck() && overwrite !== "replace";
+        const untouched = check && await server.check(this.conflicts) && !overwrite;
         const write = () => server.save(text, check);
         if (getSaverStyle(this.wiki) === SaverStyle.SingleFileVersionBackup) {
             await this.backups.saveWith(server.backupPlace, text, overwrite ? () => server.current() : null, untouched, write);
@@ -403,7 +438,7 @@ class FileSystemSaver implements TWSaver {
         this.updateStatus({ server: server.checksStatus() });
     }
 
-    private async writeTo(location: SaveLocation, text: string, interactive: boolean, overwrite: boolean) {
+    private async writeTo(location: SaveLocation, text: string, interactive: boolean, overwrite: Overwrite) {
         await ensurePermission(location.permissionHandle, interactive);
         await withSaveLock(location, () => this.conflicts.checkAndWrite(location, text, overwrite, this.backups));
     }
@@ -411,7 +446,7 @@ class FileSystemSaver implements TWSaver {
     save(text: string, method: SaverCapability, callback: TWSaverCB) {
         setupLogging(this.wiki);
         const overwrite = this.overwriteNext;
-        this.overwriteNext = false;
+        this.overwriteNext = null;
         if (!isEnabled(this.wiki)) {
             logDebug("Not saving since this saver is not enabled.");
             return false;
@@ -522,7 +557,7 @@ class FileSystemSaver implements TWSaver {
     reset() {
         setupLogging(this.wiki);
         logDebug("Forgetting the file...");
-        this.overwriteNext = false;
+        this.overwriteNext = null;
         this.resets++;
         this.queue = this.queue.then(forgetRememberedHandle);
         this.location = null;

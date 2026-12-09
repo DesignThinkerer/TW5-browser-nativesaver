@@ -72,10 +72,13 @@ export class ServerWiki {
     checks: boolean | null = null;
     // Whether this tab has saved the file: the message of a conflict says so.
     private saved = false;
-    // The size of the file as this tab last saved it, in bytes, or null before its first save.
+    // The size of the file as this tab last saved it, or as "Combine and save" took it in, in
+    // bytes, or null before.
     private size: number | null = null;
     // Where the backups go: beside the wiki, under backups/.
     readonly backupPlace: BackupPlace;
+    // The ETag of each version current() gave.
+    private versions = new WeakMap<File, string | null>();
 
     constructor(private readonly address: string) {
         this.storage = fetchStorage(address);
@@ -182,7 +185,18 @@ export class ServerWiki {
             throw new SaveError(`Could not read "${this.name}": ${await serverAnswer(response)}`);
         }
         const content = await response.blob();
-        return content.size ? fileOf(response, this.name, content) : null;
+        const file = content.size ? fileOf(response, this.name, content) : null;
+        if (file) {
+            this.versions.set(file, etagOf(response));
+        }
+        return file;
+    }
+
+    // After "Combine and save" took `file`, as current() gave it, into this page: the next save
+    // goes over that version only.
+    adopt(file: File) {
+        this.etag = this.versions.get(file) || null;
+        this.size = file.size;
     }
 
     private conflict(): SaveError {
