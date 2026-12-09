@@ -287,7 +287,7 @@ export async function fileToStartIn(wiki: TWWiki, location: SaveLocation | null,
 }
 
 // Whether `file`, read from the location, is as this page last wrote it.
-export function isOwnWrite(location: SaveLocation, file: File): boolean {
+export function isOwnWrite(location: Pick<SaveLocation, "stamp">, file: File): boolean {
     return !!location.stamp && location.stamp.size === file.size && location.stamp.lastModified === file.lastModified;
 }
 
