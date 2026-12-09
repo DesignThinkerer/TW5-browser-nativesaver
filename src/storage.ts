@@ -30,6 +30,8 @@ export interface WikiStorage {
     list(path: string): Promise<StorageEntry[]>;
     // The file at `path`.
     read(path: string): Promise<File>;
+    // The entry of the file at `path`, as list() gives it, without its content.
+    entry(path: string): Promise<StorageEntry>;
     // Writes a new file at `path`, and the folders on the way.
     write(path: string, content: Blob | string): Promise<void>;
     // Whether a new file can be written at `path`: false where the server says it does not take
@@ -95,6 +97,12 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
             const { dir, name } = await parentOf(path, false);
             return (await dir.getFileHandle(name)).getFile();
         },
+        async entry(path) {
+            const { dir, name } = await parentOf(path, false);
+            const handle = await dir.getFileHandle(name);
+            const file = await handle.getFile();
+            return { kind: "file", name: handle.name, size: file.size, lastModified: file.lastModified };
+        },
         async write(path, content) {
             const { dir, name } = await parentOf(path, true);
             if (await hasFile(dir, name)) {
@@ -137,7 +145,7 @@ export function fetchStorage(address: string): WikiStorage {
     const urlOf = (names: string[], folder: boolean) =>
         new URL(names.length ? names.map(encodeURIComponent).join("/") + (folder ? "/" : "") : "./", address).href;
     const failure = async (what: string, response: Response) => new Error(`${what}: ${response.status} ${await serverAnswer(response)}`);
-    return {
+    const storage: WikiStorage = {
         async list(path) {
             const response = await window.fetch(urlOf(namesOf(path, false), true), { headers: { accept: "application/json" }, cache: "no-store" });
             if (response.status === 404) {
@@ -165,6 +173,22 @@ export function fetchStorage(address: string): WikiStorage {
                 throw await failure(`Could not read "${path}"`, response);
             }
             return fileOf(response, names[names.length - 1], await response.blob());
+        },
+        // By HEAD. Where the server compresses the file, Content-Length is not its size: it is read.
+        async entry(path) {
+            const names = namesOf(path, true);
+            const response = await window.fetch(urlOf(names, false), { method: "HEAD", cache: "no-store" });
+            if (response.status === 404) {
+                throw notFound(path);
+            }
+            if (!response.ok) {
+                throw await failure(`Could not read "${path}"`, response);
+            }
+            const length = response.headers.get("content-length");
+            const encoding = (response.headers.get("content-encoding") || "identity").trim().toLowerCase();
+            const file = length !== null && encoding === "identity" ? null : await storage.read(path);
+            const modified = file ? file.lastModified : fileOf(response, "", new Blob()).lastModified;
+            return { kind: "file", name: names[names.length - 1], size: file ? file.size : Number(length), lastModified: modified };
         },
         async write(path, content) {
             const names = namesOf(path, true);
@@ -211,6 +235,7 @@ export function fetchStorage(address: string): WikiStorage {
             }
         }
     };
+    return storage;
 }
 
 // A file read from the server: its content, named, with the time the server gives.

@@ -105,6 +105,15 @@ for (const { name, make } of IMPLEMENTATIONS) {
 			assert.equal(await (await storage.read('files/été photo.png')).text(), 'png');
 		});
 
+		test('gives a file\'s entry, as a listing does, without its content', async () => {
+			const { storage } = setUp();
+			await storage.write('files/photo.png', 'PNGDATA');
+			const entry = await storage.entry('files/photo.png');
+			assert.deepEqual({ ...entry, lastModified: typeof entry.lastModified }, { kind: 'file', name: 'photo.png', size: 7, lastModified: 'number' });
+			assert.deepEqual(entry, (await storage.list('files'))[0]);
+			await assert.rejects(storage.entry('files/other.png'), { name: 'NotFoundError' });
+		});
+
 		test('can write a file in "files": the folder\'s handle always can, the loader there', async () => {
 			const { storage } = setUp();
 			assert.equal(await storage.canWrite('files/photo.png'), true);
@@ -180,6 +189,21 @@ describe('the wiki\'s storage on a server that takes PUT', () => {
 		assert.equal(world.fetches.at(-1).url, 'https://me.github.io/loader/w/notes/backups/');
 		const older = serverOnly.make(world, { listing: false });
 		await assert.rejects(older.list(''), { name: 'NotSupportedError' });
+	});
+
+	test('gives a file\'s entry by HEAD, and reads the file only where the server compresses it', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.dirs.add('notes/files');
+		world.writeFile('notes/files/photo.png', 'PNGDATA');
+		const storage = serverOnly.make(world);
+		assert.equal((await storage.entry('files/photo.png')).size, 7);
+		assert.deepEqual(world.fetches.map(request => request.method), ['HEAD'], 'nothing downloaded');
+		// Content-Length is then the size of what is sent.
+		world.fetches.length = 0;
+		world.answerWith = (method, path) => method === 'HEAD' && path === 'files/photo.png' ? { status: 200, headers: { 'content-length': '3', 'content-encoding': 'gzip' } } : null;
+		assert.equal((await storage.entry('files/photo.png')).size, 7);
+		assert.deepEqual(world.fetches.map(request => request.method), ['HEAD', 'GET']);
 	});
 
 	// A WebDAV server, e.g. Apache's mod_dav: a PUT into a folder it lacks is refused with 409, and

@@ -112,6 +112,7 @@ for (const kind of STORAGES) describe('the uploader for File Uploads, on ' + cor
 			const puts = world.fetches.filter(asked => asked.method === 'PUT');
 			assert.deepEqual(puts.map(asked => asked.url), ['https://me.github.io/loader/w/notes/files/photo.png']);
 			assert.equal(puts[0].headers['if-none-match'], '*');
+			assert.deepEqual(world.fetches.filter(asked => asked.method === 'GET'), [], 'the file written is not downloaded back');
 		}
 	});
 
@@ -136,6 +137,19 @@ for (const kind of STORAGES) describe('the uploader for File Uploads, on ' + cor
 		assert.equal(first.uri, 'files/photo-2.png');
 		assert.equal(world.content('notes/files/photo-2.png'), 'DATA');
 		assert.equal(world.content('notes/files/photo.png'), 'ANOTHER PHOTO');
+		if (kind === STORAGES[1]) {
+			assert.deepEqual(world.fetches.filter(asked => asked.method === 'GET'), [], 'another size: not downloaded to compare');
+		}
+	});
+
+	test('an older saver\'s storage, which gives no entry, still finds a free name and checks the file', async () => {
+		const world = new World();
+		world.dirs.add('notes/files');
+		world.writeFile('notes/files/photo.png', 'ANOTHER PHOTO');
+		const { read, write } = kind.make(world);
+		const first = await uploaded('photo.png', 'image/png', { world, storage: { read, write } });
+		assert.equal(first.uri, 'files/photo-2.png');
+		assert.equal(world.content('notes/files/photo-2.png'), 'DATA');
 	});
 
 	test('a file with the same content is that file already: it is used, and not written again', async () => {

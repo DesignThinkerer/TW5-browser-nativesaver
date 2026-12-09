@@ -17,13 +17,18 @@ const NO_STORAGE = "The files beside the wiki cannot be written now.";
 
 // The files beside the wiki, by path from the wiki's folder, as the saver plugin gives them (its
 // storage.js): through the folder's handle, or by PUT on a server. A write never replaces a
-// file. A read of a file that is not there fails with a NotFoundError. canWrite() is false where
-// the server does not take a file at that address; an older saver does not have it.
+// file. A read of a file that is not there fails with a NotFoundError, as an entry does. entry()
+// gives the file's size without its content, by HEAD on a server. canWrite() is false where the
+// server does not take a file at that address. An older saver has neither.
 interface WikiStorage {
     read(path: string): Promise<File>;
+    entry?(path: string): Promise<{ size: number }>;
     write(path: string, content: Blob | string): Promise<void>;
     canWrite?(path: string): Promise<boolean>;
 }
+
+// The size of the file at `path`: on a server, without downloading it.
+const sizeOf = async (storage: WikiStorage, path: string) => (storage.entry ? await storage.entry(path) : await storage.read(path)).size;
 
 // What File Uploads hands over for one tiddler, and what it wants back. It empties the tiddler
 // and gives it `canonical_uri` once `uploadComplete` is true.
@@ -103,16 +108,17 @@ async function placeFor(storage: WikiStorage, folder: string, name: string, blob
     const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
     for (let count = 1; ; count++) {
         const path = `${folder}/${count === 1 ? name : `${stem}-${count}${extension}`}`;
-        let file: File;
+        let size: number;
         try {
-            file = await storage.read(path);
+            size = await sizeOf(storage, path);
         } catch (err) {
             if (err && (err as { name?: string }).name === "NotFoundError") {
                 return { path, written: false };
             }
             throw err;
         }
-        if (await sameContent(file, blob)) {
+        // Only a file of the same size is read, to compare.
+        if (size === blob.size && await sameContent(await storage.read(path), blob)) {
             return { path, written: true };
         }
     }
@@ -165,7 +171,7 @@ class Uploader {
         const place = await placeFor(storage, filesFolderName(), fileNameFor(item.filename || item.title, item.type), blob);
         if (!place.written) {
             await storage.write(place.path, blob);
-            if ((await storage.read(place.path)).size !== blob.size) {
+            if (await sizeOf(storage, place.path) !== blob.size) {
                 throw new Error(`"${place.path}" was not written whole.`);
             }
         }
