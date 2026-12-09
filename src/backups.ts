@@ -7,7 +7,7 @@ The wiki's dated backups: their names, which ones to delete, and their list in t
 
 \*/
 import { compressedPage, sizeOf } from "./compressed";
-import { getSaverStyle, logDebug, SaverStyle, setting, TWWiki } from "./config";
+import { getSaverStyle, logDebug, SaverStyle, setting, TWWiki, YES } from "./config";
 import { errorName, errorText, SaveError } from "./errors";
 import { ensurePermission } from "./files";
 import { IsThisPage, isOwnWrite, rememberedWikiFile, SaveLocation } from "./location";
@@ -22,6 +22,7 @@ const BACKUPS_TO_KEEP_FIELD = "backups-to-keep";
 const DEFAULT_BACKUPS_TO_KEEP = 20;
 const MINUTES_BETWEEN_BACKUPS_FIELD = "minutes-between-backups";
 const DEFAULT_MINUTES_BETWEEN_BACKUPS = 10;
+const COMPRESS_BACKUPS_FIELD = "compress-backups?";
 // The settings list the wiki's backups, each a tiddler under this prefix: its file name, the time
 // of its save, its size, and an address that opens it. At most this many, the newest.
 const BACKUP_LIST_PREFIX = "$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/";
@@ -327,9 +328,10 @@ export class Backups {
         return known && known.storage === storage && known.prefix === prefix ? known.entries : null;
     }
 
-    // A backup this page creates, as a page that opens the wiki, from then on among those it knows.
+    // A backup this page creates, compressed unless the settings say otherwise, from then on among
+    // those it knows.
     private async create(folder: BackupFolder, name: string, content: string | Blob) {
-        const page = await compressedPage(content, name);
+        const page = setting(this.wiki, COMPRESS_BACKUPS_FIELD) === YES ? await compressedPage(content, name) : content;
         await folder.place.storage.write(pathIn(folder, name), page);
         const entries = this.knownIn(folder.place.storage, folder.prefix);
         if (entries) {

@@ -262,6 +262,14 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(gunzipSync(Buffer.from(data, 'base64')).toString('utf8'), text);
 	});
 
+	test('...and with "Compress backups" disabled, PUT as it is', async () => {
+		const { saver, world } = open({ settings: { ...BACKUPS, 'compress-backups?': 'no' } });
+		await saver.ready;
+		const text = wikiPage(Array.from({ length: 3000 }, (_, i) => `<div title="Note ${i}">note ${i}</div>`).join('\n'), 'r2');
+		assert.equal((await save(saver, text)).error, null);
+		assert.equal(world.content('notes/backups/notes/' + backups(world)[0]), text);
+	});
+
 	test('"Replace" with backups keeps the file\'s version as a backup, dated when it was changed', async () => {
 		const { saver, wiki, world } = open({ settings: BACKUPS });
 		await saver.ready;

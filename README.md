@@ -164,11 +164,23 @@ are too many, the backup whose neighbours are closest together for their age goe
 last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
 deleted.
 
-A backup is a page that holds the wiki compressed, about a quarter of its size, and unzips it
-as it opens, in Chrome 80, Firefox 113, Safari 16.4 and later. Dropped onto a wiki, a backup
-imports as a single tiddler: to take tiddlers from one, open it first. Inside, the wiki is gzip
-in base64. A backup that compression would not make smaller, e.g. of a tiny wiki, is a plain
-copy.
+With "Compress backups", enabled by default, a backup is a page that holds the wiki compressed,
+about a quarter of its size, and unzips it as it opens, in Chrome 80, Firefox 113, Safari 16.4
+and later. Dropped onto a wiki, a backup imports as a single tiddler: to take tiddlers from one,
+open it first. A backup that compression would not make smaller, e.g. of a tiny wiki, is a
+plain copy. With the setting disabled, the next backups are plain copies: a text editor reads
+them, and a damaged byte spoils only itself, where in a compressed backup it spoils the rest of
+the wiki.
+
+Inside, the wiki is gzip in base64. Without a browser, either command gets it out:
+
+```sh
+sed -n 's/.*<script id="nativesaver-backup" type="application\/octet-stream">\([^<]*\)<\/script>.*/\1/p' backup.html | base64 -d | gunzip > wiki.html
+```
+
+```sh
+python3 -c "import re,sys,base64,gzip;t=open(sys.argv[1]).read();sys.stdout.buffer.write(gzip.decompress(base64.b64decode(re.search(r'octet-stream\">([^<]*)<',t)[1])))" backup.html > wiki.html
+```
 
 The settings show the backups as a tree, like the Explorer in TiddlyWiki's sidebar: the
 folders from the one you chose down to the backups, then the files, with their size. Clicking
