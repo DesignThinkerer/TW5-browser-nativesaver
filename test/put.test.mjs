@@ -412,6 +412,20 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
 	});
 
+	test('a file changed elsewhere is told when the tab comes back into view, without a save', async () => {
+		const { browser, saver, wiki, world } = open();
+		await saver.ready;
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki)['can-reload'], 'yes');
+		assert.deepEqual(world.modals, [DIALOG]);
+		assert.equal(requests(world, 'PUT').length, 1, 'nothing written');
+		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+	});
+
 	test('a save that fails on the server is reported, and the next save works', async () => {
 		const { saver, wiki, world } = open();
 		await saver.ready;
