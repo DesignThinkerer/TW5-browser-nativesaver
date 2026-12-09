@@ -225,7 +225,8 @@ calls them uploads: here, the files are moved out of the wiki. What is left:
 
 1. In the companion's settings, click "Choose the wiki folder", then allow access. The wiki is
    saved there, and the files are moved. In the loader, there is nothing to choose: the files
-   go beside the wiki by PUT, under `files`.
+   go beside the wiki by PUT, under `files`. With another folder in the settings, nothing is
+   moved there, and the settings say so.
 2. Save again. The wiki file is now smaller.
 
 A file is named after its tiddler's title, such as `files/photo.png`. A tiddler is emptied only
@@ -459,6 +460,7 @@ const { wikiFolder, wikiStorage } =
     require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js");
 const storage = await wikiStorage(); // the files beside the wiki, or null
 await storage.write("files/photo.png", blob); // a string or a Blob; never replaces a file
+const can = await storage.canWrite("files/photo.png"); // false where the server takes no file there
 const entries = await storage.list("files"); // [{ kind, name, size, lastModified }], folders first
 const file = await storage.read("files/photo.png"); // a File
 const entry = await storage.entry("files/photo.png"); // { kind, name, size, lastModified }
@@ -477,8 +479,10 @@ names with `/` between them, from the wiki's folder; a failure is a `NotFoundErr
 a path of names). Neither ever opens a picker or a permission prompt: on `null`, call again
 later, e.g. when the tiddler `$:/temp/plugins/slaymaker1907/browser-nativesaver/status`
 changes. `entry()` does not download the file: on a server, it asks with HEAD, and reads the
-file only where the server compresses it. This plugin writes only the wiki file and its
-`backups` folder there.
+file only where the server compresses it. `canWrite()` asks the server by OPTIONS: the loader
+takes new files under `files` and `backups` only. It is `true` through the folder's handle, and
+where the server does not say. This plugin writes only the wiki file and its `backups` folder
+there.
 
 To let the user choose that folder, transclude
 `{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}`. It shows the folder's status.

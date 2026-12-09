@@ -18,11 +18,13 @@ const NO_STORAGE = "The files beside the wiki cannot be written now.";
 // The files beside the wiki, by path from the wiki's folder, as the saver plugin gives them (its
 // storage.js): through the folder's handle, or by PUT on a server. A write never replaces a
 // file. A read of a file that is not there fails with a NotFoundError, as an entry does. entry()
-// gives the file's size without its content, by HEAD on a server; an older saver does not have it.
+// gives the file's size without its content, by HEAD on a server. canWrite() is false where the
+// server does not take a file at that address. An older saver has neither.
 interface WikiStorage {
     read(path: string): Promise<File>;
     entry?(path: string): Promise<{ size: number }>;
     write(path: string, content: Blob | string): Promise<void>;
+    canWrite?(path: string): Promise<boolean>;
 }
 
 // The size of the file at `path`: on a server, without downloading it.
@@ -58,6 +60,21 @@ const onePart = (text: string) => text.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_"
 // The folder for the files, beside the wiki file: the one named in the settings.
 export function filesFolderName(): string {
     return onePart($tw.wiki.getTiddlerText(FOLDER_CONFIG, DEFAULT_FOLDER)) || DEFAULT_FOLDER;
+}
+
+// Whether files can be moved now: "yes"; "no" while the saver gives no storage; "folder" when the
+// server does not take files in the folder of the settings, as the loader, which takes them in
+// files only. Asked of the server about a file there.
+export async function canMove(): Promise<"yes" | "no" | "folder"> {
+    const storage = await wikiStorage();
+    if (!storage) {
+        return "no";
+    }
+    try {
+        return !storage.canWrite || await storage.canWrite(`${filesFolderName()}/file`) ? "yes" : "folder";
+    } catch (err) {
+        return "yes";
+    }
 }
 
 // The file's name, from the tiddler's title: with an extension of the tiddler's type, so that
