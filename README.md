@@ -33,7 +33,8 @@ it, or install it as an app. Chrome keeps the access between visits, which it do
 wiki opened from disk. Chrome may clear a site's data when the disk runs low: the loader asks
 to keep its own, which Chrome grants from how the site is used, e.g. bookmarked or installed.
 Firefox asks you instead, when a wiki is added: allow it. Folders need Chrome or Edge on a
-computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser. It is inspired by
+computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser, from "Keep it in this
+browser" or a wiki file dropped onto the page. It is inspired by
 [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), by btheado.
 
 1. Open the loader at https://designthinkerer.github.io/TW5-browser-nativesaver/loader/. Click

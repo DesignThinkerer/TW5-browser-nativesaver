@@ -682,11 +682,17 @@ async function selectFolder() {
 
 // A folder dropped anywhere on the page, from the file manager, is used as a selected one. Chrome
 // gives it with access to read only, and the drop counts as a click: saving to it is asked now.
-// A browser whose dropped items give no handle, e.g. Firefox, does what it does with a drop.
+// A browser whose dropped items give no handle, e.g. Firefox, keeps a dropped wiki file in the
+// browser, where it can (keepsDrop); other drags there are the browser's.
 const takesDrops = typeof DataTransferItem !== 'undefined' && typeof DataTransferItem.prototype.getAsFileSystemHandle === 'function';
-document.addEventListener('dragover', event => takesDrops && event.preventDefault());
+const keepsDrop = event => !takesDrops && !$('main').hidden && !$('keep').hidden && !$('keep').disabled && event.dataTransfer.types.includes('Files');
+document.addEventListener('dragover', event => (takesDrops || keepsDrop(event)) && event.preventDefault());
 document.addEventListener('drop', async event => {
 	if (!takesDrops) {
+		if (keepsDrop(event)) {
+			event.preventDefault();
+			keepDropped(event.dataTransfer.files[0]);
+		}
 		return;
 	}
 	const item = event.dataTransfer.items[0];
@@ -710,6 +716,23 @@ document.addEventListener('drop', async event => {
 		say(error.message);
 	}
 });
+
+// The form for a wiki kept in the browser, with `file` as the file from this computer.
+function keepDropped(file) {
+	if (!file) {
+		return;
+	}
+	if (!/\.html?$/i.test(file.name)) {
+		say(`"${file.name}" is not a wiki file: drop its HTML file`);
+		return;
+	}
+	keepInBrowser();
+	const files = new DataTransfer();
+	files.items.add(file);
+	$('upload').files = files.files;
+	$('name').value = suggestedName();
+	showAddress();
+}
 
 // Shows the form for `folder`: its HTML files, with the likely wiki offered first.
 async function useFolder(folder) {

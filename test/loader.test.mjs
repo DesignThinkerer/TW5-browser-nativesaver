@@ -1604,14 +1604,28 @@ describe('the loader, in Chrome', { skip }, () => {
 			// Nothing to change to.
 			assert.equal(await other.isHidden('#change'), true);
 			assert.equal(await other.evaluate(() => document.activeElement.id), 'file');
-			// The page does not take a drop it cannot use: the browser does what it does with it.
-			assert.deepEqual(await other.evaluate(() => {
+			// A drop: whether the page took the drag over and the drop, from the browser.
+			const drop = fill => other.evaluate(fill => {
 				const transfer = new DataTransfer();
-				transfer.items.add(new File(['<html></html>'], 'dropped.html', { type: 'text/html' }));
+				new Function('transfer', fill)(transfer);
 				const events = ['dragover', 'drop'].map(type => new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }));
 				events.forEach(event => document.body.dispatchEvent(event));
 				return new Promise(resolve => setTimeout(() => resolve([...events.map(event => event.defaultPrevented), window.__rejections]), 50));
-			}), [false, false, []]);
+			}, fill);
+			// A drag without files is the browser's.
+			assert.deepEqual(await drop("transfer.setData('text/plain', 'x');"), [false, false, []]);
+			// A file that is not HTML: the page says so, and the form stays as it is.
+			assert.deepEqual(await drop("transfer.items.add(new File(['x'], 'notes.txt', { type: 'text/plain' }));"), [true, true, []]);
+			assert.equal(await other.textContent('#message'), '"notes.txt" is not a wiki file: drop its HTML file');
+			assert.equal(await other.inputValue('input#name'), '');
+			// A wiki file is kept in the browser: the form shows it, as when chosen in the form.
+			assert.deepEqual(await drop("transfer.items.add(new File(['<html></html>'], 'dropped.html', { type: 'text/html' }));"), [true, true, []]);
+			assert.equal(await other.textContent('#message'), '');
+			assert.equal(await other.inputValue('select#file'), 'upload');
+			assert.deepEqual(await other.$eval('input#upload', input => [...input.files].map(file => file.name)), ['dropped.html']);
+			assert.equal(await other.isVisible('label:has-text("File from this computer")'), true);
+			assert.equal(await other.inputValue('input#name'), 'dropped');
+			assert.match(await other.textContent('#address'), /w\/dropped\/dropped\.html/);
 			// The wikis of this browser's storage are listed with their "Download": they were not
 			// added from a folder.
 			assert.deepEqual(await other.locator('#wikis li', { hasText: 'fresh.html' }).locator('button').allTextContents(), ['Download', 'Remove']);
