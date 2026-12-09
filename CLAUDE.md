@@ -18,7 +18,7 @@ together.
   (what TiddlyWiki calls, the buttons, the save itself); it imports the others, which ship as
   libraries. Each file's header says what it holds:
   - `config.ts`: settings, the debug log, what TiddlyWiki asks of a saver. `status.ts`: the
-    status tiddler.
+    status tiddler, and the answer to `canSave()`, which writes it.
   - `page.ts`: what the page's address tells. `server.ts`: whether the page's web server takes
     PUT, and whether it serves the wiki file, and so its folder, each asked once. `errors.ts`:
     `SaveError`, messages.
