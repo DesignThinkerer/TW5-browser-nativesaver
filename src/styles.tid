@@ -181,6 +181,11 @@ tags: $:/tags/Stylesheet
 	margin-bottom: 0;
 }
 
+/* A dialog that opened by itself gives its text the focus: no ring around all of it. */
+.tc-nativesaver-dialog:focus {
+	outline: none;
+}
+
 @media (forced-colors: active) {
 	.tc-nativesaver-status {
 		border-color: CanvasText;

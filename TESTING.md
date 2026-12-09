@@ -9,7 +9,8 @@ this list in Chrome on a computer, with the plugin built by `npm run build`.
 
 Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 
-1. Open the wiki. The dialog opens with the focus on "Choose the wiki file". Esc closes it.
+1. Open the wiki. The dialog opens with the focus on its text: Enter does nothing, and Tab
+   reaches its choices. Esc closes it.
 2. Edit a few tiddlers. Nothing opens, neither the picker nor the dialog, and the save button
    stays red.
 3. Click the save button and choose the wiki's file. The file on disk has the changes.
@@ -18,14 +19,14 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
    status says Chrome did not allow saving, and no picker opens. Click "Allow saving" again and
    select "Allow on every visit": the wiki is saved, and the next visit saves without asking.
 6. Open the wiki in two tabs. Save in the first, then switch to the second: before any edit,
-   its dialog says the file was changed elsewhere. Edit a tiddler in each tab, then save the
-   second: the dialog lists each side's tiddler, and "Export this page's changes" downloads the
-   second's. Delete a tiddler in the second: the dialog lists it, and says the export does not
-   include it. "Combine and save" downloads the file's version, then saves both sides' changes.
-   Edit the same tiddler in both tabs: no "Combine and save". Try "Save to a different file",
-   "Reload" and "Replace", which
-   first downloads the file's version as `<name>.replaced-<time>.html`. Then
-   add a line to the file in a text editor and click the save button: the same dialog.
+   its dialog says the file was changed elsewhere, with the focus on its text. Edit a tiddler
+   in each tab, then save the second: the dialog lists each side's tiddler, and "Export this
+   page's changes" downloads the second's. Delete a tiddler in the second: the dialog lists it,
+   and says the export does not include it. "Combine and save" downloads the file's version,
+   then saves both sides' changes. Edit the same tiddler in both tabs: no "Combine and save".
+   Try "Save to a different file", "Reload" and "Replace", which first downloads the file's
+   version as `<name>.replaced-<time>.html`. Then add a line to the file in a text editor and
+   click the save button: the same dialog.
 7. Delete the file on disk, then save: the plugin asks for a file, without an alert box.
 
 ## A wiki from a website

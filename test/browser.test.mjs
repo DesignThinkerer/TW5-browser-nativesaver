@@ -620,15 +620,18 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.ok((await readSavedFile()).length > 100000, 'the whole wiki was saved');
 	});
 
+	// What has the focus: a button's label, or "(the text)" for the dialog's text.
+	const focused = () => page.evaluate(() => {
+		const element = document.activeElement;
+		return { label: element.matches('.tc-nativesaver-dialog') ? '(the text)' : element.textContent.trim(), inDialog: !!element.closest('.tc-modal-wrapper') };
+	});
+
 	test('the dialog works from the keyboard: focus moves into it, Tab stays in it, Esc closes it', async () => {
 		await newPage();
 		await openWiki();
 		await pluginDialog();
-		const focused = () => page.evaluate(() => {
-			const element = document.activeElement;
-			return { label: element.textContent.trim(), inDialog: !!element.closest('.tc-modal-wrapper') };
-		});
-		assert.deepEqual(await focused(), { label: 'Choose the wiki file', inDialog: true });
+		// It opened by itself, as the wiki opened: its text has the focus, not an action.
+		assert.deepEqual(await focused(), { label: '(the text)', inDialog: true });
 		// Announced as a dialog, by its title.
 		assert.deepEqual(await page.evaluate(() => {
 			const modal = document.querySelector('.tc-modal');
@@ -654,7 +657,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await newPage();
 		await openWiki();
 		await pluginDialog();
-		await page.keyboard.press('Enter'); // "Choose the wiki file" has the focus
+		await clickInDialog('Choose the wiki file');
 		await dialogClosed();
 		await waitFor(async () => (await saverState()) === 'ready', 'the first save');
 		await editFileElsewhere('changed in another tab');
@@ -663,12 +666,50 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await page.keyboard.press('Enter');
 		await pluginDialog();
 		assert.equal(await saverState(), 'conflict');
-		// The focus is on the choice that loses nothing.
+		// The user's own save opened it: the focus is on the first action.
 		assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Save to a different file');
 		await page.keyboard.press('Escape');
 		await dialogClosed();
 		assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'save changes');
 		assert.equal(await readSavedFile(), 'changed in another tab');
+	});
+
+	test('a dialog that an autosave opens takes the focus to its text: a key pressed meanwhile acts on nothing', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await clickInDialog('Choose the wiki file');
+		await dialogClosed();
+		await waitFor(async () => (await saverState()) === 'ready', 'the first save');
+		await editFileElsewhere('changed in another tab');
+		// The user types in the search box when an autosave finds the file changed.
+		await page.focus('.tc-sidebar-search input');
+		await page.keyboard.type('notes');
+		await page.evaluate(() => {
+			$tw.wiki.addTiddler({ title: 'Browser test', text: 'after the conflict' });
+			$tw.rootWidget.dispatchEvent({ type: 'tm-auto-save-wiki' });
+		});
+		await pluginDialog();
+		assert.equal(await saverState(), 'conflict');
+		assert.deepEqual(await focused(), { label: '(the text)', inDialog: true });
+		// Chrome would draw its focus ring around all the text, after typing.
+		assert.deepEqual(await page.evaluate(() => ({ visible: document.activeElement.matches(':focus-visible'), outline: getComputedStyle(document.activeElement).outlineStyle })), { visible: true, outline: 'none' });
+		// Enter and Space, typed on autopilot, press no button.
+		const before = picks.length;
+		await page.keyboard.press('Enter');
+		await page.keyboard.press('Space');
+		await new Promise(resolve => setTimeout(resolve, 500));
+		assert.equal(await page.evaluate(() => $tw.modal.modalCount), 1, 'the dialog is still open');
+		assert.equal(picks.length, before, 'no picker opened');
+		assert.equal(await saverState(), 'conflict');
+		assert.equal(await readSavedFile(), 'changed in another tab');
+		// Tab reaches the first action, and Esc gives the focus back to the search box.
+		await page.keyboard.press('Tab');
+		assert.deepEqual(await focused(), { label: 'Save to a different file', inDialog: true });
+		await page.keyboard.press('Escape');
+		await dialogClosed();
+		assert.equal(await page.evaluate(() => document.activeElement.matches('.tc-sidebar-search input')), true);
+		assert.deepEqual(browserDialogs, []);
 	});
 
 	test('with backups, the settings list them, and a backup opens in a new tab as it was saved', async () => {

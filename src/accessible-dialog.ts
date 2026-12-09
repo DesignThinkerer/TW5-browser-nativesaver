@@ -15,15 +15,15 @@ declare const $tw: any;
 // Opened when saving needs the user: to choose the file, allow saving again, or resolve a conflict.
 const DIALOG_PAGE = "$:/plugins/slaymaker1907/browser-nativesaver/dialog";
 
-// Opens the dialog, unless it is already open. A dialog closed by a click stays on screen while
-// it animates away: if a save fails meanwhile, it opens once that one has gone, if `stillNeeded`
-// says so then.
-export function openDialog(stillNeeded: () => boolean, retry = true) {
+// Opens the dialog, unless it is already open. `asked` says whether the user's own action, e.g.
+// a click or a save, opened it. A dialog closed by a click stays on screen while it animates
+// away: if a save fails meanwhile, it opens once that one has gone, if `stillNeeded` says so then.
+export function openDialog(stillNeeded: () => boolean, asked: boolean, retry = true) {
     if (window.document && window.document.querySelector(".tc-nativesaver-dialog")) {
         if (retry) {
             window.setTimeout(() => {
                 if (stillNeeded()) {
-                    openDialog(stillNeeded, false);
+                    openDialog(stillNeeded, asked, false);
                 }
             }, $tw.utils.getAnimationDuration() + 50);
         }
@@ -31,7 +31,7 @@ export function openDialog(stillNeeded: () => boolean, retry = true) {
     }
     $tw.modal.display(DIALOG_PAGE);
     try {
-        makeDialogAccessible();
+        makeDialogAccessible(asked);
     } catch (err) {
         logDebug("Could not set up the dialog for the keyboard: %o", err);
     }
@@ -41,12 +41,12 @@ export function openDialog(stillNeeded: () => boolean, retry = true) {
 // modal dialog has: it is announced as a dialog, by its title; the focus moves into it and Tab
 // keeps it there; Esc closes it; and the focus then goes back to where it was.
 let dialogTitles = 0;
-export function makeDialogAccessible() {
+export function makeDialogAccessible(asked: boolean) {
     const document = window.document;
     if (!document || typeof document.querySelectorAll !== "function") {
         return;
     }
-    const content = Array.from(document.querySelectorAll(".tc-modal-wrapper .tc-nativesaver-dialog")).pop();
+    const content = Array.from(document.querySelectorAll<HTMLElement>(".tc-modal-wrapper .tc-nativesaver-dialog")).pop();
     const wrapper = content && content.closest(".tc-modal-wrapper");
     const modal = wrapper && wrapper.querySelector(".tc-modal");
     const backdrop = wrapper && wrapper.querySelector<HTMLElement>(".tc-modal-backdrop");
@@ -64,10 +64,14 @@ export function makeDialogAccessible() {
 
     const focusable = () => Array.from(modal.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea"))
         .filter(element => !(element as HTMLButtonElement).disabled && element.getClientRects().length > 0);
-    // The first action is the one to take or, for a file changed elsewhere, the one that loses
-    // nothing. The modal slides in from above the window: don't scroll to it.
+    // Opened by the user's action, the focus goes to the first action. Opened by itself, e.g. by
+    // an autosave, to the text: Enter or Space typed meanwhile acts on nothing, and Tab reaches
+    // the actions. The modal slides in from above the window: don't scroll to it.
     const previous = document.activeElement as HTMLElement | null;
-    const first = modal.querySelector<HTMLElement>(".tc-nativesaver-actions button") || focusable()[0];
+    if (!asked) {
+        content.tabIndex = -1;
+    }
+    const first = asked ? modal.querySelector<HTMLElement>(".tc-nativesaver-actions button") || focusable()[0] : content;
     if (first) {
         first.focus({ preventScroll: true });
     }
