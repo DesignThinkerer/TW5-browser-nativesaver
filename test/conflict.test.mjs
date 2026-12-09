@@ -462,6 +462,19 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 		assert.equal(status(second.wiki).error, '"wiki.html" has changes that this page does not have.');
 	});
 
+	test('...also for a remembered file without a revision mark, changed after this page was opened', async () => {
+		const first = await savedOnce(wikiPage('v1'));
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'ready');
+		second.browser.hidePage();
+		first.world.writeFile('wiki.html', wikiPage('edited elsewhere'));
+		second.browser.showPage();
+		await second.saver.idle();
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki).error, '"wiki.html" was changed after this page was opened.');
+	});
+
 	test('nothing is told while the file is as this tab left it, nor asked while Chrome asks again for access', async () => {
 		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
 		browser.hidePage();

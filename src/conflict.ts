@@ -161,7 +161,7 @@ export class ConflictCheck {
     // A file with the same revision mark as this page holds what this page has, even if
     // something rewrote it, such as a sync tool.
     // Gives whether the file is as this tab last wrote it, untouched since.
-    async check(location: SaveLocation): Promise<boolean> {
+    async check(location: Pick<SaveLocation, "fileHandle" | "dirHandle" | "stamp" | "unverified">): Promise<boolean> {
         const file = await location.fileHandle.getFile();
         // An empty file, such as one created for this save, has no changes to lose.
         if (file.size === 0) {
@@ -251,9 +251,13 @@ export class ConflictCheck {
                 const style = getSaverStyle(this.wiki);
                 const handle = await readRememberedHandle(this.wiki);
                 if (handle && handle.kind === (style === SaverStyle.SingleFile ? "file" : "directory") && await handle.queryPermission({ mode: "readwrite" }) === "granted") {
-                    const name = handle.kind === "directory" ? await knownWikiFileName(handle as FileSystemDirectoryHandle, this.wiki, isThisPage, wikiFile) : null;
-                    const conflict = await this.openingConflict(handle, style, name);
-                    return conflict && new SaveError(conflict.message, undefined, "conflict", conflict.help);
+                    // Checked as the first save to it checks it: by its mark, else by its time.
+                    const dirHandle = handle.kind === "directory" ? handle as FileSystemDirectoryHandle : undefined;
+                    const name = dirHandle ? await knownWikiFileName(dirHandle, this.wiki, isThisPage, wikiFile) : null;
+                    const fileHandle = dirHandle ? name && await dirHandle.getFileHandle(name) : handle as FileSystemFileHandle;
+                    if (fileHandle) {
+                        await this.check({ fileHandle, dirHandle, stamp: null, unverified: true });
+                    }
                 }
             }
         } catch (err) {
