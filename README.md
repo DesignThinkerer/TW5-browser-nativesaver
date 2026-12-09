@@ -411,8 +411,9 @@ and [TESTING.md](TESTING.md).
 
 `docs/` is the project site: `index.html` is the landing page, `browser-nativesaver.json` the
 plugin file it offers for download, and `nativesaver-files.json` the companion's.
-`settings.webp` is its screenshot of the settings: when they change their look or their words,
-`npm run screenshot` retakes it in Chrome.
+`settings.webp` and `conflict.webp` are its screenshots of the settings and of the dialog on a
+conflict: when they change their look or their words, `npm run screenshot` retakes both in
+Chrome.
 
 The Pages workflow publishes it on every push to `main`, with the loader in `loader/`, its
 `404.html` at the root, and `demo.html`: a demo wiki with the two plugins, on the oldest

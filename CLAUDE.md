@@ -76,7 +76,7 @@ together.
   lists it under File Uploads and installs File Uploads with it, from the same library.
 - `scripts/plugin-files.mjs`: builds the two plugin files, the demo wiki and the site, updates
   `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins, `SITE` gives
-  the site's address. `scripts/screenshot.mjs` retakes `docs/settings.webp` in Chrome.
+  the site's address. `scripts/screenshot.mjs` retakes the two screenshots in Chrome.
 - `test/`: `harness.mjs` is the fake browser behind the saver's tests, and holds their shared
   steps (`savedOnce`, `reopen`, `status`): `saver.test.mjs` (saving, its status and dialog,
   autosaves, the buttons), `location.test.mjs` (choosing and remembering the file or the
@@ -93,7 +93,7 @@ together.
   workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
   serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
   `sw.test.mjs` runs functions of the loader's service worker in Node, with fake handles.
-  `screenshot.test.mjs` runs `scripts/screenshot.mjs` into a temporary file.
+  `screenshot.test.mjs` runs `scripts/screenshot.mjs` into a temporary folder.
 - `loader/`: the loader of issue #110 (`index.html`, `sw.js`, `404.html`, `icon.svg`): its
   service worker serves wikis from folders, which the plugin saves by PUT (`src/put.ts`). It
   is a file server with rules (README, "The loader"): PUT creates files
@@ -107,7 +107,7 @@ together.
   from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
   `browser-nativesaver.json` the download, `nativesaver-files.json` the companion's,
-  `settings.webp` the screenshot of the settings.
+  `settings.webp` and `conflict.webp` the screenshots of the settings and of the conflict dialog.
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki, with
   the two plugins. It also has File Uploads (`demo/tiddlers/file-uploads.json`, 0.1.8,
   unchanged: a test has its hash), set up by the companion's shadows: its uploader selected,
@@ -140,8 +140,8 @@ together.
 - `npm run build-site`: writes the site as it is deployed to `dist/site`.
 - `npm run site`: builds the site and serves it on localhost, as GitHub Pages does
   (`scripts/serve-site.mjs`, which `docs.test.mjs` uses too).
-- `npm run screenshot`: retakes `docs/settings.webp`, at the size `docs/index.html` gives it
-  (a test).
+- `npm run screenshot`: retakes `docs/settings.webp` and `docs/conflict.webp`, at the size
+  `docs/index.html` gives them (a test).
 
 ## How to work
 
@@ -258,8 +258,9 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 1. Set the version in `src/plugin.info`, `package.json` (`npm version X --no-git-tag-version`)
    and `docs/index.html` (the download's file name and two "Version X").
 2. Describe the changes under `## X` at the top of `CHANGELOG.md`.
-3. If the settings changed their look or their words, run `npm run screenshot`, look at
-   `docs/settings.webp`, and check its alt text in `docs/index.html`.
+3. If the settings or the conflict dialog changed their look or their words, run
+   `npm run screenshot`, look at `docs/settings.webp` and `docs/conflict.webp`, and check their
+   alt text in `docs/index.html`.
 4. Run `npm run update-docs`, then `npm test`.
 5. Open the pull request and wait for its Tests run.
 6. The merge publishes the release: when the version on `main` has no release yet, the
