@@ -1,6 +1,7 @@
 // The check before a save: the revision mark, a file changed elsewhere, the website's version, two tabs.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { gunzipSync } from 'node:zlib';
 import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, status, savedOnce, reopen } from './harness.mjs';
 
 describe('two tabs saving at the same moment', () => {
@@ -97,10 +98,11 @@ describe('"Replace" keeps the file\'s version', () => {
 	const timeInName = time => new Date(time).toISOString().replace(/:/g, '-').replace('.', '-');
 	const backups = world => world.filesUnder('folder/backups/wiki/');
 	// A wiki saved once, then changed elsewhere, with the save that finds the conflict.
-	const inConflict = async options => {
+	// `elsewhere`: the file's version.
+	const inConflict = async (options, elsewhere = wikiPage('changed elsewhere', 'r9')) => {
 		const tab = await savedOnce(wikiPage('v1', 'r1'), options);
 		const path = options?.settings ? 'folder/wiki.html' : 'wiki.html';
-		tab.world.writeFile(path, wikiPage('changed elsewhere', 'r9'));
+		tab.world.writeFile(path, elsewhere);
 		await save(tab.saver, wikiPage('v2', 'r2'));
 		assert.equal(status(tab.wiki).state, 'conflict');
 		return { ...tab, path, changedAt: tab.world.files.get(path).mtime };
@@ -214,6 +216,18 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal(backups(world).length, 3, 'the first save, the replaced version, this save');
 		const listed = [...wiki.tiddlers.keys()].filter(title => title.endsWith('/' + kept.split('/').pop()));
 		assert.equal(listed.length, 1, 'and the settings list it');
+	});
+
+	test('...compressed, as every backup, when that makes it smaller', async () => {
+		const elsewhere = wikiPage(Array.from({ length: 3000 }, (_, i) => `<div title="Note ${i}">changed elsewhere, note ${i}</div>`).join('\n'), 'r9');
+		const { saver, world, changedAt } = await inConflict({ settings: backupMode }, elsewhere);
+		await saver.overwrite();
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		const kept = world.content('folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html');
+		assert.ok(kept.length < elsewhere.length / 3, `${kept.length} bytes for a file of ${elsewhere.length}`);
+		const data = kept.match(/<script id="nativesaver-backup" type="application\/octet-stream">([^<]*)<\/script>/)[1];
+		assert.equal(gunzipSync(Buffer.from(data, 'base64')).toString('utf8'), elsewhere);
+		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 	});
 
 	test('with backups, less than 10 minutes after the last backup: the version replaced is still kept', async () => {

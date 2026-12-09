@@ -14,8 +14,11 @@ import { IDBFactory } from 'fake-indexeddb';
 import { readTid } from '../scripts/plugin-files.mjs';
 import tiddlywiki from 'tiddlywiki';
 
-// TiddlyWiki's own helpers, as the plugin calls them. Nothing is booted.
+// TiddlyWiki's own helpers, as the plugin calls them. Nothing is booted: those of the core's
+// utils module come from running it alone.
 const coreUtils = tiddlywiki.TiddlyWiki().utils;
+const utilsModule = {};
+new Function('exports', readFileSync(new URL('../node_modules/tiddlywiki/core/modules/utils/utils.js', import.meta.url), 'utf8'))(utilsModule);
 
 export const PLUGIN = '$:/plugins/slaymaker1907/browser-nativesaver';
 export const SETTINGS = PLUGIN + '/settings-data';
@@ -95,6 +98,7 @@ export class World {
 		// Web Locks, shared by the tabs of a site: for each name, the tabs holding or waiting for it.
 		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
 		this.locksRefused = false; // Chrome refuses every request, as on a page without an origin
+		this.compressionAvailable = true; // CompressionStream, which Chrome has from version 80
 		// Installing the page as an app: whether the browser has navigator.install(), whether the
 		// page links a manifest, as the loader gives each wiki, whether it runs as an app already,
 		// and the calls made, each with its arguments.
@@ -694,6 +698,8 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		isSecureContext: true,
 		fetch: (address, options) => serveRequest(world, location, address, options),
 		Blob: FakeBlob,
+		Response,
+		get CompressionStream() { return world.compressionAvailable ? CompressionStream : undefined; },
 		URL: {
 			createObjectURL: file => {
 				const address = 'blob:' + location.origin + '/' + (++world.blobCount);
@@ -749,7 +755,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 					return this.listeners[event.type] ? this.listeners[event.type](event) : true;
 				}
 			},
-			utils: { stringifyDate: coreUtils.stringifyDate, getAnimationDuration: () => 400 }
+			utils: { stringifyDate: coreUtils.stringifyDate, htmlEncode: utilsModule.htmlEncode, getAnimationDuration: () => 400 }
 		},
 		// Just enough DOM to tell whether the plugin's dialog is open, and the page's revision mark.
 		document: {

@@ -1,6 +1,9 @@
 // The dated backups: their names, which are kept, and their list in the settings.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import vm from 'node:vm';
+import { gunzipSync } from 'node:zlib';
 import { World, createBrowser, createWiki, startSaver, save, wikiPage, status, savedOnce, reopen } from './harness.mjs';
 
 describe('versioned backups', () => {
@@ -84,7 +87,10 @@ describe('versioned backups', () => {
 		.sort((a, b) => (a.saved < b.saved ? 1 : -1));
 
 	test('the backups are listed for the settings: time of the save, size, and an address to open them by', async () => {
-		const { saver, wiki, world } = await savedOnce('first', { settings: keepAll });
+		// Without compression, so that each backup has the size of its text.
+		const world = new World();
+		world.compressionAvailable = false;
+		const { saver, wiki } = await savedOnce('first', { world, settings: keepAll });
 		await save(saver, 'x'.repeat(51200));
 		await save(saver, 'y'.repeat(2400000));
 		const list = listed(wiki);
@@ -780,5 +786,97 @@ describe('versioned backups', () => {
 		assert.equal(result.error, null);
 		assert.equal(world.content('folder/wiki.html'), 'v2');
 		assert.equal(world.filesUnder('folder/backups/').length, 1);
+	});
+
+	// A wiki of about 300 kB, which compresses as a real one does, to about a quarter.
+	const bigWiki = (version = 'v1') => wikiPage(Array.from({ length: 6000 }, (_, i) => `<div title="Note ${i}" modified="2026${String(i * 7919 % 10007).padStart(10, '0')}">${version}: ${randomBytes(6).toString('hex')} and the text of note ${i}</div>`).join('\n'), 'r1');
+	// The wiki in a backup page: its data, base64 of gzip.
+	const DATA = /<script id="nativesaver-backup" type="application\/octet-stream">([A-Za-z0-9+/=]*)<\/script>/;
+	const unzipped = page => gunzipSync(Buffer.from(page.match(DATA)[1], 'base64')).toString('utf8');
+	// Runs the script of a backup page as a browser does, with or without DecompressionStream: what
+	// it writes in place of itself, and the text it shows instead.
+	const opened = async (page, { decompression = true } = {}) => {
+		const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
+		assert.equal(scripts.length, 1);
+		const written = [];
+		const shown = [];
+		const document = {
+			getElementById: id => (id === 'nativesaver-backup' ? { textContent: page.match(DATA)[1] } : null),
+			open: () => written.push('open'),
+			write: html => written.push(html),
+			close: () => written.push('close'),
+			body: { set textContent(text) { shown.push(text); } }
+		};
+		const window = { DecompressionStream: decompression ? DecompressionStream : undefined };
+		vm.runInNewContext(scripts[0], { window, document, atob, Uint8Array, Blob, Response });
+		for (let wait = 0; wait < 200 && !written.includes('close') && !shown.length; wait++) {
+			await new Promise(resolve => setTimeout(resolve, 10));
+		}
+		return { written, shown };
+	};
+
+	test('a backup is a page about 4 times smaller than the wiki, which unzips it as it opens', async () => {
+		const text = bigWiki();
+		const { wiki, world } = await savedOnce(text, { settings });
+		assert.equal(world.content('folder/wiki.html'), text, 'the wiki file itself is as it was saved');
+		const [name] = backups(world);
+		const page = world.content('folder/backups/wiki/' + name);
+		assert.ok(page.length < text.length / 3, `${page.length} bytes for a wiki of ${text.length}`);
+		assert.match(page, /^<!doctype html>\n/);
+		assert.ok(page.includes('<title>' + name + '</title>'), 'titled by its name until it opens');
+		assert.ok(!page.includes('Note 1'), 'the wiki is only in the data');
+		assert.equal(unzipped(page), text, 'gzip, as any tool unzips it');
+		assert.deepEqual(await opened(page), { written: ['open', text, 'close'], shown: [] }, 'the page writes the wiki in place of itself');
+		assert.equal(listed(wiki)[0].size, Math.round(page.length / 1e3) + ' kB', 'listed with its size on disk');
+	});
+
+	test('...and in a browser that cannot unzip it, the page says so', async () => {
+		const { world } = await savedOnce(bigWiki(), { settings });
+		const page = world.content('folder/backups/wiki/' + backups(world)[0]);
+		assert.deepEqual(await opened(page, { decompression: false }), {
+			written: [],
+			shown: ['This browser cannot open this backup. It opens in Chrome 80, Firefox 113, Safari 16.4 and later versions.']
+		});
+	});
+
+	test('...and damaged data is said so too', async () => {
+		const { world } = await savedOnce(bigWiki(), { settings });
+		const page = world.content('folder/backups/wiki/' + backups(world)[0]);
+		const damaged = page.replace(DATA, (match, data) => match.replace(data, data.slice(0, 1000) + data.slice(1004)));
+		const { written, shown } = await opened(damaged);
+		assert.deepEqual(written, []);
+		assert.equal(shown.length, 1);
+		assert.match(shown[0], /^This backup cannot be opened: \S/);
+	});
+
+	test('each backup is compressed, and the list made from the folder gives their sizes on disk', async () => {
+		const { saver, world, ...tab } = await savedOnce(bigWiki('v1'), { settings: keepAll });
+		await save(saver, bigWiki('v2'));
+		const names = backups(world);
+		assert.equal(names.length, 2);
+		assert.deepEqual(names.map(name => unzipped(world.content('folder/backups/wiki/' + name)).match(/>(v\d):/)[1]), ['v1', 'v2']);
+		const again = reopen({ saver, world, ...tab }, { revision: 'r1' });
+		await again.saver.ready;
+		assert.equal((await save(again.saver, bigWiki('v3'))).error, null);
+		const sizes = Object.fromEntries(listed(again.wiki).map(backup => [backup.name, backup.size]));
+		assert.equal(Object.keys(sizes).length, 3);
+		for (const name of backups(world)) {
+			assert.equal(sizes[name], Math.round(world.content('folder/backups/wiki/' + name).length / 1e3) + ' kB', name);
+		}
+	});
+
+	test('a backup that compression does not make smaller, e.g. a short wiki, is the wiki as it is', async () => {
+		const noise = randomBytes(3000).toString('base64');
+		const { saver, world } = await savedOnce('v1', { settings });
+		assert.equal((await save(saver, noise)).error, null);
+		assert.deepEqual(backups(world).map(name => world.content('folder/backups/wiki/' + name)), ['v1', noise]);
+	});
+
+	test('in a browser without CompressionStream, a backup is the wiki as it is', async () => {
+		const world = new World();
+		world.compressionAvailable = false;
+		const text = bigWiki();
+		await savedOnce(text, { world, settings });
+		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), text);
 	});
 });

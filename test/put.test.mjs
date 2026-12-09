@@ -3,6 +3,7 @@
 // dialog, its check before a save and its backups, written beside the wiki by PUT too.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { gunzipSync } from 'node:zlib';
 import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, status, savedOnce, reopen } from './harness.mjs';
 
 const ADDRESS = 'https://me.github.io/loader/w/notes/notes.html';
@@ -247,6 +248,18 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(listed(wiki).length, 2);
 		// The oldest and the newest stay.
 		assert.deepEqual(backups(world).map(name => world.content('notes/backups/notes/' + name)), [wikiPage('v2', 'r2'), wikiPage('v4', 'r4')]);
+	});
+
+	test('a backup PUT is compressed as on disk, when that makes it smaller', async () => {
+		const { saver, world } = open({ settings: BACKUPS });
+		await saver.ready;
+		const text = wikiPage(Array.from({ length: 3000 }, (_, i) => `<div title="Note ${i}">note ${i}</div>`).join('\n'), 'r2');
+		assert.equal((await save(saver, text)).error, null);
+		assert.equal(world.content('notes/notes.html'), text);
+		const page = world.content('notes/backups/notes/' + backups(world)[0]);
+		assert.ok(page.length < text.length / 3, `${page.length} bytes for a wiki of ${text.length}`);
+		const data = page.match(/<script id="nativesaver-backup" type="application\/octet-stream">([^<]*)<\/script>/)[1];
+		assert.equal(gunzipSync(Buffer.from(data, 'base64')).toString('utf8'), text);
 	});
 
 	test('"Replace" with backups keeps the file\'s version as a backup, dated when it was changed', async () => {
