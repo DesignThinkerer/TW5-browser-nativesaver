@@ -529,6 +529,16 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(variant('conflict').dialog, /(?<!and )"Replace" downloads the file's version first\./, 'not offered');
 	});
 
+	test('settings and dialog, a conflict: what to do with the export after "Reload"', () => {
+		const AFTER_EXPORT = /To keep this page's changes after "Reload", export them, then drag the file into the wiki(?!\.)/;
+		const changed = variant('conflict-reload-changed');
+		for (const text of [changed.settings, changed.dialog]) {
+			assert.match(text, AFTER_EXPORT);
+		}
+		assert.doesNotMatch(variant('conflict-changes').dialog, AFTER_EXPORT, 'no "Reload"');
+		assert.doesNotMatch(variant('conflict-reload-unchanged').dialog, AFTER_EXPORT, 'nothing to export');
+	});
+
 	test('settings and dialog, a conflict found as the tab came back into view: says so', () => {
 		const LINE = /last saved it\. While this tab was in the background, the file was changed, e\.g\. in another tab or by a sync tool\. "Replace"/;
 		for (const text of [variant('conflict-on-return').settings, variant('conflict-on-return').dialog]) {

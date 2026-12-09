@@ -23,7 +23,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/conflict
 </$vars>
 </$list>
 </$list>
-<$list filter="[subfilter<exported>limit[1]]" variable="ignore"><$list filter="[subfilter<changed>!is[tiddler]limit[1]]" variable="ignore"><div>The export does not include the tiddlers deleted on this page</div></$list></$list>
+<$list filter="[subfilter<exported>limit[1]]" variable="ignore"><$list filter="[<status>field:can-reload[yes]]" variable="ignore"><div>To keep this page's changes after "Reload", export them, then drag the file into the wiki</div></$list><$list filter="[subfilter<changed>!is[tiddler]limit[1]]" variable="ignore"><div>The export does not include the tiddlers deleted on this page</div></$list></$list>
 <!-- The main action: "Reload" when this page changed nothing, else "Combine and save" where it is offered. -->
 <$vars reloadFirst={{{ [<status>field:can-reload[yes]field:changes[read]field:changed-on-page[]field:changed-on-both[]then[yes]] }}}>
 <div class="tc-nativesaver-actions">
