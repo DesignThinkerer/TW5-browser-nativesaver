@@ -461,6 +461,7 @@ const storage = await wikiStorage(); // the files beside the wiki, or null
 await storage.write("files/photo.png", blob); // a string or a Blob; never replaces a file
 const entries = await storage.list("files"); // [{ kind, name, size, lastModified }], folders first
 const file = await storage.read("files/photo.png"); // a File
+const entry = await storage.entry("files/photo.png"); // { kind, name, size, lastModified }
 await storage.delete("files/photo.png");
 const folder = await wikiFolder(); // a FileSystemDirectoryHandle, or null
 ```
@@ -475,7 +476,9 @@ names with `/` between them, from the wiki's folder; a failure is a `NotFoundErr
 `ExistsError`, a `NotSupportedError` (the server does not list its files) or a `TypeError` (not
 a path of names). Neither ever opens a picker or a permission prompt: on `null`, call again
 later, e.g. when the tiddler `$:/temp/plugins/slaymaker1907/browser-nativesaver/status`
-changes. This plugin writes only the wiki file and its `backups` folder there.
+changes. `entry()` does not download the file: on a server, it asks with HEAD, and reads the
+file only where the server compresses it. This plugin writes only the wiki file and its
+`backups` folder there.
 
 To let the user choose that folder, transclude
 `{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}`. It shows the folder's status.

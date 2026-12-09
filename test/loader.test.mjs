@@ -1821,9 +1821,16 @@ describe('the loader, in Chrome', { skip }, () => {
 		// Nothing to set up: File Uploads' uploader is the companion, and its own uploads are off.
 		assert.deepEqual(await page.evaluate(() => [$tw.wiki.getTiddlerText('$:/config/fileUploader'), $tw.wiki.getTiddlerText('$:/config/fileUploads/uploadsEnabled')]), ['nativesaver', 'no']);
 		const puts = hostRequests.length;
+		// What the page asks of the image's address, which its service worker answers.
+		const asked = [];
+		const onRequest = request => request.url().endsWith('/files/my%20photo.png') && asked.push(request.method());
+		page.on('request', onRequest);
 		// As an imported image: File Uploads' filter takes binary tiddlers of 100 kB and more.
 		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'my photo.png', type: 'image/png', text: 'iVBORw0KGgo' + 'A'.repeat(120000) }));
 		await waitFor(async () => (await photo()).uri, 'the image to be moved out of the wiki');
+		page.off('request', onRequest);
+		assert.ok(asked.includes('PUT'), asked.join());
+		assert.ok(!asked.includes('GET'), 'the image written is not downloaded back: ' + asked.join());
 		assert.deepEqual(await photo(), { text: 0, uri: 'files/my%20photo.png', alerts: [] });
 		const file = await request(loader + 'w/pictures/files/my%20photo.png');
 		assert.equal(file.status, 200);
