@@ -106,6 +106,8 @@ const CORES = [
 	{ label: 'the current TiddlyWiki', name: 'tiddlywiki' },
 	{ label: 'the oldest TiddlyWiki it supports', name: 'tiddlywiki-oldest' }
 ];
+// The labels of the buttons under the text: the actions.
+const actions = html => [...html.split('class="tc-nativesaver-actions"')[1].matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(match => match[1].replace(/<[^>]+>/g, '').trim());
 const coreVersion = name => JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
 
 describe('the oldest TiddlyWiki the plugin supports', () => {
@@ -434,13 +436,13 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	});
 
 	test('settings and dialog, a conflict once the file is read: what each side changed, "Combine and save" and "Export this page\'s changes"', () => {
-		const { settings, settingsButtons, settingsLinks, dialog, dialogButtons } = variant('conflict-changes');
-		for (const [text, buttons] of [[settings, settingsButtons], [dialog, dialogButtons]]) {
+		const { settings, settingsButtons, settingsLinks, settingsHtml, dialog, dialogButtons, dialogHtml } = variant('conflict-changes');
+		for (const [text, buttons, html] of [[settings, settingsButtons, settingsHtml], [dialog, dialogButtons, dialogHtml]]) {
 			assert.match(text, /Changed in the file: Alpha ?, Beta gamma(?! and)/);
 			assert.match(text, /Changed on this page: Delta/);
 			assert.doesNotMatch(text, /Changed on both sides/);
 			assert.ok(buttons.includes('Export this page\'s changes'), buttons);
-			assert.equal(buttons[0], 'Combine and save', 'first: none changed on both sides');
+			assert.equal(actions(html)[0], 'Combine and save', 'first: none changed on both sides');
 		}
 		// A link to a tiddler of this page; plain text for one it does not have, e.g. one added in the file.
 		assert.ok(settingsLinks.some(link => link.text === 'Beta gamma' && link.href === '#Beta%20gamma'), JSON.stringify(settingsLinks));
@@ -482,6 +484,14 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			assert.match(text, /Changed on this page: Mine \(new\) ?, Removed \(deleted\)/);
 			assert.match(text, /Changed on both sides: Both1 \(new\) ?, Both2 \(deleted in the file\) ?, Both3 \(deleted on this page\)/);
 		}
+	});
+
+	test('in the dialog, a click on a title opens its tiddler, then closes the dialog; in the settings, a title is a link', () => {
+		assert.deepEqual(wiki.conflictClicks.dialogTitle, [['tm-navigate', 'Delta'], ['tm-close-tiddler']]);
+		assert.equal(wiki.conflictClicks.settingsTitle, null, 'no button');
+		const { settingsLinks, dialogHtml } = variant('conflict-changes');
+		assert.ok(settingsLinks.some(link => link.text === 'Beta gamma'), JSON.stringify(settingsLinks));
+		assert.doesNotMatch(dialogHtml, /<a [^>]*>Beta gamma<\/a>/, 'no link behind the modal');
 	});
 
 	test('settings and dialog, a page from a website whose saved version is in the file: where it is and how to carry on', () => {

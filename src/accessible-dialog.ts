@@ -14,6 +14,8 @@ declare const $tw: any;
 
 // Opened when saving needs the user: to choose the file, allow saving again, or resolve a conflict.
 const DIALOG_PAGE = "$:/plugins/slaymaker1907/browser-nativesaver/dialog";
+// The page's story, for the tiddlers the dialog opens: a modal opened without a click has none.
+const STORY = { "tv-story-list": "$:/StoryList", "tv-history-list": "$:/HistoryList" };
 
 // Opens the dialog, unless it is already open. `asked` says whether the user's own action, e.g.
 // a click or a save, opened it. A dialog closed by a click stays on screen while it animates
@@ -29,7 +31,7 @@ export function openDialog(stillNeeded: () => boolean, asked: boolean, retry = t
         }
         return;
     }
-    $tw.modal.display(DIALOG_PAGE);
+    $tw.modal.display(DIALOG_PAGE, { variables: STORY });
     try {
         makeDialogAccessible(asked);
     } catch (err) {

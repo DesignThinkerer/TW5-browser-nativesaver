@@ -155,5 +155,35 @@ $tw.boot.boot(() => {
 		});
 		exportButton.invokeActionString(exportButton.actions, exportButton, {}, {});
 	}
+	// In a conflict, a button of ui/conflict clicked, in the dialog (`close`) or the settings: the
+	// messages that reach the root widget, in order, or null when no button has `label`. Delta is
+	// on this page; the lists leave out 3 tiddlers and 2 system ones.
+	$tw.wiki.addTiddler(new $tw.Tiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/status', state: 'conflict', file: 'wiki.html', 'changed-in-file': '', 'changed-on-page': 'Delta', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') + ' $:/sys/a $:/sys/b' }));
+	const clickInConflict = (label, close) => {
+		const text = '<$vars nativeSaverView="' + P + '/ui/conflict"' + (close ? ' nativeSaverClose="yes"' : '') + '><$transclude tiddler="' + P + '/ui/state" mode="inline"/></$vars>';
+		const widget = $tw.wiki.makeWidget($tw.wiki.parseText('text/vnd.tiddlywiki', text, { parseAsInline: true }), { parentWidget: $tw.rootWidget, document: $tw.fakeDocument });
+		widget.render($tw.fakeDocument.createElement('div'), null);
+		const button = (function find(node) {
+			return node.parseTreeNode.type === 'button' && node.domNodes[0] && node.domNodes[0].textContent === label ? node : node.children.map(find).find(Boolean);
+		})(widget);
+		if (!button) {
+			return null;
+		}
+		// TiddlyWiki's navigation asks the clicked element where it is, which a fake one cannot tell.
+		button.domNodes[0].getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
+		const received = [];
+		for (const type of ['tm-navigate', 'tm-close-tiddler']) {
+			$tw.rootWidget.addEventListener(type, event => { received.push(event.navigateTo ? [type, event.navigateTo] : [type]); return false; });
+		}
+		button.invokeActionString(button.actions, button, {}, {});
+		delete $tw.rootWidget.eventListeners['tm-navigate'];
+		delete $tw.rootWidget.eventListeners['tm-close-tiddler'];
+		return received;
+	};
+	result.conflictClicks = {
+		dialogTitle: clickInConflict('Delta', true),
+		settingsTitle: clickInConflict('Delta', false),
+		dialogRest: clickInConflict('3 more and 2 system tiddlers', true)
+	};
 	process.stdout.write(JSON.stringify(result));
 });

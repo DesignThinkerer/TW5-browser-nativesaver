@@ -181,6 +181,18 @@ tags: $:/tags/Stylesheet
 	margin-bottom: 0;
 }
 
+/* A tiddler the dialog opens: a button that closes it, which looks like the wiki's links. */
+.tc-nativesaver-dialog button.tc-nativesaver-link {
+	color: <<colour tiddler-link-foreground>>;
+	font: inherit;
+	font-weight: 500;
+	text-align: inherit;
+}
+
+.tc-nativesaver-dialog button.tc-nativesaver-link:hover {
+	text-decoration: underline;
+}
+
 /* A dialog that opened by itself gives its text the focus: no ring around all of it. */
 .tc-nativesaver-dialog:focus {
 	outline: none;
