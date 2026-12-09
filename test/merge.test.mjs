@@ -167,7 +167,7 @@ describe('the lists in the status, for a conflict', () => {
 	// The report of a page in a conflict over wiki.html, as the saver makes it; `help.file` gives
 	// the file as `html()` has it, and counts the reads.
 	const inConflict = (wiki, html) => {
-		const status = { state: 'conflict', file: 'wiki.html', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': '', added: '', 'deleted-in-file': '', 'deleted-on-page': '', 'can-combine': '' };
+		const status = { state: 'conflict', file: 'wiki.html', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': '', added: '', 'deleted-in-file': '', 'deleted-on-page': '', 'can-combine': '', changes: '' };
 		const report = new merge.ChangeReport(wiki, () => status, changes => Object.assign(status, changes));
 		report.opened();
 		const help = { reload: true, website: false, reads: 0 };
@@ -216,6 +216,30 @@ describe('the lists in the status, for a conflict', () => {
 		assert.deepEqual([status.added, status['deleted-in-file'], status['deleted-on-page']], ['Mine [[New one]]', '[[Gone there]]', '[[Gone here]]']);
 		report.forget();
 		assert.deepEqual([status.added, status['deleted-in-file'], status['deleted-on-page']], ['', '', '']);
+	});
+
+	test('say that the file is being read until the lists are known; a read again keeps the lists shown', async () => {
+		const wiki = new $tw.Wiki();
+		wiki.addTiddler({ title: 'Kept', text: 'k' });
+		let html = file(store([{ title: 'Kept', text: 'k' }, { title: 'New one', text: 'n' }]));
+		const { status, report, help } = inConflict(wiki, () => html);
+		report.describe(help);
+		assert.equal(status.changes, 'reading');
+		await until(() => status.changes === 'read', 'the lists');
+		assert.deepEqual(lists(status), ['[[New one]]', '', '']);
+		// A save the user starts reads the file again: the lists stay meanwhile.
+		html = file(store([{ title: 'Kept', text: 'k' }, { title: 'New one', text: 'n' }, { title: 'Another', text: 'a' }]));
+		report.describe(help, true);
+		assert.equal(status.changes, 'read');
+		assert.deepEqual(lists(status), ['[[New one]]', '', '']);
+		await until(() => status['changed-in-file'] === 'Another [[New one]]', 'the new lists');
+		// A file that is not a wiki gives no lists, and is not being read any more.
+		const other = inConflict(wiki, () => '<html>not a wiki</html>');
+		other.report.describe(other.help);
+		assert.equal(other.status.changes, 'reading');
+		await until(() => other.status.changes === '', 'the read');
+		report.forget();
+		assert.equal(status.changes, '');
 	});
 
 	test('after "Forget the file", the next conflict over the same file reads it again', async () => {

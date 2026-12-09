@@ -49,6 +49,8 @@ const VARIANTS = [
 	{ name: 'conflict-changes-many', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') }, tiddlers: [{ title: 'T5', text: 't' }] },
 	// Titles that are not on this page, with wikitext in them; and only deletions on this page.
 	{ name: 'conflict-changes-deleted', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': "HelloWorld [[My ''bold'' note]]", 'changed-on-page': 'Gone', 'changed-on-both': '' } },
+	// While the file is read for the lists.
+	{ name: 'conflict-reading', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', changes: 'reading' } },
 	// System tiddlers among them; and more than the dialog lists, with system ones.
 	{ name: 'conflict-changes-system', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '$:/config/a Alpha $:/plugins/b', 'changed-on-page': '$:/x', 'changed-on-both': '' } },
 	{ name: 'conflict-changes-many-system', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') + ' $:/sys/a $:/sys/b' } },
@@ -486,6 +488,16 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			assert.match(text, /Changed in the file: Edited ?, New \(new\) ?, Old \(deleted\)/);
 			assert.match(text, /Changed on this page: Mine \(new\) ?, Removed \(deleted\)/);
 			assert.match(text, /Changed on both sides: Both1 \(new\) ?, Both2 \(deleted in the file\) ?, Both3 \(deleted on this page\)/);
+		}
+	});
+
+	test('settings and dialog, a conflict while the file is read: "Reading the file…" in place of the lists', () => {
+		const reading = variant('conflict-reading');
+		for (const text of [reading.settings, reading.dialog]) {
+			assert.match(text, /Mac\)\. Reading the file… Save to a different file/);
+		}
+		for (const text of [variant('conflict').dialog, variant('conflict-changes').dialog]) {
+			assert.doesNotMatch(text, /Reading the file/);
 		}
 	});
 

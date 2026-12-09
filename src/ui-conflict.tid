@@ -12,6 +12,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/conflict
 <div>Your saved version is in <code><$text text=<<name>>/></code>. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</div>
 <div>"Replace" <$text text=<<keeps>>/> your saved version <$text text=<<how>>/>.</div>
 </$list>
+<$list filter="[<status>field:changes[reading]]" variable="ignore"><div>Reading the file…</div></$list>
 <$list filter="[<status>get[changed-in-file]] [<status>get[changed-on-page]] [<status>get[changed-on-both]] +[!is[blank]limit[1]]" variable="ignore">
 <$list filter="changed-in-file changed-on-page changed-on-both" variable="field">
 <$vars titles={{{ [<status>get<field>] }}} deletedInFile={{{ [<field>match[changed-on-both]then[deleted in the file]else[deleted]] }}} deletedOnPage={{{ [<field>match[changed-on-both]then[deleted on this page]else[deleted]] }}}>
