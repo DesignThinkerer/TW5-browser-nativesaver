@@ -109,8 +109,9 @@ connection to the project site.
 - The dialog's buttons open the file picker or Chrome's permission prompt at once, before the
   wiki is rendered for saving. Chrome only opens them within a few seconds of a click, which a
   big or password-protected wiki can exceed.
-- The dialog works from the keyboard: the focus starts on its main button, Tab stays inside,
-  and Esc closes it.
+- The dialog works from the keyboard: Tab stays inside, and Esc closes it. The focus starts on
+  its main button, or on its text when it opens by itself, e.g. after an edit: a key typed
+  meanwhile presses nothing.
 - "Forget the file" makes the next save ask for the file; other wikis keep theirs. A file that
   was moved or deleted is forgotten too.
 - Settings and status are in the plugin's settings tab, and in Control Panel, Saving.

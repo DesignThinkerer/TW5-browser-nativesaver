@@ -146,11 +146,11 @@ class FileSystemSaver implements TWSaver {
     }
 
     // Opens the dialog for the current state, unless it is already open.
-    private showDialog() {
+    private showDialog(asked: boolean) {
         this.dialogShownFor = this.situation();
         logDebug("Showing the dialog for state %o", this.status.state);
         const state = this.status.state;
-        openDialog(() => this.status.state === state);
+        openDialog(() => this.status.state === state, asked);
     }
 
     // Starts a save, as the save button does.
@@ -209,7 +209,7 @@ class FileSystemSaver implements TWSaver {
             // not saving, so its alert has to be replaced by the dialog.
             const cancelled = err instanceof SaveError && err.needs === "cancelled";
             if (!(cancelled && this.location) && this.reportFailure(err, true) !== null) {
-                this.showDialog();
+                this.showDialog(true);
             }
             return;
         }
@@ -258,7 +258,7 @@ class FileSystemSaver implements TWSaver {
                 this.overwriteNext = "combine";
                 this.saveNow();
             } else if (this.status.state === "conflict") {
-                this.showDialog();
+                this.showDialog(true);
             }
         } catch (err) {
             this.failed(err);
@@ -275,7 +275,7 @@ class FileSystemSaver implements TWSaver {
     // A button's action that failed: the dialog says why.
     private failed(err: unknown) {
         if (this.reportFailure(err, true) !== null) {
-            this.showDialog();
+            this.showDialog(true);
         }
     }
 
@@ -385,7 +385,7 @@ class FileSystemSaver implements TWSaver {
 
         const showDialog = setting(this.wiki, SHOW_WELCOME_MODAL_FIELD) === YES;
         if (showDialog && isEnabled(this.wiki) && state !== "ready" && !this.saveSettled) {
-            this.showDialog();
+            this.showDialog(false);
         }
         if (backupsIn && isEnabled(this.wiki)) {
             await this.backups.listRemembered(backupsIn);
@@ -500,7 +500,7 @@ class FileSystemSaver implements TWSaver {
             });
             this.changes.describe(help, interactive);
             if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {
-                this.showDialog();
+                this.showDialog(interactive);
             }
             return null;
         }
