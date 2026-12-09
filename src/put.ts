@@ -111,7 +111,7 @@ export class ServerWiki {
             return { etag: null, revision: null };
         }
         if (!response.ok) {
-            throw new SaveError(`Could not read "${this.name}": ${await serverAnswer(response)}`);
+            throw await this.refused(response);
         }
         const etag = etagOf(response);
         this.checks = etag !== null;
@@ -122,7 +122,8 @@ export class ServerWiki {
     // the start of the file is read: a file with this page's mark, rewritten unchanged e.g. by a
     // sync tool, is known again; one with another mark is a conflict. After a save, another
     // size is another content, whatever the mark says: a text editor or a script leaves the mark
-    // as it was. A file that is gone has nothing to lose: the save creates it again. Gives
+    // as it was. An answer that is not the file's, such as an error or a compressed page, gives
+    // no size. A file that is gone has nothing to lose: the save creates it again. Gives
     // whether the file is as this tab last wrote it.
     async check(conflicts: ConflictCheck): Promise<boolean> {
         const response = await window.fetch(this.address, { method: "HEAD", cache: "no-store" });
@@ -135,8 +136,8 @@ export class ServerWiki {
         if (etag !== null && etag === this.etag) {
             return true;
         }
-        const size = response.headers.get("content-length");
-        if (this.size !== null && size !== null && Number(size) !== this.size) {
+        const size = response.ok && !response.headers.get("content-encoding") ? response.headers.get("content-length") : null;
+        if (this.size !== null && size && Number(size) !== this.size) {
             logDebug("The wiki file has %o bytes, this tab saved %o", size, this.size);
             throw this.conflict();
         }
@@ -191,9 +192,9 @@ export class ServerWiki {
         return new SaveError(message, undefined, "conflict", HELP);
     }
 
-    // A save the server refused. Its text says what to do, e.g. that Chrome asks again for
-    // access to the folder, or that the folder is gone: a save asks again once the user has
-    // acted. A server that failed is reported, with its status.
+    // A save, or the read before it, that the server refused. Its text says what to do, e.g. that
+    // Chrome asks again for access to the folder, or that the folder is gone: a save asks again
+    // once the user has acted. A server that failed is reported, with its status.
     private async refused(response: Response): Promise<SaveError> {
         const answer = await serverAnswer(response);
         if (response.status >= 500) {

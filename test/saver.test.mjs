@@ -132,6 +132,27 @@ describe('status shown in the settings', () => {
 		assert.equal((await save(saver, 'v2')).error, null);
 	});
 
+	test('back from the other mode to the folder in use, the status is the one it had, e.g. a conflict', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings: { 'save-style': 'single-file-folder' } });
+		const fields = () => [status(wiki).state, status(wiki).file, status(wiki).error, status(wiki)['can-reload']];
+		world.writeFile('folder/wiki.html', 'saved elsewhere');
+		await save(saver, 'v2');
+		const conflict = fields();
+		assert.equal(conflict[0], 'conflict');
+		wiki.changeSetting('save-style', 'single-file');
+		assert.equal(status(wiki).state, 'choose');
+		wiki.changeSetting('save-style', 'single-file-folder');
+		assert.deepEqual(fields(), conflict);
+		// Where Chrome asks again for access.
+		world.permission = 'prompt';
+		await save(saver, 'v3', 'autosave');
+		const allow = fields();
+		assert.equal(allow[0], 'allow');
+		wiki.changeSetting('save-style', 'single-file');
+		wiki.changeSetting('save-style', 'single-file-version-backup');
+		assert.deepEqual(fields(), allow);
+	});
+
 	test('over file:// without the IndexedDB option, the file is shown as not remembered', async () => {
 		const { wiki } = await savedOnce('v1', { url: 'file:///home/me/wiki.html' });
 		assert.equal(status(wiki).remembered, 'no');

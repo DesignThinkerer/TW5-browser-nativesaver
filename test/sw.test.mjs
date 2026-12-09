@@ -408,6 +408,14 @@ describe('the files of the folder, in respond() of the service worker', () => {
 		assert.equal(await (await serve('index.html', { headers: { accept: 'application/json' } })).text(), 'An index');
 	});
 
+	test('a listing leaves out a file that cannot be read, e.g. one deleted while the folder is listed', async () => {
+		const folder = folderOf({ 'a.txt': 'aa' });
+		folder.children.set('gone.txt', { kind: 'file', getFile: async () => { throw new DOMException('Gone', 'NotFoundError'); } });
+		const got = await servedFrom(folder)('', { headers: { accept: 'application/json' } });
+		assert.equal(got.status, 200);
+		assert.deepEqual((await got.json()).filter(entry => entry.kind === 'file').map(entry => entry.name), ['a.txt', 'index.html', 'notes.html']);
+	});
+
 	test('PUT elsewhere is refused with the methods allowed, and only the wiki\'s address answers dav', async () => {
 		const folder = folderOf();
 		const serve = servedFrom(folder);

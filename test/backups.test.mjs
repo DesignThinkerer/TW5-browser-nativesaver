@@ -39,6 +39,19 @@ describe('versioned backups', () => {
 		assert.deepEqual(world.filesUnder('folder/backups/').map(path => path.split('/').slice(0, -1).join('/')), ['folder/backups/wiki']);
 	});
 
+	test('a file of the folder that cannot be read, e.g. one deleted while the folder is listed, stops neither the backup nor the save', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.writeFile('folder/~$report.docx', 'a temporary file');
+		world.unreadable.add('folder/~$report.docx');
+		const { saver } = await savedOnce('v1', { world, settings });
+		assert.equal(world.content('folder/wiki.html'), 'v1');
+		assert.equal(backups(world).length, 1);
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.content('folder/wiki.html'), 'v2');
+		assert.equal(backups(world).length, 2);
+	});
+
 	test('the folder keeps the extension when another wiki in the folder has the same name', async () => {
 		const world = new World();
 		world.dirs.add('folder');
@@ -227,6 +240,35 @@ describe('versioned backups', () => {
 		assert.deepEqual(listed(third.wiki), []);
 	});
 
+	// Waits until `condition` holds, a second at most: the list follows a change of the settings.
+	const until = async condition => {
+		for (let tries = 0; tries < 100 && !condition(); tries++) {
+			await new Promise(resolve => setTimeout(resolve, 10));
+		}
+	};
+
+	test('"Keep backups" enabled with the folder in use lists the backups already there, before the next save', async () => {
+		const { world, names } = withBackups([MINUTE, DAY]);
+		const { wiki } = await savedOnce('v1', { world, settings: { 'save-style': 'single-file-folder' } });
+		assert.deepEqual(listed(wiki), []);
+		wiki.changeSetting('save-style', 'single-file-version-backup');
+		await until(() => listed(wiki).length === 2);
+		assert.deepEqual(listed(wiki).map(backup => backup.name), [names[MINUTE], names[DAY]]);
+		assert.equal(status(wiki)['backup-folder'], 'folder/backups/wiki');
+		assert.deepEqual(backups(world), [names[DAY], names[MINUTE]], 'none written');
+	});
+
+	test('...and with the folder remembered from an earlier visit, before any save', async () => {
+		const { world, names } = withBackups([MINUTE, DAY]);
+		const first = await savedOnce('v1', { world, settings: { 'save-style': 'single-file-folder' } });
+		const second = reopen(first);
+		await second.saver.ready;
+		assert.deepEqual(listed(second.wiki), []);
+		second.wiki.changeSetting('save-style', 'single-file-version-backup');
+		await until(() => listed(second.wiki).length === 2);
+		assert.deepEqual(listed(second.wiki).map(backup => backup.name), [names[MINUTE], names[DAY]]);
+	});
+
 	test('at most the 100 newest are listed, and the status says how many more there are', async () => {
 		const ages = Array.from({ length: 130 }, (_, i) => (i + 1) * 60 * MINUTE);
 		const { world, names } = withBackups(ages);
@@ -381,6 +423,16 @@ describe('versioned backups', () => {
 		const { world } = withBackups([-5 * MINUTE]);
 		await savedOnce('v1', { world, settings: spaced });
 		assert.equal(backupContents(world).length, 2);
+	});
+
+	test('a backup already named after the time of the save, e.g. made before the clock went back, stays: the new one takes the next millisecond', async () => {
+		await withClock(async () => {
+			const { world, names } = withBackups([0]);
+			await savedOnce('v1', { world, settings });
+			assert.equal(world.content('folder/wiki.html'), 'v1');
+			assert.deepEqual(backups(world), [names[0], backupAt(-1)]);
+			assert.deepEqual(backupContents(world), ['age 0', 'v1']);
+		});
 	});
 
 	test('with one file, nothing is listed', async () => {

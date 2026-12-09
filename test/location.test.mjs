@@ -251,6 +251,14 @@ describe('with backups, which file in the chosen folder is the wiki', () => {
 		assert.equal(world.content('folder/notes.html'), wikiPage('v3', 'r3'));
 	});
 
+	test('an HTML file that cannot be read, e.g. one deleted meanwhile, is not taken for the wiki, and does not stop the save', async () => {
+		const { world, saver } = open({ 'notes.html': wikiPage('v1', 'r1'), 'gone.html': wikiPage('v1', 'r1') }, { revision: 'r1' });
+		world.unreadable.add('folder/gone.html');
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('folder/notes.html'), wikiPage('v2', 'r2'));
+		assert.deepEqual(world.confirms, []);
+	});
+
 	test('files in the folders below, and files that are not HTML, do not count', async () => {
 		const { world, saver } = open({ 'notes.html': wikiPage('v1', 'r1'), 'sub/copy.html': wikiPage('v1', 'r1'), 'notes.txt': 'text' }, { revision: 'r1' });
 		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
@@ -342,6 +350,20 @@ describe('with backups, which file in the chosen folder is the wiki', () => {
 		assert.equal((await save(saver, 'v2')).error, null);
 		assert.deepEqual(topLevel(world), ['folder/My Wiki.html']);
 		assert.equal(world.content('folder/My Wiki.html'), 'v2');
+	});
+
+	test('a page from a website: named as the save button names downloads, where that name is an HTML filename', async () => {
+		const named = async name => {
+			const { world, wiki, saver } = open({}, { url: 'https://example.com/' });
+			wiki.addTiddler({ title: '$:/config/SaveWikiButton/Filename', text: name });
+			await save(saver, 'v1');
+			assert.equal(status(wiki).state, 'ready', name);
+			return topLevel(world);
+		};
+		assert.deepEqual(await named('notes.html'), ['folder/notes.html']);
+		assert.deepEqual(await named('wikis/notes.html'), ['folder/My Wiki.html'], 'a path: the title');
+		assert.deepEqual(await named('wikis\\notes.html'), ['folder/My Wiki.html']);
+		assert.deepEqual(await named('notes'), ['folder/My Wiki.html'], 'not an HTML file: the title');
 	});
 
 	test('a page from a website does not look for its file in the folder', async () => {
