@@ -110,6 +110,11 @@ const VARIANTS = [
 	{ name: 'server-installable', status: { ...onServer, state: 'ready', install: 'yes' } },
 	{ name: 'unsupported', status: { state: 'unsupported' } },
 	{ name: 'copy', status: { state: 'copy' } },
+	// A backup opened from disk, whose images the companion moved out: files/ is not beside it.
+	{ name: 'copy-disk', status: { state: 'copy', 'opened-from': 'disk' } },
+	{ name: 'copy-disk-files', status: { state: 'copy', 'opened-from': 'disk' }, tiddlers: [{ title: 'Photo', type: 'image/png', _canonical_uri: 'files/Photo.png' }] },
+	{ name: 'copy-disk-elsewhere', status: { state: 'copy', 'opened-from': 'disk' }, tiddlers: [{ title: 'Photo', type: 'image/png', _canonical_uri: 'https://example.com/Photo.png' }] },
+	{ name: 'copy-web-files', status: { state: 'copy', 'opened-from': 'web' }, tiddlers: [{ title: 'Photo', type: 'image/png', _canonical_uri: 'files/Photo.png' }] },
 	{ name: 'off', status: { ...base, state: 'ready' }, settings: { 'enable-saver?': 'no' } }
 ];
 
@@ -813,6 +818,16 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(variant('copy').settings, /A copy of the wiki, opened from a backup/);
 		assert.match(variant('copy').settings, /The plugin does not save it: saving downloads it, as TiddlyWiki does on its own\./);
 		assert.doesNotMatch(variant('copy').settings, /Save with this plugin/, 'no settings to offer in a copy');
+	});
+
+	test('settings, a backup opened from disk whose images are in files/: where they show', () => {
+		// A copy opens no dialog: the status says it, in the settings and those of the companion.
+		const NOTE = /Images moved out of the wiki show when this backup is opened in the loader(?!\.)/;
+		assert.match(variant('copy-disk-files').settings, NOTE);
+		for (const name of ['copy', 'copy-disk', 'copy-disk-elsewhere', 'copy-web-files']) {
+			assert.doesNotMatch(variant(name).settings, NOTE, name);
+		}
+		assert.equal(variant('copy-disk').settings, variant('copy').settings, 'nothing else changes');
 		for (const name of ['unsupported', 'off', 'copy']) {
 			const { settingsButtons } = variant(name);
 			for (const label of ['Choose the wiki file', 'Choose a different file', 'Forget the file']) {

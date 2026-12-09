@@ -89,6 +89,8 @@ describe('browser support', () => {
 			const wiki = createWiki({ 'show-welcome-modal?': 'yes' });
 			assert.equal(startSaver(createBrowser({ url }), wiki).saver, null, url);
 			assert.equal(status(wiki).state, 'copy', url);
+			// For the note on the files moved out, which a backup opened from disk does not show.
+			assert.equal(status(wiki)['opened-from'], url.startsWith('file:') ? 'disk' : 'web', url);
 		}
 		// A file with such a name elsewhere, or another file among the backups, is a wiki like any other.
 		for (const url of [
@@ -106,6 +108,7 @@ describe('browser support', () => {
 		const browser = createBrowser({ url: 'blob:https://example.com/0b2d3c1e-7a51-4c62-9a3e-5d1f0c9b8a77', world });
 		assert.equal(startSaver(browser, wiki).saver, null, 'TiddlyWiki uses its other savers');
 		assert.equal(status(wiki).state, 'copy');
+		assert.equal(status(wiki)['opened-from'], 'disk', 'not over http(s): files/ is not beside it');
 		assert.deepEqual(world.modals, []);
 	});
 });

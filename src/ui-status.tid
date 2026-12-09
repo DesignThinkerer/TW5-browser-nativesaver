@@ -57,6 +57,8 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </$list>
 <$list filter="[<state>match[copy]]" variable="ignore">
 <div>The plugin does not save it: saving downloads it, as ~TiddlyWiki does on its own. To go back to this version, replace the wiki file with the backup file.</div>
+<!-- Opened from disk, a backup does not find the files beside the wiki, which the loader gives it. -->
+<$list filter="[<status>field:opened-from[disk]]" variable="ignore"><$list filter="[has[_canonical_uri]get[_canonical_uri]prefix[files/]limit[1]]" variable="ignore"><div>Images moved out of the wiki show when this backup is opened in the loader</div></$list></$list>
 </$list>
 </div>
 </div>
