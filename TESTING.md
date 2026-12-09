@@ -172,7 +172,9 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     and open the loader again: "Download" still gives the wiki file alone, and "Download with
     files (ZIP)" a ZIP of the wiki file and `files`, which the system's own tool opens.
     "Remove" asks, then deletes it. Select "New empty wiki, from tiddlywiki.com": there is no
-    "With the Native Saver plugin", and the new wiki has no plugin. Then the same in Safari,
+    "With the Native Saver plugin", and the new wiki has no plugin. Drop a wiki file onto the
+    page: the form shows it as "File from this computer", with a name after it. Drop a file of
+    another type: the page says to drop an HTML file. Then the same in Safari,
     which may not save: its service worker may lack `createWritable()`. Note what each browser
     does in the issue.
 36. Put a video of a few minutes, e.g. an MP4, in `files` beside a wiki in the loader, and
