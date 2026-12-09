@@ -6,7 +6,8 @@ module-type: library
 What the settings page and the dialog show about saving.
 
 \*/
-import { logDebug, TWWiki } from "./config";
+import { isBackupCopy } from "./backups";
+import { logDebug, setupLogging, TWWiki } from "./config";
 
 // Not saved with the wiki ($:/temp/); the settings page shows it.
 const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
@@ -56,6 +57,33 @@ export interface SaverStatus {
 export const EMPTY_STATUS: SaverStatus = {
     state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": "", install: ""
 };
+
+// After "Forget the file": nothing chosen, and what the page and the browser tell, as before.
+export function statusAfterReset(status: SaverStatus): SaverStatus {
+    const kept: (keyof SaverStatus)[] = ["opened-from", "suggested-name", "page-file", "page-folder", "server", "install"];
+    return Object.assign({ ...EMPTY_STATUS, state: "choose" }, ...kept.map(field => ({ [field]: status[field] })));
+}
+
+// For TiddlyWiki's question to the saver, once when the wiki opens: whether it saves here. A
+// backup opened in a tab is a copy to look at, and stays as it was saved: saving it is left to
+// TiddlyWiki's other savers, which download it. A browser that cannot save files says so.
+export function canSaveHere(wiki: TWWiki): boolean {
+    try {
+        setupLogging(wiki);
+        if (isBackupCopy()) {
+            writeStatus(wiki, { ...EMPTY_STATUS, state: "copy" });
+            return false;
+        }
+        const supported = typeof window.showSaveFilePicker === "function" && window.isSecureContext;
+        if (!supported) {
+            writeStatus(wiki, { ...EMPTY_STATUS, state: "unsupported" });
+        }
+        return supported;
+    } catch (err) {
+        logDebug(err);
+        return false;
+    }
+}
 
 export function writeStatus(wiki: TWWiki, status: SaverStatus) {
     try {
