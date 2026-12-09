@@ -49,6 +49,9 @@ const VARIANTS = [
 	{ name: 'conflict-changes-many', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') }, tiddlers: [{ title: 'T5', text: 't' }] },
 	// Titles that are not on this page, with wikitext in them; and only deletions on this page.
 	{ name: 'conflict-changes-deleted', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': "HelloWorld [[My ''bold'' note]]", 'changed-on-page': 'Gone', 'changed-on-both': '' } },
+	// System tiddlers among them; and more than the dialog lists, with system ones.
+	{ name: 'conflict-changes-system', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '$:/config/a Alpha $:/plugins/b', 'changed-on-page': '$:/x', 'changed-on-both': '' } },
+	{ name: 'conflict-changes-many-system', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') + ' $:/sys/a $:/sys/b' } },
 	// How each tiddler changed: new, deleted in the file or on this page, else edited.
 	{ name: 'conflict-changes-kinds', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': 'Edited New Old', 'changed-on-page': 'Mine Removed', 'changed-on-both': 'Both1 Both2 Both3', added: 'New Mine Both1', 'deleted-in-file': 'Old Both2', 'deleted-on-page': 'Removed Both3' }, tiddlers: [{ title: 'Edited', text: 'e' }, { title: 'Mine', text: 'm' }, { title: 'Both2', text: 'b' }] },
 	{ name: 'choose-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' } },
@@ -484,6 +487,21 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			assert.match(text, /Changed on this page: Mine \(new\) ?, Removed \(deleted\)/);
 			assert.match(text, /Changed on both sides: Both1 \(new\) ?, Both2 \(deleted in the file\) ?, Both3 \(deleted on this page\)/);
 		}
+	});
+
+	test('the dialog lists the user\'s tiddlers first, up to 10, and counts the others; the settings list them all', () => {
+		const system = variant('conflict-changes-system');
+		assert.match(system.dialog, /Changed in the file: Alpha and 2 system tiddlers/);
+		assert.match(system.dialog, /Changed on this page: 1 system tiddler(?!s)/);
+		assert.match(system.settings, /Changed in the file: Alpha ?, \$:\/config\/a ?, \$:\/plugins\/b/);
+		assert.match(system.settings, /Changed on this page: \$:\/x/);
+		const many = variant('conflict-changes-many-system');
+		assert.match(many.dialog, /Changed on both sides: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, 3 more and 2 system tiddlers/);
+		assert.match(many.settings, /Changed on both sides: T1, (T\d+, ){11}T13, \$:\/sys\/a, \$:\/sys\/b/);
+		assert.doesNotMatch(many.settings, /more|system tiddlers/);
+		assert.match(variant('conflict-changes-many').settings, /T10, T11, T12, T13(?! and)/);
+		// What the dialog leaves out opens the settings, where the lists are whole, and closes the dialog.
+		assert.deepEqual(wiki.conflictClicks.dialogRest, [['tm-navigate', '$:/plugins/slaymaker1907/browser-nativesaver/settings'], ['tm-close-tiddler']]);
 	});
 
 	test('in the dialog, a click on a title opens its tiddler, then closes the dialog; in the settings, a title is a link', () => {
