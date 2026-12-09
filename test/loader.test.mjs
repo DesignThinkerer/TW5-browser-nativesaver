@@ -136,6 +136,8 @@ const NEW_WIKIS = [EMPTY_WIKI, PRERELEASE];
 // Native Saver, as the project site offers it: a new empty wiki gets it, from beside the loader,
 // else from there.
 const SITE_PLUGIN = SITE + 'browser-nativesaver.json';
+// The hint under "With the Native Saver plugin", which shows and hides with it.
+const SAVER_HINT = 'text="Keeps backups, and asks before replacing a file changed elsewhere"';
 // The empty wiki `html` as the loader writes it with Native Saver: a store of the plugin's own,
 // right after the wiki's, "<" escaped as TiddlyWiki writes stores.
 const withPlugin = html => {
@@ -550,25 +552,35 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.waitForSelector('#add', { state: 'visible' });
 			assert.equal(await page.isVisible('label:has-text("With the Native Saver plugin")'), true);
 			assert.equal(await page.isChecked('input#with-saver'), true);
+			// A hint under the checkbox says what the plugin gives, and describes it.
+			const checkbox = page.getByRole('checkbox', { name: 'With the Native Saver plugin' });
+			assert.equal(await checkbox.evaluate(input => document.getElementById(input.getAttribute('aria-describedby'))?.textContent), 'Keeps backups, and asks before replacing a file changed elsewhere');
+			assert.equal(await page.isVisible(SAVER_HINT), true);
 			// When the empty wiki has no store to add the plugin to, or the plugin cannot be had,
-			// nothing is written.
+			// nothing is written. The page gives the reason, and the way to add the wiki anyway.
+			const untick = 'untick "With the Native Saver plugin" to add the wiki without it.';
 			await serveEmptyWiki('<!doctype html><title>Not a wiki</title>');
 			try {
 				await page.click('button:text-is("Add")');
-				await page.waitForSelector('#message:text-is("The loader cannot add Native Saver: the empty wiki has no tiddler store")');
+				await waitFor(async () => (await page.textContent('#message')).startsWith('The loader cannot'), 'the message');
+				assert.equal(await page.textContent('#message'), 'The loader cannot add Native Saver (the empty wiki has no tiddler store). Untick "With the Native Saver plugin" to add the wiki without it.');
 			} finally {
 				await context.unroute(EMPTY_WIKI);
 			}
 			const counted = await serveEmptyWiki(wikis.current);
 			try {
 				pluginSite.offline = true;
+				await page.$eval('#message', message => { message.textContent = ''; });
 				await page.click('button:text-is("Add")');
-				await page.waitForSelector('#message:has-text("The loader cannot download Native Saver")');
+				await waitFor(async () => (await page.textContent('#message')).startsWith('The loader cannot'), 'the message');
+				assert.equal(await page.textContent('#message'), `The loader cannot download Native Saver (Failed to fetch). Check your connection, or ${untick}`);
 				pluginSite.offline = false;
 				// Only a list of tiddlers is taken: not the plugin's tiddler alone.
 				pluginSite.body = JSON.stringify(JSON.parse(pluginFileText())[0]);
+				await page.$eval('#message', message => { message.textContent = ''; });
 				await page.click('button:text-is("Add")');
-				await page.waitForSelector('#message:text-is("The loader cannot download Native Saver: not the plugin")');
+				await waitFor(async () => (await page.textContent('#message')).startsWith('The loader cannot'), 'the message');
+				assert.equal(await page.textContent('#message'), `The loader cannot download Native Saver (not the plugin). Check your connection, or ${untick}`);
 				pluginSite.body = null;
 				assert.deepEqual(await filesIn('With saver'), []);
 				// While the plugin downloads, the page says so.
@@ -598,13 +610,14 @@ describe('the loader, in Chrome', { skip }, () => {
 		await save('Saved by the plugin');
 		const saved = await fileContains('With saver/With-saver.html', 'Saved by the plugin');
 		assert.match(saved, /<meta name="tw-nativesaver-revision"/, 'saved by the plugin');
-		// The checkbox is for a new empty wiki only, and each new form has it ticked again.
-		const label = 'label:has-text("With the Native Saver plugin")';
+		// The checkbox is for a new empty wiki only, with its hint, and each new form has it ticked
+		// again.
+		const shown = async () => [await page.isVisible('label:has-text("With the Native Saver plugin")'), await page.isVisible(SAVER_HINT)];
 		await page.goto(loader);
 		await page.click('button:has-text("Keep it in this browser")');
-		assert.equal(await page.isHidden(label), true);
+		assert.deepEqual(await shown(), [false, false]);
 		await page.selectOption('select#file', EMPTY_WIKI);
-		assert.equal(await page.isVisible(label), true);
+		assert.deepEqual(await shown(), [true, true]);
 		await page.uncheck('input#with-saver');
 		await page.click('#change');
 		await page.click('button:has-text("Keep it in this browser")');
@@ -615,9 +628,9 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.click('button:has-text("Select a folder")');
 		await page.waitForSelector('#add', { state: 'visible' });
 		assert.equal(await page.inputValue('select#file'), 'With-saver.html');
-		assert.equal(await page.isHidden(label), true);
+		assert.deepEqual(await shown(), [false, false]);
 		await page.selectOption('select#file', EMPTY_WIKI);
-		assert.equal(await page.isVisible(label), true);
+		assert.deepEqual(await shown(), [true, true]);
 		await page.uncheck('input#with-saver');
 		await page.click('#change');
 		await page.waitForFunction(() => document.getElementById('file').value === 'With-saver.html');
@@ -1428,17 +1441,25 @@ describe('the loader, in Chrome', { skip }, () => {
 		await fileContains('wikis/kept/Kept notes.html', 'kept in the browser');
 		// "Download" gives the file as it is, under its name.
 		await page.goto(loader);
-		const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
-		assert.equal(download.suggestedFilename(), 'Kept notes.html');
-		assert.match(readFileSync(await download.path(), 'utf8'), /kept in the browser/);
-		// With files beside it, as the companion moves them out: a ZIP of the wiki file and its
-		// files/, stored. The photo is read in several parts, as a stream gives a file.
-		const downloadButton = row.getByRole('button', { name: 'Download' });
+		const download = row.getByRole('button', { name: 'Download', exact: true });
+		const [plain] = await Promise.all([page.waitForEvent('download'), download.click()]);
+		assert.equal(plain.suggestedFilename(), 'Kept notes.html');
+		assert.match(readFileSync(await plain.path(), 'utf8'), /kept in the browser/);
+		// With files beside it, as the companion moves them out, the row also has "Download with
+		// files (ZIP)": a ZIP of the wiki file and its files/, stored. "Download" still gives the
+		// wiki file alone. The photo is read in several parts, as a stream gives a file.
 		const photo = Buffer.from(Array.from({ length: 300 * 1024 }, (_, i) => (i * 7) % 251));
 		await writeFile('wikis/kept/files/photo.png', [...photo]);
 		await writeFile('wikis/kept/files/été/note.txt', 'beside the wiki');
-		// While the ZIP is made, which takes a while with large files, the button says so and
-		// takes no other click.
+		await page.reload();
+		await row.waitFor();
+		assert.deepEqual(await row.locator('button').allTextContents(), ['Download', 'Download with files (ZIP)', 'Remove']);
+		const [alone] = await Promise.all([page.waitForEvent('download'), download.click()]);
+		assert.equal(alone.suggestedFilename(), 'Kept notes.html');
+		assert.match(readFileSync(await alone.path(), 'utf8'), /kept in the browser/);
+		const withFiles = row.getByRole('button', { name: 'Download with files (ZIP)' });
+		// While the ZIP is made, which takes a while with large files, the page says so, and the
+		// button takes no other click.
 		await page.evaluate(() => {
 			const getFile = FileSystemFileHandle.prototype.getFile;
 			const held = new Promise(resolve => { window.releaseFiles = resolve; });
@@ -1452,9 +1473,9 @@ describe('the loader, in Chrome', { skip }, () => {
 		});
 		const downloading = page.waitForEvent('download');
 		try {
-			await downloadButton.click();
+			await withFiles.click();
 			await waitFor(async () => await page.textContent('#message') === 'Preparing the ZIP file', 'the message');
-			assert.equal(await downloadButton.isDisabled(), true);
+			assert.equal(await withFiles.isDisabled(), true);
 		} finally {
 			await page.evaluate(() => { window.restoreGetFile(); window.releaseFiles(); });
 		}
@@ -1465,33 +1486,46 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.match(zippedFiles[0][1].toString('utf8'), /kept in the browser/);
 		assert.deepEqual(zippedFiles[1][1], photo);
 		assert.equal(zippedFiles[2][1].toString('utf8'), 'beside the wiki');
-		await waitFor(() => downloadButton.isEnabled(), 'the button');
-		assert.equal(await page.textContent('#message'), '');
+		await waitFor(() => withFiles.isEnabled(), 'the button');
+		// The page then says what to do with it.
+		const unzip = 'Unzip it, and keep the files folder beside the wiki file';
+		assert.equal(await page.textContent('#message'), unzip);
 		// Names that differ only in case, which the storage keeps apart: the ZIP has both, and the
 		// page says that Windows and macOS may not.
 		await writeFile('wikis/kept/files/Photo.png', 'another photo');
-		const [clashing] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
+		const [clashing] = await Promise.all([page.waitForEvent('download'), withFiles.click()]);
 		assert.deepEqual(unzipped(readFileSync(await clashing.path())).map(([name]) => name), ['Kept notes.html', 'files/Photo.png', 'files/photo.png', 'files/été/note.txt']);
-		await waitFor(() => downloadButton.isEnabled(), 'the button');
-		assert.equal(await page.textContent('#message'), 'Windows and macOS may see these names as one: "files/Photo.png", "files/photo.png"');
+		await waitFor(() => withFiles.isEnabled(), 'the button');
+		assert.equal(await page.textContent('#message'), `${unzip}. Windows and macOS may see these names as one: "files/Photo.png", "files/photo.png".`);
 		await page.evaluate(async () => (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wikis')).getDirectoryHandle('kept')).getDirectoryHandle('files')).removeEntry('Photo.png'));
-		// A file that cannot be read, e.g. replaced meanwhile: the wiki file alone, with the reason.
-		await page.evaluate(() => {
-			const getFile = FileSystemFileHandle.prototype.getFile;
-			FileSystemFileHandle.prototype.getFile = function () {
-				return this.name === 'note.txt' ? Promise.reject(new DOMException('The file cannot be read', 'NotReadableError')) : getFile.call(this);
-			};
-			window.restoreGetFile = () => { FileSystemFileHandle.prototype.getFile = getFile; };
-		});
+		// A file that cannot be read, e.g. replaced meanwhile: no ZIP, nor the wiki file in its
+		// place, which "Download" gives. The page says why, with the browser's reason, whose full
+		// stop the parentheses do without.
+		const downloads = [];
+		const onDownload = started => downloads.push(started.suggestedFilename());
+		page.on('download', onDownload);
 		try {
-			const [alone] = await Promise.all([page.waitForEvent('download'), downloadButton.click()]);
-			assert.equal(alone.suggestedFilename(), 'Kept notes.html');
-			assert.match(readFileSync(await alone.path(), 'utf8'), /kept in the browser/);
+			await page.evaluate(() => {
+				const getFile = FileSystemFileHandle.prototype.getFile;
+				FileSystemFileHandle.prototype.getFile = function () {
+					return this.name === 'note.txt' ? Promise.reject(new DOMException('The file cannot be read.', 'NotReadableError')) : getFile.call(this);
+				};
+				window.restoreGetFile = () => { FileSystemFileHandle.prototype.getFile = getFile; };
+			});
+			try {
+				await withFiles.click();
+				await waitFor(async () => (await page.textContent('#message')).startsWith('The loader cannot'), 'the message');
+			} finally {
+				await page.evaluate(() => window.restoreGetFile());
+			}
+			await waitFor(() => withFiles.isEnabled(), 'the button');
+			assert.equal(await page.textContent('#message'), 'The loader cannot download the files (The file cannot be read). "Download" gives the wiki file alone.');
+			const [instead] = await Promise.all([page.waitForEvent('download'), download.click()]);
+			assert.equal(instead.suggestedFilename(), 'Kept notes.html');
 		} finally {
-			await page.evaluate(() => window.restoreGetFile());
+			page.off('download', onDownload);
 		}
-		await waitFor(() => downloadButton.isEnabled(), 'the button');
-		assert.equal(await page.textContent('#message'), 'The wiki file is downloaded without its files: The file cannot be read');
+		assert.deepEqual(downloads, ['Kept notes.html'], 'the failed ZIP downloads nothing');
 		// A ZIP of 4 GB or more, or of more than 65,535 files, is refused, before the file over it
 		// is read. The limit counts the headers: 30 and 46 bytes a file, with its name twice, and 22
 		// at the end.
@@ -1499,10 +1533,15 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await zipOfSize(2 ** 32 - 1 - 30 - 46 - 22 - 2 * 7), 'made');
 		assert.equal(await zipOfSize(2 ** 32 - 30 - 46 - 22 - 2 * 7), 'they make 4 GB or more, too much for a ZIP file');
 		assert.equal(await page.evaluate(() => zipOf(Array.from({ length: 0x10000 }, (_, i) => [`${i}.png`, null])).catch(error => error.message)), 'there are more than 65,535, too many for a ZIP file');
-		// Without files, the wiki file again.
-		await page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wikis')).getDirectoryHandle('kept')).removeEntry('files', { recursive: true }));
-		const [plain] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
-		assert.equal(plain.suggestedFilename(), 'Kept notes.html');
+		// Without files, "Download" alone again, also with an empty folder left in files/.
+		await page.evaluate(async () => {
+			const kept = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wikis')).getDirectoryHandle('kept');
+			await kept.removeEntry('files', { recursive: true });
+			await (await kept.getDirectoryHandle('files', { create: true })).getDirectoryHandle('empty', { create: true });
+		});
+		await page.reload();
+		await row.waitFor();
+		assert.deepEqual(await row.locator('button').allTextContents(), ['Download', 'Remove']);
 		// A new empty wiki, downloaded from tiddlywiki.com into the storage.
 		const counted = await serveEmptyWiki(wikis.current);
 		try {
@@ -1590,6 +1629,7 @@ describe('the loader, in Chrome', { skip }, () => {
 				await other.click('button:has-text("Keep it in this browser")');
 				await other.selectOption('select#file', EMPTY_WIKI);
 				assert.equal(await other.isHidden('label:has-text("With the Native Saver plugin")'), true);
+				assert.equal(await other.isHidden(SAVER_HINT), true);
 				await other.fill('input#name', 'plain');
 				await other.click('button:text-is("Add")');
 				await other.waitForSelector('#wikis a[href="w/plain/plain.html"]');

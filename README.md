@@ -67,8 +67,9 @@ with the PUT uploader of its plugin library, with no plugin of ours.
 a file of your computer or as a new empty wiki. Browsers without folders have only this, and
 a new empty wiki has no plugin in them: Native Saver does not save there. The wiki then lives
 inside the browser: clearing the site's data deletes it, and "Download" is the way to take it
-out: the wiki file, or, when it has files beside it in `files`, a ZIP of both. Its "Remove"
-deletes it, with its files and backups. Checked in Chrome only: see `TESTING.md`.
+out, as its file. When it has files beside it in `files`, "Download with files (ZIP)" gives a
+ZIP of both: unzip it, and keep `files` beside the wiki file. Its "Remove" deletes it, with its
+files and backups. Checked in Chrome only: see `TESTING.md`.
 
 Every wiki opened in the loader can read and change the folders of the others. Install only
 plugins you trust. Any page of the loader's site can too: for the loader above, every page of
@@ -174,8 +175,10 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 - **A file changed elsewhere.** Keep "Ask before replacing a file changed elsewhere" on. If
   the file has changes the page lacks, saved from another tab or because the page is an older
   copy, the dialog lets you save to a different file or replace it. It lists the tiddlers
-  changed in the file and on the page, and "Export this page's changes" downloads this page's
-  as JSON, to import after a reload: the tiddlers it deleted are not in it. When none changed
+  changed in the file and on the page, and says which are new or deleted. In the dialog, a
+  title opens its tiddler, and the settings list them all. "Export this page's changes"
+  downloads this page's as JSON, to drag into the wiki after "Reload": the tiddlers it deleted
+  are not in it. When the page changed nothing, "Reload" is the main button. When none changed
   on both sides, "Combine and save" takes the file's changes into the page, then saves both. A
   tiddler open for editing counts as changed on the page. A plugin, a module or the settings of
   Native Saver changed in the file need a reload instead. It and "Replace" first keep the

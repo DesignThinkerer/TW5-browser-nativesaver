@@ -19,14 +19,17 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
    status says Chrome did not allow saving, and no picker opens. Click "Allow saving" again and
    select "Allow on every visit": the wiki is saved, and the next visit saves without asking.
 6. Open the wiki in two tabs. Save in the first, then switch to the second: before any edit,
-   its dialog says the file was changed elsewhere, with the focus on its text. Edit a tiddler
-   in each tab, then save the second: the dialog lists each side's tiddler, and "Export this
-   page's changes" downloads the second's. Delete a tiddler in the second: the dialog lists it,
-   and says the export does not include it. "Combine and save" downloads the file's version,
-   then saves both sides' changes. Edit the same tiddler in both tabs: no "Combine and save".
-   Try "Save to a different file", "Reload" and "Replace", which first downloads the file's
-   version as `<name>.replaced-<time>.html`. Then add a line to the file in a text editor and
-   click the save button: the same dialog.
+   its dialog says the file was changed while this tab was in the background, with the focus
+   on its text, and "Reload" is its main button. Create a tiddler in each tab, then save the
+   second: the dialog lists each side's tiddler, marked "(new)". Click one: it opens, and the
+   dialog closes. "Export this page's changes" downloads the second's, and the dialog says to
+   drag the file into the wiki after "Reload". Delete a tiddler in the second: the dialog lists
+   it, marked "(deleted)", and says the export does not include it. Its first button is
+   "Combine and save", which downloads the file's version, then saves both sides' changes.
+   Edit the same tiddler in both tabs: no "Combine and save". Try "Save to a different file",
+   "Reload" and "Replace", which first downloads the file's version as
+   `<name>.replaced-<time>.html`. Then add a line to the file in a text editor and click the
+   save button: the same dialog.
 7. Delete the file on disk, then save: the plugin asks for a file, without an alert box.
 
 ## A wiki from a website
@@ -151,8 +154,9 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     save: the dialog says to add it again, without an alert.
 33. On the loader's page, select an empty folder: the form shows its name under "Folder", and
     "Wiki file" offers "New empty wiki, from tiddlywiki.com", "With the Native Saver plugin"
-    ticked. Click "Add": the folder gets the latest TiddlyWiki, named after the wiki, and the
-    wiki opens with the plugin, whose settings say "Saved by the server", and saves. Untick it
+    ticked, with "Keeps backups, and asks before replacing a file changed elsewhere" under it.
+    Click "Add": the folder gets the latest TiddlyWiki, named after the wiki, and the wiki
+    opens with the plugin, whose settings say "Saved by the server", and saves. Untick it
     in another empty folder: the new wiki has no plugin, and saves too. In another empty
     folder, select "New empty wiki, prerelease from tiddlywiki.com": the new wiki's version, in
     Control Panel, Info, ends with "-prerelease".
@@ -163,8 +167,9 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
 35. In Firefox, open the loader: no "Select a folder", and no question about the site's data.
     Click "Keep it in this browser", choose a wiki file of your computer under "File from this
     computer" and add it: Firefox asks to keep the site's data; the wiki opens and saves, and
-    "Download" gives the saved version. With the companion, import an image of 100 kB or more:
-    "Download" gives a ZIP of the wiki file and `files`, which the system's own tool opens.
+    "Download" gives the saved version. With the companion, import an image of 100 kB or more,
+    and open the loader again: "Download" still gives the wiki file alone, and "Download with
+    files (ZIP)" a ZIP of the wiki file and `files`, which the system's own tool opens.
     "Remove" asks, then deletes it. Select "New empty wiki, from tiddlywiki.com": there is no
     "With the Native Saver plugin", and the new wiki has no plugin. Then the same in Safari,
     which may not save: its service worker may lack `createWritable()`. Note what each browser
