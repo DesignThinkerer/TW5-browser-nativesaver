@@ -37,7 +37,9 @@ together.
     conflict, and again at a save the user starts; this page's side follows its edits.
     "Combine and save" (`combine`) reads it again and takes its changes into the page, when no
     tiddler changed on both sides, and no code or settings of the saver in the file.
-  - `backups.ts`: backup names, pruning, the list in the settings.
+  - `backups.ts`: backup names, pruning, the list in the settings. `compressed.ts`: a backup
+    as a page that holds the wiki compressed (`CompressionStream`, gzip in base64) and writes
+    it in place of itself as it opens (`DecompressionStream`, `document.write`).
   - `accessible-dialog.ts`: opens the dialog; keyboard and screen reader support for it.
     `install.ts`: "Install app", where the browser has `navigator.install()` and the page a
     manifest link, as the loader gives each wiki.

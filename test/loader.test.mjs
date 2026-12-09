@@ -1754,6 +1754,11 @@ describe('the loader, in Chrome', { skip }, () => {
 		const status = () => page.evaluate(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields, STATUS);
 		const stateIs = state => page.waitForFunction(([STATUS, state]) => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === state, [STATUS, state]);
 		const listedBackups = () => page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]get[url]]'));
+		// The wiki in a backup, which holds it compressed when that makes it smaller.
+		const unzipped = text => {
+			const data = text.match(/<script id="nativesaver-backup" type="application\/octet-stream">([^<]*)<\/script>/);
+			return data ? zlib.gunzipSync(Buffer.from(data[1], 'base64')).toString('utf8') : text;
+		};
 		const opened = async () => {
 			await openWiki(loader + 'w/plugged/plugged.html');
 			await stateIs('ready');
@@ -1791,7 +1796,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.match(url, /^backups\/plugged\/plugged\.[^/]+\.html$/);
 		const backup = await request(url);
 		assert.equal(backup.status, 200);
-		assert.ok(backup.text.includes('saved with a backup'), 'a dated copy of the save');
+		assert.ok(backup.text.length < unzipped(backup.text).length / 3, 'compressed');
+		assert.ok(unzipped(backup.text).includes('saved with a backup'), 'a dated copy of the save');
 		assert.equal((await status())['backup-folder'], 'backups/plugged');
 		assert.deepEqual(browserDialogs, []);
 
@@ -1811,7 +1817,7 @@ describe('the loader, in Chrome', { skip }, () => {
 			const names = await listedBackups();
 			return names.length >= 2 ? names : null;
 		}, 'the replaced version among the backups');
-		const kept = await Promise.all(backups.map(name => readFile('plugged/' + name)));
+		const kept = (await Promise.all(backups.map(name => readFile('plugged/' + name)))).map(unzipped);
 		assert.ok(kept.some(text => text.endsWith('<!-- changed elsewhere -->')), 'the replaced version is kept');
 		assert.deepEqual(browserDialogs, []);
 

@@ -55,7 +55,8 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
     (wiki opened from disk).
 13. Save a few times: `backups/<wiki name>/` gets a dated copy at the first save only. Set
     "Minutes between backups" to 0 and save a few times: one copy per save, and no more than
-    "Backups to keep".
+    "Backups to keep". Each copy is about a quarter of the wiki file's size. Double-click one
+    in the file manager: it opens as the wiki, also in Firefox and Safari.
 14. Change "Wiki filename": the next save writes the new file, and backups go to a folder named
     after it.
 15. The settings show the backups as a tree: folders that open and close, then the files,

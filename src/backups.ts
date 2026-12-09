@@ -6,6 +6,7 @@ module-type: library
 The wiki's dated backups: their names, which ones to delete, and their list in the settings.
 
 \*/
+import { compressedPage, sizeOf } from "./compressed";
 import { getSaverStyle, logDebug, SaverStyle, setting, TWWiki } from "./config";
 import { errorName, errorText, SaveError } from "./errors";
 import { ensurePermission } from "./files";
@@ -143,11 +144,6 @@ function formatSize(bytes: number): string {
         return `${Math.round(bytes / 1e3)} kB`;
     }
     return bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
-}
-
-// The size of `content` once written, in bytes.
-function sizeOf(content: string | Blob): number {
-    return typeof content === "string" ? new TextEncoder().encode(content).length : content.size;
 }
 
 // The dated backups to delete so that `keep` stay, spread over time. 0 keeps all.
@@ -331,12 +327,13 @@ export class Backups {
         return known && known.storage === storage && known.prefix === prefix ? known.entries : null;
     }
 
-    // A backup this page creates, from then on among those it knows.
+    // A backup this page creates, as a page that opens the wiki, from then on among those it knows.
     private async create(folder: BackupFolder, name: string, content: string | Blob) {
-        await folder.place.storage.write(pathIn(folder, name), content);
+        const page = await compressedPage(content, name);
+        await folder.place.storage.write(pathIn(folder, name), page);
         const entries = this.knownIn(folder.place.storage, folder.prefix);
         if (entries) {
-            entries.set(name, { kind: "file", name, size: sizeOf(content), lastModified: Date.now() });
+            entries.set(name, { kind: "file", name, size: sizeOf(page), lastModified: Date.now() });
         }
     }
 

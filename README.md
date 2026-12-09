@@ -164,6 +164,12 @@ are too many, the backup whose neighbours are closest together for their age goe
 last save before a break, such as yesterday's, stays. 0 keeps all. Other files are never
 deleted.
 
+A backup is a page that holds the wiki compressed, about a quarter of its size, and unzips it
+as it opens, in Chrome 80, Firefox 113, Safari 16.4 and later. Dropped onto a wiki, a backup
+imports as a single tiddler: to take tiddlers from one, open it first. Inside, the wiki is gzip
+in base64. A backup that compression would not make smaller, e.g. of a tiny wiki, is a plain
+copy.
+
 The settings show the backups as a tree, like the Explorer in TiddlyWiki's sidebar: the
 folders from the one you chose down to the backups, then the files, with their size. Clicking
 a file opens it in a new tab. That tab is a copy to look at: in it the plugin does not save,
