@@ -6,6 +6,8 @@ module-type: library
 The plugin's settings, as the saver reads them, and its debug log.
 
 \*/
+declare const $tw: any;
+
 // One file, or the folder that holds it, with or without backups.
 export enum SaverStyle {
     SingleFileVersionBackup = "single-file-version-backup",
@@ -56,6 +58,18 @@ export interface TWSaver {
 
 export interface SaverHandler {
     wiki: TWWiki;
+}
+
+// Calls each action when its message reaches TiddlyWiki's root widget, as TiddlyWiki's own
+// messages do, from the page or a modal. The message stops there.
+export function onMessages(actions: {[message: string]: () => unknown}) {
+    for (const [message, action] of Object.entries(actions)) {
+        $tw.rootWidget.addEventListener(message, () => {
+            // Choosing a file and allowing access wait for the user's answer.
+            Promise.resolve(action()).catch(err => console.error("browser-nativesaver:", err));
+            return false;
+        });
+    }
 }
 
 export const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";

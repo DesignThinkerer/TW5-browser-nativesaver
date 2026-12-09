@@ -13,6 +13,8 @@ import { ConflictHelp, errorName, SaveError } from "./errors";
 import { IsThisPage, isOwnWrite, knownWikiFileName, SaveLocation } from "./location";
 import { readRememberedHandle } from "./remembered";
 import { ServerWiki } from "./put";
+import { writeFile } from "./files";
+import { Backups, placeOf, replacedFile } from "./backups";
 
 // Leeway for file times that are rounded or come from a slightly different clock.
 const CLOCK_TOLERANCE_MS = 2000;
@@ -193,6 +195,30 @@ export class ConflictCheck {
         }
         logDebug("The wiki file is as expected, so saving is safe");
         return isOwnWrite(location, file);
+    }
+
+    // The check and the save of `text` to `location`, run under the lock shared by the tabs: no
+    // prompt, question or picker in here. `overwrite`: "Replace" skips the check, once.
+    async checkAndWrite(location: SaveLocation, text: string, overwrite: boolean, backups: Backups) {
+        const checkConsistency = this.shouldCheck();
+        const untouched = checkConsistency && !overwrite && await this.check(location);
+        const write = () => writeFile(location.fileHandle, text);
+        if (location.style === SaverStyle.SingleFileVersionBackup) {
+            const replaced = overwrite ? () => replacedFile(location.fileHandle, location) : null;
+            await backups.saveWith(placeOf(location), text, replaced, untouched, write);
+        } else {
+            await write();
+        }
+        // Only remember what the file looks like once the new content is actually on disk.
+        location.writtenFiles.add(location.fileHandle.name);
+        location.unverified = false;
+        this.saved(text);
+        if (checkConsistency) {
+            const written = await location.fileHandle.getFile();
+            location.stamp = { lastModified: written.lastModified, size: written.size };
+        } else {
+            location.stamp = null;
+        }
     }
 
     // What a conflict over `file`, at `where`, means for this page (see ConflictHelp). `fresh`:

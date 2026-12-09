@@ -9,19 +9,18 @@ https://github.com/DesignThinkerer/TW5-browser-nativesaver
 
 \*/
 "use strict";
-import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onSettingChange, PLUGIN_NAME, SAVER_STYLE_FIELD, SaverCapability, SaverHandler, SaverInfo, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWSaver, TWSaverCB, TWWiki, usesFolder, YES } from "./config";
-import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
+import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onMessages, onSettingChange, PLUGIN_NAME, SAVER_STYLE_FIELD, SaverCapability, SaverHandler, SaverInfo, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWSaver, TWSaverCB, TWWiki, usesFolder, YES } from "./config";
 import { errorName, errorText, goneMessage, notAllowedMessage, SaveError } from "./errors";
-import { ensurePermission, stillExists, writeFile } from "./files";
+import { ensurePermission, stillExists } from "./files";
 import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from "./remembered";
 import { provideWikiFolder } from "./folder";
 import { fileOfOtherStyle, fileToStartIn, findLocation, followWikiFileName, knownWikiFileName, locationName, pickerId, SaveLocation } from "./location";
 import { ServerWiki, serverWiki } from "./put";
-import { canSaveHere, EMPTY_STATUS, SaverState, SaverStatus, statusAfterReset, writeStatus } from "./status";
+import { canSaveHere, EMPTY_STATUS, pageStatus, SaverState, SaverStatus, statusAfterReset, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
-import { canInstallApp, installApp } from "./install";
+import { installApp } from "./install";
 import { ConflictCheck, onPageShown, withSaveLock } from "./conflict";
-import { BackupPlace, Backups, downloadReplaced, fileToReplace, placeIn, placeOf, replacedFile } from "./backups";
+import { BackupPlace, Backups, downloadReplaced, fileToReplace, placeIn, placeOf } from "./backups";
 import { handleStorage } from "./storage";
 import { ChangeReport } from "./merge";
 
@@ -157,23 +156,15 @@ class FileSystemSaver implements TWSaver {
         $tw.rootWidget.dispatchEvent({ type: "tm-save-wiki" });
     }
 
-    // The buttons in the settings and the dialog send these messages. Like TiddlyWiki's own,
-    // they are heard at the root widget, which every message reaches, from the page or a modal.
+    // The buttons in the settings and the dialog send these messages.
     private listenToButtons() {
-        const actions: {[message: string]: () => unknown} = {
+        onMessages({
             "ns-choose-file": () => this.chooseFile(),
             "ns-allow-access": () => this.allowAccess(),
             "ns-overwrite": () => this.overwrite(),
             "ns-forget-file": () => this.reset(),
             "ns-install-app": () => installApp()
-        };
-        for (const [message, action] of Object.entries(actions)) {
-            $tw.rootWidget.addEventListener(message, () => {
-                // Choosing a file and allowing access wait for the user's answer.
-                Promise.resolve(action()).catch(err => console.error("browser-nativesaver:", err));
-                return false;
-            });
-        }
+        });
     }
 
     // "Allow saving": asks Chrome for permission, then saves. Asked now, not during the save:
@@ -303,13 +294,7 @@ class FileSystemSaver implements TWSaver {
         // Where to list the backups right away: on the server, or in the remembered folder.
         let backupsIn: BackupPlace | null = null;
         try {
-            const where: Partial<SaverStatus> = {
-                "opened-from": isServedFromFS() ? "disk" : "web",
-                "page-file": pageFileName() || "",
-                "page-folder": pageFolder(),
-                "suggested-name": pageFileName() || await getWikiFileName(this.wiki),
-                install: canInstallApp() ? "yes" : ""
-            };
+            const where = await pageStatus(this.wiki);
             this.updateStatus(this.saveSettled ? where : { ...where, state });
             const server = await this.server;
             const style = getSaverStyle(this.wiki);
@@ -420,31 +405,7 @@ class FileSystemSaver implements TWSaver {
 
     private async writeTo(location: SaveLocation, text: string, interactive: boolean, overwrite: boolean) {
         await ensurePermission(location.permissionHandle, interactive);
-        await withSaveLock(location, () => this.checkAndWrite(location, text, overwrite));
-    }
-
-    // Run under the lock shared by the tabs: no prompt, question or picker in here.
-    private async checkAndWrite(location: SaveLocation, text: string, overwrite: boolean) {
-        const checkConsistency = this.conflicts.shouldCheck();
-        const untouched = checkConsistency && !overwrite && await this.conflicts.check(location);
-
-        const write = () => writeFile(location.fileHandle, text);
-        if (location.style === SaverStyle.SingleFileVersionBackup) {
-            const replaced = overwrite ? () => replacedFile(location.fileHandle, location) : null;
-            await this.backups.saveWith(placeOf(location), text, replaced, untouched, write);
-        } else {
-            await write();
-        }
-        // Only remember what the file looks like once the new content is actually on disk.
-        location.writtenFiles.add(location.fileHandle.name);
-        location.unverified = false;
-        this.conflicts.saved(text);
-        if (checkConsistency) {
-            const written = await location.fileHandle.getFile();
-            location.stamp = { lastModified: written.lastModified, size: written.size };
-        } else {
-            location.stamp = null;
-        }
+        await withSaveLock(location, () => this.conflicts.checkAndWrite(location, text, overwrite, this.backups));
     }
 
     save(text: string, method: SaverCapability, callback: TWSaverCB) {
