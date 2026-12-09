@@ -425,6 +425,14 @@ describe('revision mark: a page older than the remembered file', () => {
 });
 
 describe('when the tab comes back into view, a file changed elsewhere meanwhile', () => {
+	// Until a button's save has started: TiddlyWiki is told to save.
+	const saveStarted = async world => {
+		for (let tries = 0; tries < 200 && !world.events.includes('tm-save-wiki'); tries++) {
+			await new Promise(resolve => setTimeout(resolve, 5));
+		}
+		assert.ok(world.events.includes('tm-save-wiki'), 'the save starts');
+	};
+
 	test('is told at once, as an autosave tells it: the dialog once, and nothing written or asked', async () => {
 		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
 		world.hidden = true;
@@ -516,6 +524,42 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 		browser.showPage();
 		await saver.idle();
 		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('...also in a remembered folder where the wiki file was found by its revision mark; "Replace" downloads its version first', async () => {
+		// Opened from disk at an address without a filename: the wiki file is the one with the
+		// page's mark, found when the wiki opened. Another tab's save gives it another mark.
+		const url = 'content://media/external/downloads/1000224190';
+		const world = new World();
+		world.dirs.add('folder');
+		world.writeFile('folder/notes.html', wikiPage('v1', 'r1'));
+		const browser = createBrowser({ world, url, revision: 'r1' });
+		const wiki = createWiki({ 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes' });
+		const first = { browser, wiki, world, saver: startSaver(browser, wiki).saver };
+		assert.equal((await save(first.saver, wikiPage('v2', 'r2'))).error, null);
+		const second = reopen(first, { url, revision: 'r2' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).file, 'folder/notes.html');
+		world.writeFile('folder/notes.html', wikiPage('saved in another tab', 'r3'));
+		second.browser.showPage();
+		await second.saver.idle();
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki).error, '"notes.html" has changes that this page does not have.');
+		second.browser.window.$tw.rootWidget.dispatchEvent({ type: 'ns-overwrite' });
+		await saveStarted(world);
+		assert.deepEqual(world.downloads.map(download => download.content), [wikiPage('saved in another tab', 'r3')]);
+	});
+
+	test('a look that fails does not stop the buttons: "Choose a different file" saves to the file chosen', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		browser.window.$tw.modal.display = () => { throw new Error('the dialog cannot open'); };
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		browser.showPage();
+		await saver.idle().catch(() => {});
+		world.nextPicks.push('other.html');
+		browser.window.$tw.rootWidget.dispatchEvent({ type: 'ns-choose-file' });
+		await saveStarted(world);
+		assert.equal(status(wiki).file, 'other.html');
 	});
 });
 
