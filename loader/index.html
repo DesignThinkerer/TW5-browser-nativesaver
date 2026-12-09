@@ -216,7 +216,13 @@ async function showWikis() {
 			}
 			try {
 				if (kept) {
-					await removeFromBrowser(wiki.name);
+					// Its folder may be gone already, e.g. after the browser cleared part of the
+					// site's data.
+					await removeFromBrowser(wiki.name).catch(error => {
+						if (error.name !== 'NotFoundError') {
+							throw error;
+						}
+					});
 				}
 				await withWikis('readwrite', store => store.delete(wiki.name));
 			} catch (error) {
