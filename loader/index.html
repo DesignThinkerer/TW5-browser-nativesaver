@@ -62,6 +62,7 @@ input, select { box-sizing: border-box; max-width: 100%; padding: .4rem .6rem; b
 #add button[type="submit"] { margin-top: 1rem; }
 label.check { font-weight: inherit; }
 label.check input { margin: 0 .4rem 0 0; }
+.hint { margin: 0; }
 #message:empty { display: none; }
 .note { font-size: 0.9375rem; color: var(--muted); }
 .about { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); font-size: 0.9375rem; color: var(--muted); }
@@ -88,7 +89,8 @@ label.check input { margin: 0 .4rem 0 0; }
 	<p id="folder-row" role="group" aria-labelledby="folder-label"><strong id="folder"></strong><button type="button" id="change" aria-label="Change the folder" aria-describedby="folder">Change</button></p>
 	<label for="file">Wiki file</label>
 	<select id="file"></select>
-	<label class="check" id="with-saver-label" hidden><input type="checkbox" id="with-saver" checked>With the Native Saver plugin</label>
+	<label class="check" id="with-saver-label" hidden><input type="checkbox" id="with-saver" checked aria-describedby="with-saver-hint">With the Native Saver plugin</label>
+	<p class="note hint" id="with-saver-hint" hidden>Keeps backups, and asks before replacing a file changed elsewhere</p>
 	<label for="upload" id="upload-label" hidden>File from this computer</label>
 	<input type="file" id="upload" accept=".html,.htm" hidden>
 	<label for="name">Name</label>
@@ -380,12 +382,12 @@ function showAddress() {
 	$('address').textContent = !file ? '' : NAME.test(name) ? `Its address: ${decodeURI(addressOf({ name, file }))}` : 'A name has only letters, digits, "-" and "_"';
 }
 
-// The file input, for a file of this computer, and the plugin's checkbox, for a new empty wiki
-// where the plugin saves.
+// The file input, for a file of this computer, and the plugin's checkbox, with its hint, for a new
+// empty wiki where the plugin saves.
 function showUpload(shown) {
 	$('upload-label').hidden = $('upload').hidden = !shown;
 	$('upload').required = shown;
-	$('with-saver-label').hidden = !pluginSaves || !isEmptyWiki($('file').value);
+	$('with-saver-label').hidden = $('with-saver-hint').hidden = !pluginSaves || !isEmptyWiki($('file').value);
 }
 
 // A filename as a disk that ignores case and how accents are written compares it, as on Windows
@@ -596,18 +598,19 @@ async function createWiki(folder, file, address, withSaver) {
 		return false;
 	}
 	if (withSaver) {
+		// Each error gives the reason in parentheses, then how to add the wiki all the same.
 		say('Downloading Native Saver');
 		let plugin;
 		try {
 			plugin = await nativeSaver();
 		} catch (error) {
-			say(`The loader cannot download Native Saver: ${error.message}`);
+			say(`The loader cannot download Native Saver (${error.message}). Check your connection, or untick "With the Native Saver plugin" to add the wiki without it.`);
 			return false;
 		}
 		try {
 			empty = withTiddlers(await empty.text(), plugin);
 		} catch (error) {
-			say(`The loader cannot add Native Saver: ${error.message}`);
+			say(`The loader cannot add Native Saver (${error.message}). Untick "With the Native Saver plugin" to add the wiki without it.`);
 			return false;
 		}
 	}

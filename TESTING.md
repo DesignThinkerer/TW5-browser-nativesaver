@@ -150,8 +150,9 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     save: the dialog says to add it again, without an alert.
 33. On the loader's page, select an empty folder: the form shows its name under "Folder", and
     "Wiki file" offers "New empty wiki, from tiddlywiki.com", "With the Native Saver plugin"
-    ticked. Click "Add": the folder gets the latest TiddlyWiki, named after the wiki, and the
-    wiki opens with the plugin, whose settings say "Saved by the server", and saves. Untick it
+    ticked, with "Keeps backups, and asks before replacing a file changed elsewhere" under it.
+    Click "Add": the folder gets the latest TiddlyWiki, named after the wiki, and the wiki
+    opens with the plugin, whose settings say "Saved by the server", and saves. Untick it
     in another empty folder: the new wiki has no plugin, and saves too. In another empty
     folder, select "New empty wiki, prerelease from tiddlywiki.com": the new wiki's version, in
     Control Panel, Info, ends with "-prerelease".

@@ -136,6 +136,8 @@ const NEW_WIKIS = [EMPTY_WIKI, PRERELEASE];
 // Native Saver, as the project site offers it: a new empty wiki gets it, from beside the loader,
 // else from there.
 const SITE_PLUGIN = SITE + 'browser-nativesaver.json';
+// The hint under "With the Native Saver plugin", which shows and hides with it.
+const SAVER_HINT = 'text="Keeps backups, and asks before replacing a file changed elsewhere"';
 // The empty wiki `html` as the loader writes it with Native Saver: a store of the plugin's own,
 // right after the wiki's, "<" escaped as TiddlyWiki writes stores.
 const withPlugin = html => {
@@ -550,25 +552,35 @@ describe('the loader, in Chrome', { skip }, () => {
 			await page.waitForSelector('#add', { state: 'visible' });
 			assert.equal(await page.isVisible('label:has-text("With the Native Saver plugin")'), true);
 			assert.equal(await page.isChecked('input#with-saver'), true);
+			// A hint under the checkbox says what the plugin gives, and describes it.
+			const checkbox = page.getByRole('checkbox', { name: 'With the Native Saver plugin' });
+			assert.equal(await checkbox.evaluate(input => document.getElementById(input.getAttribute('aria-describedby'))?.textContent), 'Keeps backups, and asks before replacing a file changed elsewhere');
+			assert.equal(await page.isVisible(SAVER_HINT), true);
 			// When the empty wiki has no store to add the plugin to, or the plugin cannot be had,
-			// nothing is written.
+			// nothing is written. The page gives the reason, and the way to add the wiki anyway.
+			const untick = 'untick "With the Native Saver plugin" to add the wiki without it.';
 			await serveEmptyWiki('<!doctype html><title>Not a wiki</title>');
 			try {
 				await page.click('button:text-is("Add")');
-				await page.waitForSelector('#message:text-is("The loader cannot add Native Saver: the empty wiki has no tiddler store")');
+				await waitFor(async () => (await page.textContent('#message')).startsWith('The loader cannot'), 'the message');
+				assert.equal(await page.textContent('#message'), 'The loader cannot add Native Saver (the empty wiki has no tiddler store). Untick "With the Native Saver plugin" to add the wiki without it.');
 			} finally {
 				await context.unroute(EMPTY_WIKI);
 			}
 			const counted = await serveEmptyWiki(wikis.current);
 			try {
 				pluginSite.offline = true;
+				await page.$eval('#message', message => { message.textContent = ''; });
 				await page.click('button:text-is("Add")');
-				await page.waitForSelector('#message:has-text("The loader cannot download Native Saver")');
+				await waitFor(async () => (await page.textContent('#message')).startsWith('The loader cannot'), 'the message');
+				assert.equal(await page.textContent('#message'), `The loader cannot download Native Saver (Failed to fetch). Check your connection, or ${untick}`);
 				pluginSite.offline = false;
 				// Only a list of tiddlers is taken: not the plugin's tiddler alone.
 				pluginSite.body = JSON.stringify(JSON.parse(pluginFileText())[0]);
+				await page.$eval('#message', message => { message.textContent = ''; });
 				await page.click('button:text-is("Add")');
-				await page.waitForSelector('#message:text-is("The loader cannot download Native Saver: not the plugin")');
+				await waitFor(async () => (await page.textContent('#message')).startsWith('The loader cannot'), 'the message');
+				assert.equal(await page.textContent('#message'), `The loader cannot download Native Saver (not the plugin). Check your connection, or ${untick}`);
 				pluginSite.body = null;
 				assert.deepEqual(await filesIn('With saver'), []);
 				// While the plugin downloads, the page says so.
@@ -598,13 +610,14 @@ describe('the loader, in Chrome', { skip }, () => {
 		await save('Saved by the plugin');
 		const saved = await fileContains('With saver/With-saver.html', 'Saved by the plugin');
 		assert.match(saved, /<meta name="tw-nativesaver-revision"/, 'saved by the plugin');
-		// The checkbox is for a new empty wiki only, and each new form has it ticked again.
-		const label = 'label:has-text("With the Native Saver plugin")';
+		// The checkbox is for a new empty wiki only, with its hint, and each new form has it ticked
+		// again.
+		const shown = async () => [await page.isVisible('label:has-text("With the Native Saver plugin")'), await page.isVisible(SAVER_HINT)];
 		await page.goto(loader);
 		await page.click('button:has-text("Keep it in this browser")');
-		assert.equal(await page.isHidden(label), true);
+		assert.deepEqual(await shown(), [false, false]);
 		await page.selectOption('select#file', EMPTY_WIKI);
-		assert.equal(await page.isVisible(label), true);
+		assert.deepEqual(await shown(), [true, true]);
 		await page.uncheck('input#with-saver');
 		await page.click('#change');
 		await page.click('button:has-text("Keep it in this browser")');
@@ -615,9 +628,9 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.click('button:has-text("Select a folder")');
 		await page.waitForSelector('#add', { state: 'visible' });
 		assert.equal(await page.inputValue('select#file'), 'With-saver.html');
-		assert.equal(await page.isHidden(label), true);
+		assert.deepEqual(await shown(), [false, false]);
 		await page.selectOption('select#file', EMPTY_WIKI);
-		assert.equal(await page.isVisible(label), true);
+		assert.deepEqual(await shown(), [true, true]);
 		await page.uncheck('input#with-saver');
 		await page.click('#change');
 		await page.waitForFunction(() => document.getElementById('file').value === 'With-saver.html');
@@ -1590,6 +1603,7 @@ describe('the loader, in Chrome', { skip }, () => {
 				await other.click('button:has-text("Keep it in this browser")');
 				await other.selectOption('select#file', EMPTY_WIKI);
 				assert.equal(await other.isHidden('label:has-text("With the Native Saver plugin")'), true);
+				assert.equal(await other.isHidden(SAVER_HINT), true);
 				await other.fill('input#name', 'plain');
 				await other.click('button:text-is("Add")');
 				await other.waitForSelector('#wikis a[href="w/plain/plain.html"]');
