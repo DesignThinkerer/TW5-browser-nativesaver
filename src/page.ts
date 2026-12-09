@@ -6,7 +6,7 @@ module-type: library
 What the page's address tells about the wiki file.
 
 \*/
-import { TWWiki, wikiFileNameSetting } from "./config";
+import { TWWiki, wikiFileNameOf, wikiFileNameSetting } from "./config";
 
 // Whether the page came from a web server. Any other page is a file on the device: at a
 // file:// address on a computer, at a content:// one on Android.
@@ -64,14 +64,14 @@ function fileNameFromTitle(title: string): string {
 }
 
 // The name for a wiki file that does not exist yet: the "Wiki filename" setting, else the name
-// set for TiddlyWiki's save button, else one made from the wiki's title.
+// set for TiddlyWiki's save button when it names a wiki file, else one made from the wiki's title.
 export async function getWikiFileName(wiki: TWWiki): Promise<string> {
     const explicitName = wikiFileNameSetting(wiki);
     if (explicitName) {
         return explicitName;
     }
     const wikiButtonFilename = wiki.getTiddler("$:/config/SaveWikiButton/Filename");
-    const buttonName = wikiButtonFilename ? wikiButtonFilename.getFieldString("text").trim() : "";
+    const buttonName = wikiButtonFilename ? wikiFileNameOf(wikiButtonFilename.getFieldString("text").trim()) : "";
     if (buttonName) {
         return buttonName;
     }

@@ -345,9 +345,15 @@ export class Backups {
 
     // Before the wiki file is written: a backup of `text`.
     private async save(folder: BackupFolder, text: string) {
-        // Strictly increasing, so two saves in the same millisecond keep separate backups.
-        this.lastBackupTime = Math.max(Date.now(), this.lastBackupTime + 1);
-        const name = backupName(this.lastBackupTime, folder.prefix);
+        // Strictly increasing, so two saves in the same millisecond keep separate backups, and
+        // past a backup with the name, e.g. made before the clock went back.
+        const entries = await this.entriesIn(folder);
+        let time = Math.max(Date.now(), this.lastBackupTime + 1);
+        while (entries.has(backupName(time, folder.prefix))) {
+            time++;
+        }
+        this.lastBackupTime = time;
+        const name = backupName(time, folder.prefix);
         logDebug("Backing up wiki file to %o", name);
         await this.create(folder, name, text);
     }

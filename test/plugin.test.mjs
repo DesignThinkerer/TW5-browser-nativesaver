@@ -12,6 +12,14 @@ const COMPANION = '$:/plugins/theophile.dev/nativesaver-files';
 const settingsText = () => ['settings.tid', 'ui-state.tid', 'ui-settings.tid', 'ui-status.tid'].map(name => readTid(src(name)).text).join('\n');
 
 describe('plugin sources', () => {
+	test('the saver\'s .ts and .tid files end every line with CRLF', () => {
+		for (const name of readdirSync(src('.')).filter(name => /\.(ts|tid)$/.test(name))) {
+			const text = readFileSync(src(name), 'utf8');
+			assert.doesNotMatch(text, /\r(?!\n)|(?<!\r)\n/, name);
+			assert.ok(text.endsWith('\r\n') || !text.endsWith('\r'), name + ' ends with a carriage return alone');
+		}
+	});
+
 	test('the settings page has no inline onclick handler ($button ignores it)', () => {
 		assert.doesNotMatch(settingsText(), /onclick=/);
 	});

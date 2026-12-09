@@ -396,6 +396,16 @@ describe('versioned backups', () => {
 		assert.equal(backupContents(world).length, 2);
 	});
 
+	test('a backup already named after the time of the save, e.g. made before the clock went back, stays: the new one takes the next millisecond', async () => {
+		await withClock(async () => {
+			const { world, names } = withBackups([0]);
+			await savedOnce('v1', { world, settings });
+			assert.equal(world.content('folder/wiki.html'), 'v1');
+			assert.deepEqual(backups(world), [names[0], backupAt(-1)]);
+			assert.deepEqual(backupContents(world), ['age 0', 'v1']);
+		});
+	});
+
 	test('with one file, nothing is listed', async () => {
 		const { wiki, world } = await savedOnce('v1');
 		assert.deepEqual(listed(wiki), []);
