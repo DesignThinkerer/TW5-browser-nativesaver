@@ -42,6 +42,16 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <$list filter="[<nativeSaverSettings>get[backups-to-keep]trim[]!regexp<nativeSaverWholeNumber>]" variable="ignore"><div class="tc-nativesaver-note">Not a whole number: 20 are kept</div></$list>
 
+<$list filter="[<status>!field:no-backups[yes]]" variable="ignore">
+<$list filter="[<status>get[backup-folder]]" variable="ignore" emptyMessage="""<div class="tc-nativesaver-note">A lower number deletes the others at the next backup</div>""">
+<$vars more={{{ [<status>get[backups-more]else[0]] }}}>
+<$vars total={{{ [prefix[$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/]count[]add<more>] }}} keep={{{ [<nativeSaverSettings>get[backups-to-keep]trim[]] }}}>
+<$list filter="[<keep>regexp<nativeSaverWholeNumber>compare:number:gt[0]compare:number:lt<total>]" variable="ignore"><div class="tc-nativesaver-note">The folder has <<total>> backups: the next backup deletes all but <<keep>></div></$list>
+</$vars>
+</$vars>
+</$list>
+</$list>
+
 <label class="tc-nativesaver-field"><span>Minutes between backups</span><$edit-text tiddler=<<nativeSaverSettings>> field="minutes-between-backups" tag="input" type="number" size="4" default="10"/></label>
 
 <div class="tc-nativesaver-note">The first save after that time makes a backup. With 0, each save makes one.</div>
