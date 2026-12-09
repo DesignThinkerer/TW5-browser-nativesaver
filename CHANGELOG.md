@@ -3,6 +3,13 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.47.0
+
+- **The settings say how many backups a lower "Backups to keep" deletes**, as it is typed,
+  e.g. "The folder has 33 backups: the next backup deletes all but 5". Nothing is deleted
+  until the next backup. Before the backups are listed, they say that a lower number deletes
+  the others.
+
 ## 0.46.0
 
 - **"Compress backups" can be disabled**, in the backup settings. The next backups are then
