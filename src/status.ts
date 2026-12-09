@@ -3,7 +3,8 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/status.js
 type: application/javascript
 module-type: library
 
-What the settings page and the dialog show about saving.
+What the settings page and the dialog show about saving, and the answer to TiddlyWiki's
+canSave(), which writes it.
 
 \*/
 import { isBackupCopy } from "./backups";
