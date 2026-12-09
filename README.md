@@ -40,9 +40,10 @@ computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser. It is ins
    "Select a folder", select the folder of a wiki and allow saving, or drop the folder onto the
    page. The form shows the folder's name, with "Change" to select another. Name the wiki, e.g.
    `notes`, and click "Add". For a new wiki, select "New empty wiki, from tiddlywiki.com" as
-   "Wiki file": the loader writes the latest empty TiddlyWiki into the folder, without any
-   plugin, as a file named after the wiki, e.g. `notes.html`. It never replaces a file. "New
-   empty wiki, prerelease from tiddlywiki.com" writes the next version, still in testing.
+   "Wiki file": the loader writes the latest empty TiddlyWiki into the folder, with Native
+   Saver unless you untick "With the Native Saver plugin", as a file named after the wiki, e.g.
+   `notes.html`. It never replaces a file. "New empty wiki, prerelease from tiddlywiki.com"
+   writes the next version, still in testing.
 2. Open the wiki at its address, e.g. `…/loader/w/notes/notes.html`. Bookmark it, or install it
    as an app, with "Install app" in the plugin's settings or from Chrome's address bar or menu
    on its page: the app has the wiki's own icon, `$:/favicon.ico`. When Chrome asks for access
