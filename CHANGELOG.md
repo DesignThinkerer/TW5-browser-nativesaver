@@ -3,6 +3,26 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.41.1
+
+- **On a server, a refused check before a save is no longer a conflict.** After a save, an
+  error such as an expired login said the file "was changed elsewhere", and a server that
+  compresses its pages and gives no ETag said so at every save. A save the server refuses shows
+  the dialog once, without an alert at each autosave.
+- **A file of the wiki's folder that cannot be read no longer stops saves with "Keep backups"**,
+  e.g. a temporary file another program deletes meanwhile. The plugin no longer forgets the
+  folder for it, and in the loader the backups no longer stop for the visit.
+- **Enabling "Keep backups" lists the backups already in the folder at once.** Selecting the
+  file, then the folder again, keeps a conflict or "Allow saving" in the settings.
+- **The save button's filename names a new wiki file only when it is an HTML filename**, as
+  "Wiki filename" does. A backup whose name is taken takes the next millisecond, instead of
+  stopping the save.
+- **Fixes in the loader**: "Remove" takes off a wiki kept in the browser whose files are gone.
+  The access page shows a request that fails, and a wiki removed meanwhile. A drop in Firefox
+  or Safari no longer throws. A write whose file cannot be closed is aborted, so no swap file
+  stays, in the plugin too.
+- **`npm run site` serves the built site on localhost**, as GitHub Pages does.
+
 ## 0.41.0
 
 - **In the loader, the plugin saves by PUT**, as on any web server that takes it, e.g.
