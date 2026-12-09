@@ -174,7 +174,8 @@ shows where it is. For a wiki from a website, the backup is read from the folder
   `wiki.replaced-<time>.html`. Each save puts a `<meta name="tw-nativesaver-revision">` mark at
   the top of the file to tell versions apart.
 - **Two tabs** of the same wiki save one at a time: the second finds the first one's changes
-  and asks, instead of replacing them.
+  and asks, instead of replacing them. A tab that comes back into view tells at once when the
+  file changed meanwhile, in another tab or by a sync tool, before you edit an old version.
 - **A wiki from a website**, such as the demo, is the website's version again after a refresh.
   The dialog says so: your saved version is in the file, and you carry on by opening it.
 - **A file opened on Android** (`content://`) has an address without a folder, and sometimes

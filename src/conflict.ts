@@ -6,11 +6,13 @@ module-type: library
 The check before a save: whether the wiki file has changes this page does not have.
 
 \*/
-import { CHECK_CONSISTENCY_FIELD, logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID } from "./config";
+import { CHECK_CONSISTENCY_FIELD, getSaverStyle, logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID } from "./config";
 import { isServedFromFS, reloadOpensFile } from "./page";
 import { pageIsServedFrom } from "./server";
 import { ConflictHelp, errorName, SaveError } from "./errors";
-import { isOwnWrite, SaveLocation } from "./location";
+import { IsThisPage, isOwnWrite, knownWikiFileName, SaveLocation } from "./location";
+import { readRememberedHandle } from "./remembered";
+import { ServerWiki } from "./put";
 
 // Leeway for file times that are rounded or come from a slightly different clock.
 const CLOCK_TOLERANCE_MS = 2000;
@@ -96,6 +98,30 @@ export async function withSaveLock(location: SaveLocation, save: () => Promise<v
     } finally {
         window.clearTimeout(timer);
     }
+}
+
+// Calls `look` when the page comes back into view, or its window gets the focus: the wiki file
+// may have changed meanwhile, saved in another tab or by a sync tool. Not again while it runs:
+// switching back to a tab gives both events.
+export function onPageShown(look: () => Promise<void>) {
+    let looking = false;
+    const shown = () => {
+        if (!looking && window.document.visibilityState === "visible") {
+            looking = true;
+            look().catch(err => logDebug("Could not look at the wiki file: %o", err)).then(() => { looking = false; });
+        }
+    };
+    window.document.addEventListener("visibilitychange", shown);
+    window.addEventListener("focus", shown);
+}
+
+// Where the wiki saves, as the saver knows it: the file on the page's server, the location in
+// use, else the remembered file or folder, unless it is not to be used.
+export interface SavesTo {
+    server: ServerWiki | null;
+    location: SaveLocation | null;
+    useRemembered: boolean;
+    isThisPage: IsThisPage;
 }
 
 // Compares the wiki file with what this page knows of it.
@@ -201,6 +227,32 @@ export class ConflictCheck {
     // null when they match, or neither side has one.
     revisionConflict(name: string, saved: string | null): string | null {
         return revisionConflict(name, saved, this.revision);
+    }
+
+    // Outside a save, e.g. when the page comes back into view: the conflict a save would find
+    // now, or null. Asks nothing: a file Chrome does not allow yet, and any failure, are left to
+    // the next save.
+    async changedElsewhere({ server, location, useRemembered, isThisPage }: SavesTo): Promise<SaveError | null> {
+        try {
+            if (server) {
+                await server.check(this);
+            } else if (location) {
+                if (await location.permissionHandle.queryPermission({ mode: "readwrite" }) === "granted") {
+                    await this.check(location);
+                }
+            } else if (useRemembered) {
+                const style = getSaverStyle(this.wiki);
+                const handle = await readRememberedHandle(this.wiki);
+                if (handle && handle.kind === (style === SaverStyle.SingleFile ? "file" : "directory") && await handle.queryPermission({ mode: "readwrite" }) === "granted") {
+                    const wikiFile = handle.kind === "directory" ? await knownWikiFileName(handle as FileSystemDirectoryHandle, this.wiki, isThisPage) : null;
+                    const conflict = await this.openingConflict(handle, style, wikiFile);
+                    return conflict && new SaveError(conflict.message, undefined, "conflict", conflict.help);
+                }
+            }
+        } catch (err) {
+            return err instanceof SaveError && err.needs === "conflict" ? err : null;
+        }
+        return null;
     }
 
     // On opening the wiki: the conflict message, and what it means for this page, if the

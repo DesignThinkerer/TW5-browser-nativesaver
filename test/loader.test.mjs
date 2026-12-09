@@ -229,8 +229,14 @@ describe('the loader, in Chrome', { skip }, () => {
 		$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 	}, text);
 
+	// A read while a save replaces the file can fail (NotReadableError): it is read again.
 	const fileContains = (path, text) => waitFor(async () => {
-		const saved = await readFile(path);
+		const saved = await readFile(path).catch(error => {
+			if (!/NotReadableError/.test(error.message)) {
+				throw error;
+			}
+			return '';
+		});
 		return saved.includes(text) ? saved : null;
 	}, path + ' to contain: ' + text);
 

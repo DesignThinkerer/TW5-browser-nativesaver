@@ -28,7 +28,8 @@ together.
   - `put.ts`: saving by PUT where the server takes it (`ServerWiki`): the check by ETag and
     revision mark, the save, the server's refusals.
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
-  - `conflict.ts`: the check before a save, the revision mark.
+  - `conflict.ts`: the check before a save, the revision mark, and the same check when the
+    tab comes back into view (`onPageShown`).
   - `backups.ts`: backup names, pruning, the list in the settings.
   - `accessible-dialog.ts`: opens the dialog; keyboard and screen reader support for it.
     `install.ts`: "Install app", where the browser has `navigator.install()` and the page a
@@ -184,7 +185,7 @@ together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 582 of its 600 lines: a new feature there starts by moving code out.
+- `saver.ts` is at 572 of its 600 lines: a new feature there starts by moving code out.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
 - The site is deployed by the Pages workflow; in the repository's settings, Pages has

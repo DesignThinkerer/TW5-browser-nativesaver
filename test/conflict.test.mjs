@@ -423,6 +423,59 @@ describe('revision mark: a page older than the remembered file', () => {
 	});
 });
 
+describe('when the tab comes back into view, a file changed elsewhere meanwhile', () => {
+	test('is told at once, as an autosave tells it: the dialog once, and nothing written or asked', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		world.hidden = true;
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki).error, '"wiki.html" was changed elsewhere since this tab last saved it.');
+		assert.deepEqual(world.modals, [DIALOG]);
+		browser.showPage();
+		await saver.idle();
+		assert.deepEqual(world.modals, [DIALOG], 'once');
+		assert.equal(world.content('wiki.html'), wikiPage('saved in another tab', 'r2'));
+		assert.equal(world.pickerCalls.length, 1, 'the first save\'s only');
+	});
+
+	test('...also for a remembered file this visit has not saved to yet', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		const second = reopen(first, { revision: 'r1' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'ready');
+		first.world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		second.browser.showPage();
+		await second.saver.idle();
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki).error, '"wiki.html" has changes that this page does not have.');
+	});
+
+	test('nothing is told while the file is as this tab left it, nor asked while Chrome asks again for access', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'ready');
+		world.permission = 'prompt';
+		const asked = world.permissionRequests;
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'ready', 'left to the next save');
+		assert.equal(world.permissionRequests, asked);
+		assert.deepEqual(world.modals, []);
+	});
+
+	test('is not looked for with "Ask before replacing" unticked', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings: { 'check-consistency?': 'no' } });
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'ready');
+	});
+});
+
 describe('on opening the wiki, a remembered file with changes this page does not have', () => {
 	const dialogOn = { 'show-welcome-modal?': 'yes' };
 

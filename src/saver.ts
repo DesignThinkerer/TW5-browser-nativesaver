@@ -20,7 +20,7 @@ import { ServerWiki, serverWiki } from "./put";
 import { canSaveHere, EMPTY_STATUS, SaverState, SaverStatus, statusAfterReset, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
 import { canInstallApp, installApp } from "./install";
-import { ConflictCheck, withSaveLock } from "./conflict";
+import { ConflictCheck, onPageShown, withSaveLock } from "./conflict";
 import { BackupPlace, Backups, downloadReplaced, fileToReplace, placeIn, placeOf, replacedFile } from "./backups";
 import { handleStorage } from "./storage";
 
@@ -249,6 +249,22 @@ class FileSystemSaver implements TWSaver {
         this.saveNow();
     }
 
+    // When the page comes back into view: whether the wiki file was changed elsewhere meanwhile,
+    // shown as an autosave shows it. Only while the wiki saves as it is, and nothing is asked.
+    private lookAtFile(): Promise<void> {
+        this.queue = this.queue.then(async () => {
+            if (this.status.state !== "ready" || !isEnabled(this.wiki) || !this.conflicts.shouldCheck()) {
+                return;
+            }
+            const where = { server: await this.server, location: this.location, useRemembered: !this.askForLocation, isThisPage: this.isThisPage };
+            const conflict = await this.conflicts.changedElsewhere(where);
+            if (conflict && this.status.state === "ready") {
+                this.reportFailure(conflict, false);
+            }
+        });
+        return this.queue;
+    }
+
     // Settles when the saves started so far are over.
     idle(): Promise<void> {
         return this.queue;
@@ -272,6 +288,7 @@ class FileSystemSaver implements TWSaver {
         // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
         this.listenToButtons();
+        onPageShown(() => this.lookAtFile());
         onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
         onSettingChange(this.wiki, SAVER_STYLE_FIELD, () => this.styleChanged());
         let state: SaverState = "choose";
