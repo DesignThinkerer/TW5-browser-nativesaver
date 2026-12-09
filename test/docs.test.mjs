@@ -84,16 +84,29 @@ describe('docs/ files', () => {
 		assert.match(start, /<h3 id="use">Use the loader<\/h3>\s*<ol class="steps">/);
 		assert.ok(start.indexOf('id="use"') < start.indexOf('id="install"'), 'the loader\'s steps first');
 		assert.match(start, /<h3 id="install">Install the plugin<\/h3>\s*<ol class="steps">/);
-		const features = html.slice(html.indexOf('<section aria-labelledby="features">'), html.indexOf('<section aria-labelledby="files">'));
+		const features = html.slice(html.indexOf('<section aria-labelledby="features">'), html.indexOf('<section aria-labelledby="conflicts">'));
 		assert.match(features, /<h2 id="features">What they do<\/h2>/);
 		const who = [...features.matchAll(/<dt>[^<]+<small>([^<]+)<\/small><\/dt>/g)].map(match => match[1]);
 		assert.deepEqual(who, ['both', 'loader; plugin over http(s)', 'both', 'plugin', 'plugin']);
 	});
 
-	test('index.html stays short, since people read about a fifth of a page: half its 948 words of 0.39.0', () => {
+	test('index.html shows what the plugin does with changes made elsewhere, with its dialog', () => {
+		const html = indexHtml();
+		const start = html.indexOf('<section aria-labelledby="conflicts">');
+		assert.ok(start > html.indexOf('<section aria-labelledby="features">') && start < html.indexOf('<section aria-labelledby="files">'), 'after what they do');
+		const section = html.slice(start, html.indexOf('</section>', start));
+		assert.match(section, /<h2 id="conflicts">Changes made elsewhere<\/h2>/);
+		assert.match(section, /"Combine and save"/);
+		assert.match(section, /"Replace"/);
+		// The screenshot that scripts/screenshot.mjs takes, described for those who do not see it.
+		const [, alt] = section.match(/<img src="conflict\.webp" width="640" height="370" loading="lazy" alt="([^"]+)">/);
+		assert.match(alt, /Changed in the file: Meeting notes \(new\), Reading list\. Changed on this page: Ideas\./);
+	});
+
+	test('index.html stays short, since people read about a fifth of a page: under 60% of its 948 words of 0.39.0', () => {
 		const text = indexHtml().replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ');
 		const words = text.split(/\s+/).filter(Boolean).length;
-		assert.ok(words <= 500, `${words} words`);
+		assert.ok(words <= 560, `${words} words`);
 	});
 
 	test('Jekyll is turned off, so GitHub Pages serves every file as is', () => {

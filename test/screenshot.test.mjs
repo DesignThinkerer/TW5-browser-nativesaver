@@ -1,8 +1,8 @@
-// scripts/screenshot.mjs, which retakes docs/settings.webp, run into a temporary file.
+// scripts/screenshot.mjs, which retakes the site's screenshots, run into a temporary folder.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,10 +21,18 @@ function webpSize(data) {
 	assert.fail('not a WebP image');
 }
 
-test('the screenshot of the settings has twice the size the site gives it', { skip: skipWithoutChrome }, () => {
-	const [, width, height] = readFileSync(file('docs/index.html'), 'utf8').match(/<img src="settings\.webp" width="(\d+)" height="(\d+)"/);
-	const out = join(mkdtempSync(join(tmpdir(), 'nativesaver-screenshot-')), 'settings.webp');
+test('the screenshots have twice the size the site gives them', { skip: skipWithoutChrome }, () => {
+	const out = mkdtempSync(join(tmpdir(), 'nativesaver-screenshot-'));
 	execFileSync(process.execPath, [file('scripts/screenshot.mjs'), out], { stdio: 'pipe' });
-	assert.deepEqual(webpSize(readFileSync(out)), [2 * width, 2 * height], 'a new one');
-	assert.deepEqual(webpSize(readFileSync(file('docs/settings.webp'))), [2 * width, 2 * height], 'the site\'s');
+	const taken = readdirSync(out).sort();
+	assert.deepEqual(taken, ['conflict.webp', 'settings.webp']);
+	for (const name of taken) {
+		assert.deepEqual(webpSize(readFileSync(join(out, name))), webpSize(readFileSync(file('docs/' + name))), name + ': the site\'s, of the same size');
+	}
+	const shown = [...readFileSync(file('docs/index.html'), 'utf8').matchAll(/<img src="(\w+\.webp)" width="(\d+)" height="(\d+)"/g)];
+	assert.ok(shown.some(([, name]) => name === 'settings.webp'), 'the settings are shown');
+	for (const [, name, width, height] of shown) {
+		assert.ok(taken.includes(name), name + ': taken by the script');
+		assert.deepEqual(webpSize(readFileSync(join(out, name))), [2 * width, 2 * height], name);
+	}
 });
