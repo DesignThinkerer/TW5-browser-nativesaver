@@ -19,14 +19,17 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
    status says Chrome did not allow saving, and no picker opens. Click "Allow saving" again and
    select "Allow on every visit": the wiki is saved, and the next visit saves without asking.
 6. Open the wiki in two tabs. Save in the first, then switch to the second: before any edit,
-   its dialog says the file was changed elsewhere, with the focus on its text. Edit a tiddler
-   in each tab, then save the second: the dialog lists each side's tiddler, and "Export this
-   page's changes" downloads the second's. Delete a tiddler in the second: the dialog lists it,
-   and says the export does not include it. "Combine and save" downloads the file's version,
-   then saves both sides' changes. Edit the same tiddler in both tabs: no "Combine and save".
-   Try "Save to a different file", "Reload" and "Replace", which first downloads the file's
-   version as `<name>.replaced-<time>.html`. Then add a line to the file in a text editor and
-   click the save button: the same dialog.
+   its dialog says the file was changed while this tab was in the background, with the focus
+   on its text, and "Reload" is its main button. Create a tiddler in each tab, then save the
+   second: the dialog lists each side's tiddler, marked "(new)". Click one: it opens, and the
+   dialog closes. "Export this page's changes" downloads the second's, and the dialog says to
+   drag the file into the wiki after "Reload". Delete a tiddler in the second: the dialog lists
+   it, marked "(deleted)", and says the export does not include it. Its first button is
+   "Combine and save", which downloads the file's version, then saves both sides' changes.
+   Edit the same tiddler in both tabs: no "Combine and save". Try "Save to a different file",
+   "Reload" and "Replace", which first downloads the file's version as
+   `<name>.replaced-<time>.html`. Then add a line to the file in a text editor and click the
+   save button: the same dialog.
 7. Delete the file on disk, then save: the plugin asks for a file, without an alert box.
 
 ## A wiki from a website
