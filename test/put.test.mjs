@@ -416,6 +416,7 @@ describe('on a server that takes PUT, such as the loader', () => {
 		const { browser, saver, wiki, world } = open();
 		await saver.ready;
 		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		browser.hidePage();
 		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
 		browser.showPage();
 		await saver.idle();

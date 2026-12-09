@@ -49,7 +49,6 @@ export class World {
 		this.listings = []; // the folders the page listed, by path, once for each listing
 		this.lookups = []; // the files and folders the page opened by name, by path
 		this.permissionRequests = 0;
-		this.hidden = false; // the page is in a tab out of view
 		this.confirmAnswer = true; // what the user answers to confirm() dialogs
 		this.confirms = [];
 		this.modals = []; // tiddlers shown with $tw.modal.display()
@@ -658,7 +657,8 @@ async function serveRequest(world, location, address, options = {}) {
 
 // One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
 // `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any.
-export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null } = {}) {
+// `hidden`: the page opens in a tab out of view.
+export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null, hidden = false } = {}) {
 	const pick = async (kind, options) => {
 		world.pickerCalls.push({ kind, options });
 		if (!world.activation) {
@@ -678,6 +678,8 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 	};
 	const location = new URL(url);
 	const pageListeners = [];
+	// The page's tab and window, as the user moves between them.
+	const page = { hidden, focused: !hidden };
 	const openedAt = world.clock; // when this page load started (performance.timeOrigin)
 	world.clock += 1000;
 	const window = {
@@ -754,8 +756,9 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		// Just enough DOM to tell whether the plugin's dialog is open, and the page's revision mark.
 		document: {
 			get visibilityState() {
-				return world.hidden ? 'hidden' : 'visible';
+				return page.hidden ? 'hidden' : 'visible';
 			},
+			hasFocus: () => page.focused,
 			addEventListener: (type, listener) => pageListeners.push({ type, listener }),
 			// A link that downloads what its address holds when clicked.
 			createElement: () => ({
@@ -781,15 +784,34 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			}
 		}
 	};
-	// The tab comes back into view, as when the user switches back to it: Chrome tells the
-	// document, then gives the window the focus.
-	const showPage = () => {
-		world.hidden = false;
-		for (const type of ['visibilitychange', 'focus']) {
-			pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
-		}
+	const fire = type => pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
+	// The window loses the focus, its tab still in view, e.g. to a text editor beside it.
+	const blurPage = () => {
+		page.focused = false;
+		fire('blur');
 	};
-	return { window, world, indexedDB, showPage };
+	// ...and gets it back.
+	const focusPage = () => {
+		page.focused = true;
+		fire('focus');
+	};
+	// The user switches to another tab: the window loses the focus, then the tab is hidden.
+	const hidePage = () => {
+		blurPage();
+		page.hidden = true;
+		fire('visibilitychange');
+	};
+	// The tab comes back into view, without the focus yet.
+	const showTab = () => {
+		page.hidden = false;
+		fire('visibilitychange');
+	};
+	// The user switches back to the tab: Chrome tells the document, then gives the window the focus.
+	const showPage = () => {
+		showTab();
+		focusPage();
+	};
+	return { window, world, indexedDB, blurPage, focusPage, hidePage, showTab, showPage };
 }
 
 const SHIPPED_SETTINGS = readTid(new URL('../src/settings-data.tid', import.meta.url)).fields;
@@ -966,8 +988,8 @@ export async function savedOnce(text = 'v1', { url, settings, world = new World(
 
 // Simulates closing the tab and opening the wiki again: same disk, same IndexedDB. `revision`
 // is the mark in the page that was opened: the file's own when it was opened from that file.
-export function reopen(previous, { url, settings, revision = null } = {}) {
-	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision });
+export function reopen(previous, { url, settings, revision = null, hidden = false } = {}) {
+	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision, hidden });
 	const wiki = createWiki(settings ?? previous.wiki.settings);
 	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };
 }

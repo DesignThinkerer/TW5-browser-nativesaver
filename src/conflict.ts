@@ -100,18 +100,23 @@ export async function withSaveLock(location: SaveLocation, save: () => Promise<v
     }
 }
 
-// Calls `look` when the page comes back into view, or its window gets the focus: the wiki file
-// may have changed meanwhile, saved in another tab or by a sync tool. Not again while it runs:
-// switching back to a tab gives both events.
+// Calls `look` when the page is back after the user left it: its tab comes back into view, or
+// its window gets the focus back, e.g. from a text editor beside it. The wiki file may have
+// changed meanwhile, saved in another tab or by a sync tool. Once for each return: switching
+// back to a tab gives both events.
 export function onPageShown(look: () => Promise<void>) {
-    let looking = false;
+    const document = window.document;
+    // A page opened in a tab out of view, or in a window without the focus, is not seen yet.
+    let left = document.visibilityState !== "visible" || !document.hasFocus();
+    const leave = () => { left = true; };
     const shown = () => {
-        if (!looking && window.document.visibilityState === "visible") {
-            looking = true;
-            look().catch(err => logDebug("Could not look at the wiki file: %o", err)).then(() => { looking = false; });
+        if (left && document.visibilityState === "visible") {
+            left = false;
+            look().catch(err => logDebug("Could not look at the wiki file: %o", err));
         }
     };
-    window.document.addEventListener("visibilitychange", shown);
+    document.addEventListener("visibilitychange", () => (document.visibilityState === "visible" ? shown() : leave()));
+    window.addEventListener("blur", leave);
     window.addEventListener("focus", shown);
 }
 
