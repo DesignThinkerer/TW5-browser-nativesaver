@@ -19,8 +19,10 @@ const P = '$:/plugins/theophile.dev/nativesaver-files';
 const UPLOADS = '$:/plugins/commons/file-uploads';
 const SAVER_FOLDER = '$:/plugins/slaymaker1907/browser-nativesaver/folder.js';
 const SAVER_STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
-// Whether files can be moved: "yes" or "no", for the settings.
+// Whether files can be moved: "yes", "no", or "folder" when the server does not take files in the
+// folder of the settings, for the settings.
 const CAN_MOVE = '$:/temp/plugins/theophile.dev/nativesaver-files/can-move';
+const FOLDER_CONFIG = '$:/config/nativesaver-files/folder';
 // File Uploads' two settings, which the companion ships.
 const UPLOADER_CONFIG = '$:/config/fileUploader';
 const ENABLED_CONFIG = '$:/config/fileUploads/uploadsEnabled';
@@ -293,6 +295,39 @@ describe('starting the uploads, on ' + core, () => {
 		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready' });
 		await settle();
 		assert.equal($tw.wiki.getTiddlerText(CAN_MOVE), 'yes');
+	});
+
+	test('on a server that does not take files in the folder of the settings, as the loader, sends nothing and tells the settings', async () => {
+		await start();
+		const world = new World();
+		$tw.testWikiStorage = STORAGES[1].make(world);
+		try {
+			$tw.wiki.addTiddler({ title: FOLDER_CONFIG, text: 'photos' });
+			image('photo.png');
+			await settle();
+			assert.deepEqual(sent, [], 'File Uploads would fail at each file');
+			assert.equal($tw.wiki.getTiddlerText(CAN_MOVE), 'folder');
+			assert.deepEqual(world.fetches.filter(asked => asked.method === 'PUT'), []);
+			// Back to "files", which the loader takes: the settings say so, and the tiddler is sent.
+			$tw.wiki.deleteTiddler(FOLDER_CONFIG);
+			await settle();
+			assert.equal($tw.wiki.getTiddlerText(CAN_MOVE), 'yes');
+			assert.equal(sent.length, 1);
+			assert.deepEqual(titles(sent[0]), ['photo.png']);
+		} finally {
+			$tw.wiki.deleteTiddler(FOLDER_CONFIG);
+		}
+	});
+
+	test('the storage of an older saver, which cannot say where the server takes files, can be written', async () => {
+		await start();
+		const { read, write, list } = notesStorage(new World());
+		$tw.testWikiStorage = { read, write, list };
+		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready' });
+		image('photo.png');
+		await settle();
+		assert.equal($tw.wiki.getTiddlerText(CAN_MOVE), 'yes');
+		assert.equal(sent.length, 1);
 	});
 
 	test('forgets what it found beside the wiki when the wiki file or the files\' folder changes, not at each save', async () => {
@@ -637,6 +672,13 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 			assert.match(text(), /Files go into files beside the wiki file(?! ?\.)/);
 			$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'no' });
 			assert.match(text(), /Nothing is moved yet: the wiki has to be saved to its folder, or by a server, and opened from there(?! ?\.)/);
+			assert.doesNotMatch(text(), /List unused files/);
+			$tw.wiki.addTiddler({ title: FOLDER_CONFIG, text: 'photos' });
+			$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'folder' });
+			assert.match(text(), /Nothing is moved: the server does not take files in photos \. The loader takes them in files only\./);
+			assert.doesNotMatch(text(), /Files go into|Nothing is moved yet/);
+			assert.match(text(), /List unused files/, 'the files beside the wiki can still be read');
+			$tw.wiki.deleteTiddler(FOLDER_CONFIG);
 			assert.match(text(), /Needs the Native Saver plugin(?! ?\.)/, 'the saver is not in this wiki');
 		} finally {
 			before ? $tw.wiki.addTiddler(before) : $tw.wiki.deleteTiddler(CAN_MOVE);

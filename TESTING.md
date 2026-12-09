@@ -145,7 +145,8 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
 30. With the companion, in step 26's wiki: import an image of 100 kB or more, without choosing
     or selecting anything. It is in `files` beside the wiki, by PUT, and shows from its address
     in the loader. In the companion's settings, "Folder beside the wiki file" set to another
-    name: an image is not moved, and the console says that the loader writes under `files`.
+    name: the settings say that the server does not take files there, and an image is not
+    moved, without an alert. Back to `files`: the image is moved.
 31. In the loader, open a wiki with File Uploads and the PUT uploader, both from the SQ Plugin
     Library, with "PUT" selected as the uploader and no plugin of ours: import an image of 100 kB
     or more. It is in `files` beside the wiki, and shows from its address. Import it again under

@@ -18,7 +18,7 @@ This plugin sets up File Uploads: it selects ''nativesaver'' as its uploader, an
 
 !! How it works
 
-* A file goes to `files` beside the wiki, under the title of its tiddler, e.g. `files/photo.png`. The ''settings'' tab has the name of that folder.
+* A file goes to `files` beside the wiki, under the title of its tiddler, e.g. `files/photo.png`. The ''settings'' tab has the name of that folder. The loader takes files in `files` only: with another name, the settings say so, and nothing is moved.
 * A tiddler is emptied only once its file is written.
 * A file is never replaced. Beside another file with its name, the new one is `photo-2.png`.
 * A file is never deleted, even when its tiddler is. "List unused files" in the settings names those no tiddler points to, with their size. Wikitext, a backup, or another wiki in the folder, can still use them.

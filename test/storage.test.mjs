@@ -105,6 +105,12 @@ for (const { name, make } of IMPLEMENTATIONS) {
 			assert.equal(await (await storage.read('files/été photo.png')).text(), 'png');
 		});
 
+		test('can write a file in "files": the folder\'s handle always can, the loader there', async () => {
+			const { storage } = setUp();
+			assert.equal(await storage.canWrite('files/photo.png'), true);
+			assert.equal(await storage.canWrite('files/trips/photo.png'), true);
+		});
+
 		test('refuses a path that is not a list of names', async () => {
 			const { world, storage } = setUp();
 			for (const path of ['files//x.txt', './x.txt', 'files/../notes.html', 'files\\x.txt', '']) {
@@ -174,6 +180,28 @@ describe('the wiki\'s storage on a server that takes PUT', () => {
 		assert.equal(world.fetches.at(-1).url, 'https://me.github.io/loader/w/notes/backups/');
 		const older = serverOnly.make(world, { listing: false });
 		await assert.rejects(older.list(''), { name: 'NotSupportedError' });
+	});
+
+	test('asks the server whether it takes a file at a path, by OPTIONS, and writes nothing', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		const storage = serverOnly.make(world);
+		assert.equal(await storage.canWrite('photos/été.png'), false, 'the loader takes files under "files" and "backups" only');
+		assert.equal(await storage.canWrite('files/été.png'), true);
+		assert.deepEqual(world.fetches.map(request => request.method + ' ' + request.url), [
+			'OPTIONS https://me.github.io/loader/w/notes/photos/%C3%A9t%C3%A9.png',
+			'OPTIONS https://me.github.io/loader/w/notes/files/%C3%A9t%C3%A9.png'
+		]);
+		assert.deepEqual(world.filesUnder('notes/'), []);
+		// A server that does not say, or cannot be reached: the write will tell.
+		world.answerWith = method => method === 'OPTIONS' ? { status: 404, headers: {} } : null;
+		assert.equal(await storage.canWrite('photos/x.png'), true, 'no Allow header');
+		world.answerWith = method => method === 'OPTIONS' ? { status: 405, headers: { allow: 'GET, HEAD' } } : null;
+		assert.equal(await storage.canWrite('photos/x.png'), false, 'a server that serves files only');
+		world.answerWith = null;
+		world.beforeRequest = () => { throw new TypeError('Failed to fetch'); };
+		assert.equal(await storage.canWrite('photos/x.png'), true, 'no answer');
+		await assert.rejects(storage.canWrite('../x.png'), TypeError);
 	});
 
 	test('a refused write or delete fails with the server\'s answer', async () => {
