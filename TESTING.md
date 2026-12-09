@@ -97,6 +97,9 @@ it to `dist/site`) has the three plugins; the companion sets File Uploads up.
 22. Served from its folder (`python3 -m http.server --bind 127.0.0.1`): the same.
 23. Import another image under the same title: `files` gets `<name>-2.png`, and the first file
     is unchanged. Delete a tiddler: its file stays.
+    Click "List unused files" in the companion's settings: that tiddler's file is named. Click
+    "Put the files back into the wiki": "Move files out of the wiki" is unticked, the images
+    show from the wiki, and the wiki file grows at the next save. The files stay in `files`.
 24. In the demo on the website, and on Android: nothing is moved, and no alert shows.
 25. In a wiki with the companion: "Get more plugins", then "SQ Plugin Library", lists File
     Uploads with the version of `demo/tiddlers/file-uploads.json`. In a wiki that got the

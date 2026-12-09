@@ -8,6 +8,7 @@ they can.
 
 \*/
 import { name as UPLOADER, wikiStorage } from "./uploader";
+import { listUnused, putBack } from "./files";
 
 export const name = "nativesaver-files";
 export const platforms = ["browser"];
@@ -68,6 +69,16 @@ export function startup() {
             $tw.wiki.addTiddler({ title: CAN_MOVE, text });
         }
     };
+
+    // The buttons of the settings.
+    $tw.rootWidget.addEventListener("nsf-list-unused", () => {
+        listUnused();
+        return false;
+    });
+    $tw.rootWidget.addEventListener("nsf-put-back", () => {
+        putBack();
+        return false;
+    });
 
     $tw.wiki.addEventListener("change", (changes: Record<string, unknown>) => {
         if (changes[SAVER_STATUS]) {

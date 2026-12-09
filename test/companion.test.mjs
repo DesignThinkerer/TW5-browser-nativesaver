@@ -4,7 +4,7 @@
 // storage module (build/storage.js) on the fake file system or the fake server of harness.mjs.
 // File Uploads is loaded, as the demo has it, for its settings; the tests call the uploader as it
 // does, and read what the plugin sends to it.
-import { describe, test, before } from 'node:test';
+import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -333,6 +333,83 @@ describe('starting the uploads, on ' + core, () => {
 		} finally {
 			$tw.uploadHandler = handler;
 		}
+	});
+});
+
+describe('the files moved out, on ' + core, () => {
+	const T = '$:/temp/plugins/theophile.dev/nativesaver-files/';
+	const files = () => $tw.modules.execute(P + '/files.js');
+	after(() => {
+		for (const title of ['Used', 'Spaced', 'Elsewhere', '$:/config/nativesaver-files/enabled', T + 'unused', T + 'put-back', CAN_MOVE]) {
+			$tw.wiki.deleteTiddler(title);
+		}
+	});
+	// A folder with four files, and the tiddlers that point to two of them: one by a name with a
+	// space, encoded as the uploader writes it. One more points elsewhere.
+	const moved = () => {
+		const world = new World();
+		const storage = notesStorage(world);
+		for (const [path, content] of [['files/used.png', 'PNG\u00e9'], ['files/a b.png', 'spaced'], ['files/unused.png', 'old'], ['files/sub/old.txt', 'older']]) {
+			world.writeFile('notes/' + path, content);
+		}
+		world.dirs.add('notes/files').add('notes/files/sub');
+		$tw.testWikiStorage = storage;
+		$tw.wiki.addTiddler({ title: 'Used', type: 'image/png', text: '', _canonical_uri: 'files/used.png' });
+		$tw.wiki.addTiddler({ title: 'Spaced', type: 'text/plain', text: '', _canonical_uri: 'files/a%20b.png' });
+		$tw.wiki.addTiddler({ title: 'Elsewhere', type: 'image/png', text: '', _canonical_uri: 'https://example.com/files/x.png' });
+		$tw.wiki.deleteTiddler('$:/config/nativesaver-files/enabled');
+		return world;
+	};
+
+	test('lists the files of the folder, in its folders too, that no tiddler points to', async () => {
+		moved();
+		await files().listUnused();
+		assert.deepEqual($tw.wiki.getTiddler(T + 'unused').fields.list, ['files/sub/old.txt', 'files/unused.png']);
+		assert.equal($tw.wiki.getTiddlerText(T + 'unused'), '');
+	});
+
+	test('puts the files back into the tiddlers that point to them, after disabling moving files out; the files stay', async () => {
+		const world = moved();
+		await files().putBack();
+		assert.equal($tw.wiki.getTiddlerText('$:/config/nativesaver-files/enabled'), 'no', 'or File Uploads would move them out again');
+		// Five bytes, one over 127: the base64 has its padding.
+		assert.equal($tw.wiki.getTiddlerText('Used'), Buffer.from('PNG\u00e9').toString('base64'));
+		assert.equal($tw.wiki.getTiddler('Used').fields._canonical_uri, undefined);
+		assert.equal($tw.wiki.getTiddlerText('Spaced'), 'spaced', 'a text type, as text');
+		assert.equal($tw.wiki.getTiddler('Elsewhere').fields._canonical_uri, 'https://example.com/files/x.png');
+		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 2 files back into their tiddlers. They stay beside the wiki.');
+		assert.equal(world.content('notes/files/used.png'), 'PNG\u00e9');
+	});
+
+	test('says when a file cannot be read, and keeps its tiddler as it is', async () => {
+		const world = moved();
+		world.files.delete('notes/files/used.png');
+		await files().putBack();
+		assert.equal($tw.wiki.getTiddler('Used').fields._canonical_uri, 'files/used.png');
+		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 1 file back into its tiddler. It stays beside the wiki. Could not read: files/used.png');
+	});
+
+	test('on a server that does not list its files, says so', async () => {
+		const world = new World();
+		$tw.testWikiStorage = STORAGES[1].make(world);
+		world.putServer.listing = false;
+		await files().listUnused();
+		assert.equal($tw.wiki.getTiddlerText(T + 'unused'), 'The server does not list its files.');
+	});
+
+	test('the settings offer both while files can be moved, and the startup hears their messages', () => {
+		$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'yes' });
+		const html = $tw.wiki.renderTiddler('text/html', P + '/settings');
+		assert.match(html, /List unused files/);
+		assert.match(html, /Put the files back into the wiki/);
+		const listened = [];
+		const rootWidget = $tw.rootWidget;
+		$tw.rootWidget = { addEventListener: type => listened.push(type) };
+		$tw.wiki.addEventListener = () => {};
+		$tw.modules.execute(P + '/startup.js').startup();
+		$tw.rootWidget = rootWidget;
+		delete $tw.wiki.addEventListener;
+		assert.deepEqual(listened.sort(), ['nsf-list-unused', 'nsf-put-back']);
 	});
 });
 
