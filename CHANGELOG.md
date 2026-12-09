@@ -3,6 +3,29 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.42.0
+
+- **A tab that comes back into view tells when the file changed meanwhile**, e.g. in another
+  tab or by a sync tool: the dialog shows before you edit an old copy. Nothing is asked: a file
+  Chrome does not allow yet is left to the next save.
+- **On a conflict, the status and the dialog list what changed**: the tiddlers changed in the
+  file, on this page, and on both sides. "Export this page's changes" downloads this page's as
+  JSON, to import after "Reload".
+- **"Combine and save"**: when no tiddler changed on both sides, it takes the file's changes
+  into this page, then saves both. It keeps the file's version first, as "Replace" does. A
+  change in the file to a plugin, the core or the saver's settings is left to a reload.
+- **New empty wikis in the loader come with Native Saver**, unless "With the Native Saver
+  plugin" is unticked. Only where the plugin saves: in Firefox, Safari or Chrome on Android, a
+  new wiki has none.
+- **In the loader, "Download" gives a ZIP of the wiki file and its files**, for a wiki kept in
+  the browser whose `files` folder has files, e.g. images the companion moved out. When the
+  files cannot go in a ZIP, the wiki file comes alone, with the reason.
+- **A backup opened in the loader shows the images the companion moved out**, from `files`
+  beside the wiki. A backup opened from disk still does not.
+- **The companion lists the files no tiddler points to**, with their sizes, to delete by hand.
+  **"Put the files back into the wiki"** reads them back into their tiddlers, after asking, and
+  disables moving files out.
+
 ## 0.41.1
 
 - **On a server, a refused check before a save is no longer a conflict.** After a save, an
