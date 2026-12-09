@@ -62,7 +62,7 @@ describe('the tiddlers of a wiki file', () => {
 describe('what each side changed since the page last had the file\'s version', () => {
 	test('in the file, on this page, and on both sides differently; one change made on both sides is no difference', () => {
 		const wiki = new $tw.Wiki();
-		for (const title of ['A', 'B', 'C', 'D', 'E', 'Same', '$:/StoryList', '$:/state/x']) {
+		for (const title of ['A', 'B', 'C', 'D', 'E', 'I', 'J', 'Same', '$:/StoryList', '$:/state/x']) {
 			wiki.addTiddler({ title, text: title + ' as opened', tags: 'one [[two words]]', modified: '20260101000000000' });
 		}
 		const baseline = new merge.Baseline();
@@ -74,6 +74,10 @@ describe('what each side changed since the page last had the file\'s version', (
 		theirs.set('G', { title: 'G', text: 'added in the file' });
 		theirs.set('E', { ...theirs.get('E'), text: 'E changed in the file' });
 		theirs.set('Same', { ...theirs.get('Same'), text: 'the same change' });
+		// Changed on both sides: added on both, edited in the file and deleted here, the reverse.
+		theirs.set('H', { title: 'H', text: 'added in the file' });
+		theirs.set('I', { ...theirs.get('I'), text: 'I changed in the file' });
+		theirs.delete('J');
 		theirs.set('$:/StoryList', { title: '$:/StoryList', list: 'G A' });
 		// The code a save writes beside the tiddlers.
 		theirs.set('$:/boot/boot.js', { title: '$:/boot/boot.js', type: 'application/javascript', text: 'boot' });
@@ -84,10 +88,17 @@ describe('what each side changed since the page last had the file\'s version', (
 		wiki.addTiddler({ title: 'F', text: 'added here' });
 		wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler('E'), { text: 'E changed here' }));
 		wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler('Same'), { text: 'the same change' }));
+		wiki.addTiddler({ title: 'H', text: 'added here' });
+		wiki.deleteTiddler('I');
+		wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler('J'), { text: 'J changed here' }));
 		wiki.addTiddler({ title: '$:/StoryList', list: 'F B' });
 		wiki.addTiddler({ title: '$:/temp/plugins/x', text: 'not saved' });
 		const changes = merge.changesSince(baseline, wiki, merge.fileTiddlers(file(store([...theirs.values()]))));
-		assert.deepEqual(changes, { file: ['A', 'D', 'G'], page: ['B', 'C', 'F'], both: ['E'] });
+		assert.deepEqual(changes, {
+			file: ['A', 'D', 'G'], page: ['B', 'C', 'F'], both: ['E', 'H', 'I', 'J'],
+			// How: new since the base, deleted in the file, deleted on this page.
+			added: ['F', 'G', 'H'], deletedInFile: ['D', 'J'], deletedOnPage: ['C', 'I']
+		});
 	});
 
 	test('a tiddler as the file saved it, with its dates and lists as text, is the same tiddler', () => {
@@ -96,7 +107,7 @@ describe('what each side changed since the page last had the file\'s version', (
 		const baseline = new merge.Baseline();
 		baseline.take(wiki);
 		const theirs = merge.fileTiddlers(file(store([saved(wiki.getTiddler('A'))])));
-		assert.deepEqual(merge.changesSince(baseline, wiki, theirs), { file: [], page: [], both: [] });
+		assert.deepEqual(merge.changesSince(baseline, wiki, theirs), { file: [], page: [], both: [], added: [], deletedInFile: [], deletedOnPage: [] });
 	});
 
 	test('fields are compared as a save writes them: a number, or a date that does not parse, is the same in the file', () => {
@@ -106,7 +117,7 @@ describe('what each side changed since the page last had the file\'s version', (
 		const baseline = new merge.Baseline();
 		baseline.take(wiki);
 		const theirs = merge.fileTiddlers(file(store([saved(wiki.getTiddler('Count')), { title: 'No date', text: 'd', created: '' }])));
-		assert.deepEqual(merge.changesSince(baseline, wiki, theirs), { file: [], page: [], both: [] });
+		assert.deepEqual(merge.changesSince(baseline, wiki, theirs), { file: [], page: [], both: [], added: [], deletedInFile: [], deletedOnPage: [] });
 	});
 
 	test('only the tiddlers the save template writes: without the core, for the template that loads it from a file of its own', () => {
@@ -123,7 +134,7 @@ describe('what each side changed since the page last had the file\'s version', (
 		baseline.take(wiki);
 		assert.ok(!baseline.tiddlers.has('$:/core'));
 		const theirs = merge.fileTiddlers(file(store(['A', '$:/config/SaveWikiButton/Template'].map(title => saved(wiki.getTiddler(title))))));
-		assert.deepEqual(merge.changesSince(baseline, wiki, theirs), { file: [], page: [], both: [] });
+		assert.deepEqual(merge.changesSince(baseline, wiki, theirs), { file: [], page: [], both: [], added: [], deletedInFile: [], deletedOnPage: [] });
 	});
 
 	test('the base is what the page had when it took it: a later save takes it again', () => {
@@ -136,7 +147,7 @@ describe('what each side changed since the page last had the file\'s version', (
 		// The save of v1 ends after the edit: the base is v1, as written.
 		baseline.use(atSave);
 		const theirs = merge.fileTiddlers(file(store([{ title: 'A', text: 'v1' }])));
-		assert.deepEqual(merge.changesSince(baseline, wiki, theirs), { file: [], page: ['A'], both: [] });
+		assert.deepEqual(merge.changesSince(baseline, wiki, theirs), { file: [], page: ['A'], both: [], added: [], deletedInFile: [], deletedOnPage: [] });
 	});
 
 });
@@ -156,7 +167,7 @@ describe('the lists in the status, for a conflict', () => {
 	// The report of a page in a conflict over wiki.html, as the saver makes it; `help.file` gives
 	// the file as `html()` has it, and counts the reads.
 	const inConflict = (wiki, html) => {
-		const status = { state: 'conflict', file: 'wiki.html', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': '', 'can-combine': '' };
+		const status = { state: 'conflict', file: 'wiki.html', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': '', added: '', 'deleted-in-file': '', 'deleted-on-page': '', 'can-combine': '', changes: '' };
 		const report = new merge.ChangeReport(wiki, () => status, changes => Object.assign(status, changes));
 		report.opened();
 		const help = { reload: true, website: false, reads: 0 };
@@ -189,6 +200,46 @@ describe('the lists in the status, for a conflict', () => {
 		await settled();
 		assert.equal(help.reads, 2);
 		assert.deepEqual(lists(status), ['Kept [[New one]]', 'Here', '']);
+	});
+
+	test('say which listed tiddlers are new, and which side deleted them', async () => {
+		const wiki = new $tw.Wiki();
+		wiki.addTiddler({ title: 'Kept', text: 'k' });
+		wiki.addTiddler({ title: 'Gone there', text: 'g' });
+		wiki.addTiddler({ title: 'Gone here', text: 'h' });
+		const { status, report, help } = inConflict(wiki, () => file(store([{ title: 'Kept', text: 'k' }, { title: 'Gone here', text: 'h' }, { title: 'New one', text: 'n' }])));
+		wiki.deleteTiddler('Gone here');
+		wiki.addTiddler({ title: 'Mine', text: 'm' });
+		report.describe(help);
+		await until(() => status['changed-in-file'], 'the lists');
+		assert.deepEqual(lists(status), ['[[Gone there]] [[New one]]', '[[Gone here]] Mine', '']);
+		assert.deepEqual([status.added, status['deleted-in-file'], status['deleted-on-page']], ['Mine [[New one]]', '[[Gone there]]', '[[Gone here]]']);
+		report.forget();
+		assert.deepEqual([status.added, status['deleted-in-file'], status['deleted-on-page']], ['', '', '']);
+	});
+
+	test('say that the file is being read until the lists are known; a read again keeps the lists shown', async () => {
+		const wiki = new $tw.Wiki();
+		wiki.addTiddler({ title: 'Kept', text: 'k' });
+		let html = file(store([{ title: 'Kept', text: 'k' }, { title: 'New one', text: 'n' }]));
+		const { status, report, help } = inConflict(wiki, () => html);
+		report.describe(help);
+		assert.equal(status.changes, 'reading');
+		await until(() => status.changes === 'read', 'the lists');
+		assert.deepEqual(lists(status), ['[[New one]]', '', '']);
+		// A save the user starts reads the file again: the lists stay meanwhile.
+		html = file(store([{ title: 'Kept', text: 'k' }, { title: 'New one', text: 'n' }, { title: 'Another', text: 'a' }]));
+		report.describe(help, true);
+		assert.equal(status.changes, 'read');
+		assert.deepEqual(lists(status), ['[[New one]]', '', '']);
+		await until(() => status['changed-in-file'] === 'Another [[New one]]', 'the new lists');
+		// A file that is not a wiki gives no lists, and is not being read any more.
+		const other = inConflict(wiki, () => '<html>not a wiki</html>');
+		other.report.describe(other.help);
+		assert.equal(other.status.changes, 'reading');
+		await until(() => other.status.changes === '', 'the read');
+		report.forget();
+		assert.equal(status.changes, '');
 	});
 
 	test('after "Forget the file", the next conflict over the same file reads it again', async () => {

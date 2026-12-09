@@ -42,6 +42,7 @@ const VARIANTS = [
 	{ name: 'conflict-reload-root', status: { ...base, state: 'conflict', 'opened-from': 'disk', 'page-file': 'wiki.html', 'page-folder': '/', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
 	{ name: 'conflict-reload-windows', status: { ...base, state: 'conflict', 'opened-from': 'disk', 'page-file': 'wiki.html', 'page-folder': 'C:/Users/me', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes' } },
 	{ name: 'conflict-website', status: { ...base, state: 'conflict', error: '"wiki.html" has changes that this page does not have.', 'can-reload': 'no', 'website-version': 'yes' } },
+	{ name: 'conflict-website-combine', status: { ...base, state: 'conflict', error: '"wiki.html" has changes that this page does not have.', 'can-reload': 'no', 'website-version': 'yes', changes: 'read', 'changed-in-file': 'Alpha', 'can-combine': 'yes' } },
 	{ name: 'conflict-website-folder', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" has changes that this page does not have.', 'can-reload': 'no', 'website-version': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	{ name: 'error', status: { ...base, state: 'error', error: 'Disk full' } },
 	// Once the file is read: what each side changed.
@@ -49,6 +50,20 @@ const VARIANTS = [
 	{ name: 'conflict-changes-many', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') }, tiddlers: [{ title: 'T5', text: 't' }] },
 	// Titles that are not on this page, with wikitext in them; and only deletions on this page.
 	{ name: 'conflict-changes-deleted', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': "HelloWorld [[My ''bold'' note]]", 'changed-on-page': 'Gone', 'changed-on-both': '' } },
+	// "Reload" can open the file's version: when this page changed nothing, and when it did.
+	{ name: 'conflict-reload-unchanged', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes', changes: 'read', 'changed-in-file': 'Alpha', 'can-combine': 'yes' } },
+	{ name: 'conflict-reload-changed', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes', changes: 'read', 'changed-in-file': 'Alpha', 'changed-on-page': 'Delta', 'can-combine': 'yes' }, tiddlers: [{ title: 'Delta', text: 'd' }] },
+	// "Combine and save" with backups.
+	{ name: 'conflict-combine-backups', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', changes: 'read', 'changed-in-file': 'Alpha', 'can-combine': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
+	// Found as the tab came back into view.
+	{ name: 'conflict-on-return', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'on-return': 'yes' } },
+	// While the file is read for the lists.
+	{ name: 'conflict-reading', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', changes: 'reading' } },
+	// System tiddlers among them; and more than the dialog lists, with system ones.
+	{ name: 'conflict-changes-system', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '$:/config/a Alpha $:/plugins/b', 'changed-on-page': '$:/x', 'changed-on-both': '' } },
+	{ name: 'conflict-changes-many-system', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') + ' $:/sys/a $:/sys/b' } },
+	// How each tiddler changed: new, deleted in the file or on this page, else edited.
+	{ name: 'conflict-changes-kinds', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': 'Edited New Old', 'changed-on-page': 'Mine Removed', 'changed-on-both': 'Both1 Both2 Both3', added: 'New Mine Both1', 'deleted-in-file': 'Old Both2', 'deleted-on-page': 'Removed Both3' }, tiddlers: [{ title: 'Edited', text: 'e' }, { title: 'Mine', text: 'm' }, { title: 'Both2', text: 'b' }] },
 	{ name: 'choose-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' } },
 	{ name: 'choose-disk-remembering', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' }, settings: { 'allow-indexedDB?': 'yes' } },
 	{ name: 'choose-folder-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'demo2.html', 'page-file': 'demo2.html', 'page-folder': '/home/me/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
@@ -104,6 +119,8 @@ const CORES = [
 	{ label: 'the current TiddlyWiki', name: 'tiddlywiki' },
 	{ label: 'the oldest TiddlyWiki it supports', name: 'tiddlywiki-oldest' }
 ];
+// The labels of the buttons under the text: the actions.
+const actions = html => [...html.split('class="tc-nativesaver-actions"')[1].matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(match => match[1].replace(/<[^>]+>/g, '').trim());
 const coreVersion = name => JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version;
 
 describe('the oldest TiddlyWiki the plugin supports', () => {
@@ -432,13 +449,13 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	});
 
 	test('settings and dialog, a conflict once the file is read: what each side changed, "Combine and save" and "Export this page\'s changes"', () => {
-		const { settings, settingsButtons, settingsLinks, dialog, dialogButtons } = variant('conflict-changes');
-		for (const [text, buttons] of [[settings, settingsButtons], [dialog, dialogButtons]]) {
+		const { settings, settingsButtons, settingsLinks, settingsHtml, dialog, dialogButtons, dialogHtml } = variant('conflict-changes');
+		for (const [text, buttons, html] of [[settings, settingsButtons, settingsHtml], [dialog, dialogButtons, dialogHtml]]) {
 			assert.match(text, /Changed in the file: Alpha ?, Beta gamma(?! and)/);
 			assert.match(text, /Changed on this page: Delta/);
 			assert.doesNotMatch(text, /Changed on both sides/);
 			assert.ok(buttons.includes('Export this page\'s changes'), buttons);
-			assert.equal(buttons[0], 'Combine and save', 'first: none changed on both sides');
+			assert.equal(actions(html)[0], 'Combine and save', 'first: none changed on both sides');
 		}
 		// A link to a tiddler of this page; plain text for one it does not have, e.g. one added in the file.
 		assert.ok(settingsLinks.some(link => link.text === 'Beta gamma' && link.href === '#Beta%20gamma'), JSON.stringify(settingsLinks));
@@ -471,6 +488,99 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			filename: 'wiki.changes.json',
 			exported: ['Delta', 'T5']
 		});
+	});
+
+	test('settings and dialog, a conflict once the file is read: each listed tiddler says whether it is new or deleted', () => {
+		const { settings, dialog } = variant('conflict-changes-kinds');
+		for (const text of [settings, dialog]) {
+			assert.match(text, /Changed in the file: Edited ?, New \(new\) ?, Old \(deleted\)/);
+			assert.match(text, /Changed on this page: Mine \(new\) ?, Removed \(deleted\)/);
+			assert.match(text, /Changed on both sides: Both1 \(new\) ?, Both2 \(deleted in the file\) ?, Both3 \(deleted on this page\)/);
+		}
+	});
+
+	test('settings and dialog, a conflict: the likely action is the main button, first', () => {
+		const main = html => [...html.split('class="tc-nativesaver-actions"')[1].matchAll(/<button[^>]*class="[^"]*tc-btn-big-green[^"]*"[^>]*>([\s\S]*?)<\/button>/g)].map(match => match[1].replace(/<[^>]+>/g, '').trim());
+		// This page changed nothing: "Reload".
+		const unchanged = variant('conflict-reload-unchanged');
+		for (const html of [unchanged.settingsHtml, unchanged.dialogHtml]) {
+			assert.deepEqual(actions(html), ['Reload', 'Combine and save', 'Save to a different file', 'Replace wiki.html']);
+			assert.deepEqual(main(html), ['Reload']);
+		}
+		// It did: "Combine and save", where it is offered.
+		for (const name of ['conflict-reload-changed', 'conflict-changes']) {
+			const { settingsHtml, dialogHtml } = variant(name);
+			for (const html of [settingsHtml, dialogHtml]) {
+				assert.equal(actions(html)[0], 'Combine and save', name);
+				assert.deepEqual(main(html), ['Combine and save'], name);
+			}
+		}
+		assert.deepEqual(actions(variant('conflict-reload-changed').dialogHtml).slice(1, 3), ['Save to a different file', 'Reload']);
+		// Before the lists are known: no main button, as before.
+		const { dialogHtml } = variant('conflict-reload');
+		assert.deepEqual(actions(dialogHtml), ['Save to a different file', 'Reload', 'Replace wiki.html']);
+		assert.deepEqual(main(dialogHtml), []);
+	});
+
+	test('settings and dialog, a conflict: "Combine and save" keeps the file\'s version too', () => {
+		for (const text of [variant('conflict-changes').settings, variant('conflict-changes').dialog]) {
+			assert.match(text, /"Combine and save" and "Replace" download the file's version first\./);
+		}
+		assert.match(variant('conflict-combine-backups').dialog, /"Combine and save" and "Replace" keep the file's version as a backup\./);
+		assert.match(variant('conflict').dialog, /(?<!and )"Replace" downloads the file's version first\./, 'not offered');
+		assert.match(variant('conflict-website-combine').dialog, /"Combine and save" and "Replace" download your saved version first\./);
+		assert.match(variant('conflict-website').dialog, /(?<!and )"Replace" downloads your saved version first\./, 'not offered');
+	});
+
+	test('settings and dialog, a conflict: what to do with the export after "Reload"', () => {
+		const AFTER_EXPORT = /To keep this page's changes after "Reload", export them, then drag the file into the wiki(?!\.)/;
+		const changed = variant('conflict-reload-changed');
+		for (const text of [changed.settings, changed.dialog]) {
+			assert.match(text, AFTER_EXPORT);
+		}
+		assert.doesNotMatch(variant('conflict-changes').dialog, AFTER_EXPORT, 'no "Reload"');
+		assert.doesNotMatch(variant('conflict-reload-unchanged').dialog, AFTER_EXPORT, 'nothing to export');
+	});
+
+	test('settings and dialog, a conflict found as the tab came back into view: says so', () => {
+		const LINE = /last saved it\. While this tab was in the background, the file was changed, e\.g\. in another tab or by a sync tool\. "Replace"/;
+		for (const text of [variant('conflict-on-return').settings, variant('conflict-on-return').dialog]) {
+			assert.match(text, LINE);
+		}
+		assert.doesNotMatch(variant('conflict-changes').dialog, /in the background/);
+	});
+
+	test('settings and dialog, a conflict while the file is read: "Reading the file…" in place of the lists', () => {
+		const reading = variant('conflict-reading');
+		for (const text of [reading.settings, reading.dialog]) {
+			assert.match(text, /Mac\)\. Reading the file… Save to a different file/);
+		}
+		for (const text of [variant('conflict').dialog, variant('conflict-changes').dialog]) {
+			assert.doesNotMatch(text, /Reading the file/);
+		}
+	});
+
+	test('the dialog lists the user\'s tiddlers first, up to 10, and counts the others; the settings list them all', () => {
+		const system = variant('conflict-changes-system');
+		assert.match(system.dialog, /Changed in the file: Alpha and 2 system tiddlers/);
+		assert.match(system.dialog, /Changed on this page: 1 system tiddler(?!s)/);
+		assert.match(system.settings, /Changed in the file: Alpha ?, \$:\/config\/a ?, \$:\/plugins\/b/);
+		assert.match(system.settings, /Changed on this page: \$:\/x/);
+		const many = variant('conflict-changes-many-system');
+		assert.match(many.dialog, /Changed on both sides: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, 3 more and 2 system tiddlers/);
+		assert.match(many.settings, /Changed on both sides: T1, (T\d+, ){11}T13, \$:\/sys\/a, \$:\/sys\/b/);
+		assert.doesNotMatch(many.settings, /more|system tiddlers/);
+		assert.match(variant('conflict-changes-many').settings, /T10, T11, T12, T13(?! and)/);
+		// What the dialog leaves out opens the settings, where the lists are whole, and closes the dialog.
+		assert.deepEqual(wiki.conflictClicks.dialogRest, [['tm-navigate', '$:/plugins/slaymaker1907/browser-nativesaver/settings'], ['tm-close-tiddler']]);
+	});
+
+	test('in the dialog, a click on a title opens its tiddler, then closes the dialog; in the settings, a title is a link', () => {
+		assert.deepEqual(wiki.conflictClicks.dialogTitle, [['tm-navigate', 'Delta'], ['tm-close-tiddler']]);
+		assert.equal(wiki.conflictClicks.settingsTitle, null, 'no button');
+		const { settingsLinks, dialogHtml } = variant('conflict-changes');
+		assert.ok(settingsLinks.some(link => link.text === 'Beta gamma'), JSON.stringify(settingsLinks));
+		assert.doesNotMatch(dialogHtml, /<a [^>]*>Beta gamma<\/a>/, 'no link behind the modal');
 	});
 
 	test('settings and dialog, a page from a website whose saved version is in the file: where it is and how to carry on', () => {

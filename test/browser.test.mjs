@@ -311,6 +311,12 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.deepEqual(exported.map(tiddler => [tiddler.title, tiddler.text]), [['Browser test', 'after the conflict'], ['Edited here', 'y']]);
 		assert.equal(await saverState(), 'conflict');
 		assert.ok((await readSavedFile('wiki.html')).includes('Added elsewhere'), 'nothing replaced');
+		// A title opens its tiddler, in front: the dialog closes, and the conflict stays in the status.
+		await page.click('.tc-modal .tc-nativesaver-dialog button:text-is("Edited here")');
+		await dialogClosed();
+		await page.waitForSelector('.tc-story-river [data-tiddler-title="Edited here"]', { state: 'visible' });
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerList('$:/StoryList')[0]), 'Edited here');
+		assert.equal(await saverState(), 'conflict');
 		assert.deepEqual(browserDialogs, []);
 	});
 

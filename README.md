@@ -175,8 +175,10 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 - **A file changed elsewhere.** Keep "Ask before replacing a file changed elsewhere" on. If
   the file has changes the page lacks, saved from another tab or because the page is an older
   copy, the dialog lets you save to a different file or replace it. It lists the tiddlers
-  changed in the file and on the page, and "Export this page's changes" downloads this page's
-  as JSON, to import after a reload: the tiddlers it deleted are not in it. When none changed
+  changed in the file and on the page, and says which are new or deleted. In the dialog, a
+  title opens its tiddler, and the settings list them all. "Export this page's changes"
+  downloads this page's as JSON, to drag into the wiki after "Reload": the tiddlers it deleted
+  are not in it. When the page changed nothing, "Reload" is the main button. When none changed
   on both sides, "Combine and save" takes the file's changes into the page, then saves both. A
   tiddler open for editing counts as changed on the page. A plugin, a module or the settings of
   Native Saver changed in the file need a reload instead. It and "Replace" first keep the

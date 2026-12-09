@@ -111,11 +111,15 @@ export class Baseline {
     }
 }
 
-// Titles, in order: in the file only, on this page only, and on both sides differently.
+// Titles, in order: in the file only, on this page only, and on both sides differently. Of
+// those, the ones the base does not have, and those the file or this page deleted.
 export interface Changes {
     file: string[];
     page: string[];
     both: string[];
+    added: string[];
+    deletedInFile: string[];
+    deletedOnPage: string[];
 }
 
 // The last comparison of each version of a tiddler: the lists are made again at each edit
@@ -155,19 +159,23 @@ export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<strin
         }
     });
     const titles = new Set([...base.keys(), ...ours.keys(), ...[...theirs].filter(([title, tiddler]) => isContent(title, tiddler)).map(([title]) => title)]);
-    const changes: Changes = { file: [], page: [], both: [] };
+    const changes: Changes = { file: [], page: [], both: [], added: [], deletedInFile: [], deletedOnPage: [] };
     for (const title of [...titles].sort()) {
         const was = base.get(title), mine = ours.get(title), file = theirs.get(title);
         const inFile = !same(was, file);
         const onPage = !same(was, mine) || (inFile && editing.has(title));
-        if (inFile && onPage) {
-            if (!same(mine, file)) {
-                changes.both.push(title);
+        const list = inFile && onPage ? (same(mine, file) ? null : changes.both) : inFile ? changes.file : onPage ? changes.page : null;
+        if (list) {
+            list.push(title);
+            if (!was) {
+                changes.added.push(title);
             }
-        } else if (inFile) {
-            changes.file.push(title);
-        } else if (onPage) {
-            changes.page.push(title);
+            if (was && inFile && !file) {
+                changes.deletedInFile.push(title);
+            }
+            if (was && onPage && !mine) {
+                changes.deletedOnPage.push(title);
+            }
         }
     }
     return changes;
@@ -185,10 +193,10 @@ function toCombine(changes: Changes, base: Map<string, any>, theirs: Map<string,
     return changes.both.length || changes.file.some(kept) ? null : changes.file;
 }
 
-type Lists = Pick<SaverStatus, "changed-in-file" | "changed-on-page" | "changed-on-both" | "can-combine">;
+type Lists = Pick<SaverStatus, "changed-in-file" | "changed-on-page" | "changed-on-both" | "added" | "deleted-in-file" | "deleted-on-page" | "can-combine" | "changes">;
 
 // No lists: before the file is read, or when it cannot be.
-const NO_CHANGES: Lists = { "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", "can-combine": "" };
+const NO_CHANGES: Lists = { "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", added: "", "deleted-in-file": "", "deleted-on-page": "", "can-combine": "", changes: "" };
 
 // The tiddlers of the file `read` gives, or null when it gives none or they cannot be read,
 // e.g. for an encrypted wiki with another password.
@@ -270,6 +278,9 @@ export class ChangeReport {
         }
         const reading: Read = { situation, from: help.file, tiddlers: known ? known.tiddlers : undefined };
         this.read = reading;
+        if (reading.tiddlers === undefined) {
+            this.show({ ...NO_CHANGES, changes: "reading" });
+        }
         readTiddlers(help.file).then(tiddlers => {
             if (this.read === reading) {
                 reading.tiddlers = tiddlers;
@@ -291,7 +302,11 @@ export class ChangeReport {
                 const changes = changesSince(this.baseline, this.wiki, read.tiddlers);
                 take = toCombine(changes, this.baseline.tiddlers || new Map<string, any>(), read.tiddlers);
                 const list = (titles: string[]) => $tw.utils.stringifyList(titles);
-                lists = { "changed-in-file": list(changes.file), "changed-on-page": list(changes.page), "changed-on-both": list(changes.both), "can-combine": take ? "yes" : "" };
+                lists = {
+                    "changed-in-file": list(changes.file), "changed-on-page": list(changes.page), "changed-on-both": list(changes.both),
+                    added: list(changes.added), "deleted-in-file": list(changes.deletedInFile), "deleted-on-page": list(changes.deletedOnPage), "can-combine": take ? "yes" : "",
+                    changes: "read"
+                };
             }
         } catch (err) {
             logDebug("Could not tell what changed: %o", err);
