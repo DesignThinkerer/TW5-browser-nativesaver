@@ -1313,6 +1313,24 @@ describe('the loader, in Chrome', { skip }, () => {
 		}
 	});
 
+	test('"Remove" takes off the list a wiki kept in the browser whose folder is gone, e.g. after the browser cleared part of the site\'s data', async () => {
+		await page.goto(loader);
+		await page.waitForSelector('#wikis a[href="w/fresh/fresh.html"]');
+		await page.evaluate(async () => (await (await navigator.storage.getDirectory()).getDirectoryHandle('wikis')).removeEntry('fresh', { recursive: true }));
+		acceptDialogs = true;
+		try {
+			await page.locator('#wikis li', { hasText: 'fresh.html' }).getByRole('button', { name: 'Remove' }).click();
+			await page.waitForSelector('#wikis a[href="w/fresh/fresh.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		assert.match(browserDialogs.pop(), /^Remove "fresh" from this browser\?/);
+		assert.equal(await page.textContent('#message'), '"fresh" is no longer in this browser');
+		await page.reload();
+		await page.waitForSelector('#wikis li');
+		assert.equal(await page.locator('#wikis a[href="w/fresh/fresh.html"]').count(), 0);
+	});
+
 	test('a wiki is removed from the loader once confirmed, and then has no address any more', async () => {
 		const question = 'Remove "journal" from the loader? Its folder stays as it is. Its bookmark and app stop working.';
 		const remove = '#wikis li:has-text("journal") button:has-text("Remove")';
