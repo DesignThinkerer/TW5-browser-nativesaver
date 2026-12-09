@@ -368,6 +368,50 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(status(wiki).state, 'ready');
 	});
 
+	test('after a save, a check the server refuses, e.g. once a login expired, is not a conflict: the save stops without an alert, and the dialog shows once', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		// The login page, whose size is not the file's.
+		world.answerWith = method => ({ status: 401, headers: { 'content-type': 'text/html', 'content-length': '512' }, body: method === 'HEAD' ? null : '<!doctype html><p>Log in</p>' });
+		for (const text of ['v3', 'v4']) {
+			const result = await save(saver, wikiPage(text, 'r3'), 'autosave');
+			assert.equal(result.reported, false, 'no alert');
+			assert.deepEqual([status(wiki).state, status(wiki).error], ['error', 'The server refused the save (401 Unauthorized).']);
+		}
+		assert.deepEqual(world.modals, [DIALOG], 'once');
+		assert.equal(requests(world, 'PUT').length, 1, 'nothing written');
+		world.answerWith = null;
+		assert.equal((await save(saver, wikiPage('v5', 'r5'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('v5', 'r5'));
+		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('a server that does not answer HEAD still saves: the start of the file is read instead', async () => {
+		const { saver, world } = open();
+		await saver.ready;
+		world.answerWith = method => method === 'HEAD' ? { status: 405, headers: { allow: 'GET, PUT, OPTIONS' } } : null;
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal((await save(saver, wikiPage('saved again', 'r3'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3'));
+		assert.deepEqual(methods(world).slice(2), ['HEAD', 'GET', 'PUT', 'HEAD', 'GET', 'PUT']);
+	});
+
+	test('a server that compresses the page and gives no ETag: the compressed size is not taken for another content', async () => {
+		const { saver, wiki, world } = open({ server: { etags: false } });
+		await saver.ready;
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		world.answerWith = method => method === 'HEAD' ? { status: 200, headers: { 'content-type': 'text/html', 'content-encoding': 'gzip', 'content-length': '100' } } : null;
+		assert.equal((await save(saver, wikiPage('saved again', 'r3'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3'));
+		assert.equal(status(wiki).state, 'ready');
+		// A file changed elsewhere is still found, from its mark.
+		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+		await save(saver, wikiPage('saved once more', 'r4'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+	});
+
 	test('a save that fails on the server is reported, and the next save works', async () => {
 		const { saver, wiki, world } = open();
 		await saver.ready;

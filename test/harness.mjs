@@ -72,6 +72,9 @@ export class World {
 		this.silentServer = false; // the server never answers
 		this.answerDelayMs = 0; // how long the server takes to answer
 		this.beforeRequest = null; // called with (method, path) before the server acts on a request
+		// Called with (method, path): an answer { status, headers, body } the server gives in place
+		// of its own, e.g. an expired login, or null for its own.
+		this.answerWith = null;
 		this.streamed = 0; // bytes of response bodies the page read
 		this.cancelledReads = 0; // response bodies the page stopped reading
 		this.longestWait = null; // a cap in ms on how long the page waits for it, so that tests need not
@@ -452,7 +455,7 @@ class FakeBlob {
 	}
 }
 
-const STATUS_TEXTS = { 200: 'OK', 201: 'Created', 204: 'No Content', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 412: 'Precondition Failed', 500: 'Internal Server Error', 501: 'Not Implemented' };
+const STATUS_TEXTS = { 200: 'OK', 201: 'Created', 204: 'No Content', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 412: 'Precondition Failed', 500: 'Internal Server Error', 501: 'Not Implemented' };
 const DATED_BACKUP = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
 const CONTENT_TYPES = { html: 'text/html', htm: 'text/html', json: 'application/json', png: 'image/png', txt: 'text/plain' };
 
@@ -533,6 +536,10 @@ async function serveRequest(world, location, address, options = {}) {
 	if (world.beforeRequest) {
 		world.beforeRequest(method, parts.join('/'));
 	}
+	const instead = world.answerWith && world.answerWith(method, parts.join('/'));
+	if (instead) {
+		return answer(instead.status, instead.headers, instead.body ?? null);
+	}
 	if (world.served === null) {
 		// A website serves its own copy of the wiki, published some time ago.
 		if (method === 'GET' || method === 'HEAD') {
@@ -573,7 +580,8 @@ async function serveRequest(world, location, address, options = {}) {
 			: 'Only the wiki, and files under "files/" and "backups/", can be written');
 	}
 	const folderName = world.served ? world.served.split('/').pop() : 'folder';
-	if ((method === 'PUT' || method === 'DELETE') && world.permission !== 'granted') {
+	// As loader/sw.js, which asks Chrome for reading, or for writing, before any request.
+	if (world.permission !== 'granted') {
 		return answer(403, {}, `Chrome asks again for access to the folder "${folderName}". Reload the wiki to allow it.`);
 	}
 	if (world.served && !world.dirs.has(world.served)) {
