@@ -50,7 +50,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 #wikis:empty { display: none; }
 #wikis li { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; padding: .6rem .9rem; border-top: 1px solid var(--rule); }
 #wikis li:first-child { border-top: 0; }
-#wikis .where { flex: 1; color: var(--muted); font-size: 0.9375rem; }
+#wikis .where { flex: 1 1 12rem; color: var(--muted); font-size: 0.9375rem; }
+#wikis .buttons { display: flex; flex-wrap: wrap; gap: .25rem .75rem; }
 #wikis .missing { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }
 #wikis button, #change { min-block-size: 2rem; padding: .2rem .7rem; font-size: 0.9375rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0 0 1rem; }
@@ -183,10 +184,13 @@ async function showWikis() {
 		const where = document.createElement('span');
 		where.className = 'where';
 		where.textContent = wiki.storage === 'browser' ? `${wiki.file}, kept in this browser` : `${wiki.file} in the folder "${wiki.folder.name}"`;
-		row.append(link, where);
+		// The row's buttons wrap together, under the text where it is too narrow.
+		const buttons = document.createElement('span');
+		buttons.className = 'buttons';
+		row.append(link, where, buttons);
 		const access = await accessOf(wiki);
 		if (access !== 'granted') {
-			row.append(button('Allow access', async () => {
+			buttons.append(button('Allow access', async () => {
 				say('');
 				try {
 					if (await wiki.folder.requestPermission({ mode: 'readwrite' }) !== 'granted') {
@@ -200,43 +204,50 @@ async function showWikis() {
 		}
 		const kept = wiki.storage === 'browser';
 		if (kept) {
-			// The way out of the browser: the file as it is, under its name, or with the files
-			// beside it, as the companion moves them out, a ZIP of both. When the files cannot go
-			// in a ZIP, the wiki file comes alone: it can always be taken out.
-			row.append(button('Download', async event => {
-				const download = event.currentTarget;
-				download.disabled = true;
+			// The way out of the browser: the wiki file as it is, under its name, and, when it has
+			// files beside it, as the companion moves them out, a ZIP of both.
+			buttons.append(button('Download', async () => {
 				say('');
 				try {
-					const handle = await wiki.folder.getFileHandle(wiki.file);
-					let zip = null, note = '';
-					try {
-						const files = await filesIn(wiki.folder, ['files']);
-						if (files.length) {
-							say('Preparing the ZIP file');
-							// The wiki file is copied, as each save changes it. The others go in as
-							// they are, for the download to read.
-							zip = await zipOf([[wiki.file, async () => copyOf(await handle.getFile())], ...files.map(([path, file]) => [path, () => file.getFile()])]);
-							const same = sameNames(files.map(([path]) => path));
-							note = same.length ? `Windows and macOS may see these names as one: ${same.map(path => `"${path}"`).join(', ')}` : '';
-						}
-					} catch (error) {
-						note = `The wiki file is downloaded without its files: ${error.message}`;
-					}
-					const link = document.createElement('a');
-					link.href = URL.createObjectURL(zip || await handle.getFile());
-					link.download = zip ? wiki.file.replace(/\.html?$/i, '') + '.zip' : wiki.file;
-					link.click();
-					setTimeout(() => URL.revokeObjectURL(link.href), 60 * 1000);
-					say(note);
+					downloadFile(await (await wiki.folder.getFileHandle(wiki.file)).getFile(), wiki.file);
 				} catch (error) {
 					say(error.message);
-				} finally {
-					download.disabled = false;
 				}
 			}));
+			// When files/ cannot be read, the button shows all the same: its click says why.
+			if (await wiki.folder.getDirectoryHandle('files').then(hasFilesIn).catch(error => error.name !== 'NotFoundError')) {
+				buttons.append(button('Download with files (ZIP)', async event => {
+					const download = event.currentTarget;
+					download.disabled = true;
+					say('Preparing the ZIP file');
+					try {
+						// The wiki file is copied, as each save changes it. The others go in as they
+						// are, for the download to read.
+						const copy = await copyOf(await (await wiki.folder.getFileHandle(wiki.file)).getFile());
+						let zip, files;
+						try {
+							files = await filesIn(wiki.folder, ['files']);
+							zip = await zipOf([[wiki.file, async () => copy], ...files.map(([path, file]) => [path, () => file.getFile()])]);
+						} catch (error) {
+							// Nothing in its place: a button named ZIP does not give the wiki file.
+							// Chrome's reasons end with a full stop, which the parentheses do without.
+							say(`The loader cannot download the files (${error.message.replace(/\.$/, '')}). "Download" gives the wiki file alone.`);
+							return;
+						}
+						downloadFile(zip, wiki.file.replace(/\.html?$/i, '') + '.zip');
+						// What to do with it, and the names Windows and macOS may take for one.
+						const unzip = 'Unzip it, and keep the files folder beside the wiki file';
+						const same = sameNames(files.map(([path]) => path));
+						say(same.length ? `${unzip}. Windows and macOS may see these names as one: ${same.map(path => `"${path}"`).join(', ')}.` : unzip);
+					} catch (error) {
+						say(error.message);
+					} finally {
+						download.disabled = false;
+					}
+				}));
+			}
 		}
-		row.append(button('Remove', async () => {
+		buttons.append(button('Remove', async () => {
 			const question = kept
 				? `Remove "${wiki.name}" from this browser? It is deleted, with its files and backups: download it first. Its bookmark and app stop working.`
 				: `Remove "${wiki.name}" from the loader? Its folder stays as it is. Its bookmark and app stop working.`;
@@ -446,6 +457,16 @@ async function filesIn(folder, path, found = []) {
 	return found;
 }
 
+// Whether `folder` has a file, in its folders too.
+async function hasFilesIn(folder) {
+	for await (const handle of folder.values()) {
+		if (handle.kind === 'file' || await hasFilesIn(handle)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // The paths among `paths` that Windows or macOS may take for another of them: the private
 // storage keeps apart names that differ only in case, or in how accents are written.
 function sameNames(paths) {
@@ -454,6 +475,15 @@ function sameNames(paths) {
 		counts.set(fileKey(path), (counts.get(fileKey(path)) || 0) + 1);
 	}
 	return paths.filter(path => counts.get(fileKey(path)) > 1);
+}
+
+// Downloads `blob` as the file `name`.
+function downloadFile(blob, name) {
+	const link = document.createElement('a');
+	link.href = URL.createObjectURL(blob);
+	link.download = name;
+	link.click();
+	setTimeout(() => URL.revokeObjectURL(link.href), 60 * 1000);
 }
 
 // A copy of `file` in memory, which a change of the file does not affect.

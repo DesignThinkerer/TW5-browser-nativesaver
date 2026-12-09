@@ -163,8 +163,9 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
 35. In Firefox, open the loader: no "Select a folder", and no question about the site's data.
     Click "Keep it in this browser", choose a wiki file of your computer under "File from this
     computer" and add it: Firefox asks to keep the site's data; the wiki opens and saves, and
-    "Download" gives the saved version. With the companion, import an image of 100 kB or more:
-    "Download" gives a ZIP of the wiki file and `files`, which the system's own tool opens.
+    "Download" gives the saved version. With the companion, import an image of 100 kB or more,
+    and open the loader again: "Download" still gives the wiki file alone, and "Download with
+    files (ZIP)" a ZIP of the wiki file and `files`, which the system's own tool opens.
     "Remove" asks, then deletes it. Select "New empty wiki, from tiddlywiki.com": there is no
     "With the Native Saver plugin", and the new wiki has no plugin. Then the same in Safari,
     which may not save: its service worker may lack `createWritable()`. Note what each browser
