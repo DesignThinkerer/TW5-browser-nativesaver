@@ -8,7 +8,8 @@ The wiki's dated backups: their names, which ones to delete, and their list in t
 \*/
 import { logDebug, setting, TWWiki } from "./config";
 import { errorName, SaveError } from "./errors";
-import { isOwnWrite, SaveLocation } from "./location";
+import { ensurePermission } from "./files";
+import { IsThisPage, isOwnWrite, rememberedWikiFile, SaveLocation } from "./location";
 import { SaverStatus } from "./status";
 import { forgetServerAnswers, pageIsIn } from "./server";
 import { StorageEntry, WikiStorage } from "./storage";
@@ -69,6 +70,17 @@ export async function replacedFile(handle: FileSystemFileHandle, location: SaveL
         throw err;
     }
     return file.size === 0 || (location && isOwnWrite(location, file)) ? null : file;
+}
+
+// For "Replace": the wiki file in use or remembered, as it is, when it has a version to keep.
+// Asks for Chrome's permission if needed: this runs on the click.
+export async function fileToReplace(wiki: TWWiki, location: SaveLocation | null, isThisPage: IsThisPage): Promise<File | null> {
+    const handle = location ? location.fileHandle : await rememberedWikiFile(wiki, isThisPage);
+    if (!handle) {
+        return null;
+    }
+    await ensurePermission(handle, true);
+    return replacedFile(handle, location);
 }
 
 // "Replace" without backups, where the plugin writes no other file: downloads `file`, the wiki

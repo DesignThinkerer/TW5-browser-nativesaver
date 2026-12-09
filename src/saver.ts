@@ -15,13 +15,13 @@ import { errorName, errorText, goneMessage, notAllowedMessage, SaveError } from 
 import { ensurePermission, stillExists, writeFile } from "./files";
 import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from "./remembered";
 import { provideWikiFolder } from "./folder";
-import { findLocation, followWikiFileName, knownWikiFileName, locationName, pickerId, rememberedWikiFile, SaveLocation } from "./location";
+import { fileOfOtherStyle, fileToStartIn, findLocation, followWikiFileName, knownWikiFileName, locationName, pickerId, SaveLocation } from "./location";
 import { ServerWiki, serverWiki } from "./put";
 import { EMPTY_STATUS, SaverState, SaverStatus, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
 import { canInstallApp, installApp } from "./install";
 import { ConflictCheck, withSaveLock } from "./conflict";
-import { BackupPlace, Backups, downloadReplaced, isBackupCopy, placeIn, placeOf, replacedFile } from "./backups";
+import { BackupPlace, Backups, downloadReplaced, fileToReplace, isBackupCopy, placeIn, placeOf, replacedFile } from "./backups";
 import { handleStorage } from "./storage";
 
 // TiddlyWiki gives every module its $tw object.
@@ -77,7 +77,7 @@ class FileSystemSaver implements TWSaver {
     // Nothing is cached on failure, so the next save asks again.
     async getLocation(interactive = true): Promise<SaveLocation> {
         const style = getSaverStyle(this.wiki);
-        const startIn = this.fileOfOtherStyle(style);
+        const startIn = fileOfOtherStyle(this.location, style);
         if (startIn) {
             logDebug("Save style changed to %o, choosing a new location.", style);
             this.location = null;
@@ -91,27 +91,6 @@ class FileSystemSaver implements TWSaver {
         const location = await this.findLocation(style, this.askForLocation, startIn, interactive);
         this.useLocation(location);
         return location;
-    }
-
-    // The file in use when it was chosen as one file and `style` saves to the folder, or the other
-    // way round: the picker for the new style opens next to it.
-    private fileOfOtherStyle(style: SaverStyle): FileSystemHandle | undefined {
-        return this.location && usesFolder(this.location.style) !== usesFolder(style) ? this.location.fileHandle : undefined;
-    }
-
-    // For "Choose the wiki folder": the file to open the folder picker next to, in use or
-    // remembered from one-file mode. The file picker opens where it was last used by itself.
-    private async fileToStartIn(style: SaverStyle): Promise<FileSystemHandle | undefined> {
-        const inUse = this.fileOfOtherStyle(style);
-        if (inUse || style === SaverStyle.SingleFile) {
-            return inUse;
-        }
-        try {
-            const remembered = await readRememberedHandle(this.wiki);
-            return remembered && remembered.kind === "file" ? remembered : undefined;
-        } catch (err) {
-            return undefined;
-        }
     }
 
     // Saves go to `location` from now on.
@@ -219,7 +198,7 @@ class FileSystemSaver implements TWSaver {
         const style = getSaverStyle(this.wiki);
         let location: SaveLocation;
         try {
-            location = await this.findLocation(style, true, await this.fileToStartIn(style), true);
+            location = await this.findLocation(style, true, await fileToStartIn(this.wiki, this.location, style), true);
         } catch (err) {
             // Cancelling leaves the file in use as it is. Anything else is shown; TiddlyWiki is
             // not saving, so its alert has to be replaced by the dialog.
@@ -245,7 +224,7 @@ class FileSystemSaver implements TWSaver {
         const keepsBackup = getSaverStyle(this.wiki) === SaverStyle.SingleFileVersionBackup && !(server && this.status["no-backups"] === "yes");
         if (!keepsBackup) {
             try {
-                const file = server ? await server.current() : await this.fileToReplace();
+                const file = server ? await server.current() : await fileToReplace(this.wiki, this.location, this.isThisPage);
                 if (file) {
                     await downloadReplaced(file);
                 }
@@ -260,17 +239,6 @@ class FileSystemSaver implements TWSaver {
         }
         this.overwriteNext = true;
         this.saveNow();
-    }
-
-    // The wiki file in use or remembered, as it is, when it has a version to keep. Asks for
-    // Chrome's permission if needed: this runs on the click.
-    private async fileToReplace(): Promise<File | null> {
-        const handle = this.location ? this.location.fileHandle : await rememberedWikiFile(this.wiki, this.isThisPage);
-        if (!handle) {
-            return null;
-        }
-        await ensurePermission(handle, true);
-        return replacedFile(handle, this.location);
     }
 
     // Settles when the saves started so far are over.

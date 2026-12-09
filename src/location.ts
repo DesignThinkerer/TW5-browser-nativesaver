@@ -6,7 +6,7 @@ module-type: library
 Where saves go: the file or folder the user picks, or the one remembered.
 
 \*/
-import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, wikiFileNameSetting } from "./config";
+import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, usesFolder, wikiFileNameSetting } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
 import { errorName, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
 import { folderExists, hasFile } from "./files";
@@ -262,6 +262,27 @@ export interface SaveLocation {
     remembered: boolean;
     // Whether the user just chose it in a picker.
     picked: boolean;
+}
+
+// The file of `location`, in use, when it was chosen as one file and `style` saves to the folder,
+// or the other way round: the picker for the new style opens next to it.
+export function fileOfOtherStyle(location: SaveLocation | null, style: SaverStyle): FileSystemHandle | undefined {
+    return location && usesFolder(location.style) !== usesFolder(style) ? location.fileHandle : undefined;
+}
+
+// For "Choose the wiki folder": the file to open the folder picker next to, in use or
+// remembered from one-file mode. The file picker opens where it was last used by itself.
+export async function fileToStartIn(wiki: TWWiki, location: SaveLocation | null, style: SaverStyle): Promise<FileSystemHandle | undefined> {
+    const inUse = fileOfOtherStyle(location, style);
+    if (inUse || style === SaverStyle.SingleFile) {
+        return inUse;
+    }
+    try {
+        const remembered = await readRememberedHandle(wiki);
+        return remembered && remembered.kind === "file" ? remembered : undefined;
+    } catch (err) {
+        return undefined;
+    }
 }
 
 // Whether `file`, read from the location, is as this page last wrote it.
