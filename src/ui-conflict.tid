@@ -6,8 +6,18 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/conflict
 <div>Your saved version is in <code><$text text=<<name>>/></code>. To carry on from it, open that file with Ctrl+O (⌘O on a Mac).</div>
 <div>"Replace" <$text text=<<keeps>>/> your saved version <$text text=<<how>>/>.</div>
 </$list>
+<$list filter="[<status>get[changed-in-file]] [<status>get[changed-on-page]] [<status>get[changed-on-both]] +[!is[blank]limit[1]]" variable="ignore">
+<$list filter="changed-in-file changed-on-page changed-on-both" variable="field">
+<$vars titles={{{ [<status>get<field>] }}}>
+<$list filter="[<titles>!is[blank]]" variable="ignore">
+<div><$text text={{{ [<field>match[changed-in-file]then[Changed in the file:]] [<field>match[changed-on-page]then[Changed on this page:]] [<field>match[changed-on-both]then[Changed on both sides:]] }}}/> <$list filter="[enlist<titles>first[10]]"><$list filter="[<currentTiddler>!is[missing]]" variable="ignore" emptyMessage=<<currentTiddler>>><$link/></$list><$list filter="[enlist<titles>first[10]last[]!match<currentTiddler>]" variable="ignore">, </$list></$list><$list filter="[enlist<titles>rest[10]count[]!match[0]]" variable="more"> and <$text text=<<more>>/> more</$list></div>
+</$list>
+</$vars>
+</$list>
+</$list>
 <div class="tc-nativesaver-actions">
 <$list filter="[<onserver>!match[yes]]" variable="ignore"><$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/></$list>
 <$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
 <$macrocall $name="action" message="ns-overwrite" label={{{ [<name>addprefix[Replace ]] }}}/>
+<$list filter="[<status>get[changed-on-page]] [<status>get[changed-on-both]] +[!is[blank]limit[1]]" variable="ignore"><$button actions="""<$action-sendmessage $message="tm-download-file" $param="$:/core/templates/exporters/JsonFile" exportFilter="[enlist{$:/temp/plugins/slaymaker1907/browser-nativesaver/status!!changed-on-page}] [enlist{$:/temp/plugins/slaymaker1907/browser-nativesaver/status!!changed-on-both}] +[is[tiddler]]" filename={{{ [<name>search-replace:g:regexp[\.html?$],[]addsuffix[.changes.json]] }}}/>""">Export this page's changes</$button></$list>
 </div>

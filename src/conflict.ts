@@ -197,14 +197,15 @@ export class ConflictCheck {
     // the page has not saved to the file, so it may be the website's version of a wiki whose
     // saved version is the file.
     private async conflictHelp(file: File, where: { fileHandle: FileSystemFileHandle, dirHandle?: FileSystemDirectoryHandle }, fresh: boolean): Promise<ConflictHelp> {
+        const read = () => where.fileHandle.getFile();
         if (reloadOpensFile(where.fileHandle.name, where.dirHandle && where.dirHandle.name) && !(await this.isNotPageFile(file))) {
-            return { reload: true, website: false };
+            return { reload: true, website: false, file: read };
         }
         if (isServedFromFS()) {
-            return { reload: false, website: false };
+            return { reload: false, website: false, file: read };
         }
         const served = await pageIsServedFrom(file);
-        return { reload: served, website: fresh && !served };
+        return { reload: served, website: fresh && !served, file: read };
     }
 
     // Whether `file` cannot be the file this page was opened from, whatever its name: it was

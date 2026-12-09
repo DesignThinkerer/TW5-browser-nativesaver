@@ -141,8 +141,9 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
 		assert.deepEqual(world.modals, [DIALOG]);
 		assert.deepEqual(world.pickerCalls, []);
-		// Another ETag: the start of the file is read for its mark, and nothing is written.
-		assert.deepEqual(methods(world).slice(2), ['HEAD', 'GET']);
+		// Another ETag: the start of the file is read for its mark, then the file once, for what
+		// changed, and nothing is written.
+		assert.deepEqual(methods(world).slice(2), ['HEAD', 'GET', 'GET']);
 		// Once this tab has saved, the message says so.
 		world.writeFile('notes/notes.html', wikiPage('as opened', 'r1'));
 		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
@@ -195,8 +196,8 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(status(wiki).state, 'conflict');
 		assert.match(status(wiki).error, /was changed elsewhere since this tab last saved it/);
 		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3') + '<!-- edited by hand -->');
-		// Told by the HEAD's size: the file is not read.
-		assert.deepEqual(methods(world).slice(-2), ['PUT', 'HEAD']);
+		// Told by the HEAD's size: the check does not read the file; what changed reads it once.
+		assert.deepEqual(methods(world).slice(-3), ['PUT', 'HEAD', 'GET']);
 	});
 
 	test('on opening, a file with another mark gives the conflict state; "Replace" downloads its version, then saves without If-Match', async () => {
@@ -209,7 +210,8 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.match(status(wiki).error, /"notes\.html" has changes that this page does not have/);
 		assert.equal(status(wiki)['can-reload'], 'yes');
 		assert.deepEqual(world.modals, [DIALOG]);
-		assert.deepEqual(methods(world), ['OPTIONS', 'GET']);
+		// Then the file once, for what changed.
+		assert.deepEqual(methods(world), ['OPTIONS', 'GET', 'GET']);
 		await saver.overwrite();
 		assert.ok(world.events.includes('tm-save-wiki'), 'then saves');
 		assert.deepEqual(world.downloads.map(download => download.content), [CHANGED_ELSEWHERE]);
