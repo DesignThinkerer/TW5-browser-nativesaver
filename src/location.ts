@@ -88,12 +88,13 @@ async function givenWikiFileName(wiki: TWWiki): Promise<string | null> {
 }
 
 // The wiki file's name in `dir`, as far as it can be told without asking. For a page opened
-// from disk at an address without a name, that is the one file in `dir` with this page's
-// revision mark; null when no file or several have it, or the folder cannot be read.
-export async function knownWikiFileName(dir: FileSystemDirectoryHandle, wiki: TWWiki, isThisPage: IsThisPage): Promise<string | null> {
+// from disk at an address without a name, that is `found`, the name found when the wiki opened,
+// else the one file in `dir` with this page's revision mark; null when no file or several have
+// it, or the folder cannot be read. Once another tab has saved the file, it has another mark.
+export async function knownWikiFileName(dir: FileSystemDirectoryHandle, wiki: TWWiki, isThisPage: IsThisPage, found: string | null = null): Promise<string | null> {
     const given = await givenWikiFileName(wiki);
-    if (given) {
-        return given;
+    if (given || found) {
+        return given || found;
     }
     try {
         const { own } = await htmlFilesIn(dir, isThisPage);
@@ -352,13 +353,13 @@ export async function findLocation(wiki: TWWiki, isThisPage: IsThisPage, style: 
 }
 
 // The wiki file remembered from an earlier visit: the file, or the one in the folder, when it can
-// be told. Asks nothing.
-export async function rememberedWikiFile(wiki: TWWiki, isThisPage: IsThisPage): Promise<FileSystemFileHandle | null> {
+// be told (`found` as in knownWikiFileName). Asks nothing.
+export async function rememberedWikiFile(wiki: TWWiki, isThisPage: IsThisPage, found: string | null = null): Promise<FileSystemFileHandle | null> {
     const handle = await readRememberedHandle(wiki);
     if (!handle || handle.kind === "file") {
         return handle as FileSystemFileHandle | null;
     }
-    const name = await knownWikiFileName(handle as FileSystemDirectoryHandle, wiki, isThisPage);
+    const name = await knownWikiFileName(handle as FileSystemDirectoryHandle, wiki, isThisPage, found);
     return name ? await (handle as FileSystemDirectoryHandle).getFileHandle(name) : null;
 }
 

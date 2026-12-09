@@ -285,6 +285,35 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.deepEqual(browserDialogs, []);
 	});
 
+	test('a conflict lists what the file and this page changed, and exports this page\'s changes', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await clickInDialog('Not now');
+		await dialogClosed();
+		const saved = await saveWith('before the conflict');
+		// Another tab added a tiddler: here in a store of its own, which TiddlyWiki reads after the others.
+		await editFileElsewhere(saved.replace('</body>', '<script class="tiddlywiki-tiddler-store" type="application/json">[{"title":"Added elsewhere","text":"x"}]</script></body>'));
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'Edited here', text: 'y' }));
+		browserDialogs.length = 0;
+		await startSave('after the conflict');
+		await pluginDialog();
+		await page.waitForSelector('.tc-modal :text("Changed in the file:")');
+		const dialog = (await page.textContent('.tc-modal .tc-nativesaver-dialog')).replace(/\s+/g, ' ');
+		assert.match(dialog, /Changed in the file: Added elsewhere/);
+		assert.match(dialog, /Changed on this page: Browser test, Edited here/);
+		assert.doesNotMatch(dialog, /Changed on both sides/);
+		const downloading = page.waitForEvent('download');
+		await clickInDialog("Export this page's changes");
+		const download = await downloading;
+		assert.equal(download.suggestedFilename(), 'wiki.changes.json');
+		const exported = JSON.parse(readFileSync(await download.path(), 'utf8'));
+		assert.deepEqual(exported.map(tiddler => [tiddler.title, tiddler.text]), [['Browser test', 'after the conflict'], ['Edited here', 'y']]);
+		assert.equal(await saverState(), 'conflict');
+		assert.ok((await readSavedFile('wiki.html')).includes('Added elsewhere'), 'nothing replaced');
+		assert.deepEqual(browserDialogs, []);
+	});
+
 	test('selecting the folder in the dialog changes what it asks for, at once, and offers backups', async () => {
 		await newPage();
 		await openWiki();

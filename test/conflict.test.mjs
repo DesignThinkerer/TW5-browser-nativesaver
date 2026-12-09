@@ -373,7 +373,8 @@ describe('revision mark: a page older than the remembered file', () => {
 			assert.equal(status(second.wiki).state, 'conflict');
 			assert.match(status(second.wiki).error, /^"wiki\.html" has changes that this page does not have\.$/);
 			assert.equal(first.world.modals.at(-1), DIALOG);
-			assert.equal(first.world.textReads, 0, 'only the start of the file is read');
+			await new Promise(resolve => setTimeout(resolve, 10));
+			assert.equal(first.world.textReads, 2, 'the check reads the start of the file; what changed, the whole file on opening, and again at the save');
 			await second.saver.overwrite();
 			assert.equal((await save(second.saver, wikiPage('demo + other notes', 'r3'))).error, null);
 			assert.match(first.world.content('wiki.html'), /other notes/);
@@ -423,6 +424,145 @@ describe('revision mark: a page older than the remembered file', () => {
 	});
 });
 
+describe('when the tab comes back into view, a file changed elsewhere meanwhile', () => {
+	// Until a button's save has started: TiddlyWiki is told to save.
+	const saveStarted = async world => {
+		for (let tries = 0; tries < 200 && !world.events.includes('tm-save-wiki'); tries++) {
+			await new Promise(resolve => setTimeout(resolve, 5));
+		}
+		assert.ok(world.events.includes('tm-save-wiki'), 'the save starts');
+	};
+
+	test('is told at once, as an autosave tells it: the dialog once, and nothing written or asked', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		world.hidden = true;
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki).error, '"wiki.html" was changed elsewhere since this tab last saved it.');
+		assert.deepEqual(world.modals, [DIALOG]);
+		browser.showPage();
+		await saver.idle();
+		assert.deepEqual(world.modals, [DIALOG], 'once');
+		assert.equal(world.content('wiki.html'), wikiPage('saved in another tab', 'r2'));
+		assert.equal(world.pickerCalls.length, 1, 'the first save\'s only');
+	});
+
+	test('...also for a remembered file this visit has not saved to yet', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'));
+		const second = reopen(first, { revision: 'r1' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'ready');
+		first.world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		second.browser.showPage();
+		await second.saver.idle();
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki).error, '"wiki.html" has changes that this page does not have.');
+	});
+
+	test('nothing is told while the file is as this tab left it, nor asked while Chrome asks again for access', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'ready');
+		world.permission = 'prompt';
+		const asked = world.permissionRequests;
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'ready', 'left to the next save');
+		assert.equal(world.permissionRequests, asked);
+		assert.deepEqual(world.modals, []);
+	});
+
+	test('what changed is read once for a conflict: the autosaves that follow do not read the file again', async () => {
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		await save(saver, wikiPage('v2', 'r3'), 'autosave');
+		assert.equal(status(wiki).state, 'conflict');
+		await new Promise(resolve => setTimeout(resolve, 10));
+		const reads = world.textReads;
+		assert.equal(reads, 1, 'the file, once');
+		for (const text of ['v3', 'v4']) {
+			await save(saver, wikiPage(text, 'r4'), 'autosave');
+		}
+		await new Promise(resolve => setTimeout(resolve, 10));
+		assert.equal(world.textReads, reads);
+		// A save the user starts reads it again: another tab may have saved meanwhile.
+		await save(saver, wikiPage('v4', 'r4'));
+		await new Promise(resolve => setTimeout(resolve, 10));
+		assert.equal(world.textReads, reads + 1, 'the file, at the click');
+		// Once a save is written, the next conflict is described again.
+		await saver.overwrite();
+		assert.equal((await save(saver, wikiPage('v5', 'r5'))).error, null);
+		world.writeFile('wiki.html', wikiPage('again in another tab', 'r6'));
+		await save(saver, wikiPage('v6', 'r7'), 'autosave');
+		await new Promise(resolve => setTimeout(resolve, 10));
+		assert.equal(world.textReads, reads + 2, 'the file, once more');
+	});
+
+	test('what changed is read again for a conflict after "Forget the file", over the same file', async () => {
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings: { 'save-style': 'single-file-folder' } });
+		world.writeFile('folder/wiki.html', wikiPage('saved in another tab', 'r2'));
+		await save(saver, wikiPage('v2', 'r3'), 'autosave');
+		assert.equal(status(wiki).file, 'folder/wiki.html');
+		await new Promise(resolve => setTimeout(resolve, 10));
+		const reads = world.textReads;
+		saver.reset();
+		await saver.chooseFile();
+		await save(saver, wikiPage('v3', 'r4'), 'autosave');
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(status(wiki).file, 'folder/wiki.html');
+		await new Promise(resolve => setTimeout(resolve, 10));
+		assert.equal(world.textReads, reads + 1);
+	});
+
+	test('is not looked for with "Ask before replacing" unticked', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings: { 'check-consistency?': 'no' } });
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		browser.showPage();
+		await saver.idle();
+		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('...also in a remembered folder where the wiki file was found by its revision mark; "Replace" downloads its version first', async () => {
+		// Opened from disk at an address without a filename: the wiki file is the one with the
+		// page's mark, found when the wiki opened. Another tab's save gives it another mark.
+		const url = 'content://media/external/downloads/1000224190';
+		const world = new World();
+		world.dirs.add('folder');
+		world.writeFile('folder/notes.html', wikiPage('v1', 'r1'));
+		const browser = createBrowser({ world, url, revision: 'r1' });
+		const wiki = createWiki({ 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes' });
+		const first = { browser, wiki, world, saver: startSaver(browser, wiki).saver };
+		assert.equal((await save(first.saver, wikiPage('v2', 'r2'))).error, null);
+		const second = reopen(first, { url, revision: 'r2' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).file, 'folder/notes.html');
+		world.writeFile('folder/notes.html', wikiPage('saved in another tab', 'r3'));
+		second.browser.showPage();
+		await second.saver.idle();
+		assert.equal(status(second.wiki).state, 'conflict');
+		assert.equal(status(second.wiki).error, '"notes.html" has changes that this page does not have.');
+		second.browser.window.$tw.rootWidget.dispatchEvent({ type: 'ns-overwrite' });
+		await saveStarted(world);
+		assert.deepEqual(world.downloads.map(download => download.content), [wikiPage('saved in another tab', 'r3')]);
+	});
+
+	test('a look that fails does not stop the buttons: "Choose a different file" saves to the file chosen', async () => {
+		const { browser, saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'));
+		browser.window.$tw.modal.display = () => { throw new Error('the dialog cannot open'); };
+		world.writeFile('wiki.html', wikiPage('saved in another tab', 'r2'));
+		browser.showPage();
+		await saver.idle().catch(() => {});
+		world.nextPicks.push('other.html');
+		browser.window.$tw.rootWidget.dispatchEvent({ type: 'ns-choose-file' });
+		await saveStarted(world);
+		assert.equal(status(wiki).file, 'other.html');
+	});
+});
+
 describe('on opening the wiki, a remembered file with changes this page does not have', () => {
 	const dialogOn = { 'show-welcome-modal?': 'yes' };
 
@@ -435,7 +575,8 @@ describe('on opening the wiki, a remembered file with changes this page does not
 		assert.match(status(second.wiki).error, /^"wiki\.html" has changes that this page does not have\.$/);
 		assert.deepEqual(first.world.modals, [DIALOG]);
 		assert.equal(first.world.content('wiki.html'), wikiPage('v1', 'r1'));
-		assert.equal(first.world.textReads, 0, 'only the start of the file is read');
+		await new Promise(resolve => setTimeout(resolve, 10));
+		assert.equal(first.world.textReads, 1, 'the check reads the start of the file; what changed, the whole file once');
 	});
 
 	test('is not reported when the page was opened from that file', async () => {

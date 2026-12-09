@@ -17,8 +17,11 @@ Serve a folder with a wiki in it: `python3 -m http.server --bind 127.0.0.1`.
 5. Close the tab and open the wiki again. "Allow saving" opens Chrome's prompt. Refuse it: the
    status says Chrome did not allow saving, and no picker opens. Click "Allow saving" again and
    select "Allow on every visit": the wiki is saved, and the next visit saves without asking.
-6. Open the wiki in two tabs. Save in the first, then in the second: the second gets "The wiki
-   file was changed elsewhere". Try "Save to a different file", "Reload" and "Replace", which
+6. Open the wiki in two tabs. Save in the first, then switch to the second: before any edit,
+   its dialog says the file was changed elsewhere. Edit a tiddler in each tab, then save the
+   second: the dialog lists each side's tiddler, and "Export this page's changes" downloads the
+   second's. Delete a tiddler in the second: the dialog lists it, and says the export does not
+   include it. Try "Save to a different file", "Reload" and "Replace", which
    first downloads the file's version as `<name>.replaced-<time>.html`. Then
    add a line to the file in a text editor and click the save button: the same dialog.
 7. Delete the file on disk, then save: the plugin asks for a file, without an alert box.
@@ -123,7 +126,8 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     in a second tab and save there, then save in the first: its dialog says the file was
     changed elsewhere, "Reload" opens the second tab's version, and nothing was replaced.
 27. Enable "Keep backups" and save: `backups/<wiki name>/` gets a copy, and the settings list
-    it. Click it: it opens in a new tab at its address in the loader, as a copy.
+    it. Click it: it opens in a new tab at its address in the loader, as a copy. With the
+    companion, an image moved out shows in it.
 28. Close Chrome, open it, and open the wiki's bookmark. Select "Allow access", then "Allow on
     every visit". Restart Chrome and open the bookmark again: the wiki opens and saves without
     asking.
@@ -142,8 +146,10 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
 32. In step 26's wiki, delete the wiki file and save: it is back. Move the folder elsewhere and
     save: the dialog says to add it again, without an alert.
 33. On the loader's page, select an empty folder: the form shows its name under "Folder", and
-    "Wiki file" offers "New empty wiki, from tiddlywiki.com". Click "Add": the folder gets the
-    latest TiddlyWiki, named after the wiki, and the wiki opens and saves. In another empty
+    "Wiki file" offers "New empty wiki, from tiddlywiki.com", "With the Native Saver plugin"
+    ticked. Click "Add": the folder gets the latest TiddlyWiki, named after the wiki, and the
+    wiki opens with the plugin, whose settings say "Saved by the server", and saves. Untick it
+    in another empty folder: the new wiki has no plugin, and saves too. In another empty
     folder, select "New empty wiki, prerelease from tiddlywiki.com": the new wiki's version, in
     Control Panel, Info, ends with "-prerelease".
 34. Drag a wiki's folder from the file manager onto the loader's page: Chrome asks to allow
@@ -153,9 +159,12 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
 35. In Firefox, open the loader: no "Select a folder", and no question about the site's data.
     Click "Keep it in this browser", choose a wiki file of your computer under "File from this
     computer" and add it: Firefox asks to keep the site's data; the wiki opens and saves, and
-    "Download" gives the saved version. "Remove" asks, then deletes it. Then the same in
-    Safari, which may not save: its service worker may lack `createWritable()`. Note what each
-    browser does in the issue.
+    "Download" gives the saved version. With the companion, import an image of 100 kB or more:
+    "Download" gives a ZIP of the wiki file and `files`, which the system's own tool opens.
+    "Remove" asks, then deletes it. Select "New empty wiki, from tiddlywiki.com": there is no
+    "With the Native Saver plugin", and the new wiki has no plugin. Then the same in Safari,
+    which may not save: its service worker may lack `createWritable()`. Note what each browser
+    does in the issue.
 36. Put a video of a few minutes, e.g. an MP4, in `files` beside a wiki in the loader, and
     show it in a tiddler: `<video controls src="files/clip.mp4"></video>`. Jump ahead in it: it
     plays from there at once.

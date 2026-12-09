@@ -379,6 +379,24 @@ describe('the files of the folder, in respond() of the service worker', () => {
 		assert.equal(await textAt(folder, 'notes.html'), '<html>wiki</html>');
 	});
 
+	test('a backup opened at its address shows the files beside the wiki: backups/<name>/files/ reads files/', async () => {
+		const folder = folderOf();
+		const serve = servedFrom(folder);
+		const got = await serve('backups/notes/files/photo.png');
+		assert.equal(got.status, 200);
+		assert.equal(await got.text(), 'PNG');
+		assert.equal(got.headers.get('content-type'), 'image/png');
+		assert.equal((await serve('backups/notes/files/photo.png', { method: 'HEAD' })).status, 200);
+		assert.equal((await serve('backups/notes/files/missing.png')).status, 404);
+		// A write goes where it says, even over the name of a file in files/, and a file there is its own.
+		assert.equal((await serve('backups/notes/files/photo.png', { method: 'PUT', body: 'a backup of its own' })).status, 201);
+		assert.equal(await textAt(folder, 'files/photo.png'), 'PNG');
+		assert.equal(await (await serve('backups/notes/files/photo.png')).text(), 'a backup of its own');
+		assert.equal((await serve('backups/notes/files/new.png', { method: 'PUT', body: 'x' })).status, 201);
+		assert.equal(await textAt(folder, 'backups/notes/files/new.png'), 'x');
+		assert.equal(await textAt(folder, 'files/new.png'), null);
+	});
+
 	test('a folder\'s address with Accept: application/json lists it: folders first, then files, names in order', async () => {
 		const folder = folderOf({ 'a.txt': 'aa', zebra: {} });
 		const serve = servedFrom(folder);

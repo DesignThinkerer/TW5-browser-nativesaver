@@ -73,9 +73,10 @@ export async function replacedFile(handle: FileSystemFileHandle, location: SaveL
 }
 
 // For "Replace": the wiki file in use or remembered, as it is, when it has a version to keep.
-// Asks for Chrome's permission if needed: this runs on the click.
-export async function fileToReplace(wiki: TWWiki, location: SaveLocation | null, isThisPage: IsThisPage): Promise<File | null> {
-    const handle = location ? location.fileHandle : await rememberedWikiFile(wiki, isThisPage);
+// `found`: its name in the remembered folder, as found when the wiki opened. Asks for Chrome's
+// permission if needed: this runs on the click.
+export async function fileToReplace(wiki: TWWiki, location: SaveLocation | null, isThisPage: IsThisPage, found: string | null = null): Promise<File | null> {
+    const handle = location ? location.fileHandle : await rememberedWikiFile(wiki, isThisPage, found);
     if (!handle) {
         return null;
     }

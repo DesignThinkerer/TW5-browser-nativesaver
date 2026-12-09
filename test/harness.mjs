@@ -49,6 +49,7 @@ export class World {
 		this.listings = []; // the folders the page listed, by path, once for each listing
 		this.lookups = []; // the files and folders the page opened by name, by path
 		this.permissionRequests = 0;
+		this.hidden = false; // the page is in a tab out of view
 		this.confirmAnswer = true; // what the user answers to confirm() dialogs
 		this.confirms = [];
 		this.modals = []; // tiddlers shown with $tw.modal.display()
@@ -676,6 +677,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		return new FakeDirectoryHandle(world, answer);
 	};
 	const location = new URL(url);
+	const pageListeners = [];
 	const openedAt = world.clock; // when this page load started (performance.timeOrigin)
 	world.clock += 1000;
 	const window = {
@@ -726,6 +728,8 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			}
 		},
 		matchMedia: query => ({ matches: query === '(display-mode: standalone)' && world.standalone }),
+		// The page's own events, as the saver listens to them.
+		addEventListener: (type, listener) => pageListeners.push({ type, listener }),
 		showOpenFilePicker: async () => { throw new Error('not used'); },
 		showSaveFilePicker: options => pick('file', options),
 		showDirectoryPicker: options => pick('directory', options),
@@ -749,6 +753,10 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		},
 		// Just enough DOM to tell whether the plugin's dialog is open, and the page's revision mark.
 		document: {
+			get visibilityState() {
+				return world.hidden ? 'hidden' : 'visible';
+			},
+			addEventListener: (type, listener) => pageListeners.push({ type, listener }),
 			// A link that downloads what its address holds when clicked.
 			createElement: () => ({
 				href: '',
@@ -773,7 +781,15 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			}
 		}
 	};
-	return { window, world, indexedDB };
+	// The tab comes back into view, as when the user switches back to it: Chrome tells the
+	// document, then gives the window the focus.
+	const showPage = () => {
+		world.hidden = false;
+		for (const type of ['visibilitychange', 'focus']) {
+			pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
+		}
+	};
+	return { window, world, indexedDB, showPage };
 }
 
 const SHIPPED_SETTINGS = readTid(new URL('../src/settings-data.tid', import.meta.url)).fields;
@@ -828,6 +844,11 @@ export function createWiki(settings = {}) {
 		},
 		deleteTiddler(title) {
 			tiddlers.delete(title);
+		},
+		each(callback) {
+			for (const [title, fields] of tiddlers) {
+				callback(wrap(fields), title);
+			}
 		}
 	};
 }

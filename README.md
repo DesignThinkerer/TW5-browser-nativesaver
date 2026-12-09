@@ -40,9 +40,10 @@ computer: elsewhere, e.g. in Firefox, the wiki is kept in the browser. It is ins
    "Select a folder", select the folder of a wiki and allow saving, or drop the folder onto the
    page. The form shows the folder's name, with "Change" to select another. Name the wiki, e.g.
    `notes`, and click "Add". For a new wiki, select "New empty wiki, from tiddlywiki.com" as
-   "Wiki file": the loader writes the latest empty TiddlyWiki into the folder, without any
-   plugin, as a file named after the wiki, e.g. `notes.html`. It never replaces a file. "New
-   empty wiki, prerelease from tiddlywiki.com" writes the next version, still in testing.
+   "Wiki file": the loader writes the latest empty TiddlyWiki into the folder, with Native
+   Saver unless you untick "With the Native Saver plugin", as a file named after the wiki, e.g.
+   `notes.html`. It never replaces a file. "New empty wiki, prerelease from tiddlywiki.com"
+   writes the next version, still in testing.
 2. Open the wiki at its address, e.g. `…/loader/w/notes/notes.html`. Bookmark it, or install it
    as an app, with "Install app" in the plugin's settings or from Chrome's address bar or menu
    on its page: the app has the wiki's own icon, `$:/favicon.ico`. When Chrome asks for access
@@ -63,9 +64,11 @@ video there. Plugins that save files by PUT write them beside the wiki, under `f
 with the PUT uploader of its plugin library, with no plugin of ours.
 
 "Keep it in this browser" puts the wiki in the browser's own storage instead of a folder, from
-a file of your computer or as a new empty wiki. Browsers without folders have only this. The
-wiki then lives inside the browser: clearing the site's data deletes it, and "Download" is the
-way to take it out. Its "Remove" deletes the file. Checked in Chrome only: see `TESTING.md`.
+a file of your computer or as a new empty wiki. Browsers without folders have only this, and
+a new empty wiki has no plugin in them: Native Saver does not save there. The wiki then lives
+inside the browser: clearing the site's data deletes it, and "Download" is the way to take it
+out: the wiki file, or, when it has files beside it in `files`, a ZIP of both. Its "Remove"
+deletes it, with its files and backups. Checked in Chrome only: see `TESTING.md`.
 
 Every wiki opened in the loader can read and change the folders of the others. Install only
 plugins you trust. Any page of the loader's site can too: for the loader above, every page of
@@ -169,12 +172,15 @@ shows where it is. For a wiki from a website, the backup is read from the folder
 
 - **A file changed elsewhere.** Keep "Ask before replacing a file changed elsewhere" on. If
   the file has changes the page lacks, saved from another tab or because the page is an older
-  copy, the dialog lets you save to a different file or replace it. "Replace" first keeps the
-  file's version: as a backup, or without backups as a download named
+  copy, the dialog lets you save to a different file or replace it. It lists the tiddlers
+  changed in the file and on the page, and "Export this page's changes" downloads this page's
+  as JSON, to import after a reload: the tiddlers it deleted are not in it. "Replace" first
+  keeps the file's version: as a backup, or without backups as a download named
   `wiki.replaced-<time>.html`. Each save puts a `<meta name="tw-nativesaver-revision">` mark at
   the top of the file to tell versions apart.
 - **Two tabs** of the same wiki save one at a time: the second finds the first one's changes
-  and asks, instead of replacing them.
+  and asks, instead of replacing them. A tab that comes back into view tells at once when the
+  file changed meanwhile, in another tab or by a sync tool, before you edit an old version.
 - **A wiki from a website**, such as the demo, is the website's version again after a refresh.
   The dialog says so: your saved version is in the file, and you carry on by opening it.
 - **A file opened on Android** (`content://`) has an address without a folder, and sometimes
@@ -230,7 +236,8 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 - The wiki has to be opened from disk on a computer, served from its folder by a web server,
   or opened in the loader. Elsewhere, such as on Android, nothing is moved.
 - The `files` folder has to move with the wiki file.
-- Backups do not hold the files. A backup opened from the `backups` folder does not show them.
+- Backups do not hold the files. A backup opened from the `backups` folder does not show them,
+  but one opened in the loader shows those in `files`.
 
 # Roadmap
 
@@ -359,6 +366,9 @@ its link to `loader/` for any address that is not a wiki's.
   - A folder's address, with its slash and `Accept: application/json`, lists it:
     `[{ kind, name, size, lastModified }]`, folders first, names in order. Without that
     `Accept`, a folder has no file (404), and the wiki's folder opens the wiki.
+  - `GET` and `HEAD` of `backups/<name>/files/<file>`, where there is no such file, give
+    `files/<file>`: a backup opened at its address shows the files beside the wiki. A listing or
+    a write there is the folder's own.
   - Everything else is read-only: `PUT` and `DELETE` elsewhere are 405, with `Allow`. A name is
     never `.`, `..` or two parts.
 
