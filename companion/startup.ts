@@ -8,7 +8,7 @@ they can.
 
 \*/
 import { name as UPLOADER, wikiStorage } from "./uploader";
-import { listUnused, putBack } from "./files";
+import { askPutBack, forgetFound, listUnused, putBack } from "./files";
 
 export const name = "nativesaver-files";
 export const platforms = ["browser"];
@@ -21,6 +21,7 @@ const FILTER_CONFIG = "$:/config/fileUploadFilter";
 const SAVER_STATUS = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
 // "yes" when files can be moved, else "no": the settings say so.
 const CAN_MOVE = "$:/temp/plugins/theophile.dev/nativesaver-files/can-move";
+const FOLDER_CONFIG = "$:/config/nativesaver-files/folder";
 // How long the wiki is left alone before a look: changes come in bursts, e.g. while typing.
 const DELAY_MS = 300;
 
@@ -70,9 +71,18 @@ export function startup() {
         }
     };
 
+    // The wiki file, from the saver's status. What the settings show about the files beside it is
+    // forgotten when it changes, or the files' folder does: not at each save.
+    const wikiFile = () => ($tw.wiki.getTiddler(SAVER_STATUS) || { fields: {} }).fields.file || "";
+    let foundFor = wikiFile();
+
     // The buttons of the settings.
     $tw.rootWidget.addEventListener("nsf-list-unused", () => {
         listUnused();
+        return false;
+    });
+    $tw.rootWidget.addEventListener("nsf-ask-put-back", () => {
+        askPutBack();
         return false;
     });
     $tw.rootWidget.addEventListener("nsf-put-back", () => {
@@ -84,6 +94,10 @@ export function startup() {
         if (changes[SAVER_STATUS]) {
             sent.clear();
             tell();
+        }
+        if ((changes[SAVER_STATUS] && wikiFile() !== foundFor) || changes[FOLDER_CONFIG]) {
+            foundFor = wikiFile();
+            forgetFound();
         }
         clearTimeout(timer);
         timer = setTimeout(look, DELAY_MS);

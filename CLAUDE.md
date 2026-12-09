@@ -53,8 +53,10 @@ together.
   folder's handle, or PUT on the server that saves the wiki: it does not know which).
   `startup.ts` sends File Uploads its tiddlers (`tm-upload-tiddlers`) when that storage can be
   written, and tells the settings whether it can. `files.ts` lists the files no tiddler points
-  to, and puts the files back into their tiddlers, for the settings' buttons (`nsf-list-unused`,
-  `nsf-put-back`, heard by `startup.ts`). Neither deletes a file. `config-uploader.tid` and
+  to, and puts the files back into their tiddlers once the user confirms, for the settings'
+  buttons (`nsf-list-unused`, `nsf-ask-put-back`, `nsf-put-back`, heard by `startup.ts`, which
+  forgets what they found when the wiki file or the files' folder changes). Neither deletes a
+  file. `config-uploader.tid` and
   `config-uploads-enabled.tid` are File Uploads' two settings as shadows: `nativesaver` as its
   uploader, its automatic uploads off. They win because File Uploads has `plugin-priority` 0
   and the companion none: a plugin with a priority gets its shadows first. The settings
