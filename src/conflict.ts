@@ -121,6 +121,8 @@ export interface SavesTo {
     server: ServerWiki | null;
     location: SaveLocation | null;
     useRemembered: boolean;
+    // The wiki file's name in the remembered folder, as found when the wiki opened, or null.
+    wikiFile: string | null;
     isThisPage: IsThisPage;
 }
 
@@ -232,7 +234,7 @@ export class ConflictCheck {
     // Outside a save, e.g. when the page comes back into view: the conflict a save would find
     // now, or null. Asks nothing: a file Chrome does not allow yet, and any failure, are left to
     // the next save.
-    async changedElsewhere({ server, location, useRemembered, isThisPage }: SavesTo): Promise<SaveError | null> {
+    async changedElsewhere({ server, location, useRemembered, wikiFile, isThisPage }: SavesTo): Promise<SaveError | null> {
         try {
             if (server) {
                 await server.check(this);
@@ -244,8 +246,8 @@ export class ConflictCheck {
                 const style = getSaverStyle(this.wiki);
                 const handle = await readRememberedHandle(this.wiki);
                 if (handle && handle.kind === (style === SaverStyle.SingleFile ? "file" : "directory") && await handle.queryPermission({ mode: "readwrite" }) === "granted") {
-                    const wikiFile = handle.kind === "directory" ? await knownWikiFileName(handle as FileSystemDirectoryHandle, this.wiki, isThisPage) : null;
-                    const conflict = await this.openingConflict(handle, style, wikiFile);
+                    const name = handle.kind === "directory" ? await knownWikiFileName(handle as FileSystemDirectoryHandle, this.wiki, isThisPage, wikiFile) : null;
+                    const conflict = await this.openingConflict(handle, style, name);
                     return conflict && new SaveError(conflict.message, undefined, "conflict", conflict.help);
                 }
             }

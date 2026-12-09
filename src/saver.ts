@@ -232,7 +232,8 @@ class FileSystemSaver implements TWSaver {
         const keepsBackup = getSaverStyle(this.wiki) === SaverStyle.SingleFileVersionBackup && !(server && this.status["no-backups"] === "yes");
         if (!keepsBackup) {
             try {
-                const file = server ? await server.current() : await fileToReplace(this.wiki, this.location, this.isThisPage);
+                const found = this.rememberedPlace && this.rememberedPlace.wikiFileName;
+                const file = server ? await server.current() : await fileToReplace(this.wiki, this.location, this.isThisPage, found);
                 if (file) {
                     await downloadReplaced(file);
                 }
@@ -250,19 +251,22 @@ class FileSystemSaver implements TWSaver {
     }
 
     // When the page comes back into view: whether the wiki file was changed elsewhere meanwhile,
-    // shown as an autosave shows it. Only while the wiki saves as it is, and nothing is asked.
+    // shown as an autosave shows it. Only while the wiki saves as it is, and nothing is asked. A
+    // look that fails stops nothing queued after it.
     private lookAtFile(): Promise<void> {
-        this.queue = this.queue.then(async () => {
+        const look = this.queue.then(async () => {
             if (this.status.state !== "ready" || !isEnabled(this.wiki) || !this.conflicts.shouldCheck()) {
                 return;
             }
-            const where = { server: await this.server, location: this.location, useRemembered: !this.askForLocation, isThisPage: this.isThisPage };
+            const wikiFile = this.rememberedPlace && this.rememberedPlace.wikiFileName;
+            const where = { server: await this.server, location: this.location, useRemembered: !this.askForLocation, wikiFile, isThisPage: this.isThisPage };
             const conflict = await this.conflicts.changedElsewhere(where);
             if (conflict && this.status.state === "ready") {
                 this.reportFailure(conflict, false);
             }
         });
-        return this.queue;
+        this.queue = look.catch(() => {});
+        return look;
     }
 
     // Settles when the saves started so far are over.
