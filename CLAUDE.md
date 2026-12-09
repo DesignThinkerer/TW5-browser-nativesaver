@@ -125,6 +125,8 @@ together.
 - `npm run update-docs`: puts the current plugins into `docs/browser-nativesaver.json` and
   `docs/nativesaver-files.json`. A test fails when one is out of date.
 - `npm run build-site`: writes the site as it is deployed to `dist/site`.
+- `npm run site`: builds the site and serves it on localhost, as GitHub Pages does
+  (`scripts/serve-site.mjs`, which `docs.test.mjs` uses too).
 - `npm run screenshot`: retakes `docs/settings.webp`, at the size `docs/index.html` gives it
   (a test).
 

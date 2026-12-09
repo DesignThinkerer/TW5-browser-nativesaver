@@ -393,8 +393,10 @@ plugin file it offers for download, and `nativesaver-files.json` the companion's
 
 The Pages workflow publishes it on every push to `main`, with the loader in `loader/`, its
 `404.html` at the root, and `demo.html`: a demo wiki with the two plugins, on the oldest
-TiddlyWiki they support. `npm run build-site` writes the same site to `dist/site`. The demo is
-built from `demo/`, and is also the plugin library: it is rendered with the
+TiddlyWiki they support. `npm run build-site` writes the same site to `dist/site`, and
+`npm run site` builds it and serves it at http://localhost:8080/TW5-browser-nativesaver/, as
+GitHub Pages does (`scripts/serve-site.mjs`). The demo is built from `demo/`, and is also the
+plugin library: it is rendered with the
 [single-file-library](https://github.com/DesignThinkerer/inplace-upgrade) plugin, which notes
 at the top of the file where each plugin is, so that a wiki fetches only that part. That plugin
 is left out of the file, so a copy saved from the demo is a plain wiki.

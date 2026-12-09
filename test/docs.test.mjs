@@ -2,12 +2,12 @@
 // with them, and the loader.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, normalize } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildSite, pluginFileText, FILES, SITE } from '../scripts/plugin-files.mjs';
+import { buildSite, pluginFileText, FILES } from '../scripts/plugin-files.mjs';
+import { serveSite, SITE_PATH } from '../scripts/serve-site.mjs';
 import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
 const docsDir = fileURLToPath(new URL('../docs/', import.meta.url));
@@ -128,47 +128,44 @@ describe('docs/ files', () => {
 	});
 });
 
-const TYPES = {
-	'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-	'.json': 'application/json', '.woff2': 'font/woff2',
-	'.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain'
-};
-
 // The site's path, as GitHub Pages serves this repository's site: /TW5-browser-nativesaver/.
-const BASE = new URL(SITE).pathname;
+const BASE = SITE_PATH;
+
+describe('scripts/serve-site.mjs', () => {
+	test('serves the site as GitHub Pages does: under its path, a folder at its address, 404.html elsewhere, and a part of a file', async () => {
+		const server = await serveSite({ folder: site() });
+		const at = path => `http://127.0.0.1:${server.address().port}${path}`;
+		try {
+			const home = await fetch(at(BASE));
+			assert.equal(home.status, 200);
+			assert.equal(await home.text(), readFileSync(join(site(), 'index.html'), 'utf8'));
+			assert.equal((await fetch(at(BASE.slice(0, -1)), { redirect: 'manual' })).headers.get('location'), BASE);
+			assert.equal((await fetch(at(BASE + 'loader'), { redirect: 'manual' })).headers.get('location'), BASE + 'loader/');
+			const missing = await fetch(at(BASE + 'loader/w/notes/notes.html'));
+			assert.equal(missing.status, 404);
+			assert.equal(await missing.text(), readFileSync(join(site(), '404.html'), 'utf8'));
+			assert.equal((await fetch(at('/elsewhere/'))).status, 404);
+			// A part, as "Get more plugins" reads the library.
+			const demo = readFileSync(join(site(), 'demo.html'));
+			const part = await fetch(at(BASE + 'demo.html'), { headers: { range: 'bytes=10-19' } });
+			assert.equal(part.status, 206);
+			assert.equal(part.headers.get('content-range'), `bytes 10-19/${demo.length}`);
+			assert.deepEqual(Buffer.from(await part.arrayBuffer()), demo.subarray(10, 20));
+			assert.equal((await fetch(at(BASE + 'demo.html'), { headers: { range: `bytes=${demo.length}-` } })).status, 416);
+			assert.equal((await fetch(at(BASE + 'demo.html'), { headers: { range: 'bytes=0-1,5-6' } })).status, 200, 'several parts: the whole file');
+		} finally {
+			server.close();
+		}
+	});
+});
 
 describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 	let server, origin, siteAddress, browser;
 	const requests = [];
 
 	before(async () => {
-		const folder = site();
-		const isFolder = file => existsSync(file) && statSync(file).isDirectory();
-		// As GitHub Pages serves it: under BASE, a folder's index.html at the folder's address, and
-		// the 404.html at the root, with the status 404, at any address without a file.
-		server = createServer((req, res) => {
-			const { pathname } = new URL(req.url, 'http://x');
-			requests.push(req.method + ' ' + pathname);
-			if (pathname === BASE.slice(0, -1)) {
-				res.writeHead(301, { location: BASE }).end();
-				return;
-			}
-			const path = pathname.startsWith(BASE) ? join(folder, normalize('/' + decodeURIComponent(pathname.slice(BASE.length)))) : null;
-			if (path && isFolder(path) && !pathname.endsWith('/')) {
-				res.writeHead(301, { location: pathname + '/' }).end();
-				return;
-			}
-			const file = path && (isFolder(path) ? join(path, 'index.html') : path);
-			const notFound = join(folder, '404.html');
-			const found = file && file.startsWith(folder) && existsSync(file) ? file : path && existsSync(notFound) ? notFound : null;
-			if (!found) {
-				res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
-				return;
-			}
-			res.writeHead(found === file ? 200 : 404, { 'content-type': TYPES[extname(found)] || 'application/octet-stream' });
-			res.end(readFileSync(found));
-		});
-		await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+		// As GitHub Pages serves it.
+		server = await serveSite({ folder: site(), onRequest: (method, path) => requests.push(method + ' ' + path) });
 		origin = `http://127.0.0.1:${server.address().port}`;
 		siteAddress = origin + BASE;
 		browser = await launchChrome();
