@@ -60,13 +60,18 @@ export interface SaverStatus {
     "changed-in-file": string;
     "changed-on-page": string;
     "changed-on-both": string;
+    // Of those, the titles this page did not have when it last had the file's version, and those
+    // the file or this page deleted since.
+    added: string;
+    "deleted-in-file": string;
+    "deleted-on-page": string;
     // "yes" when the file's changes can be taken into this page (see merge.ts).
     "can-combine": "" | "yes";
 }
 
 export const EMPTY_STATUS: SaverStatus = {
     state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": "", install: "",
-    "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", "can-combine": ""
+    "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", added: "", "deleted-in-file": "", "deleted-on-page": "", "can-combine": ""
 };
 
 // What the page and the browser tell: where the page was opened from, its file and folder, the

@@ -49,6 +49,8 @@ const VARIANTS = [
 	{ name: 'conflict-changes-many', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') }, tiddlers: [{ title: 'T5', text: 't' }] },
 	// Titles that are not on this page, with wikitext in them; and only deletions on this page.
 	{ name: 'conflict-changes-deleted', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': "HelloWorld [[My ''bold'' note]]", 'changed-on-page': 'Gone', 'changed-on-both': '' } },
+	// How each tiddler changed: new, deleted in the file or on this page, else edited.
+	{ name: 'conflict-changes-kinds', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': 'Edited New Old', 'changed-on-page': 'Mine Removed', 'changed-on-both': 'Both1 Both2 Both3', added: 'New Mine Both1', 'deleted-in-file': 'Old Both2', 'deleted-on-page': 'Removed Both3' }, tiddlers: [{ title: 'Edited', text: 'e' }, { title: 'Mine', text: 'm' }, { title: 'Both2', text: 'b' }] },
 	{ name: 'choose-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' } },
 	{ name: 'choose-disk-remembering', status: { ...base, state: 'choose', file: '', remembered: 'no', permission: '', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'notes.html', 'page-file': 'notes.html', 'page-folder': '/home/me/notes' }, settings: { 'allow-indexedDB?': 'yes' } },
 	{ name: 'choose-folder-disk', status: { ...base, state: 'choose', file: '', remembered: 'no', 'last-saved': '', 'opened-from': 'disk', 'suggested-name': 'demo2.html', 'page-file': 'demo2.html', 'page-folder': '/home/me/notes' }, settings: { 'save-style': 'single-file-version-backup' } },
@@ -471,6 +473,15 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			filename: 'wiki.changes.json',
 			exported: ['Delta', 'T5']
 		});
+	});
+
+	test('settings and dialog, a conflict once the file is read: each listed tiddler says whether it is new or deleted', () => {
+		const { settings, dialog } = variant('conflict-changes-kinds');
+		for (const text of [settings, dialog]) {
+			assert.match(text, /Changed in the file: Edited ?, New \(new\) ?, Old \(deleted\)/);
+			assert.match(text, /Changed on this page: Mine \(new\) ?, Removed \(deleted\)/);
+			assert.match(text, /Changed on both sides: Both1 \(new\) ?, Both2 \(deleted in the file\) ?, Both3 \(deleted on this page\)/);
+		}
 	});
 
 	test('settings and dialog, a page from a website whose saved version is in the file: where it is and how to carry on', () => {
