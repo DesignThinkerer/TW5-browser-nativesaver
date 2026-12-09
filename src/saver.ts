@@ -63,6 +63,12 @@ class FileSystemSaver implements TWSaver {
     // The wiki file on the page's web server, when the server takes PUT: saves go there, by
     // PUT, and nothing is chosen, remembered or asked.
     private server: Promise<ServerWiki | null>;
+    // The remembered folder, as the wiki opened with access to it: its backups, until a save
+    // finds the location.
+    private rememberedPlace: BackupPlace | null = null;
+    // The location in use, and its status, when "Save to" changed to the other mode: shown again
+    // when it comes back to that location.
+    private left: { location: SaveLocation, status: Partial<SaverStatus> } | null = null;
 
     constructor(private wiki: TWWiki) {
         this.server = serverWiki();
@@ -102,6 +108,7 @@ class FileSystemSaver implements TWSaver {
         }
         this.location = location;
         this.askForLocation = false;
+        this.rememberedPlace = null;
         this.updateStatus({ file: locationName(location), remembered: location.remembered ? "yes" : "no" });
     }
 
@@ -119,6 +126,7 @@ class FileSystemSaver implements TWSaver {
     // so that the next visit doesn't say so again.
     private async forgetGone() {
         this.askForLocation = true;
+        this.rememberedPlace = null;
         this.backups.clear();
         await forgetRememberedHandle();
     }
@@ -301,9 +309,10 @@ class FileSystemSaver implements TWSaver {
                 // page doesn't. Once a save is under way in this page, its own checks decide.
                 const checkNow = state === "ready" && !this.location && !this.saveSettled;
                 const gone = checkNow && !(await stillExists(handle));
-                if (checkNow && !gone && wikiFile && style === SaverStyle.SingleFileVersionBackup) {
+                if (checkNow && !gone && wikiFile) {
                     const dir = handle as FileSystemDirectoryHandle;
-                    backupsIn = placeIn(dir, wikiFile, handleStorage(dir));
+                    this.rememberedPlace = placeIn(dir, wikiFile, handleStorage(dir));
+                    backupsIn = style === SaverStyle.SingleFileVersionBackup ? this.rememberedPlace : null;
                 }
                 const conflict = checkNow && !gone && this.conflicts.shouldCheck() ? await this.conflicts.openingConflict(handle, style, wikiFile) : null;
                 if (conflict) {
@@ -484,8 +493,8 @@ class FileSystemSaver implements TWSaver {
     }
 
     // After the choice of the file or the folder: the status shows what the next save uses, the
-    // file in use if it suits the new mode, else nothing chosen yet. "Keep backups" changes only
-    // whether the backups are listed.
+    // file in use if it suits the new mode, with the status it had, else nothing chosen yet.
+    // "Keep backups" changes only whether the backups are listed.
     private styleChanged() {
         const style = getSaverStyle(this.wiki);
         // On a server that takes PUT, saves go to its file whatever the choice.
@@ -493,15 +502,28 @@ class FileSystemSaver implements TWSaver {
         this.shownStyle = style;
         if (style !== SaverStyle.SingleFileVersionBackup) {
             this.backups.clear();
-        } else if (this.status.server) {
-            this.server.then(server => server && this.backups.listRemembered(server.backupPlace));
+        } else {
+            this.listBackups();
         }
         if (sameKind) {
             return;
         }
         const location = this.location && usesFolder(this.location.style) === usesFolder(style) ? this.location : null;
-        this.updateStatus(location ? { state: "ready", file: locationName(location) }
+        const left = this.left && this.left.location === location ? this.left.status : { state: "ready" as SaverState };
+        const { state, error, "can-reload": canReload, "website-version": websiteVersion } = this.status;
+        this.left = location || !this.location ? null : { location: this.location, status: { state, error, "can-reload": canReload, "website-version": websiteVersion } };
+        this.updateStatus(location ? { ...left, file: locationName(location) }
             : { state: "choose", file: "", error: "", "can-reload": "", "website-version": "" });
+    }
+
+    // With "Keep backups" enabled: lists the backups on the server, in the folder in use, or in
+    // the remembered one.
+    private async listBackups() {
+        const server = await this.server;
+        const place = server ? server.backupPlace : this.location ? this.location.dirHandle && placeOf(this.location) : this.rememberedPlace;
+        if (place) {
+            await this.backups.listRemembered(place);
+        }
     }
 
     // "Forget the file": forgets the file or folder remembered for this wiki, and the next save
@@ -514,6 +536,7 @@ class FileSystemSaver implements TWSaver {
         this.queue = this.queue.then(forgetRememberedHandle);
         this.location = null;
         this.askForLocation = true;
+        this.rememberedPlace = null;
         this.backups.clear();
         this.updateStatus({
             ...EMPTY_STATUS,
