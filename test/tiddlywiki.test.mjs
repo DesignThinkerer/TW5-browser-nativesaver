@@ -52,6 +52,8 @@ const VARIANTS = [
 	// "Reload" can open the file's version: when this page changed nothing, and when it did.
 	{ name: 'conflict-reload-unchanged', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes', changes: 'read', 'changed-in-file': 'Alpha', 'can-combine': 'yes' } },
 	{ name: 'conflict-reload-changed', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes', changes: 'read', 'changed-in-file': 'Alpha', 'changed-on-page': 'Delta', 'can-combine': 'yes' }, tiddlers: [{ title: 'Delta', text: 'd' }] },
+	// "Combine and save" with backups.
+	{ name: 'conflict-combine-backups', status: { ...base, state: 'conflict', file: 'notes/wiki.html', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', changes: 'read', 'changed-in-file': 'Alpha', 'can-combine': 'yes' }, settings: { 'save-style': 'single-file-version-backup' } },
 	// Found as the tab came back into view.
 	{ name: 'conflict-on-return', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'on-return': 'yes' } },
 	// While the file is read for the lists.
@@ -517,6 +519,14 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		const { dialogHtml } = variant('conflict-reload');
 		assert.deepEqual(actions(dialogHtml), ['Save to a different file', 'Reload', 'Replace wiki.html']);
 		assert.deepEqual(main(dialogHtml), []);
+	});
+
+	test('settings and dialog, a conflict: "Combine and save" keeps the file\'s version too', () => {
+		for (const text of [variant('conflict-changes').settings, variant('conflict-changes').dialog]) {
+			assert.match(text, /"Combine and save" and "Replace" download the file's version first\./);
+		}
+		assert.match(variant('conflict-combine-backups').dialog, /"Combine and save" and "Replace" keep the file's version as a backup\./);
+		assert.match(variant('conflict').dialog, /(?<!and )"Replace" downloads the file's version first\./, 'not offered');
 	});
 
 	test('settings and dialog, a conflict found as the tab came back into view: says so', () => {
