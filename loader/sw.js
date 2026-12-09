@@ -204,8 +204,7 @@ async function respond(request, url, { name, path }) {
 	}
 	let handle, file;
 	try {
-		handle = await fileIn(wiki.folder, path);
-		file = await handle.getFile();
+		({ handle, file } = await fileAt(wiki.folder, path, request.method !== 'PUT'));
 	} catch (error) {
 		if (request.method === 'PUT') {
 			return save(request, wiki, null);
@@ -291,6 +290,22 @@ async function fileIn(folder, path, create = false) {
 }
 
 const noFile = (request, wiki, path) => notFound(request, `The folder "${wiki.folder.name}" has no file "${path.join('/')}"`);
+
+// The file at `path` in `folder`, and its handle. A backup opened at its address,
+// backups/<name>/<name>.<time>.html, asks for the files beside the wiki at backups/<name>/files/,
+// as its relative addresses give: when no file is there, a read gets the one in files/.
+async function fileAt(folder, path, reading) {
+	try {
+		const handle = await fileIn(folder, path);
+		return { handle, file: await handle.getFile() };
+	} catch (error) {
+		if (!reading || error.name !== 'NotFoundError' || path.length < 4 || path[0] !== BACKUPS || path[2] !== FILES) {
+			throw error;
+		}
+		const handle = await fileIn(folder, path.slice(2));
+		return { handle, file: await handle.getFile() };
+	}
+}
 
 const etagOf = file => `"${file.lastModified}-${file.size}"`;
 

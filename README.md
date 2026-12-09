@@ -226,7 +226,8 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 - The wiki has to be opened from disk on a computer, served from its folder by a web server,
   or opened in the loader. Elsewhere, such as on Android, nothing is moved.
 - The `files` folder has to move with the wiki file.
-- Backups do not hold the files. A backup opened from the `backups` folder does not show them.
+- Backups do not hold the files. A backup opened from the `backups` folder does not show them,
+  but one opened in the loader does: the loader serves it the files beside the wiki.
 
 # Roadmap
 
