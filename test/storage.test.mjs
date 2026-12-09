@@ -206,6 +206,54 @@ describe('the wiki\'s storage on a server that takes PUT', () => {
 		assert.deepEqual(world.fetches.map(request => request.method), ['HEAD', 'GET']);
 	});
 
+	// A WebDAV server, e.g. Apache's mod_dav: a PUT into a folder it lacks is refused with 409, and
+	// MKCOL creates a folder, whose parent has to exist (RFC 4918, 9.3.1 and 9.7.1).
+	const webDav = (world, mkcol = (folders, dir) => folders.has(dir.split('/').slice(0, -1).join('/')) ? null : 409) => {
+		const folders = new Set(['']);
+		world.answerWith = (method, path) => {
+			if (method === 'MKCOL') {
+				const dir = path.replace(/\/$/, '');
+				const refused = folders.has(dir) ? 405 : mkcol(folders, dir);
+				if (refused) {
+					return { status: refused, headers: {}, body: { 403: 'Forbidden', 405: 'Method Not Allowed' }[refused] || 'Conflict' };
+				}
+				folders.add(dir);
+				return { status: 201, headers: {} };
+			}
+			return method === 'PUT' && !folders.has(path.split('/').slice(0, -1).join('/')) ? { status: 409, headers: {}, body: 'Conflict' } : null;
+		};
+	};
+
+	test('on a WebDAV server, which takes no file in a folder it lacks, creates the folders on the way with MKCOL, then writes the file', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		const storage = serverOnly.make(world);
+		webDav(world);
+		await storage.write('files/trips/été.png', 'png');
+		assert.equal(world.content('notes/files/trips/été.png'), 'png');
+		const base = 'https://me.github.io/loader/w/notes/';
+		assert.deepEqual(world.fetches.map(request => request.method + ' ' + request.url.slice(base.length)), [
+			'HEAD files/trips/%C3%A9t%C3%A9.png',
+			'PUT files/trips/%C3%A9t%C3%A9.png',
+			'MKCOL files/',
+			'MKCOL files/trips/',
+			'PUT files/trips/%C3%A9t%C3%A9.png'
+		]);
+		assert.equal(world.fetches.at(-1).headers['if-none-match'], '*', 'still never over another file');
+		world.fetches.length = 0;
+		await storage.write('files/other.png', 'png');
+		assert.deepEqual(world.fetches.map(request => request.method), ['HEAD', 'PUT'], 'the folder is there');
+	});
+
+	test('a folder that cannot be created: the write fails with the server\'s answer, and writes nothing', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		const storage = serverOnly.make(world);
+		webDav(world, () => 403);
+		await assert.rejects(storage.write('files/photo.png', 'png'), /Could not create the folder "files": 403/);
+		assert.deepEqual(world.filesUnder('notes/'), []);
+	});
+
 	test('asks the server whether it takes a file at a path, by OPTIONS, and writes nothing', async () => {
 		const world = new World();
 		world.dirs.add('notes');

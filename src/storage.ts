@@ -138,8 +138,9 @@ export async function serverAnswer(response: Response): Promise<string> {
 
 // The storage of the files beside the wiki at `address`, the page's own, on a server that takes
 // PUT: the loader, TiddlyStow, a WebDAV server. Each file is at its path from the page. A write
-// sends If-None-Match: *, after a HEAD for a server that ignores the header. The listing is the
-// loader's: a folder's address, with Accept: application/json.
+// sends If-None-Match: *, after a HEAD for a server that ignores the header. A WebDAV server takes
+// no file in a folder it lacks (409): the folders on the way are created with MKCOL, then the file
+// is sent again. The listing is the loader's: a folder's address, with Accept: application/json.
 export function fetchStorage(address: string): WikiStorage {
     const urlOf = (names: string[], folder: boolean) =>
         new URL(names.length ? names.map(encodeURIComponent).join("/") + (folder ? "/" : "") : "./", address).href;
@@ -190,11 +191,23 @@ export function fetchStorage(address: string): WikiStorage {
             return { kind: "file", name: names[names.length - 1], size: file ? file.size : Number(length), lastModified: modified };
         },
         async write(path, content) {
-            const url = urlOf(namesOf(path, true), false);
+            const names = namesOf(path, true);
+            const url = urlOf(names, false);
             if ((await window.fetch(url, { method: "HEAD", cache: "no-store" })).ok) {
                 throw exists(path);
             }
-            const response = await window.fetch(url, { method: "PUT", headers: { "if-none-match": "*" }, body: content });
+            const put = () => window.fetch(url, { method: "PUT", headers: { "if-none-match": "*" }, body: content });
+            let response = await put();
+            if (response.status === 409 && names.length > 1) {
+                // From the top: a folder is created only in one that exists. 405: it is there.
+                for (let depth = 1; depth < names.length; depth++) {
+                    const made = await window.fetch(urlOf(names.slice(0, depth), true), { method: "MKCOL" });
+                    if (!made.ok && made.status !== 405) {
+                        throw await failure(`Could not create the folder "${names.slice(0, depth).join("/")}"`, made);
+                    }
+                }
+                response = await put();
+            }
             if (response.status === 412) {
                 throw exists(path);
             }
