@@ -150,9 +150,10 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
 35. In Firefox, open the loader: no "Select a folder", and no question about the site's data.
     Click "Keep it in this browser", choose a wiki file of your computer under "File from this
     computer" and add it: Firefox asks to keep the site's data; the wiki opens and saves, and
-    "Download" gives the saved version. "Remove" asks, then deletes it. Then the same in
-    Safari, which may not save: its service worker may lack `createWritable()`. Note what each
-    browser does in the issue.
+    "Download" gives the saved version. "Remove" asks, then deletes it. Select "New empty wiki,
+    from tiddlywiki.com": there is no "With the Native Saver plugin", and the new wiki has no
+    plugin. Then the same in Safari, which may not save: its service worker may lack
+    `createWritable()`. Note what each browser does in the issue.
 36. Put a video of a few minutes, e.g. an MP4, in `files` beside a wiki in the loader, and
     show it in a tiddler: `<video controls src="files/clip.mp4"></video>`. Jump ahead in it: it
     plays from there at once.
