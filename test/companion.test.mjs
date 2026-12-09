@@ -559,7 +559,7 @@ describe('the files moved out, on ' + core, () => {
 		assert.match(text(), /Put the files back into the wiki/);
 		assert.match(text(), /Putting them back disables moving files out, or File Uploads would move them out again\. No file is deleted\./);
 		$tw.wiki.addTiddler({ title: T + 'unused', list: '[[files/a b.png]] files/x.png', labels: '[[files/a b.png (6 bytes)]] [[files/x.png (2 kB)]]', size: '2 kB', text: '' });
-		assert.match(text(), /No tiddler points to these files, 2 kB in all: files\/a b\.png \(6 bytes\) files\/x\.png \(2 kB\) Wikitext, or another wiki in this folder, can still use them\. Delete them in your file manager if you no longer need them\./);
+		assert.match(text(), /No tiddler points to these files, 2 kB in all: files\/a b\.png \(6 bytes\) files\/x\.png \(2 kB\) Wikitext, a backup, or another wiki in this folder, can still use them\. Delete them in your file manager if you no longer need them\./);
 		$tw.wiki.addTiddler({ title: T + 'put-back-ask', text: 'Put 2 files (11 bytes) back into the wiki? The wiki file grows by at least their size, and moving files out is disabled.' });
 		assert.match(text(), /Put 2 files \(11 bytes\) back into the wiki\? The wiki file grows by at least their size, and moving files out is disabled\. Put back Keep them out/);
 		$tw.wiki.deleteTiddler(T + 'put-back-ask');

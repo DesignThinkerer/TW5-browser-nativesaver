@@ -225,9 +225,9 @@ A file is named after its tiddler's title, such as `files/photo.png`. A tiddler 
 once its file is written. A file is never replaced: beside another file with its name, the new
 one is `photo-2.png`. It is never deleted, even when its tiddler is: "List unused files", in
 the companion's settings, names those no tiddler points to, with their size, to delete by
-hand. Wikitext, or another wiki in the folder, can still use them. "Put the files back into the
-wiki" asks first, with the number of files and their size. It puts each file beside the wiki
-back into its tiddler, after disabling moving files out.
+hand. Wikitext, a backup, or another wiki in the folder, can still use them. "Put the files
+back into the wiki" asks first, with the number of files and their size. It puts each file
+beside the wiki back into its tiddler, after disabling moving files out.
 
 To try it, the
 [demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html) has the three

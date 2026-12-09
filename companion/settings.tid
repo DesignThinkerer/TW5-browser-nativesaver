@@ -16,7 +16,7 @@ title: $:/plugins/theophile.dev/nativesaver-files/settings
 <p><$button message="nsf-put-back">Put back</$button> <$button><$action-deletetiddler $tiddler=<<currentTiddler>>/>Keep them out</$button></p>
 </$list>
 <$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/unused]is[tiddler]]">
-<$list filter="[all[current]!field:text[]]" variable="ignore" emptyMessage="""<$list filter="[enlist{!!list}limit[1]]" variable="ignore" emptyMessage="<p>A tiddler points to every file in the folder</p>"><p>No tiddler points to these files, <$text text={{!!size}}/> in all:</p><ul><$list filter="[enlist{!!labels}]" variable="file"><li><$text text=<<file>>/></li></$list></ul><p>Wikitext, or another wiki in this folder, can still use them. Delete them in your file manager if you no longer need them.</p></$list>"""><p><$text text={{!!text}}/></p></$list>
+<$list filter="[all[current]!field:text[]]" variable="ignore" emptyMessage="""<$list filter="[enlist{!!list}limit[1]]" variable="ignore" emptyMessage="<p>A tiddler points to every file in the folder</p>"><p>No tiddler points to these files, <$text text={{!!size}}/> in all:</p><ul><$list filter="[enlist{!!labels}]" variable="file"><li><$text text=<<file>>/></li></$list></ul><p>Wikitext, a backup, or another wiki in this folder, can still use them. Delete them in your file manager if you no longer need them.</p></$list>"""><p><$text text={{!!text}}/></p></$list>
 </$list>
 <$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/put-back]is[tiddler]]"><p><$text text={{!!text}}/></p></$list>
 </$list>
