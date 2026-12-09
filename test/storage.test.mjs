@@ -74,6 +74,13 @@ for (const { name, make } of IMPLEMENTATIONS) {
 			assert.deepEqual((await storage.list('backups/notes')).map(entry => entry.name), ['notes.2026-01-01T00-00-00-000Z.html']);
 		});
 
+		test('a listing leaves out a file that cannot be read, e.g. one deleted while the folder is listed', async () => {
+			const { world, storage } = setUp();
+			world.writeFile('notes/gone.txt', 'deleted meanwhile');
+			world.unreadable.add('notes/gone.txt');
+			assert.deepEqual((await storage.list('')).map(entry => entry.name), ['notes.html']);
+		});
+
 		test('a missing file or folder: read, list and delete fail with NotFoundError', async () => {
 			const { storage } = setUp();
 			await assert.rejects(storage.read('files/none.txt'), { name: 'NotFoundError' });

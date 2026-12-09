@@ -39,6 +39,19 @@ describe('versioned backups', () => {
 		assert.deepEqual(world.filesUnder('folder/backups/').map(path => path.split('/').slice(0, -1).join('/')), ['folder/backups/wiki']);
 	});
 
+	test('a file of the folder that cannot be read, e.g. one deleted while the folder is listed, stops neither the backup nor the save', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.writeFile('folder/~$report.docx', 'a temporary file');
+		world.unreadable.add('folder/~$report.docx');
+		const { saver } = await savedOnce('v1', { world, settings });
+		assert.equal(world.content('folder/wiki.html'), 'v1');
+		assert.equal(backups(world).length, 1);
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.equal(world.content('folder/wiki.html'), 'v2');
+		assert.equal(backups(world).length, 2);
+	});
+
 	test('the folder keeps the extension when another wiki in the folder has the same name', async () => {
 		const world = new World();
 		world.dirs.add('folder');

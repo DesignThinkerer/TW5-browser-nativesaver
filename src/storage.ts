@@ -26,7 +26,7 @@ export interface StorageEntry {
 // - TypeError: a path that is not a list of names.
 export interface WikiStorage {
     // The entries of the folder at `path` ("" for the wiki's own): folders first, then files,
-    // names in order.
+    // names in order. A file that cannot be read, e.g. one deleted meanwhile, is left out.
     list(path: string): Promise<StorageEntry[]>;
     // The file at `path`.
     read(path: string): Promise<File>;
@@ -80,8 +80,10 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
                 if (handle.kind === "directory") {
                     entries.push({ kind: "directory", name, size: 0, lastModified: 0 });
                 } else {
-                    const file = await (handle as FileSystemFileHandle).getFile();
-                    entries.push({ kind: "file", name, size: file.size, lastModified: file.lastModified });
+                    const file = await (handle as FileSystemFileHandle).getFile().catch(() => null);
+                    if (file) {
+                        entries.push({ kind: "file", name, size: file.size, lastModified: file.lastModified });
+                    }
                 }
             }
             return entries.sort(byKindAndName);

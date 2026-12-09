@@ -407,7 +407,8 @@ async function remove(request, wiki, path) {
 }
 
 // The content of a folder, for a page that asks for JSON: its folders, then its files, by name,
-// each file with its size and time. TiddlyStow's shape, plus the size and the time.
+// each file with its size and time. TiddlyStow's shape, plus the size and the time. A file
+// Chrome cannot read, e.g. one deleted meanwhile or a broken link, is left out.
 async function list(request, wiki, path) {
 	let dir;
 	try {
@@ -420,8 +421,10 @@ async function list(request, wiki, path) {
 		if (handle.kind === 'directory') {
 			entries.push({ kind: 'directory', name });
 		} else {
-			const file = await handle.getFile();
-			entries.push({ kind: 'file', name, size: file.size, lastModified: file.lastModified });
+			const file = await handle.getFile().catch(() => null);
+			if (file) {
+				entries.push({ kind: 'file', name, size: file.size, lastModified: file.lastModified });
+			}
 		}
 	}
 	entries.sort((a, b) => a.kind !== b.kind ? (a.kind === 'directory' ? -1 : 1) : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);

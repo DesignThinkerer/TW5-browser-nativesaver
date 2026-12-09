@@ -57,6 +57,9 @@ export class World {
 		this.blobs = new Map(); // addresses made with URL.createObjectURL() -> the file, until revoked
 		this.downloads = []; // files the page downloaded: { name, content }
 		this.failNextRead = false;
+		// Paths whose getFile() fails though their folder lists them: a file another program
+		// deletes while the folder is listed, or a broken link.
+		this.unreadable = new Set();
 		this.blobCount = 0;
 		// The web server that sent the page: the folder it serves files from ('' for the top), as
 		// a local web server run in the wiki's folder does, or null for a website with a copy of
@@ -251,7 +254,7 @@ export class FakeFileHandle extends FakeHandle {
 			throw domError('NotAllowedError', 'The request is not allowed.');
 		}
 		const file = world.files.get(this.path);
-		if (!file) {
+		if (!file || world.unreadable.has(this.path)) {
 			throw domError('NotFoundError');
 		}
 		if (world.failNextRead) {
@@ -602,7 +605,8 @@ async function serveRequest(world, location, address, options = {}) {
 		const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 		const entries = [
 			...dirs.map(name => ({ kind: 'directory', name })).sort(byName),
-			...files.map(name => {
+			// As loader/sw.js, which leaves out a file Chrome cannot read.
+			...files.filter(name => !world.unreadable.has(dir ? dir + '/' + name : name)).map(name => {
 				const file = world.files.get(dir ? dir + '/' + name : name);
 				return { kind: 'file', name, size: file.content.length, lastModified: file.mtime };
 			}).sort(byName)

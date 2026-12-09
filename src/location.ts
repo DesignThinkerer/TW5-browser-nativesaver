@@ -63,13 +63,14 @@ const requestDirectoryHandle = async (startIn?: FileSystemHandle) => {
 export type IsThisPage = (file: File) => Promise<boolean>;
 
 // The names of the HTML files directly in `dir`: those with this page's revision mark, and all.
+// One that cannot be read, e.g. deleted meanwhile, is not taken for this page's.
 async function htmlFilesIn(dir: FileSystemDirectoryHandle, isThisPage: IsThisPage): Promise<{ own: string[], all: string[] }> {
     const own: string[] = [];
     const all: string[] = [];
     for await (const [name, handle] of dir.entries()) {
         if (handle.kind === "file" && /\.html?$/i.test(name)) {
             all.push(name);
-            if (await isThisPage(await (handle as FileSystemFileHandle).getFile())) {
+            if (await (handle as FileSystemFileHandle).getFile().then(isThisPage).catch(() => false)) {
                 own.push(name);
             }
         }
