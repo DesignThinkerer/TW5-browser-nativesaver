@@ -52,10 +52,17 @@ export interface SaverStatus {
     // "yes" when the page can be installed as an app from the settings: the browser has
     // navigator.install(), the page has a manifest, as the loader gives, and is not an app yet.
     install: "" | "yes";
+    // For a conflict, once the file is read: the titles that changed in the file only, on this
+    // page only, and on both sides differently, since this page last had the file's version, as
+    // TiddlyWiki lists. "" for none, or until they are known.
+    "changed-in-file": string;
+    "changed-on-page": string;
+    "changed-on-both": string;
 }
 
 export const EMPTY_STATUS: SaverStatus = {
-    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": "", install: ""
+    state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": "", install: "",
+    "changed-in-file": "", "changed-on-page": "", "changed-on-both": ""
 };
 
 // After "Forget the file": nothing chosen, and what the page and the browser tell, as before.

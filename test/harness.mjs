@@ -844,6 +844,11 @@ export function createWiki(settings = {}) {
 		},
 		deleteTiddler(title) {
 			tiddlers.delete(title);
+		},
+		each(callback) {
+			for (const [title, fields] of tiddlers) {
+				callback(wrap(fields), title);
+			}
 		}
 	};
 }

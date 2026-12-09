@@ -23,6 +23,7 @@ import { canInstallApp, installApp } from "./install";
 import { ConflictCheck, onPageShown, withSaveLock } from "./conflict";
 import { BackupPlace, Backups, downloadReplaced, fileToReplace, placeIn, placeOf, replacedFile } from "./backups";
 import { handleStorage } from "./storage";
+import { ChangeReport } from "./merge";
 
 // TiddlyWiki gives every module its $tw object.
 declare const $tw: any;
@@ -56,6 +57,8 @@ class FileSystemSaver implements TWSaver {
     private dialogShownFor: string | null = null;
     private backups: Backups;
     private conflicts: ConflictCheck;
+    // For a conflict: what each side changed.
+    private changes = new ChangeReport(this.wiki, () => this.status, changes => this.updateStatus(changes));
     // Whether a file is the one this page was opened from, or last saved.
     private isThisPage = (file: File) => this.conflicts.hasSameRevision(file);
     // The save style the status shows, until the setting changes.
@@ -291,6 +294,7 @@ class FileSystemSaver implements TWSaver {
         pickerId();
         // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
+        this.changes.opened();
         this.listenToButtons();
         onPageShown(() => this.lookAtFile());
         onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
@@ -316,6 +320,7 @@ class FileSystemSaver implements TWSaver {
                 state = shown.state;
                 if (!this.saveSettled) {
                     this.updateStatus(shown);
+                    this.changes.describe(state === "conflict" ? { reload: true, website: false, file: () => server.current() } : undefined);
                 }
                 if (style === SaverStyle.SingleFileVersionBackup) {
                     backupsIn = server.backupPlace;
@@ -351,6 +356,7 @@ class FileSystemSaver implements TWSaver {
                         state, file, remembered: "yes", permission,
                         ...(conflict ? { error: conflict.message, "can-reload": conflict.help.reload ? "yes" : "no", "website-version": conflict.help.website ? "yes" : "" } : {})
                     });
+                    this.changes.describe(conflict ? conflict.help : undefined);
                 }
             }
         } catch (err) {
@@ -451,6 +457,7 @@ class FileSystemSaver implements TWSaver {
         }
 
         logDebug("Saving with method %o", method);
+        const written = this.changes.rendered();
         const interactive = method !== SaverCapability.AutoSave;
         const run = () => this.saveToDisk(text, interactive, overwrite);
         const resets = this.resets;
@@ -460,6 +467,7 @@ class FileSystemSaver implements TWSaver {
         result.then(() => {
             this.saveSettled = true;
             this.dialogShownFor = null;
+            this.changes.saved(written);
             logDebug("Successfully saved to file system");
             if (resets === this.resets) {
                 this.updateStatus({ state: "ready", permission: "granted", "last-saved": $tw.utils.stringifyDate(new Date()), error: "", "can-reload": "", "website-version": "" });
@@ -494,6 +502,7 @@ class FileSystemSaver implements TWSaver {
                 "can-reload": needs === "conflict" ? (help && help.reload ? "yes" : "no") : "",
                 "website-version": help && help.website ? "yes" : ""
             });
+            this.changes.describe(help, interactive);
             if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {
                 this.showDialog();
             }
@@ -560,6 +569,7 @@ class FileSystemSaver implements TWSaver {
         this.rememberedPlace = null;
         this.backups.clear();
         this.updateStatus(statusAfterReset(this.status));
+        this.changes.forget();
         logDebug("The next save asks for a file.");
     }
 }
