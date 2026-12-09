@@ -3,12 +3,12 @@ title: $:/plugins/theophile.dev/nativesaver-files/settings
 <$checkbox tiddler="$:/config/nativesaver-files/enabled" field="text" checked="yes" unchecked="no" default="yes"> Move files out of the wiki</$checkbox>
 
 <$list filter="[[$:/config/nativesaver-files/enabled]get[text]else[yes]match[yes]]" variable="ignore">
-<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[yes]]" variable="ignore" emptyMessage="<p>Nothing is moved yet: the wiki has to be saved to its folder, or by a server, and opened from there</p>">
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[yes]]" variable="ignore" emptyMessage="""<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[folder]]" variable="ignore" emptyMessage="<p>Nothing is moved yet: the wiki has to be saved to its folder, or by a server, and opened from there</p>"><p>Nothing is moved: the server does not take files in <code><$text text={{$:/config/nativesaver-files/folder}}/></code>. The loader takes them in <code>files</code> only.</p></$list>""">
 <p>Files go into <code><$text text={{$:/config/nativesaver-files/folder}}/></code> beside the wiki file</p>
 </$list>
 </$list>
 
-<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[yes]]" variable="ignore">
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[yes]] [[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[folder]]" variable="ignore">
 <p><$button message="nsf-list-unused">List unused files</$button> <$button message="nsf-ask-put-back">Put the files back into the wiki</$button></p>
 <p>Putting them back disables moving files out, or File Uploads would move them out again. No file is deleted.</p>
 <$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/put-back-ask]is[tiddler]]">
