@@ -99,7 +99,8 @@ it to `dist/site`) has the three plugins; the companion sets File Uploads up.
     and choose a folder. Open `demo.html` from that folder (`file://`) and choose the folder
     again. Import an image of 100 kB or
     more: it is in `files` beside the wiki, and still shows in the wiki. Save: the wiki file
-    is smaller. Open it again from disk: the image shows.
+    is smaller. Open it again from disk: the image shows. Open its newest backup from disk:
+    the image does not show, and the settings say that it shows in the loader.
 22. Served from its folder (`python3 -m http.server --bind 127.0.0.1`): the same.
 23. Import another image under the same title: `files` gets `<name>-2.png`, and the first file
     is unchanged. Delete a tiddler: its file stays.

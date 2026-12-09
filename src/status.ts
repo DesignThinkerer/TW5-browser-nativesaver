@@ -94,7 +94,7 @@ export function canSaveHere(wiki: TWWiki): boolean {
     try {
         setupLogging(wiki);
         if (isBackupCopy()) {
-            writeStatus(wiki, { ...EMPTY_STATUS, state: "copy" });
+            writeStatus(wiki, { ...EMPTY_STATUS, state: "copy", "opened-from": isServedFromFS() ? "disk" : "web" });
             return false;
         }
         const supported = typeof window.showSaveFilePicker === "function" && window.isSecureContext;
