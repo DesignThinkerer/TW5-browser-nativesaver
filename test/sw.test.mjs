@@ -388,8 +388,9 @@ describe('the files of the folder, in respond() of the service worker', () => {
 		assert.equal(got.headers.get('content-type'), 'image/png');
 		assert.equal((await serve('backups/notes/files/photo.png', { method: 'HEAD' })).status, 200);
 		assert.equal((await serve('backups/notes/files/missing.png')).status, 404);
-		// A file there is its own, and a write goes where it says.
-		folder.children.get('backups').children.get('notes').children.set('files', fakeFolder({ 'photo.png': 'a backup of its own' }));
+		// A write goes where it says, even over the name of a file in files/, and a file there is its own.
+		assert.equal((await serve('backups/notes/files/photo.png', { method: 'PUT', body: 'a backup of its own' })).status, 201);
+		assert.equal(await textAt(folder, 'files/photo.png'), 'PNG');
 		assert.equal(await (await serve('backups/notes/files/photo.png')).text(), 'a backup of its own');
 		assert.equal((await serve('backups/notes/files/new.png', { method: 'PUT', body: 'x' })).status, 201);
 		assert.equal(await textAt(folder, 'backups/notes/files/new.png'), 'x');

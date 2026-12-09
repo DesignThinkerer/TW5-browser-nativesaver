@@ -5,7 +5,8 @@
 // for http(s), and the plugin's), and has the manifest link. Under files/, PUT creates or
 // replaces a file; under backups/, it only creates one,
 // and DELETE deletes a dated backup. A folder lists itself as JSON. Every other file of the
-// folder is read-only, so that a backup opened at its address is never saved over.
+// folder is read-only, so that a backup opened at its address is never saved over. A read of
+// backups/<name>/files/<file> that finds no file there gets files/<file>, for such a backup.
 'use strict';
 
 // The flag 404.html puts in the address when it reloads a page after a hard reload.
@@ -204,7 +205,7 @@ async function respond(request, url, { name, path }) {
 	}
 	let handle, file;
 	try {
-		({ handle, file } = await fileAt(wiki.folder, path, request.method !== 'PUT'));
+		({ handle, file } = await fileAt(wiki.folder, path));
 	} catch (error) {
 		if (request.method === 'PUT') {
 			return save(request, wiki, null);
@@ -293,13 +294,14 @@ const noFile = (request, wiki, path) => notFound(request, `The folder "${wiki.fo
 
 // The file at `path` in `folder`, and its handle. A backup opened at its address,
 // backups/<name>/<name>.<time>.html, asks for the files beside the wiki at backups/<name>/files/,
-// as its relative addresses give: when no file is there, a read gets the one in files/.
-async function fileAt(folder, path, reading) {
+// as its relative addresses give: when no file is there, the one in files/. A PUT there goes to
+// write(), never here.
+async function fileAt(folder, path) {
 	try {
 		const handle = await fileIn(folder, path);
 		return { handle, file: await handle.getFile() };
 	} catch (error) {
-		if (!reading || error.name !== 'NotFoundError' || path.length < 4 || path[0] !== BACKUPS || path[2] !== FILES) {
+		if (error.name !== 'NotFoundError' || path.length < 4 || path[0] !== BACKUPS || path[2] !== FILES) {
 			throw error;
 		}
 		const handle = await fileIn(folder, path.slice(2));

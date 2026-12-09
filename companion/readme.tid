@@ -28,4 +28,4 @@ This plugin sets up File Uploads: it selects ''nativesaver'' as its uploader, an
 * The wiki has to be opened from disk on a computer, served from its folder by a web server, or saved by a server that takes PUT. Elsewhere, e.g. on Android, nothing is moved.
 * The `files` folder has to move with the wiki file.
 * In the loader, the folder has to be `files`.
-* Backups do not hold the files. A backup opened from the `backups` folder does not show them.
+* Backups do not hold the files. A backup opened from the `backups` folder does not show them, but one opened in the loader shows those in `files`.

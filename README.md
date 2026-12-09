@@ -227,7 +227,7 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
   or opened in the loader. Elsewhere, such as on Android, nothing is moved.
 - The `files` folder has to move with the wiki file.
 - Backups do not hold the files. A backup opened from the `backups` folder does not show them,
-  but one opened in the loader does: the loader serves it the files beside the wiki.
+  but one opened in the loader shows those in `files`.
 
 # Roadmap
 
@@ -356,6 +356,9 @@ its link to `loader/` for any address that is not a wiki's.
   - A folder's address, with its slash and `Accept: application/json`, lists it:
     `[{ kind, name, size, lastModified }]`, folders first, names in order. Without that
     `Accept`, a folder has no file (404), and the wiki's folder opens the wiki.
+  - `GET` and `HEAD` of `backups/<name>/files/<file>`, where there is no such file, give
+    `files/<file>`: a backup opened at its address shows the files beside the wiki. A listing or
+    a write there is the folder's own.
   - Everything else is read-only: `PUT` and `DELETE` elsewhere are 405, with `Allow`. A name is
     never `.`, `..` or two parts.
 
