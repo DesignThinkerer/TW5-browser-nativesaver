@@ -24,10 +24,14 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/conflict
 </$list>
 </$list>
 <$list filter="[subfilter<exported>limit[1]]" variable="ignore"><$list filter="[subfilter<changed>!is[tiddler]limit[1]]" variable="ignore"><div>The export does not include the tiddlers deleted on this page</div></$list></$list>
+<!-- The main action: "Reload" when this page changed nothing, else "Combine and save" where it is offered. -->
+<$vars reloadFirst={{{ [<status>field:can-reload[yes]field:changes[read]field:changed-on-page[]field:changed-on-both[]then[yes]] }}}>
 <div class="tc-nativesaver-actions">
-<$list filter="[<status>field:can-combine[yes]]" variable="ignore"><$macrocall $name="action" message="ns-combine" label="Combine and save"/></$list>
+<$list filter="[<reloadFirst>match[yes]]" variable="ignore"><$button message="tm-browser-refresh" class="tc-btn-big-green">Reload</$button></$list>
+<$list filter="[<status>field:can-combine[yes]]" variable="ignore"><$macrocall $name="action" message="ns-combine" label="Combine and save" class={{{ [<reloadFirst>match[yes]then[]] ~[[tc-btn-big-green]] }}}/></$list>
 <$list filter="[<onserver>!match[yes]]" variable="ignore"><$macrocall $name="action" message="ns-choose-file" label={{{ [<picker>addprefix[Save to a different ]] }}}/></$list>
-<$list filter="[<status>field:can-reload[yes]]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
+<$list filter="[<status>field:can-reload[yes]] -[<reloadFirst>match[yes]then<status>]" variable="ignore"><$button message="tm-browser-refresh">Reload</$button></$list>
 <$macrocall $name="action" message="ns-overwrite" label={{{ [<name>addprefix[Replace ]] }}}/>
 <$list filter="[subfilter<exported>limit[1]]" variable="ignore"><$button actions="""<$action-sendmessage $message="tm-download-file" $param="$:/core/templates/exporters/JsonFile" exportFilter=<<exported>> filename={{{ [<name>search-replace:g:regexp[\.html?$],[]addsuffix[.changes.json]] }}}/>""">Export this page's changes</$button></$list>
 </div>
+</$vars>

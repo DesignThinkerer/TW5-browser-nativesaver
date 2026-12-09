@@ -49,6 +49,9 @@ const VARIANTS = [
 	{ name: 'conflict-changes-many', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': '', 'changed-on-page': '', 'changed-on-both': Array.from({ length: 13 }, (_, i) => 'T' + (i + 1)).join(' ') }, tiddlers: [{ title: 'T5', text: 't' }] },
 	// Titles that are not on this page, with wikitext in them; and only deletions on this page.
 	{ name: 'conflict-changes-deleted', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'changed-in-file': "HelloWorld [[My ''bold'' note]]", 'changed-on-page': 'Gone', 'changed-on-both': '' } },
+	// "Reload" can open the file's version: when this page changed nothing, and when it did.
+	{ name: 'conflict-reload-unchanged', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes', changes: 'read', 'changed-in-file': 'Alpha', 'can-combine': 'yes' } },
+	{ name: 'conflict-reload-changed', status: { ...base, state: 'conflict', 'opened-from': 'disk', error: '"wiki.html" was changed after this page was opened, for example in another tab.', 'can-reload': 'yes', changes: 'read', 'changed-in-file': 'Alpha', 'changed-on-page': 'Delta', 'can-combine': 'yes' }, tiddlers: [{ title: 'Delta', text: 'd' }] },
 	// Found as the tab came back into view.
 	{ name: 'conflict-on-return', status: { ...base, state: 'conflict', error: '"wiki.html" was changed elsewhere since this tab last saved it.', 'can-reload': 'no', 'on-return': 'yes' } },
 	// While the file is read for the lists.
@@ -491,6 +494,29 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			assert.match(text, /Changed on this page: Mine \(new\) ?, Removed \(deleted\)/);
 			assert.match(text, /Changed on both sides: Both1 \(new\) ?, Both2 \(deleted in the file\) ?, Both3 \(deleted on this page\)/);
 		}
+	});
+
+	test('settings and dialog, a conflict: the likely action is the main button, first', () => {
+		const main = html => [...html.split('class="tc-nativesaver-actions"')[1].matchAll(/<button[^>]*class="[^"]*tc-btn-big-green[^"]*"[^>]*>([\s\S]*?)<\/button>/g)].map(match => match[1].replace(/<[^>]+>/g, '').trim());
+		// This page changed nothing: "Reload".
+		const unchanged = variant('conflict-reload-unchanged');
+		for (const html of [unchanged.settingsHtml, unchanged.dialogHtml]) {
+			assert.deepEqual(actions(html), ['Reload', 'Combine and save', 'Save to a different file', 'Replace wiki.html']);
+			assert.deepEqual(main(html), ['Reload']);
+		}
+		// It did: "Combine and save", where it is offered.
+		for (const name of ['conflict-reload-changed', 'conflict-changes']) {
+			const { settingsHtml, dialogHtml } = variant(name);
+			for (const html of [settingsHtml, dialogHtml]) {
+				assert.equal(actions(html)[0], 'Combine and save', name);
+				assert.deepEqual(main(html), ['Combine and save'], name);
+			}
+		}
+		assert.deepEqual(actions(variant('conflict-reload-changed').dialogHtml).slice(1, 3), ['Save to a different file', 'Reload']);
+		// Before the lists are known: no main button, as before.
+		const { dialogHtml } = variant('conflict-reload');
+		assert.deepEqual(actions(dialogHtml), ['Save to a different file', 'Reload', 'Replace wiki.html']);
+		assert.deepEqual(main(dialogHtml), []);
 	});
 
 	test('settings and dialog, a conflict found as the tab came back into view: says so', () => {
