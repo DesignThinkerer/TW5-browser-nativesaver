@@ -66,7 +66,7 @@ with the PUT uploader of its plugin library, with no plugin of ours.
 a file of your computer or as a new empty wiki. Browsers without folders have only this. The
 wiki then lives inside the browser: clearing the site's data deletes it, and "Download" is the
 way to take it out: the wiki file, or, when it has files beside it in `files`, a ZIP of both.
-Its "Remove" deletes the file. Checked in Chrome only: see `TESTING.md`.
+Its "Remove" deletes it, with its files and backups. Checked in Chrome only: see `TESTING.md`.
 
 Every wiki opened in the loader can read and change the folders of the others. Install only
 plugins you trust. Any page of the loader's site can too: for the loader above, every page of
