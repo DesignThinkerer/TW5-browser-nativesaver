@@ -3,6 +3,14 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.46.0
+
+- **"Compress backups" can be disabled**, in the backup settings. The next backups are then
+  plain copies: a text editor reads them, and a damaged byte spoils only itself. It is enabled
+  by default, as in 0.45.0.
+- **The README gives two commands that get the wiki out of a compressed backup** without a
+  browser.
+
 ## 0.45.0
 
 - **Backups are about 4 times smaller.** Each one is a page that holds the wiki compressed, and
