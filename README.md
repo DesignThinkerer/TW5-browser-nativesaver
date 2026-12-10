@@ -18,8 +18,9 @@ Project site, with a live demo: https://designthinkerer.github.io/TW5-browser-na
 
 The plugins need TiddlyWiki 5.2.2 or later, and are tested in Chrome on a computer (86+). Edge
 86+ and Chrome on Android 132+ have the same file access and should work, but are untested.
-Other browsers use TiddlyWiki's other savers. The loader needs Chrome or Edge for folders, and
-keeps the wiki in the browser elsewhere.
+Other browsers, such as Firefox and Safari, save with the plugins in the loader and on servers
+that take `PUT`, and use TiddlyWiki's other savers elsewhere. The loader needs Chrome or Edge
+for folders, and keeps the wiki in the browser elsewhere.
 
 The plugin is a fork of
 [slaymaker1907/TW5-fsa-saver](https://github.com/slaymaker1907/TW5-fsa-saver) 0.7.1, unchanged

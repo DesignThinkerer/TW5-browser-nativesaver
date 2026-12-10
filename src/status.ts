@@ -11,7 +11,7 @@ import { logDebug, setupLogging, TWWiki } from "./config";
 import { ConflictHelp, errorText, SaveError } from "./errors";
 import { canInstallApp } from "./install";
 import { locationName, SaveLocation } from "./location";
-import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
+import { getWikiFileName, isServedFromFS, isServedFromWeb, pageFileName, pageFolder } from "./page";
 
 // Not saved with the wiki ($:/temp/); the settings page shows it.
 const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
@@ -138,9 +138,12 @@ export function statusAfterReset(status: SaverStatus): SaverStatus {
     return Object.assign({ ...EMPTY_STATUS, state: "choose" }, ...kept.map(field => ({ [field]: status[field] })));
 }
 
+export const hasFilePickers = () => typeof window.showSaveFilePicker === "function" && !!window.isSecureContext;
+
 // For TiddlyWiki's question to the saver, once when the wiki opens: whether it saves here. A
 // backup opened in a tab is a copy to look at, and stays as it was saved: saving it is left to
-// TiddlyWiki's other savers, which download it. A browser that cannot save files says so.
+// TiddlyWiki's other savers, which download it. Without file pickers, the plugin saves only over
+// http(s) when the page's server takes PUT, and starts as "unsupported" until the server answers.
 export function canSaveHere(wiki: TWWiki): boolean {
     try {
         setupLogging(wiki);
@@ -148,11 +151,11 @@ export function canSaveHere(wiki: TWWiki): boolean {
             writeStatus(wiki, { ...EMPTY_STATUS, state: "copy", "opened-from": isServedFromFS() ? "disk" : "web" });
             return false;
         }
-        const supported = typeof window.showSaveFilePicker === "function" && window.isSecureContext;
-        if (!supported) {
-            writeStatus(wiki, { ...EMPTY_STATUS, state: "unsupported" });
+        if (hasFilePickers()) {
+            return true;
         }
-        return supported;
+        writeStatus(wiki, { ...EMPTY_STATUS, state: "unsupported" });
+        return isServedFromWeb();
     } catch (err) {
         logDebug(err);
         return false;
