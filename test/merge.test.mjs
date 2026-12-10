@@ -630,7 +630,10 @@ describe('the saver, on a real wiki', () => {
 		for (const special of [
 			{ title: '$:/config/Plugins/Disabled/$:/plugins/foo/bar', text: 'yes' },
 			{ title: 'Head hook', tags: '$:/tags/RawMarkup', text: '<script>1</script>' },
-			{ title: 'Boot action', tags: '$:/tags/StartupAction', text: '<$action-setfield/>' }
+			{ title: 'Wikified hook', tags: '$:/tags/RawMarkupWikified', text: '<script>2</script>' },
+			{ title: 'Top head hook', tags: '$:/tags/RawMarkupWikified/TopHead', text: '<meta name="x">' },
+			{ title: 'Boot action', tags: '$:/tags/StartupAction', text: '<$action-setfield/>' },
+			{ title: 'Browser boot', tags: '$:/tags/StartupAction/Browser', text: '<$action-setfield/>' }
 		]) {
 			const page = realWiki();
 			await save(page.saver, wikiPage('v1', 'r1'));
@@ -641,6 +644,33 @@ describe('the saver, on a real wiki', () => {
 			await until(() => page.shown().changes === 'read', 'read changes for ' + special.title);
 			assert.equal(page.shown()['can-combine'], '', special.title + ' must require reload');
 		}
+	});
+
+	test('forgetting the file after "Combine and save" ran before a location existed clears the adopted stamp', async () => {
+		const world = new World();
+		const initial = realWiki({ world, url: 'https://example.com/wiki.html' });
+		await save(initial.saver, wikiPage('v1', 'r1'));
+		await initial.saver.ready;
+		world.clock += 5000;
+		const plainWithoutMark = initial.savedElsewhere([{ title: 'From plain saver', text: 'hello' }], 'r9')
+			.replace(/<meta name="tw-nativesaver-revision"[^>]*>/, '');
+		world.writeFile('wiki.html', plainWithoutMark);
+		const page = realWiki({ world, indexedDB: initial.browser.indexedDB, url: 'https://example.com/wiki.html', revision: 'r1' });
+		await page.saver.ready;
+		page.wiki.addTiddler({ title: 'My note', text: 'here' });
+		await until(() => page.shown()['can-combine'] === 'yes', 'can combine');
+		// Make the automatic post-combine save fail before findLocation sets this.location, then reset() and save to a newly chosen folder.
+		world.permission = 'prompt';
+		world.answerToPrompt = 'denied';
+		await page.saver.combine();
+		world.permission = 'granted';
+		world.answerToPrompt = 'granted';
+		page.saver.reset();
+		page.wiki.addTiddler({ title: '$:/plugins/slaymaker1907/browser-nativesaver/save-style', text: 'single-file-folder' });
+		world.dirs.add('other');
+		world.writeFile('other/wiki.html', wikiPage('v1', 'r9'));
+		world.nextPicks = ['other'];
+		assert.equal((await save(page.saver, wikiPage('fresh', 'r10'))).error, null, 'adopted stamp from forgotten file was cleared');
 	});
 
 	test('an edit made synchronously right after the saver is created (before startup setTimeout) counts as changed on this page', async () => {

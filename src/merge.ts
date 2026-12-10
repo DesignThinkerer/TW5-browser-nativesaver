@@ -183,7 +183,7 @@ export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<strin
 
 // Code TiddlyWiki runs as the wiki opens, which only a reload takes in: a plugin, the core, a
 // module, whether a plugin is disabled, raw markup for the page, or a startup action.
-const CODE_TAG = /^\$:\/tags\/(RawMarkup|StartupAction)(\/|$)/;
+const CODE_TAG = /^\$:\/tags\/(RawMarkup(Wikified)?|StartupAction)(\/|$)/;
 const isCode = (tiddler: any) => {
     if (!tiddler) {
         return false;

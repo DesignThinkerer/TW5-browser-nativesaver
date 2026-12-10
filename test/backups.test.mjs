@@ -911,4 +911,18 @@ describe('versioned backups', () => {
 		assert.equal(first.world.downloads.length, 1);
 		assert.equal(first.world.downloads[0].content, wikiPage('changed elsewhere', 'r9'));
 	});
+
+	test('in folder mode without backups, "Replace" after access to the active folder is asked again asks on the folder handle, not the file handle', async () => {
+		const folderOnly = { 'save-style': 'single-file-folder' };
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings: folderOnly });
+		world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		world.permission = 'prompt';
+		world.answerToPrompt = 'denied';
+		await saver.overwrite();
+		assert.equal(status(wiki).state, 'allow');
+		assert.match(status(wiki).error, /"folder"/);
+		assert.doesNotMatch(status(wiki).error, /"wiki\.html"/);
+	});
 });
