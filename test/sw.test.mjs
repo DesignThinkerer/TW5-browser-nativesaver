@@ -590,4 +590,113 @@ describe('faviconOf() of the service worker', () => {
 		assert.equal(new TextDecoder().decode(icon.bytes), 'ICO');
 		assert.equal(file.reads, 0);
 	});
+
+	test('does not redirect favicon.ico to itself when $:/favicon.ico points to favicon.ico', async () => {
+		const wikiWithUri = uri => `<html><script class="tiddlywiki-tiddler-store" type="application/json">${
+			JSON.stringify([{ title: '$:/favicon.ico', _canonical_uri: uri }]).replace(/</g, '\\u003C')
+		}</script></html>`;
+		const other = await servedFrom(fakeFolder({ 'notes.html': wikiWithUri('files/icon.png') }))('favicon.ico');
+		assert.equal(other.status, 302);
+		assert.equal(other.headers.get('location'), SCOPE + 'w/notes/files/icon.png');
+		for (const selfUri of ['favicon.ico', './favicon.ico', 'favicon.ico?v=1']) {
+			const got = await servedFrom(fakeFolder({ 'notes.html': wikiWithUri(selfUri) }))('favicon.ico');
+			assert.equal(got.status, 404, selfUri);
+		}
+	});
 });
+
+describe('failure and concurrency cases in respond() and accessPage()', () => {
+	test('when the wiki\'s folder was moved or deleted, reads, writes, deletes and listings answer 404 with what to do, never 500', async () => {
+		const notFound = () => { throw new DOMException('Folder gone', 'NotFoundError'); };
+		const gone = {
+			kind: 'directory', name: 'notes',
+			getFileHandle: async () => notFound(),
+			getDirectoryHandle: async () => notFound(),
+			removeEntry: async () => notFound(),
+			async *entries() { notFound(); }
+		};
+		const serve = servedFrom(gone);
+		const expected = 'The folder "notes" was moved or deleted. Add it again in the loader.';
+		for (const [path, init] of [
+			['notes.html', { method: 'HEAD' }],
+			['notes.html', { method: 'GET' }],
+			['notes.html', { method: 'PUT', body: '<html>saved</html>' }],
+			['files/photo.png', { method: 'PUT', body: 'PNG' }],
+			['backups/notes/notes.2026-01-01T00-00-00-000Z.html', { method: 'DELETE' }],
+			['', { headers: { accept: 'application/json' } }],
+			['files/', { headers: { accept: 'application/json' } }]
+		]) {
+			const got = await serve(path, init);
+			assert.equal(got.status, 404, `${init.method || 'GET'} ${path}`);
+			assert.equal(await got.text(), expected, `${init.method || 'GET'} ${path}`);
+		}
+	});
+
+	test('a transient read error (e.g. NotReadableError) on HEAD or GET rejects instead of answering 404', async () => {
+		const locked = {
+			kind: 'file',
+			getFile: async () => { throw new DOMException('File locked', 'NotReadableError'); }
+		};
+		const folder = fakeFolder({});
+		folder.children.set('notes.html', locked);
+		const serve = servedFrom(folder);
+		await assert.rejects(serve('notes.html', { method: 'HEAD' }), { name: 'NotReadableError' });
+		await assert.rejects(serve('notes.html', { method: 'GET' }), { name: 'NotReadableError' });
+	});
+
+	test('two PUTs arriving together while the wiki file is missing run one after the other inside the queue', async () => {
+		const folder = fakeFolder({});
+		const serve = servedFrom(folder);
+		const slowBody = new ReadableStream({
+			start(controller) {
+				setTimeout(() => {
+					controller.enqueue(new TextEncoder().encode('created'));
+					controller.close();
+				}, 20);
+			}
+		});
+		const [first, second] = await Promise.all([
+			serve('notes.html', { method: 'PUT', body: slowBody }),
+			serve('notes.html', { method: 'PUT', body: 'updated', headers: { 'if-match': '"1-7"' } })
+		]);
+		assert.equal(first.status, 201);
+		assert.equal(first.headers.get('etag'), '"1-7"');
+		assert.equal(second.status, 204);
+		assert.equal(await textAt(folder, 'notes.html'), 'updated');
+	});
+
+	test('accessPage() creates the wikis object store on a fresh database when storage was cleared', async () => {
+		const { call } = serviceWorker();
+		const response = await call('accessPage', { name: 'notes', file: 'notes.html', folder: { name: 'notes' } }, true);
+		const html = await response.text();
+		const script = /<script>\n([\s\S]*?)\n<\/script>/.exec(html)[1];
+		const stores = [];
+		const elements = { text: { textContent: '' }, allow: { disabled: true } };
+		const ctx = vm.createContext({
+			document: { getElementById: id => elements[id] },
+			indexedDB: {
+				open() {
+					const req = {};
+					setTimeout(() => {
+						req.result = {
+							createObjectStore: name => stores.push(name),
+							transaction: name => {
+								assert.ok(stores.includes(name), 'store must exist before transaction');
+								return { objectStore: () => ({ get: () => { const g = {}; setTimeout(() => g.onsuccess?.()); return g; } }) };
+							},
+							close() {}
+						};
+						req.onupgradeneeded?.();
+						req.onsuccess?.();
+					});
+					return req;
+				}
+			}
+		});
+		vm.runInContext(script, ctx);
+		await new Promise(resolve => setTimeout(resolve, 20));
+		assert.deepEqual(stores, ['wikis']);
+		assert.equal(elements.text.textContent, 'No wiki has the name "notes" in the loader');
+	});
+});
+
