@@ -574,4 +574,88 @@ describe('the saver, on a real wiki', () => {
 		assert.equal(shown().state, 'conflict');
 		assert.equal(world.content('notes/notes.html'), again);
 	});
+
+	test('before the first save of a visit, "Combine and save" adopts a remembered file that has no revision mark and was changed after the page opened', async () => {
+		const world = new World();
+		const initial = realWiki({ world, url: 'https://example.com/wiki.html' });
+		assert.equal((await save(initial.saver, wikiPage('v1', 'r1'))).error, null);
+		await initial.saver.ready;
+		// Another program without Native Saver writes a new version (no revision mark); reopen so the conflict is found on opening while this.location is still null.
+		world.clock += 5000;
+		const plainWithoutMark = initial.savedElsewhere([{ title: 'From plain saver', text: 'hello' }], 'r9')
+			.replace(/<meta name="tw-nativesaver-revision"[^>]*>/, '');
+		world.writeFile('wiki.html', plainWithoutMark);
+		const page = realWiki({ world, indexedDB: initial.browser.indexedDB, url: 'https://example.com/wiki.html', revision: 'r1' });
+		// Move file mtime past pageOpenedAt + 2000 while tab was opening/in background, still without any save() setting this.location.
+		world.clock += 5000;
+		world.writeFile('wiki.html', plainWithoutMark);
+		await page.saver.ready;
+		page.wiki.addTiddler({ title: 'My note', text: 'here' });
+		assert.equal(page.shown().state, 'conflict');
+		await until(() => page.shown()['can-combine'] === 'yes', 'can combine');
+		await page.saver.combine();
+		assert.equal((await save(page.saver, wikiPage('combined', 'r3'))).error, null, 'no false conflict after adopting the un-marked file');
+		assert.equal(page.shown().state, 'ready');
+	});
+
+	test('on a server whose GET adds markup without Content-Length (as the loader adds its manifest link), "Combine and save" does not trip a size conflict when the ETag is touched', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.served = 'notes';
+		world.putServer = { etags: true, listing: true };
+		world.writeFile('notes/notes.html', wikiPage('as opened', 'r1'));
+		const page = realWiki({ world, url: 'https://me.github.io/loader/w/notes/notes.html', revision: 'r1' });
+		await page.saver.ready;
+		const elsewhere = await conflictAt(page, 'notes/notes.html');
+		// Simulate loader/sw.js: GET injects <link rel="manifest" href="manifest.webmanifest"> and omits Content-Length, while HEAD reports raw disk Content-Length.
+		world.answerWith = (method, path) => {
+			if (method === 'GET' && path === 'notes.html') {
+				return {
+					status: 200,
+					headers: { 'content-type': 'text/html; charset=utf-8', etag: world.etagOf('notes/notes.html') },
+					body: elsewhere.replace('<head>', '<head><link rel="manifest" href="manifest.webmanifest">')
+				};
+			}
+			return null;
+		};
+		await page.saver.combine();
+		// A sync tool touches mtime (changing ETag while keeping raw size & revision mark).
+		world.touch('notes/notes.html');
+		world.answerWith = null;
+		assert.equal((await save(page.saver, wikiPage('combined', 'r4'))).error, null);
+		assert.equal(page.shown().state, 'ready');
+	});
+
+	test('"Combine and save" is not offered when the file changed disabled-plugin state, raw markup or startup actions', async () => {
+		for (const special of [
+			{ title: '$:/config/Plugins/Disabled/$:/plugins/foo/bar', text: 'yes' },
+			{ title: 'Head hook', tags: '$:/tags/RawMarkup', text: '<script>1</script>' },
+			{ title: 'Boot action', tags: '$:/tags/StartupAction', text: '<$action-setfield/>' }
+		]) {
+			const page = realWiki();
+			await save(page.saver, wikiPage('v1', 'r1'));
+			await page.saver.ready;
+			page.world.writeFile('wiki.html', page.savedElsewhere([special], 'r9'));
+			page.wiki.addTiddler({ title: 'Local note', text: 'ok' });
+			await save(page.saver, wikiPage('v2', 'r2'));
+			await until(() => page.shown().changes === 'read', 'read changes for ' + special.title);
+			assert.equal(page.shown()['can-combine'], '', special.title + ' must require reload');
+		}
+	});
+
+	test('an edit made synchronously right after the saver is created (before startup setTimeout) counts as changed on this page', async () => {
+		const world = new World();
+		world.writeFile('wiki.html', wikiPage('v0', 'r1'));
+		const first = realWiki({ world, url: 'https://example.com/wiki.html', revision: 'r1' });
+		await save(first.saver, wikiPage('v1', 'r1'));
+		await first.saver.ready;
+		// Reopen against a file changed elsewhere, and mutate a tiddler synchronously before awaiting saver.ready!
+		const page = realWiki({ world, indexedDB: first.browser.indexedDB, url: 'https://example.com/wiki.html', revision: 'r1' });
+		page.wiki.addTiddler({ title: 'Startup edit', text: 'from startup action' });
+		world.writeFile('wiki.html', page.savedElsewhere([{ title: 'Disk note', text: 'on disk' }], 'r9'));
+		await page.saver.ready;
+		await save(page.saver, wikiPage('v2', 'r2'));
+		await until(() => page.shown().changes === 'read', 'read changes');
+		assert.match(page.shown()['changed-on-page'], /Startup edit/);
+	});
 });

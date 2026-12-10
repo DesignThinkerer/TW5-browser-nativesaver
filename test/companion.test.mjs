@@ -591,6 +591,26 @@ describe('the files moved out, on ' + core, () => {
 		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'No tiddler points to a file beside the wiki. Moving files out is now disabled.');
 	});
 
+	test('runs once at a time when "Put back" is clicked twice while files are being read', async () => {
+		moved();
+		const storage = $tw.testWikiStorage;
+		let reads = 0;
+		let release;
+		const gate = new Promise(resolve => { release = resolve; });
+		const origRead = storage.read.bind(storage);
+		storage.read = async path => {
+			reads++;
+			await gate;
+			return origRead(path);
+		};
+		const first = files().putBack();
+		const second = files().putBack();
+		await new Promise(resolve => setTimeout(resolve, 10));
+		release();
+		await Promise.all([first, second]);
+		assert.equal(reads, 2, 'only one putBack pass over the two moved files');
+	});
+
 	test('on a server that does not list its files, says so', async () => {
 		const world = new World();
 		$tw.testWikiStorage = STORAGES[1].make(world);

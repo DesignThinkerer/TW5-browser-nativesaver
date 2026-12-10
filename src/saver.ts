@@ -78,6 +78,7 @@ class FileSystemSaver implements TWSaver {
         this.server = serverWiki();
         this.backups = new Backups(wiki, changes => this.updateStatus(changes));
         this.conflicts = new ConflictCheck(wiki);
+        this.changes.opened();
         provideWikiFolder({ wiki, location: () => this.location, isThisPage: this.isThisPage, server: () => this.server });
         setupLogging(wiki);
         logDebug("Constructing a FileSystemSaver");
@@ -200,6 +201,7 @@ class FileSystemSaver implements TWSaver {
             return;
         }
         this.overwriteNext = null;
+        this.conflicts.forget();
         const style = getSaverStyle(this.wiki);
         let location: SaveLocation;
         try {
@@ -320,7 +322,6 @@ class FileSystemSaver implements TWSaver {
         pickerId();
         // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
-        this.changes.opened();
         this.listenToButtons();
         onPageShown(() => this.lookAtFile());
         onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
@@ -401,7 +402,9 @@ class FileSystemSaver implements TWSaver {
     async saveToDisk(text: string, interactive = true, overwrite: Overwrite = null) {
         const server = await this.server;
         if (server) {
-            return this.saveToServer(server, text, overwrite);
+            await server.checkAndWrite(text, overwrite, this.conflicts, this.backups, getSaverStyle(this.wiki) === SaverStyle.SingleFileVersionBackup);
+            this.updateStatus({ server: server.checksStatus() });
+            return;
         }
         let location = await this.getLocation(interactive);
         try {
@@ -420,22 +423,6 @@ class FileSystemSaver implements TWSaver {
             await this.forgetGone();
             throw new SaveError(goneMessage(locationName(location)), err, "choose");
         }
-    }
-
-    // On a server that takes PUT, which serialises the saves of the tabs and refuses one over a
-    // version this page does not know: no lock, and nothing in here asks the user. "Keep
-    // backups" applies whatever "Save to" says.
-    private async saveToServer(server: ServerWiki, text: string, overwrite: Overwrite) {
-        const check = this.conflicts.shouldCheck() && overwrite !== "replace";
-        const untouched = check && await server.check(this.conflicts) && !overwrite;
-        const write = () => server.save(text, check);
-        if (getSaverStyle(this.wiki) === SaverStyle.SingleFileVersionBackup) {
-            await this.backups.saveWith(server.backupPlace, text, overwrite ? () => server.current() : null, untouched, write);
-        } else {
-            await write();
-        }
-        this.conflicts.saved(text);
-        this.updateStatus({ server: server.checksStatus() });
     }
 
     private async writeTo(location: SaveLocation, text: string, interactive: boolean, overwrite: Overwrite) {
@@ -564,6 +551,7 @@ class FileSystemSaver implements TWSaver {
         this.askForLocation = true;
         this.rememberedPlace = null;
         this.backups.clear();
+        this.conflicts.forget();
         this.updateStatus(statusAfterReset(this.status));
         this.changes.forget();
         logDebug("The next save asks for a file.");

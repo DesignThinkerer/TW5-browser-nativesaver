@@ -898,4 +898,17 @@ describe('versioned backups', () => {
 		await savedOnce(text, { world, settings });
 		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), text);
 	});
+
+	test('in folder mode without backups, "Replace" on a remembered folder whose access is asked again prompts for the folder and downloads the file first', async () => {
+		const folderOnly = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes' };
+		const first = await savedOnce(wikiPage('v1', 'r1'), { settings: folderOnly });
+		first.world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
+		first.world.permission = 'prompt';
+		const second = reopen(first, { revision: 'r1' });
+		await second.saver.ready;
+		await second.saver.overwrite();
+		assert.equal(first.world.permissionRequests, 1);
+		assert.equal(first.world.downloads.length, 1);
+		assert.equal(first.world.downloads[0].content, wikiPage('changed elsewhere', 'r9'));
+	});
 });

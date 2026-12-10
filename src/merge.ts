@@ -182,8 +182,18 @@ export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<strin
 }
 
 // Code TiddlyWiki runs as the wiki opens, which only a reload takes in: a plugin, the core, a
-// module.
-const isCode = (tiddler: any) => !!tiddler && !!(tiddler.fields["plugin-type"] || tiddler.fields["module-type"] || /^\$:\/core(\/|$)/.test(tiddler.fields.title));
+// module, whether a plugin is disabled, raw markup for the page, or a startup action.
+const CODE_TAG = /^\$:\/tags\/(RawMarkup|StartupAction)(\/|$)/;
+const isCode = (tiddler: any) => {
+    if (!tiddler) {
+        return false;
+    }
+    const { fields } = tiddler;
+    const tags: string[] = Array.isArray(fields.tags) ? fields.tags : [];
+    return !!(fields["plugin-type"] || fields["module-type"]
+        || /^\$:\/(core(\/|$)|config\/Plugins\/Disabled\/)/.test(fields.title)
+        || tags.some(tag => CODE_TAG.test(tag)));
+};
 
 // The file's changes to take into this page, or null when they cannot be combined with its own:
 // one was made on both sides, or is to code, or to the saver's settings, which the save that
