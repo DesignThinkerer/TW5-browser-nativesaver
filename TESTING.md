@@ -92,8 +92,9 @@ After the Pages workflow has run:
     With backups, change the wiki's title and save: the same file is written, and a refresh
     shows the new title. Change the file in another tab and save: the dialog offers "Reload"
     when the folder chosen is the file's own, and not when it is another folder.
-20. Firefox or Safari: the settings say the browser cannot save to files, and saving downloads
-    the wiki as TiddlyWiki does without the plugin.
+20. Firefox or Safari, from disk or on a website that does not take `PUT`: the settings say the
+    browser cannot save to files directly, and saving downloads the wiki as TiddlyWiki does
+    without the plugin.
 
 ## Files beside the wiki
 
@@ -175,8 +176,9 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     "Download" gives the saved version. With the companion, import an image of 100 kB or more,
     and open the loader again: "Download" still gives the wiki file alone, and "Download with
     files (ZIP)" a ZIP of the wiki file and `files`, which the system's own tool opens.
-    "Remove" asks, then deletes it. Select "New empty wiki, from tiddlywiki.com": there is no
-    "With the Native Saver plugin", and the new wiki has no plugin. Drop a wiki file onto the
+    "Remove" asks, then deletes it. Select "New empty wiki, from tiddlywiki.com": "With the
+    Native Saver plugin" is ticked, and the new wiki opens with the plugin ("Saved by the
+    server") and saves. Drop a wiki file onto the
     page: the form shows it as "File from this computer", with a name after it. Drop a file of
     another type: the page says to drop an HTML file. Then the same in Safari,
     which may not save: its service worker may lack `createWritable()`. Note what each browser

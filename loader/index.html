@@ -119,9 +119,6 @@ const $ = id => document.getElementById(id);
 // browser), where a wiki can be kept instead.
 const hasPicker = typeof window.showDirectoryPicker === 'function';
 const hasStorage = !!(navigator.storage && typeof navigator.storage.getDirectory === 'function');
-// Native Saver saves only where the browser has file pickers: elsewhere, e.g. in Firefox, a new
-// empty wiki does not get it.
-const pluginSaves = typeof window.showSaveFilePicker === 'function';
 // A name has letters of any language, digits, "-" and "_": no space, "." or "/", which the
 // address would change. Spaces at either end are dropped, as the field's pattern allows them.
 // The same letter is always written the same way (NFC).
@@ -415,11 +412,11 @@ function showAddress() {
 }
 
 // The file input, for a file of this computer, and the plugin's checkbox, with its hint, for a new
-// empty wiki where the plugin saves.
+// empty wiki.
 function showUpload(shown) {
 	$('upload-label').hidden = $('upload').hidden = !shown;
 	$('upload').required = shown;
-	$('with-saver-label').hidden = $('with-saver-hint').hidden = !pluginSaves || !isEmptyWiki($('file').value);
+	$('with-saver-label').hidden = $('with-saver-hint').hidden = !isEmptyWiki($('file').value);
 }
 
 // A filename as a disk that ignores case and how accents are written compares it, as on Windows
@@ -916,7 +913,7 @@ $('add').addEventListener('submit', async event => {
 		if (value === UPLOAD && !upload) {
 			return;
 		}
-		await add({ folder: chosen, name, file: chosenFile(), emptyWiki: isEmptyWiki(value) ? value : null, withSaver: pluginSaves && $('with-saver').checked, upload, token: keptInBrowser ? 'browser' : chosen });
+		await add({ folder: chosen, name, file: chosenFile(), emptyWiki: isEmptyWiki(value) ? value : null, withSaver: $('with-saver').checked, upload, token: keptInBrowser ? 'browser' : chosen });
 	} catch (error) {
 		say(error.message);
 	} finally {

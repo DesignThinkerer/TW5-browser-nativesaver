@@ -1637,24 +1637,34 @@ describe('the loader, in Chrome', { skip }, () => {
 			await other.click('button:text-is("Add")');
 			await other.waitForSelector('#wikis a[href="w/asked/asked.html"]');
 			assert.equal(await other.evaluate(() => window.__persistCalls), 1);
-			// A new empty wiki has no plugin, which would not save there, and no checkbox for it.
+			// A new empty wiki offers the plugin, which saves by PUT in the loader even without file pickers.
 			await serveEmptyWiki(wikis.current);
 			try {
 				await other.click('button:has-text("Keep it in this browser")');
 				await other.selectOption('select#file', EMPTY_WIKI);
-				assert.equal(await other.isHidden('label:has-text("With the Native Saver plugin")'), true);
-				assert.equal(await other.isHidden(SAVER_HINT), true);
-				await other.fill('input#name', 'plain');
+				assert.equal(await other.isVisible('label:has-text("With the Native Saver plugin")'), true);
+				assert.equal(await other.isVisible(SAVER_HINT), true);
+				assert.equal(await other.isChecked('input#with-saver'), true);
+				await other.fill('input#name', 'firefoxwiki');
 				await other.click('button:text-is("Add")');
-				await other.waitForSelector('#wikis a[href="w/plain/plain.html"]');
+				await other.waitForSelector('#wikis a[href="w/firefoxwiki/firefoxwiki.html"]');
+				await other.click('#wikis a[href="w/firefoxwiki/firefoxwiki.html"]');
+				await other.waitForFunction(() => window.$tw && $tw.wiki && $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status')?.fields.state === 'ready');
+				assert.equal(await other.evaluate(() => $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.server), 'checks');
+				await other.evaluate(() => {
+					$tw.wiki.addTiddler({ title: 'FirefoxNote', text: 'Saved through Native Saver PUT' });
+					$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+				});
+				await waitFor(async () => (await readFile('wikis/firefoxwiki/firefoxwiki.html')).includes('Saved through Native Saver PUT'), 'Firefox PUT save');
+				await other.goto(loader);
+				await other.waitForSelector('#wikis a[href="w/firefoxwiki/firefoxwiki.html"]');
 			} finally {
 				await context.unroute(EMPTY_WIKI);
 			}
-			assert.equal(await readFile('wikis/plain/plain.html'), wikis.current);
 			// Removed again, so that the storage holds only "fresh".
 			acceptDialogs = true;
 			try {
-				for (const name of ['asked', 'plain']) {
+				for (const name of ['asked', 'firefoxwiki']) {
 					await other.locator('#wikis li', { hasText: `${name}.html` }).getByRole('button', { name: 'Remove' }).click();
 					await other.waitForSelector(`#wikis a[href="w/${name}/${name}.html"]`, { state: 'detached' });
 					browserDialogs.pop();

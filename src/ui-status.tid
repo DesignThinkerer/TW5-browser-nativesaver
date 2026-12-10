@@ -53,7 +53,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/status
 </div>
 </$list>
 <$list filter="[<state>match[unsupported]]" variable="ignore">
-<div>~TiddlyWiki uses its other savers. To save to the file, open the wiki in Chrome or Edge.</div>
+<div>~TiddlyWiki uses its other savers. To save with this plugin, open the wiki in Chrome or Edge, in the [ext[loader|https://designthinkerer.github.io/TW5-browser-nativesaver/loader/]], or on a server that takes PUT.</div>
 </$list>
 <$list filter="[<state>match[copy]]" variable="ignore">
 <div>The plugin does not save it: saving downloads it, as ~TiddlyWiki does on its own. To go back to this version, replace the wiki file with the backup file.</div>

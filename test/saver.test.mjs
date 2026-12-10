@@ -75,10 +75,26 @@ describe('browser support', () => {
 		assert.notEqual(startSaver(browser, createWiki()).saver, null);
 	});
 
-	test('the saver is not offered without the save file picker', () => {
-		const browser = createBrowser();
-		delete browser.window.showSaveFilePicker;
-		assert.equal(startSaver(browser, createWiki()).saver, null);
+	test('without the save file picker, stands down on disk and on websites that do not take PUT', async () => {
+		const fromDisk = createBrowser({ url: 'file:///home/me/wiki.html' });
+		delete fromDisk.window.showSaveFilePicker;
+		const diskWiki = createWiki({ 'show-welcome-modal?': 'yes' });
+		assert.equal(startSaver(fromDisk, diskWiki).saver, null);
+		assert.equal(status(diskWiki).state, 'unsupported');
+
+		const world = new World();
+		const fromWeb = createBrowser({ url: 'https://example.com/wiki.html', world });
+		delete fromWeb.window.showSaveFilePicker;
+		const webWiki = createWiki({ 'show-welcome-modal?': 'yes' });
+		const { saver } = startSaver(fromWeb, webWiki);
+		assert.notEqual(saver, null, 'created over http(s) to ask whether the server takes PUT');
+		assert.equal(status(webWiki).state, 'unsupported');
+		await saver.ready;
+		assert.equal(status(webWiki).state, 'unsupported');
+		assert.deepEqual(world.modals, [], 'no welcome dialog when unsupported');
+		const attempt = await save(saver, 'v1');
+		assert.equal(attempt.handled, false, 'passes saves on to TiddlyWiki\'s other savers');
+		assert.equal(attempt.reported, false);
 	});
 
 	test('a backup opened from its file, in backups/<wiki>/, is a copy to look at too', () => {

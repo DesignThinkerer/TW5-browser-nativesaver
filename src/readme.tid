@@ -1,6 +1,6 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/readme
 
-Saves the wiki to its HTML file on your disk, with Chrome's File System Access API. Tested in Chrome on a computer (86+). Edge 86+ and Chrome on Android 132+ have the same file access and should work, untested. Other browsers use ~TiddlyWiki's other savers.
+Saves the wiki to its HTML file on your disk, with Chrome's File System Access API, or by HTTP PUT where the page's server takes it. Tested in Chrome on a computer (86+). Edge 86+ and Chrome on Android 132+ have the same file access and should work, untested. Other browsers, such as Firefox and Safari, save with this plugin in the loader and on servers that take PUT, and use ~TiddlyWiki's other savers elsewhere.
 
 Settings and status: the ''settings'' tab, or [[Control Panel|$:/ControlPanel]] → Saving.
 

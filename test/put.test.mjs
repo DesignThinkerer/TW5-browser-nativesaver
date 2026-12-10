@@ -539,4 +539,40 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(status(wiki).state, 'error');
 		assert.equal(requests(world, 'PUT').length, 0, 'did not attempt PUT when HEAD returned 401');
 	});
+
+	test('saves by PUT, keeps backups, gives wikiStorage() and detects conflicts even without file pickers (e.g. Firefox or plain-HTTP WebDAV)', async () => {
+		for (const [url, stripPickers] of [
+			[ADDRESS, true],
+			['http://nas.local/notes/notes.html', false]
+		]) {
+			const world = new World();
+			world.dirs.add('notes');
+			world.served = 'notes';
+			world.putServer = { etags: true, listing: true };
+			world.writeFile('notes/notes.html', wikiPage('as opened', 'r1'));
+			const browser = createBrowser({ url, world, revision: 'r1' });
+			if (stripPickers) {
+				delete browser.window.showSaveFilePicker;
+				delete browser.window.showDirectoryPicker;
+				delete browser.window.showOpenFilePicker;
+			} else {
+				browser.window.isSecureContext = false;
+			}
+			const wiki = createWiki(BACKUPS);
+			const { saver, load } = startSaver(browser, wiki);
+			assert.notEqual(saver, null, url);
+			await saver.ready;
+			assert.equal(status(wiki).state, 'ready', url);
+			assert.equal(status(wiki).server, 'checks', url);
+			assert.notEqual(await load('folder.js').wikiStorage(), null, 'companion gets wikiStorage() in ' + url);
+			assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null, url);
+			assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'), url);
+			assert.equal(backups(world).length, 1, url);
+			world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+			const blocked = await save(saver, wikiPage('mine', 'r3'));
+			assert.equal(blocked.reported, false, url);
+			assert.equal(status(wiki).state, 'conflict', url);
+			assert.deepEqual(world.modals, [DIALOG], url);
+		}
+	});
 });
