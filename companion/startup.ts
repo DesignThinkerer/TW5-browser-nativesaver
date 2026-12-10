@@ -82,15 +82,15 @@ export function startup() {
 
     // The buttons of the settings.
     $tw.rootWidget.addEventListener("nsf-list-unused", () => {
-        listUnused();
+        listUnused().catch(err => console.error(err));
         return false;
     });
     $tw.rootWidget.addEventListener("nsf-ask-put-back", () => {
-        askPutBack();
+        askPutBack().catch(err => console.error(err));
         return false;
     });
     $tw.rootWidget.addEventListener("nsf-put-back", () => {
-        putBack();
+        putBack().catch(err => console.error(err));
         return false;
     });
 

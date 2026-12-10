@@ -9,7 +9,7 @@ Where saves go: the file or folder the user picks, or the one remembered.
 import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, usesFolder, wikiFileNameSetting } from "./config";
 import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
 import { errorName, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
-import { folderExists, hasFile } from "./files";
+import { ensurePermission, folderExists, hasFile } from "./files";
 import { pageHash, readRememberedHandle, rememberHandle } from "./remembered";
 import { handleStorage, WikiStorage } from "./storage";
 
@@ -353,11 +353,17 @@ export async function findLocation(wiki: TWWiki, isThisPage: IsThisPage, style: 
 }
 
 // The wiki file remembered from an earlier visit: the file, or the one in the folder, when it can
-// be told (`found` as in knownWikiFileName). Asks nothing.
-export async function rememberedWikiFile(wiki: TWWiki, isThisPage: IsThisPage, found: string | null = null): Promise<FileSystemFileHandle | null> {
+// be told (`found` as in knownWikiFileName). Asks for permission first when `interactive`.
+export async function rememberedWikiFile(wiki: TWWiki, isThisPage: IsThisPage, found: string | null = null, interactive = false): Promise<FileSystemFileHandle | null> {
     const handle = await readRememberedHandle(wiki);
-    if (!handle || handle.kind === "file") {
-        return handle as FileSystemFileHandle | null;
+    if (!handle) {
+        return null;
+    }
+    if (interactive) {
+        await ensurePermission(handle, true);
+    }
+    if (handle.kind === "file") {
+        return handle as FileSystemFileHandle;
     }
     const name = await knownWikiFileName(handle as FileSystemDirectoryHandle, wiki, isThisPage, found);
     return name ? await (handle as FileSystemDirectoryHandle).getFileHandle(name) : null;

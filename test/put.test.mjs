@@ -517,4 +517,26 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.deepEqual(world.modals, []);
 		assert.equal(status(wiki).state, 'ready');
 	});
+
+	test('a WebDAV server that answers 204 No Content with DAV on OPTIONS is recognized as taking PUT', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.writeFile('notes/notes.html', wikiPage('as opened', 'r1'));
+		world.answerWith = method => method === 'OPTIONS' ? { status: 204, headers: { dav: '1, 2', allow: 'GET, HEAD, PUT, OPTIONS' } } : null;
+		const { saver, wiki } = open({ world });
+		await saver.ready;
+		assert.equal(status(wiki).server, 'checks');
+		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('an error answer to HEAD that happens to carry the old ETag is not mistaken for an unchanged file', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		const knownEtag = world.etagOf('notes/notes.html');
+		world.answerWith = () => ({ status: 401, headers: { etag: knownEtag, 'content-type': 'text/plain' }, body: 'Log in again' });
+		const result = await save(saver, wikiPage('v2', 'r2'), 'autosave');
+		assert.equal(result.reported, false);
+		assert.equal(status(wiki).state, 'error');
+		assert.equal(requests(world, 'PUT').length, 0, 'did not attempt PUT when HEAD returned 401');
+	});
 });

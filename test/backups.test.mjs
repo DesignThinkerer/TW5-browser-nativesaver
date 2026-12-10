@@ -898,4 +898,31 @@ describe('versioned backups', () => {
 		await savedOnce(text, { world, settings });
 		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), text);
 	});
+
+	test('in folder mode without backups, "Replace" on a remembered folder whose access is asked again prompts for the folder and downloads the file first', async () => {
+		const folderOnly = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes' };
+		const first = await savedOnce(wikiPage('v1', 'r1'), { settings: folderOnly });
+		first.world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
+		first.world.permission = 'prompt';
+		const second = reopen(first, { revision: 'r1' });
+		await second.saver.ready;
+		await second.saver.overwrite();
+		assert.equal(first.world.permissionRequests, 1);
+		assert.equal(first.world.downloads.length, 1);
+		assert.equal(first.world.downloads[0].content, wikiPage('changed elsewhere', 'r9'));
+	});
+
+	test('in folder mode without backups, "Replace" after access to the active folder is asked again asks on the folder handle, not the file handle', async () => {
+		const folderOnly = { 'save-style': 'single-file-folder' };
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings: folderOnly });
+		world.writeFile('folder/wiki.html', wikiPage('changed elsewhere', 'r9'));
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		world.permission = 'prompt';
+		world.answerToPrompt = 'denied';
+		await saver.overwrite();
+		assert.equal(status(wiki).state, 'allow');
+		assert.match(status(wiki).error, /"folder"/);
+		assert.doesNotMatch(status(wiki).error, /"wiki\.html"/);
+	});
 });

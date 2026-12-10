@@ -139,8 +139,8 @@ export class ConflictCheck {
     // each save's): a remembered file is compared with these before its first save.
     private pageOpenedAt: number;
     private revision: string | null;
-    // For a conflict on a page from a web server: whether the server serves the wiki file, and
-    // what the file looked like when it was asked.
+    // The file stamp adopted by "Combine and save" before a SaveLocation exists in this visit.
+    private adopted: { lastModified: number, size: number } | null = null;
 
     constructor(private wiki: TWWiki) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
@@ -155,6 +155,11 @@ export class ConflictCheck {
     // After a save of `text`: the file now holds this revision.
     saved(text: string) {
         this.revision = textRevision(text);
+        this.adopted = null;
+    }
+
+    forget() {
+        this.adopted = null;
     }
 
     // Refuses to save over a file that someone else changed: since this tab's last write, or,
@@ -170,14 +175,15 @@ export class ConflictCheck {
             logDebug("The wiki file is empty, so saving is safe");
             return false;
         }
-        if (location.stamp) {
+        const stamp = location.stamp || this.adopted;
+        if (stamp) {
             // Another size is another content, whatever the mark says: a text editor or a script
             // leaves the mark as it was. With the same size and this page's mark, only the time
             // changed, as when a sync tool rewrites the file.
-            const sameSize = file.size === location.stamp.size;
-            const sameTime = file.lastModified === location.stamp.lastModified;
+            const sameSize = file.size === stamp.size;
+            const sameTime = file.lastModified === stamp.lastModified;
             if (!sameSize || (!sameTime && !(await this.hasSameRevision(file)))) {
-                logDebug("Expected file stamp %o but found %o", location.stamp, { lastModified: file.lastModified, size: file.size });
+                logDebug("Expected file stamp %o but found %o", stamp, { lastModified: file.lastModified, size: file.size });
                 // This page has saved changes of its own, so it is not just the website's version.
                 throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict",
                     await this.conflictHelp(file, location, false));
@@ -206,10 +212,14 @@ export class ConflictCheck {
     // its content, so the next save goes over that version only, on `server` or at `location`.
     async adopt(file: File, server: ServerWiki | null, location: SaveLocation | null) {
         this.revision = await fileRevision(file);
+        const stamp = { lastModified: file.lastModified, size: file.size };
+        this.adopted = null;
         if (server) {
             server.adopt(file);
         } else if (location) {
-            location.stamp = { lastModified: file.lastModified, size: file.size };
+            location.stamp = stamp;
+        } else {
+            this.adopted = stamp;
         }
     }
 

@@ -591,6 +591,26 @@ describe('the files moved out, on ' + core, () => {
 		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'No tiddler points to a file beside the wiki. Moving files out is now disabled.');
 	});
 
+	test('runs once at a time when "Put back" is clicked twice while files are being read', async () => {
+		moved();
+		const storage = $tw.testWikiStorage;
+		let reads = 0;
+		let release;
+		const gate = new Promise(resolve => { release = resolve; });
+		const origRead = storage.read.bind(storage);
+		storage.read = async path => {
+			reads++;
+			await gate;
+			return origRead(path);
+		};
+		const first = files().putBack();
+		const second = files().putBack();
+		await new Promise(resolve => setTimeout(resolve, 10));
+		release();
+		await Promise.all([first, second]);
+		assert.equal(reads, 2, 'only one putBack pass over the two moved files');
+	});
+
 	test('on a server that does not list its files, says so', async () => {
 		const world = new World();
 		$tw.testWikiStorage = STORAGES[1].make(world);
@@ -615,9 +635,9 @@ describe('the files moved out, on ' + core, () => {
 		assert.doesNotMatch(text(), /Keep them out/);
 		$tw.wiki.addTiddler({ title: T + 'unused', list: '', text: '' });
 		assert.match(text(), /A tiddler points to every file in the folder(?! ?\.)/);
-		const listened = [];
+		const listeners = new Map();
 		const rootWidget = $tw.rootWidget;
-		$tw.rootWidget = { addEventListener: type => listened.push(type) };
+		$tw.rootWidget = { addEventListener: (type, fn) => listeners.set(type, fn) };
 		$tw.wiki.addEventListener = () => {};
 		try {
 			$tw.modules.execute(P + '/startup.js').startup();
@@ -625,7 +645,43 @@ describe('the files moved out, on ' + core, () => {
 			$tw.rootWidget = rootWidget;
 			delete $tw.wiki.addEventListener;
 		}
-		assert.deepEqual(listened.sort(), ['nsf-ask-put-back', 'nsf-list-unused', 'nsf-put-back']);
+		assert.deepEqual([...listeners.keys()].sort(), ['nsf-ask-put-back', 'nsf-list-unused', 'nsf-put-back']);
+	});
+
+	test('the startup button listeners catch unexpected storage rejections instead of leaking unhandled rejections', async () => {
+		const listeners = new Map();
+		const rootWidget = $tw.rootWidget;
+		$tw.rootWidget = { addEventListener: (type, fn) => listeners.set(type, fn) };
+		$tw.wiki.addEventListener = () => {};
+		try {
+			$tw.modules.execute(P + '/startup.js').startup();
+		} finally {
+			$tw.rootWidget = rootWidget;
+			delete $tw.wiki.addEventListener;
+		}
+		const filesMod = $tw.modules.execute(P + '/files.js');
+		const orig = { listUnused: filesMod.listUnused, askPutBack: filesMod.askPutBack, putBack: filesMod.putBack };
+		for (const key of Object.keys(orig)) {
+			filesMod[key] = async () => { throw new Error('exploded ' + key); };
+		}
+		const logged = [];
+		const origError = console.error;
+		console.error = err => logged.push(err && err.message);
+		let unhandled = null;
+		const onUnhandled = err => { unhandled = err; };
+		process.on('unhandledRejection', onUnhandled);
+		try {
+			for (const [type, fn] of [...listeners.entries()].sort()) {
+				assert.equal(fn(), false, type);
+			}
+			await new Promise(resolve => setTimeout(resolve, 20));
+		} finally {
+			process.off('unhandledRejection', onUnhandled);
+			console.error = origError;
+			Object.assign(filesMod, orig);
+		}
+		assert.equal(unhandled, null);
+		assert.deepEqual(logged.sort(), ['exploded askPutBack', 'exploded listUnused', 'exploded putBack']);
 	});
 });
 

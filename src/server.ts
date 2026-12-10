@@ -35,7 +35,7 @@ async function askTakesPut(): Promise<boolean> {
     }
     try {
         const response = await window.fetch(pageAddress(), { method: "OPTIONS", cache: "no-store", signal: answerSignal() });
-        const takes = response.status === 200 && response.headers.get("dav") !== null;
+        const takes = response.ok && response.headers.get("dav") !== null;
         logDebug("The server %s PUT", takes ? "takes" : "does not take");
         return takes;
     } catch (err) {

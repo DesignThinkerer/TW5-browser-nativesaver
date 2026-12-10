@@ -10,10 +10,10 @@ server. The server holds the wiki's folder: the files beside the wiki go by HTTP
 import { logDebug } from "./config";
 import { ConflictHelp, SaveError } from "./errors";
 import { pageAddress, pageName } from "./page";
-import { ConflictCheck, REVISION_SEARCH_BYTES, textRevision } from "./conflict";
+import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, textRevision } from "./conflict";
 import { serverTakesPut } from "./server";
 import { SaverStatus } from "./status";
-import { BackupPlace } from "./backups";
+import { BackupPlace, Backups } from "./backups";
 import { fetchStorage, fileOf, serverAnswer, WikiStorage } from "./storage";
 
 // What the start of the file tells: the server's ETag for it, without the W/ of a weak one, or
@@ -77,8 +77,8 @@ export class ServerWiki {
     private size: number | null = null;
     // Where the backups go: beside the wiki, under backups/.
     readonly backupPlace: BackupPlace;
-    // The ETag of each version current() gave.
-    private versions = new WeakMap<File, string | null>();
+    // The ETag and raw Content-Length of each version current() gave.
+    private versions = new WeakMap<File, { etag: string | null, size: number | null }>();
 
     constructor(private readonly address: string) {
         this.storage = fetchStorage(address);
@@ -135,7 +135,7 @@ export class ServerWiki {
             this.etag = null;
             return false;
         }
-        const etag = etagOf(response);
+        const etag = response.ok ? etagOf(response) : null;
         if (etag !== null && etag === this.etag) {
             return true;
         }
@@ -175,6 +175,19 @@ export class ServerWiki {
         }
     }
 
+    // Checks and writes `text` on the server, keeping backups beside the wiki when `keepBackups`.
+    async checkAndWrite(text: string, overwrite: Overwrite, conflicts: ConflictCheck, backups: Backups, keepBackups: boolean): Promise<void> {
+        const check = conflicts.shouldCheck() && overwrite !== "replace";
+        const untouched = check && await this.check(conflicts) && !overwrite;
+        const write = () => this.save(text, check);
+        if (keepBackups) {
+            await backups.saveWith(this.backupPlace, text, overwrite ? () => this.current() : null, untouched, write);
+        } else {
+            await write();
+        }
+        conflicts.saved(text);
+    }
+
     // The file as it is, to keep its version before "Replace": null when it is gone or empty.
     async current(): Promise<File | null> {
         const response = await window.fetch(this.address, { cache: "no-store" });
@@ -187,7 +200,8 @@ export class ServerWiki {
         const content = await response.blob();
         const file = content.size ? fileOf(response, this.name, content) : null;
         if (file) {
-            this.versions.set(file, etagOf(response));
+            const length = !response.headers.get("content-encoding") ? response.headers.get("content-length") : null;
+            this.versions.set(file, { etag: etagOf(response), size: length !== null ? Number(length) : null });
         }
         return file;
     }
@@ -195,8 +209,9 @@ export class ServerWiki {
     // After "Combine and save" took `file`, as current() gave it, into this page: the next save
     // goes over that version only.
     adopt(file: File) {
-        this.etag = this.versions.get(file) || null;
-        this.size = file.size;
+        const version = this.versions.get(file);
+        this.etag = version ? version.etag : null;
+        this.size = version ? version.size : null;
     }
 
     private conflict(): SaveError {

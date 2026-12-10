@@ -189,50 +189,60 @@ export function forgetFound() {
 // A note of `sentences`: a full stop after each when there are several.
 const note = (sentences: string[]) => sentences.length === 1 ? sentences[0] : sentences.map(sentence => sentence + ".").join(" ");
 
+let puttingBack = false;
+
 // Puts the files beside the wiki back into the tiddlers that point to them, after disabling moving
 // files out: File Uploads would move them out again. One it is moving out now is put back once it
 // is there. The files stay where they are.
 export async function putBack() {
-    $tw.wiki.deleteTiddler(ASK);
-    const storage = await wikiStorage() as Storage | null;
-    if (!storage) {
-        $tw.wiki.addTiddler({ title: PUT_BACK, text: NO_STORAGE });
+    if (puttingBack) {
         return;
     }
-    $tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: "no" });
-    while ($tw.uploadHandler && $tw.uploadHandler.isDirty()) {
-        await new Promise(resolve => setTimeout(resolve, WAIT_MS));
-    }
-    let count = 0;
-    const failed: string[] = [];
-    for (const [path, titles] of pointedTo(false)) {
-        // The file's content, once for each encoding its tiddlers need.
-        const content: Record<string, string> = {};
-        try {
-            const file = await storage.read(path);
-            for (const binary of new Set(titles.map(title => !!$tw.wiki.isBinaryTiddler(title)))) {
-                content[String(binary)] = binary ? base64Of(await file.arrayBuffer()) : await file.text();
-            }
-        } catch (err) {
-            failed.push(path);
-            continue;
+    puttingBack = true;
+    try {
+        $tw.wiki.deleteTiddler(ASK);
+        const storage = await wikiStorage() as Storage | null;
+        if (!storage) {
+            $tw.wiki.addTiddler({ title: PUT_BACK, text: NO_STORAGE });
+            return;
         }
-        // The tiddlers as they are now: one deleted, or pointed elsewhere, meanwhile stays as it is.
-        let put = false;
-        for (const title of titles) {
-            const tiddler = $tw.wiki.getTiddler(title);
-            const text = tiddler && pathIn(tiddler.fields._canonical_uri || "") === path ? content[String(!!$tw.wiki.isBinaryTiddler(title))] : undefined;
-            if (text !== undefined) {
-                $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, { text, _canonical_uri: undefined }));
-                put = true;
-            }
+        $tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: "no" });
+        while ($tw.uploadHandler && $tw.uploadHandler.isDirty()) {
+            await new Promise(resolve => setTimeout(resolve, WAIT_MS));
         }
-        count += put ? 1 : 0;
+        let count = 0;
+        const failed: string[] = [];
+        for (const [path, titles] of pointedTo(false)) {
+            // The file's content, once for each encoding its tiddlers need.
+            const content: Record<string, string> = {};
+            try {
+                const file = await storage.read(path);
+                for (const binary of new Set(titles.map(title => !!$tw.wiki.isBinaryTiddler(title)))) {
+                    content[String(binary)] = binary ? base64Of(await file.arrayBuffer()) : await file.text();
+                }
+            } catch (err) {
+                failed.push(path);
+                continue;
+            }
+            // The tiddlers as they are now: one deleted, or pointed elsewhere, meanwhile stays as it is.
+            let put = false;
+            for (const title of titles) {
+                const tiddler = $tw.wiki.getTiddler(title);
+                const text = tiddler && pathIn(tiddler.fields._canonical_uri || "") === path ? content[String(!!$tw.wiki.isBinaryTiddler(title))] : undefined;
+                if (text !== undefined) {
+                    $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, { text, _canonical_uri: undefined }));
+                    put = true;
+                }
+            }
+            count += put ? 1 : 0;
+        }
+        const told: string[] = count === 0 ? (failed.length ? [] : [NOTHING]) : count === 1 ? ["Put 1 file back into its tiddler", "It stays beside the wiki"] : [`Put ${count} files back into their tiddlers`, "They stay beside the wiki"];
+        if (failed.length) {
+            told.push(`Could not read: ${failed.join(", ")}`);
+        }
+        told.push("Moving files out is now disabled");
+        $tw.wiki.addTiddler({ title: PUT_BACK, text: note(told) });
+    } finally {
+        puttingBack = false;
     }
-    const told: string[] = count === 0 ? (failed.length ? [] : [NOTHING]) : count === 1 ? ["Put 1 file back into its tiddler", "It stays beside the wiki"] : [`Put ${count} files back into their tiddlers`, "They stay beside the wiki"];
-    if (failed.length) {
-        told.push(`Could not read: ${failed.join(", ")}`);
-    }
-    told.push("Moving files out is now disabled");
-    $tw.wiki.addTiddler({ title: PUT_BACK, text: note(told) });
 }
