@@ -63,8 +63,11 @@ function namesOf(path: string, file: boolean): string[] {
 const byKindAndName = (a: StorageEntry, b: StorageEntry) =>
     a.kind !== b.kind ? (a.kind === "directory" ? -1 : 1) : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 
+const LIST_BATCH = 64;
+
 // The storage of `folder`, through its handle.
 export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
+    const creating = new Set<string>();
     const folderAt = async (names: string[], create: boolean) => {
         let dir = folder;
         for (const name of names) {
@@ -81,13 +84,22 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
         async list(path) {
             const dir = await folderAt(namesOf(path, false), false);
             const entries: StorageEntry[] = [];
+            const files: [string, FileSystemFileHandle][] = [];
             for await (const [name, handle] of dir.entries()) {
                 if (handle.kind === "directory") {
                     entries.push({ kind: "directory", name, size: 0, lastModified: 0 });
                 } else {
-                    const file = await (handle as FileSystemFileHandle).getFile().catch(() => null);
-                    if (file) {
-                        entries.push({ kind: "file", name, size: file.size, lastModified: file.lastModified });
+                    files.push([name, handle as FileSystemFileHandle]);
+                }
+            }
+            for (let at = 0; at < files.length; at += LIST_BATCH) {
+                const batch = await Promise.all(files.slice(at, at + LIST_BATCH).map(async ([name, handle]) => {
+                    const file = await handle.getFile().catch(() => null);
+                    return file ? { kind: "file" as const, name, size: file.size, lastModified: file.lastModified } : null;
+                }));
+                for (const entry of batch) {
+                    if (entry) {
+                        entries.push(entry);
                     }
                 }
             }
@@ -104,17 +116,28 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
             return { kind: "file", name: handle.name, size: file.size, lastModified: file.lastModified };
         },
         async write(path, content) {
-            const { dir, name } = await parentOf(path, true);
-            if (await hasFile(dir, name)) {
+            const names = namesOf(path, true);
+            const key = names.join("/").toLowerCase();
+            if (creating.has(key)) {
                 throw exists(path);
             }
-            const handle = await dir.getFileHandle(name, { create: true });
+            creating.add(key);
             try {
-                await writeFile(handle, content);
-            } catch (err) {
-                // Not an empty file in the place of the one that was not written.
-                await removeFile(dir, name).catch(() => {});
-                throw err;
+                const dir = await folderAt(names.slice(0, -1), true);
+                const name = names[names.length - 1];
+                if (await hasFile(dir, name)) {
+                    throw exists(path);
+                }
+                const handle = await dir.getFileHandle(name, { create: true });
+                try {
+                    await writeFile(handle, content);
+                } catch (err) {
+                    // Not an empty file in the place of the one that was not written.
+                    await removeFile(dir, name).catch(() => {});
+                    throw err;
+                }
+            } finally {
+                creating.delete(key);
             }
         },
         async canWrite(path) {

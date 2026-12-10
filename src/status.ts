@@ -8,8 +8,10 @@ What the settings page and the dialog show about saving.
 \*/
 import { isBackupCopy } from "./backups";
 import { logDebug, setupLogging, TWWiki } from "./config";
-import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
+import { ConflictHelp, errorText, SaveError } from "./errors";
 import { canInstallApp } from "./install";
+import { locationName, SaveLocation } from "./location";
+import { getWikiFileName, isServedFromFS, pageFileName, pageFolder } from "./page";
 
 // Not saved with the wiki ($:/temp/); the settings page shows it.
 const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
@@ -78,6 +80,11 @@ export const EMPTY_STATUS: SaverStatus = {
     "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", added: "", "deleted-in-file": "", "deleted-on-page": "", "can-combine": "", changes: ""
 };
 
+export interface LeftLocation {
+    location: SaveLocation;
+    status: Partial<SaverStatus>;
+}
+
 // What the page and the browser tell: where the page was opened from, its file and folder, the
 // name to suggest for the wiki file, and whether the browser can install it as an app.
 export async function pageStatus(wiki: TWWiki): Promise<Partial<SaverStatus>> {
@@ -88,6 +95,41 @@ export async function pageStatus(wiki: TWWiki): Promise<Partial<SaverStatus>> {
         "suggested-name": pageFileName() || await getWikiFileName(wiki),
         install: canInstallApp() ? "yes" : ""
     };
+}
+
+export function savedStatus(lastSaved: string): Partial<SaverStatus> {
+    return { state: "ready", permission: "granted", "last-saved": lastSaved, error: "", "can-reload": "", "website-version": "" };
+}
+
+// What a failed save or file choice means for the status, the dialog, and TiddlyWiki's alert.
+export function failureOutcome(err: unknown, onReturn = false): { changes: Partial<SaverStatus>, help?: ConflictHelp, askInModal: boolean, alert: string | null } {
+    const message = err instanceof SaveError ? err.message : errorText(err);
+    const needs = err instanceof SaveError ? err.needs : undefined;
+    if (!needs) {
+        return { changes: { state: "error", error: message }, askInModal: false, alert: message };
+    }
+    const help = needs === "conflict" && err instanceof SaveError ? err.help : undefined;
+    const state: SaverState = needs === "cancelled" ? "choose" : needs === "declined" || needs === "ask" ? "error" : needs;
+    return {
+        changes: {
+            state, error: message,
+            "can-reload": needs === "conflict" ? (help && help.reload ? "yes" : "no") : "",
+            "website-version": help && help.website ? "yes" : "", "on-return": onReturn ? "yes" : ""
+        },
+        help,
+        askInModal: needs !== "cancelled" && needs !== "declined",
+        alert: null
+    };
+}
+
+// Status update when "Save to" switches between one file and the folder.
+export function statusOnStyleSwitch(status: SaverStatus, current: SaveLocation | null, matching: SaveLocation | null, left: LeftLocation | null): { left: LeftLocation | null, changes: Partial<SaverStatus> } {
+    const restored = left && left.location === matching ? left.status : { state: "ready" as SaverState };
+    const { state, error, "can-reload": canReload, "website-version": websiteVersion } = status;
+    const nextLeft = matching || !current ? null : { location: current, status: { state, error, "can-reload": canReload, "website-version": websiteVersion } };
+    const changes = matching ? { ...restored, file: locationName(matching) }
+        : { state: "choose" as SaverState, file: "", error: "", "can-reload": "" as const, "website-version": "" as const };
+    return { left: nextLeft, changes };
 }
 
 // After "Forget the file": nothing chosen, and what the page and the browser tell, as before.

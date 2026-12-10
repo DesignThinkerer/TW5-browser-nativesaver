@@ -698,5 +698,33 @@ describe('failure and concurrency cases in respond() and accessPage()', () => {
 		assert.deepEqual(stores, ['wikis']);
 		assert.equal(elements.text.textContent, 'No wiki has the name "notes" in the loader');
 	});
+
+	test('list() reads file entries in bounded parallel batches rather than one by one', async () => {
+		let inFlight = 0;
+		let peak = 0;
+		const makeHandle = idx => ({
+			kind: 'file',
+			async getFile() {
+				inFlight++;
+				peak = Math.max(peak, inFlight);
+				await new Promise(resolve => setTimeout(resolve, 0));
+				inFlight--;
+				return { size: idx, lastModified: 1000 + idx };
+			}
+		});
+		const folder = {
+			kind: 'directory',
+			name: 'notes',
+			async *entries() {
+				for (let i = 0; i < 150; i++) {
+					yield [`note-${String(i).padStart(3, '0')}.tid`, makeHandle(i)];
+				}
+			}
+		};
+		const got = await servedFrom(folder)('', { headers: { accept: 'application/json' } });
+		assert.equal(got.status, 200);
+		assert.equal((await got.json()).length, 150);
+		assert.equal(peak, 64, 'reads 64 file entries concurrently per batch');
+	});
 });
 

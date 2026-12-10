@@ -153,6 +153,50 @@ describe('the wiki\'s storage on the folder\'s handle', () => {
 		assert.equal(world.openWritables, 0, 'no swap file stays');
 		assert.equal(world.files.has('notes/files/x.txt'), false);
 	});
+
+	test('list() reads file entries in bounded parallel batches rather than one by one', async () => {
+		const world = new World();
+		const { window } = createBrowser({ world });
+		let inFlight = 0;
+		let peak = 0;
+		const makeHandle = idx => ({
+			kind: 'file',
+			async getFile() {
+				inFlight++;
+				peak = Math.max(peak, inFlight);
+				await new Promise(resolve => setTimeout(resolve, 0));
+				inFlight--;
+				return { size: idx, lastModified: 1000 + idx };
+			}
+		});
+		const folder = {
+			kind: 'directory',
+			async *entries() {
+				for (let i = 0; i < 150; i++) {
+					yield [`note-${String(i).padStart(3, '0')}.tid`, makeHandle(i)];
+				}
+			}
+		};
+		const storage = loadModule('storage.js', window).handleStorage(folder);
+		const entries = await storage.list('');
+		assert.equal(entries.length, 150);
+		assert.equal(peak, 64, 'reads 64 file entries concurrently per batch');
+	});
+
+	test('two concurrent writes to the same new path fail the second with ExistsError without clobbering or deleting the first', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.writeDelayMs = 15;
+		const storage = IMPLEMENTATIONS[0].make(world);
+		const [first, second] = await Promise.allSettled([
+			storage.write('files/x.txt', 'kept'),
+			storage.write('files/X.TXT', 'duplicate')
+		]);
+		assert.equal(first.status, 'fulfilled');
+		assert.equal(second.status, 'rejected');
+		assert.equal(second.reason.name, 'ExistsError');
+		assert.equal(world.content('notes/files/x.txt'), 'kept');
+	});
 });
 
 describe('the wiki\'s storage on a server that takes PUT', () => {

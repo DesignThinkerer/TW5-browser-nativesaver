@@ -9,12 +9,14 @@ The check before a save: whether the wiki file has changes this page does not ha
 import { CHECK_CONSISTENCY_FIELD, getSaverStyle, logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID } from "./config";
 import { isServedFromFS, reloadOpensFile } from "./page";
 import { pageIsServedFrom } from "./server";
-import { ConflictHelp, errorName, SaveError } from "./errors";
+import { ConflictHelp, errorName, goneMessage, SaveError } from "./errors";
 import { IsThisPage, isOwnWrite, knownWikiFileName, SaveLocation } from "./location";
 import { readRememberedHandle } from "./remembered";
 import { ServerWiki } from "./put";
-import { writeFile } from "./files";
-import { Backups, placeOf, replacedFile } from "./backups";
+import { stillExists, writeFile } from "./files";
+import { BackupPlace, Backups, placeIn, placeOf, replacedFile } from "./backups";
+import { handleStorage } from "./storage";
+import { SaverState, SaverStatus } from "./status";
 
 // Leeway for file times that are rounded or come from a slightly different clock.
 const CLOCK_TOLERANCE_MS = 2000;
@@ -329,5 +331,42 @@ export class ConflictCheck {
             logDebug("Could not check the remembered file's revision: %o", err);
             return null;
         }
+    }
+
+    // On opening the wiki with a remembered file or folder matching `style`: checks its permission,
+    // whether it still exists, and whether it already has changes this page lacks.
+    async inspectRemembered(handle: FileSystemHandle, style: SaverStyle, isThisPage: IsThisPage, canCheckNow: boolean): Promise<{
+        state: SaverState;
+        gone: boolean;
+        rememberedPlace: BackupPlace | null;
+        backupsIn: BackupPlace | null;
+        changes: Partial<SaverStatus>;
+        help?: ConflictHelp;
+    }> {
+        const permission = await handle.queryPermission({ mode: "readwrite" });
+        const wikiFile = style === SaverStyle.SingleFile ? null : await knownWikiFileName(handle as FileSystemDirectoryHandle, this.wiki, isThisPage);
+        const file = wikiFile ? `${handle.name}/${wikiFile}` : handle.name;
+        let state: SaverState = permission === "granted" ? "ready" : "allow";
+        const checkNow = state === "ready" && canCheckNow;
+        const gone = checkNow && !(await stillExists(handle));
+        let rememberedPlace: BackupPlace | null = null;
+        let backupsIn: BackupPlace | null = null;
+        if (checkNow && !gone && wikiFile) {
+            const dir = handle as FileSystemDirectoryHandle;
+            rememberedPlace = placeIn(dir, wikiFile, handleStorage(dir));
+            backupsIn = style === SaverStyle.SingleFileVersionBackup ? rememberedPlace : null;
+        }
+        const conflict = checkNow && !gone && this.shouldCheck() ? await this.openingConflict(handle, style, wikiFile) : null;
+        if (gone) {
+            return { state: "choose", gone: true, rememberedPlace, backupsIn, changes: { state: "choose", file: "", remembered: "no", permission, error: goneMessage(handle.name) } };
+        }
+        if (conflict) {
+            state = "conflict";
+        }
+        const changes: Partial<SaverStatus> = {
+            state, file, remembered: "yes", permission,
+            ...(conflict ? { error: conflict.message, "can-reload": conflict.help.reload ? "yes" : "no", "website-version": conflict.help.website ? "yes" : "" } : {})
+        };
+        return { state, gone: false, rememberedPlace, backupsIn, changes, help: conflict ? conflict.help : undefined };
     }
 }
