@@ -206,9 +206,14 @@ shows where it is. For a wiki from a website, the backup is read from the folder
   file's version: as a backup, or without backups as a download named
   `wiki.replaced-<time>.html`. Each save puts a `<meta name="tw-nativesaver-revision">` mark at
   the top of the file to tell versions apart.
-- **Two tabs** of the same wiki save one at a time: the second finds the first one's changes
-  and asks, instead of replacing them. A tab that comes back into view tells at once when the
-  file changed meanwhile, in another tab or by a sync tool, before you edit an old version.
+- **Two tabs** of the same wiki over http(s) stay in sync while "Keep open tabs in sync" is
+  enabled (by default): tiddler creations, edits and deletions appear in the other tabs without
+  marking them dirty, open tiddlers and UI state stay separate, a tiddler open for editing shows
+  "Being edited in another tab" elsewhere, a save advances the other tabs' baseline, and a saved
+  plugin or script offers "Reload". From disk (`file://`), or with the setting disabled, two tabs
+  save one at a time: the second finds the first one's changes and asks, instead of replacing
+  them. A tab that comes back into view tells at once when the file changed meanwhile, in another
+  tab or by a sync tool, before you edit an old version.
 - **A wiki from a website**, such as the demo, is the website's version again after a refresh.
   The dialog says so: your saved version is in the file, and you carry on by opening it.
 - **A file opened on Android** (`content://`) has an address without a folder, and sometimes
@@ -299,7 +304,7 @@ library that has File Uploads. Its version is this plugin's, from `src/plugin.in
 Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `test/`:
 
 - `saver.test.mjs`, `location.test.mjs`, `conflict.test.mjs`, `backups.test.mjs`,
-  `put.test.mjs` and `storage.test.mjs` run the saver against `test/harness.mjs`, a fake
+  `put.test.mjs`, `storage.test.mjs` and `tabs.test.mjs` run the saver against `test/harness.mjs`, a fake
   browser modelled on the File System Access and File System specs: the pickers need a recent
   click, `getFile()` only checks permission while `createWritable()` can ask again, and writes
   replace the file on close. Its `fetch()` is a web server: a website, a server of files only,

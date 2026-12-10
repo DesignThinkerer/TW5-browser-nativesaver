@@ -174,7 +174,7 @@ describe('the demo wiki, which is the plugin library', () => {
 				assert.equal(served[name], value, title + ': ' + name);
 			}
 			assert.deepEqual(JSON.parse(served.text).tiddlers, tiddlers, title);
-			assert.ok(end - start < 200000, 'only the plugin: ' + (end - start) + ' bytes of ' + library.length);
+			assert.ok(end - start < 300000, 'only the plugin: ' + (end - start) + ' bytes of ' + library.length);
 		}
 	});
 
@@ -285,7 +285,7 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 		assert.equal(result.tiddlers, Object.keys(buildPlugin().tiddlers).length);
 		const parts = requests.filter(request => request.status === 206);
 		assert.equal(parts.length, 1, JSON.stringify(requests));
-		assert.ok(parts[0].bytes < 200000, 'only the plugin: ' + parts[0].bytes + ' bytes');
+		assert.ok(parts[0].bytes < 300000, 'only the plugin: ' + parts[0].bytes + ' bytes');
 	});
 
 	test('also from a server that does not send parts of a file', async () => {

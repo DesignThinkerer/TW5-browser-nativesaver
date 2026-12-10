@@ -3,6 +3,7 @@ enable-logging?: no
 enable-saver?: yes
 save-style: single-file
 check-consistency?: yes
+sync-tabs?: yes
 allow-indexedDB?: no
 wiki-file-name:
 show-welcome-modal?: yes

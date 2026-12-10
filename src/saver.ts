@@ -22,6 +22,7 @@ import { installApp } from "./install";
 import { ConflictCheck, onPageShown, Overwrite, withSaveLock } from "./conflict";
 import { BackupPlace, Backups, fileToReplace, keepFirst, placeOf } from "./backups";
 import { ChangeReport } from "./merge";
+import { PeerSaveInfo, TabSync } from "./tabs";
 
 // TiddlyWiki gives every module its $tw object.
 declare const $tw: any;
@@ -58,6 +59,7 @@ class FileSystemSaver implements TWSaver {
     private dialogShownFor: string | null = null;
     private backups: Backups;
     private conflicts: ConflictCheck;
+    private tabs: TabSync;
     // For a conflict: what each side changed.
     private changes = new ChangeReport(this.wiki, () => this.status, changes => this.updateStatus(changes));
     // Whether a file is the one this page was opened from, or last saved.
@@ -80,6 +82,7 @@ class FileSystemSaver implements TWSaver {
         this.backups = new Backups(wiki, changes => this.updateStatus(changes));
         this.conflicts = new ConflictCheck(wiki);
         this.changes.opened();
+        this.tabs = new TabSync(wiki, this.changes.baseline, () => this.conflicts.currentRevision(), (info, allLocalSaved) => this.onPeerSaved(info, allLocalSaved));
         provideWikiFolder({ wiki, location: () => this.location, isThisPage: this.isThisPage, server: () => this.server });
         setupLogging(wiki);
         logDebug("Constructing a FileSystemSaver");
@@ -328,6 +331,7 @@ class FileSystemSaver implements TWSaver {
         }
         // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
+        this.tabs.start();
         this.listenToButtons();
         onPageShown(() => this.lookAtFile());
         onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
@@ -428,6 +432,7 @@ class FileSystemSaver implements TWSaver {
 
         logDebug("Saving with method %o", method);
         const written = this.changes.rendered();
+        const preparedSave = this.tabs.prepareSave(written);
         const interactive = method !== SaverCapability.AutoSave;
         const run = () => this.saveToDisk(text, interactive, overwrite);
         const resets = this.resets;
@@ -439,11 +444,21 @@ class FileSystemSaver implements TWSaver {
             this.dialogShownFor = null;
             this.changes.saved(written);
             logDebug("Successfully saved to file system");
+            const savedAt = $tw.utils.stringifyDate(new Date());
             if (resets === this.resets) {
-                this.updateStatus(savedStatus($tw.utils.stringifyDate(new Date())));
+                this.updateStatus(savedStatus(savedAt));
+                this.tabs.finishSave(preparedSave, true, {
+                    revision: this.conflicts.currentRevision(),
+                    stamp: this.location && this.location.stamp ? { ...this.location.stamp } : null,
+                    serverVersion: this.serverKnown ? this.serverKnown.snapshotVersion() : null,
+                    savedAt
+                });
+            } else {
+                this.tabs.finishSave(preparedSave, false);
             }
             callback(null);
         }, err => {
+            this.tabs.finishSave(preparedSave, false);
             // Not calling back leaves the wiki unsaved, without an alert.
             const message = this.reportFailure(err, interactive);
             if (message !== null) {
@@ -453,6 +468,23 @@ class FileSystemSaver implements TWSaver {
 
         // Always true once we have tried: returning false makes TiddlyWiki also try the next saver.
         return true;
+    }
+
+    private onPeerSaved(info: PeerSaveInfo, allLocalSaved: boolean) {
+        this.conflicts.adoptPeerSave(info.revision, info.stamp, this.serverKnown, this.location, info.serverVersion);
+        this.backups.invalidateKnown();
+        if (!allLocalSaved) {
+            return;
+        }
+        this.changes.saved(this.changes.rendered());
+        if (this.status.state === "ready") {
+            this.updateStatus({ "last-saved": info.savedAt });
+        }
+        const handler = typeof $tw !== "undefined" && $tw.saverHandler;
+        if (handler && typeof handler.updateDirtyStatus === "function") {
+            handler.numChanges = 0;
+            handler.updateDirtyStatus();
+        }
     }
 
     // Shows why a save, or choosing the file, failed. What the user can act on goes in the status

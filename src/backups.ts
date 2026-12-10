@@ -520,6 +520,11 @@ export class Backups {
         }
     }
 
+    // Another synced tab saved: backups/ may hold a new backup or have removed old ones.
+    invalidateKnown() {
+        this.known = null;
+    }
+
     // Empties the list and forgets the folder: it is forgotten, gone, or about to change.
     clear() {
         this.listRun++;

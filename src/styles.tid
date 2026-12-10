@@ -198,8 +198,43 @@ tags: $:/tags/Stylesheet
 	outline: none;
 }
 
+.tc-nativesaver-tab-notice {
+	--tc-nativesaver-accent: <<colour dirty-indicator>>;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5em 0.75em;
+	margin: 0.5em 0;
+	padding: 0.45em 0.75em;
+	border: 1px solid <<colour table-border>>;
+	border: 1px solid color-mix(in oklab, var(--tc-nativesaver-accent) 35%, <<colour tiddler-background>>);
+	border-left: 3px solid var(--tc-nativesaver-accent);
+	border-radius: 4px;
+	background: <<colour tiddler-background>>;
+	background: color-mix(in oklab, var(--tc-nativesaver-accent) 7%, <<colour tiddler-background>>);
+	color: <<colour foreground>>;
+	font-size: 0.9em;
+	line-height: 1.4;
+}
+
+.tc-nativesaver-tab-reload {
+	margin: 0 0 1em;
+}
+
+.tc-nativesaver-tab-reload > div {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5em 0.75em;
+}
+
+.tc-nativesaver-tab-reload button {
+	margin: 0;
+}
+
 @media (forced-colors: active) {
-	.tc-nativesaver-status {
+	.tc-nativesaver-status,
+	.tc-nativesaver-tab-notice {
 		border-color: CanvasText;
 	}
 

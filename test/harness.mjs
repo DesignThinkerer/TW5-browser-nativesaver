@@ -99,6 +99,8 @@ export class World {
 		this.locksAvailable = true; // navigator.locks, which Chrome has from version 69
 		this.locksRefused = false; // Chrome refuses every request, as on a page without an origin
 		this.compressionAvailable = true; // CompressionStream, which Chrome has from version 80
+		this.broadcastAvailable = true; // BroadcastChannel, shared by same-origin http(s) tabs
+		this.channels = new Map();
 		// Installing the page as an app: whether the browser has navigator.install(), whether the
 		// page links a manifest, as the loader gives each wiki, whether it runs as an app already,
 		// and the calls made, each with its arguments.
@@ -681,6 +683,9 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		return new FakeDirectoryHandle(world, answer);
 	};
 	const location = new URL(url);
+	const tabOrigin = location.origin === 'null' ? Symbol('opaque') : location.origin;
+	const channelKey = name => `${String(tabOrigin)}:${name}`;
+	const windowChannels = new Set();
 	const pageListeners = [];
 	const openedAt = world.clock; // when this page load started (performance.timeOrigin)
 	world.clock += 1000;
@@ -700,6 +705,62 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		Blob: FakeBlob,
 		Response,
 		get CompressionStream() { return world.compressionAvailable ? CompressionStream : undefined; },
+		get BroadcastChannel() {
+			if (!world.broadcastAvailable) {
+				return undefined;
+			}
+			return class FakeBroadcastChannel {
+				constructor(name) {
+					this.name = String(name);
+					this.onmessage = null;
+					this.closed = false;
+					this.listeners = [];
+					let group = world.channels.get(channelKey(this.name));
+					if (!group) {
+						group = new Set();
+						world.channels.set(channelKey(this.name), group);
+					}
+					group.add(this);
+					windowChannels.add(this);
+				}
+				addEventListener(type, listener) {
+					if (type === 'message') {
+						this.listeners.push(listener);
+					}
+				}
+				removeEventListener(type, listener) {
+					if (type === 'message') {
+						this.listeners = this.listeners.filter(fn => fn !== listener);
+					}
+				}
+				postMessage(message) {
+					if (this.closed) {
+						throw domError('InvalidStateError', 'Channel is closed');
+					}
+					const cloned = structuredClone(message);
+					const peers = [...(world.channels.get(channelKey(this.name)) || [])].filter(peer => peer !== this && !peer.closed);
+					setTimeout(() => {
+						for (const peer of peers) {
+							if (peer.closed) {
+								continue;
+							}
+							const event = { data: structuredClone(cloned) };
+							if (typeof peer.onmessage === 'function') {
+								peer.onmessage(event);
+							}
+							for (const fn of [...peer.listeners]) {
+								fn(event);
+							}
+						}
+					}, 0);
+				}
+				close() {
+					this.closed = true;
+					world.channels.get(channelKey(this.name))?.delete(this);
+					windowChannels.delete(this);
+				}
+			};
+		},
 		URL: {
 			createObjectURL: file => {
 				const address = 'blob:' + location.origin + '/' + (++world.blobCount);
@@ -795,7 +856,15 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
 		}
 	};
-	return { window, world, indexedDB, showPage };
+	const closePage = () => {
+		for (const type of ['pagehide', 'beforeunload']) {
+			pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
+		}
+		for (const channel of [...windowChannels]) {
+			channel.close();
+		}
+	};
+	return { window, world, indexedDB, showPage, closePage };
 }
 
 const SHIPPED_SETTINGS = readTid(new URL('../src/settings-data.tid', import.meta.url)).fields;
@@ -978,6 +1047,7 @@ export async function savedOnce(text = 'v1', { url, settings, world = new World(
 // Simulates closing the tab and opening the wiki again: same disk, same IndexedDB. `revision`
 // is the mark in the page that was opened: the file's own when it was opened from that file.
 export function reopen(previous, { url, settings, revision = null } = {}) {
+	previous.browser.closePage?.();
 	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision });
 	const wiki = createWiki(settings ?? previous.wiki.settings);
 	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };

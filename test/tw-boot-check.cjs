@@ -185,5 +185,23 @@ $tw.boot.boot(() => {
 		settingsTitle: clickInConflict('Delta', false),
 		dialogRest: clickInConflict('3 more and 2 system tiddlers', true)
 	};
+	// Multi-tab draft notice (in ViewTemplate and EditTemplate) and reload banner (in AboveStory).
+	$tw.wiki.addTiddler({ title: 'Kept', text: 'hello' });
+	$tw.wiki.addTiddler({ title: 'Other', text: 'world' });
+	$tw.wiki.addTiddler({ title: "Draft of 'Kept'", text: 'editing', 'draft.of': 'Kept', 'draft.title': 'Kept' });
+	const renderView = title => $tw.wiki.renderTiddler('text/html', '$:/core/ui/ViewTemplate', { variables: { currentTiddler: title } });
+	const renderEdit = title => $tw.wiki.renderTiddler('text/html', '$:/core/ui/EditTemplate', { variables: { currentTiddler: title } });
+	const viewClean = renderView('Kept');
+	const storyClean = $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story');
+	$tw.wiki.addTiddler(new $tw.Tiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/editing-elsewhere', list: ['Kept'] }));
+	$tw.wiki.addTiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed', text: 'yes' });
+	result.tabNotices = {
+		viewClean,
+		viewEditing: renderView('Kept'),
+		otherEditing: renderView('Other'),
+		editEditing: renderEdit("Draft of 'Kept'"),
+		storyClean,
+		storyReload: $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story')
+	};
 	process.stdout.write(JSON.stringify(result));
 });

@@ -1,0 +1,12 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/ui/tab-reload
+tags: $:/tags/AboveStory
+
+<$list filter="[[$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed]field:text[yes]]" variable="ignore">
+
+<div class="tc-nativesaver-tab-notice tc-nativesaver-tab-reload" role="status">
+
+<div>A plugin or script was saved in another tab. <$button message="tm-browser-refresh">Reload</$button></div>
+
+</div>
+
+</$list>

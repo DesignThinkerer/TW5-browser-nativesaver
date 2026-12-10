@@ -22,6 +22,8 @@ From disk (`file://`, or `content://` on Android), enable "Remember the wiki fil
 
 If the file has changes this page lacks, saved from another tab or copy, the plugin does not overwrite it. The dialog offers "Save to a different file", which keeps both, or "Replace", which first keeps the file's version: as a backup, or without backups as a download. It lists the tiddlers changed on each side: click one to open it. When no tiddler changed on both sides, it also offers "Combine and save", which takes the file's changes into this page, then saves both. To keep the file's version, open it with Ctrl+O (⌘O on a Mac), or click "Reload" when this page is that file.
 
+Over http(s), "Keep open tabs in sync", enabled by default, shares tiddler edits, open drafts ("Being edited in another tab") and saves across open tabs of the same wiki, while each tab keeps its own open tiddlers and state. When a plugin or script is saved in another tab, a notice offers "Reload".
+
 A wiki from a website, such as the demo, is the website's version again after a refresh. The dialog says so: your saved version is in the file, and you carry on by opening it.
 
 Each save puts a version mark at the top of the file, from the [[revision mark|$:/plugins/slaymaker1907/browser-nativesaver/revision-mark]] tiddler. Only the start of the file is read to check it. A file with this page's mark, and the same size as this tab's last save, has no other changes, even if a sync tool rewrote it.
