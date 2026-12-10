@@ -1899,6 +1899,91 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.deepEqual(browserDialogs, []);
 	});
 
+	test('when a wiki\'s folder is deleted while the wiki is open, saving shows the plugin dialog once without an alert', async () => {
+		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+		await writeFile('vanished/wiki.html', wikis.plugin);
+		await addWiki('vanished', 'wiki.html', 'vanished');
+		await openWiki(loader + 'w/vanished/wiki.html');
+		await page.waitForFunction(STATUS => $tw.wiki.getTiddler(STATUS)?.fields.state === 'ready', STATUS);
+		await page.evaluate(async () => (await navigator.storage.getDirectory()).removeEntry('vanished', { recursive: true }));
+		for (const note of ['first edit', 'second edit']) {
+			await page.evaluate(note => {
+				$tw.wiki.addTiddler({ title: 'Note', text: note });
+				$tw.rootWidget.dispatchEvent({ type: 'tm-auto-save-wiki' });
+			}, note);
+			await page.waitForFunction(STATUS => $tw.wiki.getTiddler(STATUS)?.fields.state === 'error', STATUS);
+		}
+		const dialog = page.locator('.tc-modal');
+		await dialog.waitFor();
+		assert.match(await dialog.textContent(), /The folder "vanished" was moved or deleted\. Add it again in the loader\./);
+		assert.deepEqual(browserDialogs, []);
+		// Clean up "vanished" from IDB so later showWikis() renders don't probe a deleted handle.
+		await page.goto(loader);
+		acceptDialogs = true;
+		try {
+			await page.click('#wikis li:has(a[href="w/vanished/wiki.html"]) button:has-text("Remove")');
+			await page.waitForSelector('#wikis a[href="w/vanished/wiki.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		browserDialogs.pop();
+	});
+
+	test('"Use this file" refuses a file already in the loader, concurrent browser adds keep the added folder, and "Add" recovers after a store error', async () => {
+		const mini = '<!doctype html><title>Mini</title>';
+		await writeFile('shared/one.html', mini);
+		await writeFile('shared/two.html', mini);
+		await addWiki('shared', 'one.html', 'shared-one');
+		await addWiki('shared', 'two.html', 'shared-two');
+		await page.evaluate(async () => {
+			const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('shared');
+			await folder.removeEntry('two.html');
+		});
+		await page.reload();
+		const row = page.locator('#wikis li', { has: page.locator('a[href="w/shared-two/two.html"]') });
+		await row.locator('.missing').waitFor();
+		await row.getByLabel('In its place').selectOption('one.html');
+		await row.getByRole('button', { name: 'Use this file' }).click();
+		await page.waitForSelector('#message:text-is("The loader has this file already, as \\"shared-one\\"")');
+		assert.equal(await page.locator('#wikis a[href="w/shared-two/two.html"]').count(), 1);
+
+		// Concurrent browser-wiki adds under the same name, and synchronous IDB throw recovery.
+		let release;
+		await serveEmptyWiki(mini, new Promise(resolve => { release = resolve; }));
+		try {
+			await page.click('button:has-text("Keep it in this browser")');
+			await page.waitForSelector('#add', { state: 'visible' });
+			await page.selectOption('select#file', EMPTY_WIKI);
+			await page.uncheck('input#with-saver');
+			await page.fill('input#name', 'raced');
+			// Kick off two concurrent add() calls for "raced" in the same origin.
+			const secondAdd = page.evaluate(empty => add({ folder: null, name: 'raced', file: 'raced.html', emptyWiki: empty, withSaver: false, upload: null, token: 'browser' }), EMPTY_WIKI);
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#message:text-is("Downloading the empty wiki from tiddlywiki.com")');
+			release();
+			await secondAdd;
+			await waitFor(async () => !await page.isDisabled('button:text-is("Add")'), 'Add button to settle');
+			assert.equal((await request('w/raced/raced.html')).status, 200, 'the added wiki\'s OPFS folder was not deleted');
+
+			await page.click('button:has-text("Keep it in this browser")');
+			await page.selectOption('select#file', EMPTY_WIKI);
+			await page.uncheck('input#with-saver');
+			await page.fill('input#name', 'clone-fail');
+			await page.evaluate(() => {
+				const orig = IDBObjectStore.prototype.add;
+				IDBObjectStore.prototype.add = function () {
+					IDBObjectStore.prototype.add = orig;
+					throw new DOMException('Cannot clone handle', 'DataCloneError');
+				};
+			});
+			await page.click('button:text-is("Add")');
+			await page.waitForSelector('#message:has-text("Cannot clone handle")');
+			assert.equal(await page.isDisabled('button:text-is("Add")'), false);
+		} finally {
+			await context.unroute(EMPTY_WIKI);
+		}
+	});
+
 	// Last: it stops the server.
 	test('a wiki\'s page is the bytes of its file, with only the manifest link added after <head>', async () => {
 		// Characters outside ASCII before <head>, and a byte that is not UTF-8: é in Latin-1.

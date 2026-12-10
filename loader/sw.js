@@ -200,26 +200,23 @@ async function respond(request, url, { name, path }) {
 	if (request.method === 'DELETE') {
 		return remove(request, wiki, path);
 	}
-	if (request.method === 'PUT' && !isWiki) {
-		return write(request, wiki, path);
+	if (request.method === 'PUT') {
+		return isWiki ? save(request, wiki) : write(request, wiki, path);
 	}
-	let handle, file;
+	let file;
 	try {
-		({ handle, file } = await fileAt(wiki.folder, path));
+		({ file } = await fileAt(wiki.folder, path));
 	} catch (error) {
-		if (request.method === 'PUT') {
-			return save(request, wiki, null);
+		if (!['NotFoundError', 'TypeMismatchError', 'TypeError'].includes(error.name)) {
+			throw error;
 		}
 		const icon = path.length === 1 && path[0] === FAVICON ? await faviconTiddler(wiki).catch(() => null) : null;
-		if (icon) {
+		if (icon && (!icon.uri || new URL(icon.uri).origin + new URL(icon.uri).pathname !== url.origin + url.pathname)) {
 			return icon.uri
 				? Response.redirect(icon.uri, 302)
 				: new Response(request.method === 'HEAD' ? null : icon.bytes, { headers: { 'content-type': icon.type, 'cache-control': 'no-cache' } });
 		}
 		return noFile(request, wiki, path);
-	}
-	if (request.method === 'PUT') {
-		return save(request, wiki, handle);
 	}
 	const headers = {
 		'content-type': typeOf(path[path.length - 1], file),
@@ -290,7 +287,21 @@ async function fileIn(folder, path, create = false) {
 	return (await folderIn(folder, path.slice(0, -1), create)).getFileHandle(name, { create });
 }
 
-const noFile = (request, wiki, path) => notFound(request, `The folder "${wiki.folder.name}" has no file "${path.join('/')}"`);
+// Whether the wiki's folder still exists: listing a moved or deleted folder fails with NotFoundError.
+async function folderExists(folder) {
+	try {
+		await folder.entries().next();
+		return true;
+	} catch (error) {
+		return error.name !== 'NotFoundError';
+	}
+}
+
+const folderGone = (request, wiki) => notFound(request, `The folder "${wiki.folder.name}" was moved or deleted. Add it again in the loader.`);
+
+const noFile = async (request, wiki, path) => await folderExists(wiki.folder)
+	? notFound(request, `The folder "${wiki.folder.name}" has no file "${path.join('/')}"`)
+	: folderGone(request, wiki);
 
 // The file at `path` in `folder`, and its handle. A backup opened at its address,
 // backups/<name>/<name>.<time>.html, asks for the files beside the wiki at backups/<name>/files/,
@@ -350,12 +361,29 @@ async function removeFromFolder(folder, name) {
 }
 
 // Saves the wiki, for TiddlyWiki's own saver and the plugin's: with If-Match, only over the
-// version the page read. `handle` is null when the file is gone: created again (201), unless the
-// save names a version to match.
-function save(request, wiki, handle) {
+// version the page read. When the file is gone, it is created again (201), unless the save names
+// a version to match, or the wiki's folder itself is gone (404).
+function save(request, wiki, givenHandle) {
 	return queued(wiki, async () => {
+		let handle = givenHandle;
+		let file = null;
+		if (handle === undefined) {
+			try {
+				({ handle, file } = await fileAt(wiki.folder, [wiki.file]));
+			} catch (error) {
+				if (error.name !== 'NotFoundError') {
+					throw error;
+				}
+				if (!await folderExists(wiki.folder)) {
+					return folderGone(request, wiki);
+				}
+				handle = null;
+			}
+		} else if (handle) {
+			file = await handle.getFile();
+		}
 		const match = request.headers.get('if-match');
-		if (match && (!handle || match.replace(/^W\//, '') !== etagOf(await handle.getFile()))) {
+		if (match && (!file || match.replace(/^W\//, '') !== etagOf(file))) {
 			// TiddlyWiki's own saver shows this after "File changed on server", and cannot save
 			// again from that tab until the page is reloaded.
 			return text(412, `Another tab or program saved "${wiki.file}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
@@ -364,7 +392,14 @@ function save(request, wiki, handle) {
 		const body = await request.blob();
 		const created = !handle;
 		if (created) {
-			handle = await fileIn(wiki.folder, [wiki.file], true);
+			try {
+				handle = await fileIn(wiki.folder, [wiki.file], true);
+			} catch (error) {
+				if (error.name === 'NotFoundError' && !await folderExists(wiki.folder)) {
+					return folderGone(request, wiki);
+				}
+				throw error;
+			}
 		}
 		await writeWhole(handle, body);
 		// The new ETag: with the old one, the next save would find a false conflict.
@@ -391,7 +426,14 @@ function write(request, wiki, path) {
 		const body = await request.blob();
 		const created = !handle;
 		if (created) {
-			handle = await fileIn(wiki.folder, path, true);
+			try {
+				handle = await fileIn(wiki.folder, path, true);
+			} catch (error) {
+				if (error.name === 'NotFoundError' && !await folderExists(wiki.folder)) {
+					return folderGone(request, wiki);
+				}
+				throw error;
+			}
 		}
 		try {
 			await writeWhole(handle, body);
@@ -429,22 +471,26 @@ function remove(request, wiki, path) {
 // each file with its size and time. TiddlyStow's shape, plus the size and the time. A file
 // Chrome cannot read, e.g. one deleted meanwhile or a broken link, is left out.
 async function list(request, wiki, path) {
-	let dir;
-	try {
-		dir = await folderIn(wiki.folder, path.slice(0, -1));
-	} catch (error) {
-		return notFound(request, `The folder "${wiki.folder.name}" has no folder "${path.join('/')}"`);
-	}
 	const entries = [];
-	for await (const [name, handle] of dir.entries()) {
-		if (handle.kind === 'directory') {
-			entries.push({ kind: 'directory', name });
-		} else {
-			const file = await handle.getFile().catch(() => null);
-			if (file) {
-				entries.push({ kind: 'file', name, size: file.size, lastModified: file.lastModified });
+	try {
+		const dir = await folderIn(wiki.folder, path.slice(0, -1));
+		for await (const [name, handle] of dir.entries()) {
+			if (handle.kind === 'directory') {
+				entries.push({ kind: 'directory', name });
+			} else {
+				const file = await handle.getFile().catch(() => null);
+				if (file) {
+					entries.push({ kind: 'file', name, size: file.size, lastModified: file.lastModified });
+				}
 			}
 		}
+	} catch (error) {
+		if (!['NotFoundError', 'TypeMismatchError', 'TypeError'].includes(error.name)) {
+			throw error;
+		}
+		return await folderExists(wiki.folder)
+			? notFound(request, `The folder "${wiki.folder.name}" has no folder "${path.join('/')}"`)
+			: folderGone(request, wiki);
 	}
 	entries.sort((a, b) => a.kind !== b.kind ? (a.kind === 'directory' ? -1 : 1) : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 	return new Response(request.method === 'HEAD' ? null : JSON.stringify(entries), { headers: { 'content-type': 'application/json', 'cache-control': 'no-cache' } });
@@ -663,9 +709,22 @@ const name = ${JSON.stringify(wiki.name)};
 const text = document.getElementById('text'), allow = document.getElementById('allow');
 let folder;
 const open = indexedDB.open('nativesaver-loader', 1);
+open.onupgradeneeded = () => open.result.createObjectStore('wikis', { keyPath: 'name' });
+open.onerror = () => { text.textContent = open.error ? open.error.message : 'Could not open the loader database'; };
 open.onsuccess = () => {
 	const db = open.result;
-	const get = db.transaction('wikis').objectStore('wikis').get(name);
+	let get;
+	try {
+		get = db.transaction('wikis').objectStore('wikis').get(name);
+	} catch (error) {
+		db.close();
+		text.textContent = error.message;
+		return;
+	}
+	get.onerror = () => {
+		db.close();
+		text.textContent = get.error ? get.error.message : 'Could not read the wiki';
+	};
 	get.onsuccess = () => {
 		db.close();
 		if (!get.result) {

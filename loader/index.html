@@ -138,11 +138,16 @@ function withWikis(mode, action) {
 		open.onerror = () => reject(open.error);
 		open.onsuccess = () => {
 			const db = open.result;
-			const transaction = db.transaction('wikis', mode);
-			const request = action(transaction.objectStore('wikis'));
-			transaction.oncomplete = () => resolve(request.result);
-			transaction.onabort = () => reject(transaction.error || new DOMException('The request was aborted', 'AbortError'));
-			db.close();
+			try {
+				const transaction = db.transaction('wikis', mode);
+				const request = action(transaction.objectStore('wikis'));
+				transaction.oncomplete = () => resolve(request.result);
+				transaction.onabort = () => reject(transaction.error || new DOMException('The request was aborted', 'AbortError'));
+				db.close();
+			} catch (error) {
+				db.close();
+				reject(error);
+			}
 		};
 	});
 }
@@ -308,6 +313,17 @@ async function htmlFilesIn(folder) {
 	return names.sort((a, b) => a.localeCompare(b));
 }
 
+// The name of the wiki in the loader that already uses `file` in `folder` (apart from `except`),
+// or null: at two addresses, saves at the same moment would not wait for each other.
+async function alreadyInLoader(folder, file, except = null) {
+	for (const other of await withWikis('readonly', store => store.getAll())) {
+		if (other.name !== except && !other.storage && other.folder && fileKey(other.file) === fileKey(file) && await other.folder.isSameEntry(folder).catch(() => false)) {
+			return other.name;
+		}
+	}
+	return null;
+}
+
 // When the wiki's file is not in its folder, e.g. renamed or deleted in the file manager, the
 // row says so, and offers the folder's other HTML files in its place. Checked when the list is
 // drawn, which also covers changes made while the loader was closed.
@@ -331,6 +347,11 @@ async function noteMissingFile(row, wiki) {
 		note.append(`The folder has no file "${wiki.file}"`, label, button('Use this file', async () => {
 			const file = select.value;
 			try {
+				const taken = await alreadyInLoader(wiki.folder, file, wiki.name);
+				if (taken) {
+					say(`The loader has this file already, as "${taken}"`);
+					return;
+				}
 				await withWikis('readwrite', store => store.put({ ...wiki, file }));
 			} catch (error) {
 				say(error.message);
@@ -824,23 +845,31 @@ $('name').addEventListener('input', showAddress);
 // Adds the wiki as the form was when "Add" was clicked (`token`: its folder, or "browser"):
 // another folder may be selected while the new wiki downloads. Without a folder, the wiki is kept
 // in the browser, from the file `upload` or as a new empty wiki.
-async function add({ folder, name, file, emptyWiki, withSaver, upload, token }) {
+function add(options) {
+	const run = () => addNow(options);
+	return navigator.locks ? navigator.locks.request('nativesaver-loader:' + options.name, run) : run();
+}
+
+async function addNow({ folder, name, file, emptyWiki, withSaver, upload, token }) {
 	// Neither a name in use, nor a file in the loader already: at two addresses, saves at the
 	// same moment would not wait for each other, and one could replace the other's changes.
-	for (const other of await withWikis('readonly', store => store.getAll())) {
-		if (other.name === name) {
-			say(`Another wiki has the name "${name}"`);
-			return;
-		}
-		if (folder && fileKey(other.file) === fileKey(file) && await other.folder.isSameEntry(folder).catch(() => false)) {
-			say(`The loader has this file already, as "${other.name}"`);
-			return;
-		}
+	if (await withWikis('readonly', store => store.get(name))) {
+		say(`Another wiki has the name "${name}"`);
+		return;
+	}
+	const taken = folder ? await alreadyInLoader(folder, file) : null;
+	if (taken) {
+		say(`The loader has this file already, as "${taken}"`);
+		return;
 	}
 	const wiki = { name, folder, file };
+	let createdFolder = false;
 	if (!folder) {
 		wiki.storage = 'browser';
-		wiki.folder = folder = await (await wikisInBrowser()).getDirectoryHandle(name, { create: true });
+		const wikis = await wikisInBrowser();
+		const hadFolder = await wikis.getDirectoryHandle(name).then(() => true, error => error.name !== 'NotFoundError');
+		wiki.folder = folder = await wikis.getDirectoryHandle(name, { create: true });
+		createdFolder = !hadFolder;
 	}
 	let added = false;
 	try {
@@ -853,7 +882,7 @@ async function add({ folder, name, file, emptyWiki, withSaver, upload, token }) 
 		added = true;
 	} finally {
 		// The folder made for a wiki kept in the browser goes when the wiki is not added.
-		if (!added && wiki.storage) {
+		if (!added && createdFolder && !await withWikis('readonly', store => store.get(name)).catch(() => true)) {
 			await removeFromBrowser(name).catch(() => {});
 		}
 	}
