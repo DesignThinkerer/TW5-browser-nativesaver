@@ -10,18 +10,17 @@ https://github.com/DesignThinkerer/TW5-browser-nativesaver
 \*/
 "use strict";
 import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onMessages, onSettingChange, PLUGIN_NAME, SAVER_STYLE_FIELD, SaverCapability, SaverHandler, SaverInfo, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWSaver, TWSaverCB, TWWiki, usesFolder, YES } from "./config";
-import { errorName, errorText, goneMessage, notAllowedMessage, SaveError } from "./errors";
-import { ensurePermission, stillExists } from "./files";
+import { errorName, goneMessage, notAllowedMessage, SaveError } from "./errors";
+import { ensurePermission } from "./files";
 import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from "./remembered";
 import { provideWikiFolder } from "./folder";
-import { fileOfOtherStyle, fileToStartIn, findLocation, followWikiFileName, knownWikiFileName, locationName, pickerId, SaveLocation } from "./location";
+import { fileOfOtherStyle, fileToStartIn, findLocation, followWikiFileName, locationName, pickerId, SaveLocation } from "./location";
 import { ServerWiki, serverWiki } from "./put";
-import { canSaveHere, EMPTY_STATUS, pageStatus, SaverState, SaverStatus, statusAfterReset, writeStatus } from "./status";
+import { canSaveHere, EMPTY_STATUS, failureOutcome, LeftLocation, pageStatus, savedStatus, SaverState, SaverStatus, statusAfterReset, statusOnStyleSwitch, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
 import { installApp } from "./install";
 import { ConflictCheck, onPageShown, Overwrite, withSaveLock } from "./conflict";
-import { BackupPlace, Backups, fileToReplace, keepFirst, placeIn, placeOf } from "./backups";
-import { handleStorage } from "./storage";
+import { BackupPlace, Backups, fileToReplace, keepFirst, placeOf } from "./backups";
 import { ChangeReport } from "./merge";
 
 // TiddlyWiki gives every module its $tw object.
@@ -72,7 +71,7 @@ class FileSystemSaver implements TWSaver {
     private rememberedPlace: BackupPlace | null = null;
     // The location in use, and its status, when "Save to" changed to the other mode: shown again
     // when it comes back to that location.
-    private left: { location: SaveLocation, status: Partial<SaverStatus> } | null = null;
+    private left: LeftLocation | null = null;
 
     constructor(private wiki: TWWiki) {
         this.server = serverWiki();
@@ -347,37 +346,18 @@ class FileSystemSaver implements TWSaver {
                     backupsIn = server.backupPlace;
                 }
             } else if (handle && handle.kind === expectedKind) {
-                const permission = await handle.queryPermission({ mode: "readwrite" });
-                // The wiki file in a remembered folder, when it can be told.
-                const wikiFile = style === SaverStyle.SingleFile ? null : await knownWikiFileName(handle as FileSystemDirectoryHandle, this.wiki, this.isThisPage);
-                const file = wikiFile ? `${handle.name}/${wikiFile}` : handle.name;
-                state = permission === "granted" ? "ready" : "allow";
-                // With access already allowed, tell now if the file is gone, or has changes this
-                // page doesn't. Once a save is under way in this page, its own checks decide.
-                const checkNow = state === "ready" && !this.location && !this.saveSettled;
-                const gone = checkNow && !(await stillExists(handle));
-                if (checkNow && !gone && wikiFile) {
-                    const dir = handle as FileSystemDirectoryHandle;
-                    this.rememberedPlace = placeIn(dir, wikiFile, handleStorage(dir));
-                    backupsIn = style === SaverStyle.SingleFileVersionBackup ? this.rememberedPlace : null;
-                }
-                const conflict = checkNow && !gone && this.conflicts.shouldCheck() ? await this.conflicts.openingConflict(handle, style, wikiFile) : null;
-                if (conflict) {
-                    state = "conflict";
-                }
-                if (gone) {
-                    state = "choose";
+                const found = await this.conflicts.inspectRemembered(handle, style, this.isThisPage, !this.location && !this.saveSettled);
+                state = found.state;
+                this.rememberedPlace = found.rememberedPlace;
+                backupsIn = found.backupsIn;
+                if (found.gone) {
                     await this.forgetGone();
-                    if (!this.saveSettled) {
-                        this.updateStatus({ state, file: "", remembered: "no", permission, error: goneMessage(handle.name) });
+                }
+                if (!this.saveSettled) {
+                    this.updateStatus(found.changes);
+                    if (!found.gone) {
+                        this.changes.describe(found.help);
                     }
-                } else if (!this.saveSettled) {
-                    // A save may have finished meanwhile; its outcome is more recent.
-                    this.updateStatus({
-                        state, file, remembered: "yes", permission,
-                        ...(conflict ? { error: conflict.message, "can-reload": conflict.help.reload ? "yes" : "no", "website-version": conflict.help.website ? "yes" : "" } : {})
-                    });
-                    this.changes.describe(conflict ? conflict.help : undefined);
                 }
             }
         } catch (err) {
@@ -453,7 +433,7 @@ class FileSystemSaver implements TWSaver {
             this.changes.saved(written);
             logDebug("Successfully saved to file system");
             if (resets === this.resets) {
-                this.updateStatus({ state: "ready", permission: "granted", "last-saved": $tw.utils.stringifyDate(new Date()), error: "", "can-reload": "", "website-version": "" });
+                this.updateStatus(savedStatus($tw.utils.stringifyDate(new Date())));
             }
             callback(null);
         }, err => {
@@ -475,25 +455,17 @@ class FileSystemSaver implements TWSaver {
     private reportFailure(err: unknown, interactive: boolean, onReturn = false): string | null {
         this.saveSettled = true;
         logDebug("Encountered error while saving: %o", err);
-        const message = err instanceof SaveError ? err.message : errorText(err);
-        const needs = err instanceof SaveError ? err.needs : undefined;
-        if (needs) {
-            const help = needs === "conflict" && err instanceof SaveError ? err.help : undefined;
-            const state: SaverState = needs === "cancelled" ? "choose" : needs === "declined" || needs === "ask" ? "error" : needs;
-            this.updateStatus({
-                state, error: message,
-                "can-reload": needs === "conflict" ? (help && help.reload ? "yes" : "no") : "",
-                "website-version": help && help.website ? "yes" : "", "on-return": onReturn ? "yes" : ""
-            });
-            this.changes.describe(help, interactive);
-            if (needs !== "cancelled" && needs !== "declined" && (interactive || this.dialogShownFor !== this.situation())) {
+        const outcome = failureOutcome(err, onReturn);
+        this.updateStatus(outcome.changes);
+        if (outcome.alert === null) {
+            this.changes.describe(outcome.help, interactive);
+            if (outcome.askInModal && (interactive || this.dialogShownFor !== this.situation())) {
                 this.showDialog(interactive);
             }
             return null;
         }
-        this.updateStatus({ state: "error", error: message });
         this.refreshPermission();
-        return message;
+        return outcome.alert;
     }
 
     // Without "Remember the wiki file between visits", what is remembered is deleted: every page
@@ -521,12 +493,10 @@ class FileSystemSaver implements TWSaver {
         if (sameKind) {
             return;
         }
-        const location = this.location && usesFolder(this.location.style) === usesFolder(style) ? this.location : null;
-        const left = this.left && this.left.location === location ? this.left.status : { state: "ready" as SaverState };
-        const { state, error, "can-reload": canReload, "website-version": websiteVersion } = this.status;
-        this.left = location || !this.location ? null : { location: this.location, status: { state, error, "can-reload": canReload, "website-version": websiteVersion } };
-        this.updateStatus(location ? { ...left, file: locationName(location) }
-            : { state: "choose", file: "", error: "", "can-reload": "", "website-version": "" });
+        const matching = this.location && usesFolder(this.location.style) === usesFolder(style) ? this.location : null;
+        const switched = statusOnStyleSwitch(this.status, this.location, matching, this.left);
+        this.left = switched.left;
+        this.updateStatus(switched.changes);
     }
 
     // With "Keep backups" enabled: lists the backups on the server, in the folder in use, or in

@@ -467,6 +467,8 @@ function remove(request, wiki, path) {
 	});
 }
 
+const LIST_BATCH = 64;
+
 // The content of a folder, for a page that asks for JSON: its folders, then its files, by name,
 // each file with its size and time. TiddlyStow's shape, plus the size and the time. A file
 // Chrome cannot read, e.g. one deleted meanwhile or a broken link, is left out.
@@ -474,13 +476,22 @@ async function list(request, wiki, path) {
 	const entries = [];
 	try {
 		const dir = await folderIn(wiki.folder, path.slice(0, -1));
+		const files = [];
 		for await (const [name, handle] of dir.entries()) {
 			if (handle.kind === 'directory') {
 				entries.push({ kind: 'directory', name });
 			} else {
+				files.push([name, handle]);
+			}
+		}
+		for (let at = 0; at < files.length; at += LIST_BATCH) {
+			const batch = await Promise.all(files.slice(at, at + LIST_BATCH).map(async ([name, handle]) => {
 				const file = await handle.getFile().catch(() => null);
-				if (file) {
-					entries.push({ kind: 'file', name, size: file.size, lastModified: file.lastModified });
+				return file ? { kind: 'file', name, size: file.size, lastModified: file.lastModified } : null;
+			}));
+			for (const entry of batch) {
+				if (entry) {
+					entries.push(entry);
 				}
 			}
 		}
