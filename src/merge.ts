@@ -7,6 +7,7 @@ What changed between this page and the wiki file, for a conflict: the tiddlers e
 changed or deleted since this page last had the file's version.
 
 \*/
+import { uncompressedText } from "./compressed";
 import { logDebug, PLUGIN_SETTINGS_DATA, TWWiki } from "./config";
 import { ConflictHelp, errorText, SaveError } from "./errors";
 import { SaverStatus } from "./status";
@@ -213,7 +214,7 @@ const NO_CHANGES: Lists = { "changed-in-file": "", "changed-on-page": "", "chang
 async function readTiddlers(read: () => Promise<Blob | null>): Promise<Map<string, any> | null> {
     try {
         const file = await read();
-        return file && fileTiddlers(await file.text());
+        return file && fileTiddlers(await uncompressedText(await file.text()));
     } catch (err) {
         logDebug("Could not read what the file changed: %o", err);
         return null;
@@ -340,7 +341,7 @@ export class ChangeReport {
         let file: File | null, theirs: Map<string, any> | null;
         try {
             file = await read.from();
-            theirs = file && fileTiddlers(await file.text());
+            theirs = file && fileTiddlers(await uncompressedText(await file.text()));
         } catch (err) {
             throw new SaveError(`Not combined: the file could not be read (${errorText(err)}).`, err);
         }

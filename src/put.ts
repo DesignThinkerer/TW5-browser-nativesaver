@@ -10,7 +10,7 @@ server. The server holds the wiki's folder: the files beside the wiki go by HTTP
 import { logDebug } from "./config";
 import { ConflictHelp, SaveError } from "./errors";
 import { pageAddress, pageName } from "./page";
-import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, textRevision } from "./conflict";
+import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, startRevision } from "./conflict";
 import { serverTakesPut } from "./server";
 import { SaverStatus } from "./status";
 import { BackupPlace, Backups } from "./backups";
@@ -118,7 +118,7 @@ export class ServerWiki {
         }
         const etag = etagOf(response);
         this.checks = etag !== null;
-        return { etag, revision: textRevision(await readStart(response)) };
+        return { etag, revision: await startRevision(await readStart(response)) };
     }
 
     // Before a save: whether the file is as this page knows it, by its ETag. When it is not,

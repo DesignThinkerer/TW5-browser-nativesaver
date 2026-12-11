@@ -925,4 +925,69 @@ describe('versioned backups', () => {
 		assert.match(status(wiki).error, /"folder"/);
 		assert.doesNotMatch(status(wiki).error, /"wiki\.html"/);
 	});
+
+	test('a compressed backup copied over the wiki file opens as ready, matches by revision on Android, and is not compressed twice', async () => {
+		// > 64 kB compressed, so fileRevision() reads only a 64 kB prefix of the backup page.
+		const largeBody = Array.from({ length: 14000 }, (_, i) => `<div title="Note ${i}">${randomBytes(12).toString('hex')}</div>`).join('\n');
+		const first = await savedOnce(wikiPage(largeBody, 'r1'), {
+			url: 'file:///home/me/folder/wiki.html',
+			settings: { ...settings, 'allow-indexedDB?': 'yes' }
+		});
+		const [backupName] = backups(first.world);
+		const backupHtml = first.world.content('folder/backups/wiki/' + backupName);
+		assert.ok(backupHtml.length > 70 * 1024, `expected > 64 kB compressed backup, got ${backupHtml.length}`);
+		assert.match(backupHtml.slice(0, 512), /<meta name="tw-nativesaver-revision" content="r1">/, 'carries the revision mark in <head>');
+		// Restore the backup over wiki.html, and reopen from that restored file (whose inner mark is r1).
+		first.world.writeFile('folder/wiki.html', backupHtml);
+		const restored = reopen(first, { url: 'file:///home/me/folder/wiki.html', revision: 'r1' });
+		await restored.saver.ready;
+		assert.equal(status(restored.wiki).state, 'ready', 'no false conflict on a restored backup');
+		// On Android without a filename in the address, the restored backup in the folder is matched by its mark.
+		const androidUrl = 'content://media/external/downloads/1000224190';
+		const androidSaved = await savedOnce(wikiPage(largeBody, 'r1'), {
+			url: androidUrl,
+			settings: { ...settings, 'allow-indexedDB?': 'yes' }
+		});
+		androidSaved.world.writeFile('folder/My Wiki.html', backupHtml);
+		const android = reopen(androidSaved, { url: androidUrl, revision: 'r1' });
+		await android.saver.ready;
+		assert.equal(status(android.wiki).state, 'ready', 'matched on Android');
+		assert.equal(status(android.wiki).file, 'folder/My Wiki.html');
+		// Saving writes a plain uncompressed wiki file over wiki.html.
+		assert.equal((await save(restored.saver, wikiPage('after restore', 'r2'))).error, null);
+		assert.equal(first.world.content('folder/wiki.html'), wikiPage('after restore', 'r2'));
+		// If "Replace" keeps a file that is already a compressed backup, it is not wrapped in a second backup page.
+		first.world.writeFile('folder/wiki.html', backupHtml);
+		const other = reopen(first, { url: 'file:///home/me/folder/wiki.html', revision: 'r99' });
+		await other.saver.ready;
+		assert.equal(status(other.wiki).state, 'conflict');
+		await other.saver.overwrite();
+		await save(other.saver, wikiPage('replaced', 'r100'));
+		const latestKept = backups(first.world).map(name => first.world.content('folder/backups/wiki/' + name));
+		for (const content of latestKept) {
+			if (DATA.test(content)) {
+				assert.doesNotMatch(unzipped(content), DATA, 'never double-compressed');
+			}
+		}
+	});
+
+	test('...and so does a > 64 kB compressed backup made by 0.45.0 to 0.48.0, without a revision mark in its outer <head>', async () => {
+		const largeBody = Array.from({ length: 14000 }, (_, i) => `<div title="Note ${i}">${randomBytes(12).toString('hex')}</div>`).join('\n');
+		const first = await savedOnce(wikiPage(largeBody, 'r1'), {
+			url: 'file:///home/me/wiki.html',
+			settings: { 'save-style': 'single-file', 'allow-indexedDB?': 'yes' }
+		});
+		// Build a 0.45.0-0.48.0 backup (strip any outer <meta name="tw-nativesaver-revision">).
+		const withBackup = await savedOnce(wikiPage(largeBody, 'r1'), { settings });
+		const legacyBackup = withBackup.world.content('folder/backups/wiki/' + backups(withBackup.world)[0])
+			.replace(/<meta name="tw-nativesaver-revision"[^>]*>\n?/, '');
+		assert.ok(legacyBackup.length > 70 * 1024, `expected > 64 kB legacy backup, got ${legacyBackup.length}`);
+		assert.doesNotMatch(legacyBackup.slice(0, 512), /tw-nativesaver-revision/);
+		first.world.writeFile('wiki.html', legacyBackup);
+		const restored = reopen(first, { url: 'file:///home/me/wiki.html', revision: 'r1' });
+		await restored.saver.ready;
+		assert.equal(status(restored.wiki).state, 'ready', 'legacy compressed backup opens as ready');
+		assert.equal((await save(restored.saver, wikiPage('saved over legacy backup', 'r2'))).error, null);
+		assert.equal(first.world.content('wiki.html'), wikiPage('saved over legacy backup', 'r2'));
+	});
 });

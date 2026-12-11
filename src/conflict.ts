@@ -17,6 +17,8 @@ import { stillExists, writeFile } from "./files";
 import { BackupPlace, Backups, placeIn, placeOf, replacedFile } from "./backups";
 import { handleStorage } from "./storage";
 import { SaverState, SaverStatus } from "./status";
+import { REVISION_META, REVISION_SEARCH_BYTES, startRevision, textRevision } from "./compressed";
+export { REVISION_SEARCH_BYTES, startRevision, textRevision };
 
 // Leeway for file times that are rounded or come from a slightly different clock.
 const CLOCK_TOLERANCE_MS = 2000;
@@ -30,16 +32,6 @@ const CLOCK_TOLERANCE_MS = 2000;
 // mark at the start of the file is compared with the page's own: if they differ, the file has
 // changes that this page doesn't have (saved from another tab, or the page is an older copy,
 // such as a demo served by a website). Only the start of the file is read.
-const REVISION_META = "tw-nativesaver-revision";
-const REVISION_PATTERN = /<meta name="tw-nativesaver-revision" content="([^"]*)">/;
-// How much of the file is read to find the mark; TiddlyWiki writes it near the top of <head>.
-export const REVISION_SEARCH_BYTES = 64 * 1024;
-
-// The revision mark in the text of a save, or at the start of a file, or null if it has none.
-export function textRevision(text: string): string | null {
-    const match = REVISION_PATTERN.exec(text.slice(0, REVISION_SEARCH_BYTES));
-    return match ? match[1] : null;
-}
 
 // The revision mark of the page that was opened, or null if it has none.
 function pageRevision(): string | null {
@@ -49,8 +41,7 @@ function pageRevision(): string | null {
 
 // The revision mark at the start of a file, or null if it has none.
 async function fileRevision(file: File): Promise<string | null> {
-    const match = REVISION_PATTERN.exec(await file.slice(0, REVISION_SEARCH_BYTES).text());
-    return match ? match[1] : null;
+    return startRevision(await file.slice(0, REVISION_SEARCH_BYTES).text());
 }
 
 // The message when the file's mark differs from the page's, or null when they match. Without a
