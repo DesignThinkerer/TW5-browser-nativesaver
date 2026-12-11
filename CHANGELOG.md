@@ -3,6 +3,30 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.48.0
+
+- **Open tabs of the same wiki stay in sync over http(s)**, with "Keep open tabs in sync"
+  (enabled by default). Tiddler creations, edits and deletions appear in the other tabs
+  without marking them dirty, while each tab keeps its own open tiddlers and state. A tiddler
+  open for editing shows "Being edited in another tab" elsewhere, a save updates the other
+  tabs without saving again or reporting a conflict, and a saved plugin or script offers
+  "Reload" (or says to open the saved file on a website wiki).
+- **In Firefox and Safari, Native Saver and its companion save in the loader and on PUT
+  servers** (such as WebDAV and TiddlyStow), where no file picker is needed: backups, conflict
+  checks and moving images out work there too, and new empty wikis in the loader offer "With
+  the Native Saver plugin". From disk (`file://`) and on other websites, TiddlyWiki downloads
+  a copy as before.
+- **In the loader, a moved or deleted folder says "Not found"** instead of "Something went
+  wrong", saves to the same wiki file wait their turn, and adding or removing folders in two
+  loader tabs no longer overwrites one with the other.
+- **Fixes to conflicts, servers and the companion**: "Combine and save" before the first save
+  of a visit remembers the file's version for the save that follows, and leaves disabled
+  plugins, raw markup and startup actions to a reload; "Replace" without backups asks for
+  folder access before reading the file; WebDAV `204` answers to `OPTIONS` are accepted; and
+  "Put the files back into the wiki" ignores a second click while it runs.
+- **Faster folder listings** in the plugin and the loader, by reading files in batches of 64,
+  and two writes to the same new path beside the wiki no longer race.
+
 ## 0.47.0
 
 - **The settings say how many backups a lower "Backups to keep" deletes**, as it is typed,
