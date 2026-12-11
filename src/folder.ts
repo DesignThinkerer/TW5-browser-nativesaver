@@ -7,17 +7,41 @@ For other plugins: the folder the wiki is saved in, and the files beside it, whe
 there.
 
 \*/
-import { getSaverStyle, isEnabled, logDebug, TWWiki, usesFolder, wikiFileNameSetting } from "./config";
+import { getSaverStyle, isEnabled, logDebug, SaverStyle, setSaverStyle, TWWiki, usesFolder, wikiFileNameSetting } from "./config";
 import { withNamedSaveLock, withSaveLock } from "./conflict";
+import { goneMessage, SaveError } from "./errors";
+import { folderExists } from "./files";
 import { givenWikiFileName, IsThisPage, knownWikiFileName, SaveLocation } from "./location";
+import { Baseline, isSavedTiddler, isSnapshotOnly, readSnapshotFile, snapshotCodeDiffers } from "./merge";
 import { readRememberedHandle } from "./remembered";
 import { ServerWiki } from "./put";
 import { pageIsIn } from "./server";
 import { handleStorage, WikiStorage } from "./storage";
 
+declare const $tw: any;
+
+const DEFAULT_SNAPSHOT_INTERVAL_MS = 10 * 60 * 1000;
+
+export interface TiddlerFilesBridge {
+    // Whether tiddler files are currently active for content (false when disabled, encrypted, or
+    // on a server/device without writable tiddler files).
+    isActive(): boolean;
+    // Optional: whether `tiddler` stays in the HTML snapshot only.
+    isSnapshotOnly?(tiddler: any, lookup?: (title: string) => any): boolean;
+    // Optional: custom snapshot conflict check once the file on disk is parsed.
+    hasSnapshotConflict?(info: { html: string, base: Map<string, any>, theirs: Map<string, any> }): boolean;
+    // Optional: runs after a user click grants permission on or picks the wiki's folder, before
+    // the snapshot is rendered. Returning `false` skips rewriting a non-empty snapshot.
+    onFolderReady?(info: { picked: boolean }): Promise<boolean | void>;
+    // Optional: milliseconds between periodic background snapshots while dirty (default 10 min).
+    snapshotIntervalMs?(): number;
+}
+
 // What the saver tells this module about itself.
 interface Source {
     wiki: TWWiki;
+    hasPickers?: boolean;
+    askForLocation?(): boolean;
     // The place of the last save in this page, if any.
     location(): SaveLocation | null;
     // The wiki file's name as the saver already knows it (from startup or the last save), if any.
@@ -27,21 +51,357 @@ interface Source {
     server(): Promise<ServerWiki | null>;
     // Whether TabSync is currently applying or dispatching an edit or deletion of `title` from another tab.
     isPeerChange?(title: string): boolean;
+    readyState?(): boolean;
+    allowAccess?(): Promise<void>;
+    chooseFile?(): Promise<void>;
+    forgetGoneFolder?(err: SaveError): Promise<void>;
+    styleChanged?(): void;
+    idle?(): Promise<void>;
+    ensureLocation?(): Promise<SaveLocation>;
+    checkFolderConflict?(location: SaveLocation): Promise<SaveError | null>;
+    markFolderReady?(): Promise<void>;
+    failAction?(err: unknown): void;
+    saveNow?(): void;
+    canTakeSnapshot?(): boolean;
+    armSnapshot?(done: (ok: boolean) => void): void;
+    clearArmedSnapshot?(done: (ok: boolean) => void): void;
 }
 
 let source: Source | null = null;
 let cachedStorage: { folder: FileSystemDirectoryHandle, storage: WikiStorage } | null = null;
 let cachedWikiFile: { folder: FileSystemDirectoryHandle, name: string } | null = null;
+let tiddlerFiles: TiddlerFilesBridge | null = null;
+let detachSourceListeners: (() => void) | null = null;
+let snapshotTimer: number | null = null;
+let snapshotInFlight: Promise<boolean> | null = null;
+let changeGen = 0;
+let savedGen = 0;
+let renderingGen = -1;
+const preCounted = new Map<string, any>();
+
+function clearSnapshotTimer() {
+    if (snapshotTimer !== null) {
+        window.clearTimeout(snapshotTimer);
+        snapshotTimer = null;
+    }
+}
 
 async function sameFolder(a: FileSystemDirectoryHandle, b: FileSystemDirectoryHandle): Promise<boolean> {
     return a === b || (typeof a.isSameEntry === "function" && await a.isSameEntry(b).catch(() => false));
 }
 
+function maybeScheduleSnapshot() {
+    if (!tiddlerFilesActive() || snapshotTimer !== null || changeGen <= savedGen) {
+        return;
+    }
+    const ms = tiddlerFiles && typeof tiddlerFiles.snapshotIntervalMs === "function"
+        ? tiddlerFiles.snapshotIntervalMs()
+        : DEFAULT_SNAPSHOT_INTERVAL_MS;
+    if (!(ms > 0)) {
+        return;
+    }
+    snapshotTimer = window.setTimeout(() => {
+        snapshotTimer = null;
+        if (tiddlerFilesActive() && changeGen > savedGen) {
+            void saveSnapshot();
+        }
+    }, ms);
+}
+
+function flushPendingWikiChanges() {
+    if (!source || !tiddlerFilesActive()) {
+        return;
+    }
+    const { wiki } = source;
+    const queued = (wiki as unknown as { changedTiddlers?: Record<string, unknown> }).changedTiddlers;
+    if (!queued) {
+        return;
+    }
+    let dirty = false;
+    for (const title of Object.keys(queued)) {
+        if (isPeerChange(title)) {
+            continue;
+        }
+        const current = wiki.getTiddler(title);
+        if (preCounted.has(title) && preCounted.get(title) === current) {
+            continue;
+        }
+        if (isSavedTiddler(title, current)) {
+            preCounted.set(title, current);
+            dirty = true;
+        }
+    }
+    if (dirty) {
+        changeGen++;
+        maybeScheduleSnapshot();
+    }
+}
+
 // Called by the saver when TiddlyWiki creates it. Without a saver, there is no folder.
 export function provideWikiFolder(from: Source) {
+    if (detachSourceListeners) {
+        detachSourceListeners();
+        detachSourceListeners = null;
+    }
+    clearSnapshotTimer();
     source = from;
     cachedStorage = null;
     cachedWikiFile = null;
+    snapshotInFlight = null;
+    changeGen = 0;
+    savedGen = 0;
+    renderingGen = -1;
+    preCounted.clear();
+
+    from.wiki.addEventListener("change", changes => {
+        try {
+            if (!tiddlerFilesActive()) {
+                return;
+            }
+            let dirty = false;
+            for (const title of Object.keys(changes)) {
+                if (isPeerChange(title)) {
+                    continue;
+                }
+                const current = from.wiki.getTiddler(title);
+                if (preCounted.has(title) && preCounted.get(title) === current) {
+                    continue;
+                }
+                if (isSavedTiddler(title, current)) {
+                    dirty = true;
+                }
+            }
+            if (dirty) {
+                changeGen++;
+                maybeScheduleSnapshot();
+            }
+        } finally {
+            preCounted.clear();
+        }
+    });
+
+    const onVisibility = () => {
+        if (source === from && window.document && window.document.visibilityState === "hidden" && tiddlerFilesActive()) {
+            flushPendingWikiChanges();
+            if (changeGen > savedGen) {
+                void saveSnapshot();
+            }
+        }
+    };
+    if (window.document && typeof window.document.addEventListener === "function") {
+        window.document.addEventListener("visibilitychange", onVisibility);
+        detachSourceListeners = () => {
+            if (typeof window.document.removeEventListener === "function") {
+                window.document.removeEventListener("visibilitychange", onVisibility);
+            }
+        };
+    }
+}
+
+// Registers (or clears) the tiddler-files plugin bridge. Returns a function that unregisters it.
+export function registerTiddlerFiles(bridge: TiddlerFilesBridge | null): () => void {
+    tiddlerFiles = bridge;
+    clearSnapshotTimer();
+    if (tiddlerFilesActive() && changeGen > savedGen) {
+        maybeScheduleSnapshot();
+    }
+    return () => {
+        if (tiddlerFiles === bridge) {
+            tiddlerFiles = null;
+            clearSnapshotTimer();
+        }
+    };
+}
+
+export function tiddlerFilesActive(): boolean {
+    return Boolean(tiddlerFiles && tiddlerFiles.isActive());
+}
+
+export function hasFolderReadyHook(): boolean {
+    return Boolean(tiddlerFilesActive() && tiddlerFiles && typeof tiddlerFiles.onFolderReady === "function");
+}
+
+export async function notifyFolderReady(picked: boolean): Promise<boolean> {
+    const bridge = tiddlerFiles;
+    if (!bridge || typeof bridge.onFolderReady !== "function") {
+        return true;
+    }
+    return (await bridge.onFolderReady({ picked })) !== false;
+}
+
+export async function finishFolderReady(picked: boolean): Promise<void> {
+    if (!source) {
+        return;
+    }
+    const current = source;
+    const { ensureLocation, checkFolderConflict, markFolderReady, failAction, saveNow } = current;
+    if (!ensureLocation || !checkFolderConflict || !markFolderReady || !failAction || !saveNow) {
+        return;
+    }
+    try {
+        const location = picked && current.location() ? current.location()! : await ensureLocation();
+        const conflict = await checkFolderConflict(location);
+        if (conflict) {
+            failAction(conflict);
+            return;
+        }
+        await markFolderReady();
+        const shouldSave = await notifyFolderReady(picked);
+        const file = await location.fileHandle.getFile().catch(() => null);
+        if (shouldSave || (file !== null && file.size === 0)) {
+            saveNow();
+        }
+    } catch (err) {
+        failAction(err);
+    }
+}
+
+export async function isContentOnlySnapshot(baseline: Baseline, file: File): Promise<boolean> {
+    const bridge = tiddlerFiles;
+    if (!bridge || !bridge.isActive() || !baseline.tiddlers || !(await wikiStorage())) {
+        return false;
+    }
+    const parsed = await readSnapshotFile(file);
+    if (!parsed) {
+        return false;
+    }
+    if (typeof bridge.hasSnapshotConflict === "function") {
+        return !bridge.hasSnapshotConflict({ html: parsed.html, base: baseline.tiddlers, theirs: parsed.tiddlers });
+    }
+    const check = typeof bridge.isSnapshotOnly === "function"
+        ? (tiddler: any, lookup?: (title: string) => any) => Boolean(bridge.isSnapshotOnly!(tiddler, lookup))
+        : isSnapshotOnly;
+    return !snapshotCodeDiffers(baseline.tiddlers, parsed.tiddlers, check);
+}
+
+// Marks content changed since the last HTML snapshot and starts the periodic snapshot timer.
+export function markSnapshotDirty(): void {
+    changeGen++;
+    maybeScheduleSnapshot();
+}
+
+async function runSilentSnapshot(current: Source): Promise<boolean> {
+    const handler = typeof $tw !== "undefined" && $tw && $tw.saverHandler;
+    const { armSnapshot, clearArmedSnapshot } = current;
+    if (!handler || typeof handler.saveWiki !== "function" || !armSnapshot || !clearArmedSnapshot) {
+        return false;
+    }
+    let resolveDone!: (ok: boolean) => void;
+    const done = new Promise<boolean>(resolve => { resolveDone = resolve; });
+    armSnapshot(resolveDone);
+    let started = false;
+    try {
+        started = Boolean(handler.saveWiki({ method: "autosave", downloadType: "text/plain" }));
+    } catch (err) {
+        logDebug("Could not render snapshot: %o", err);
+    } finally {
+        clearArmedSnapshot(resolveDone);
+    }
+    if (!started) {
+        resolveDone(false);
+    }
+    return done;
+}
+
+// Writes a background HTML snapshot now without ever opening a picker, prompt, modal or alert.
+export function saveSnapshot(): Promise<boolean> {
+    const current = source;
+    const canTakeSnapshot = current && current.canTakeSnapshot;
+    if (!current || !canTakeSnapshot) {
+        return Promise.resolve(false);
+    }
+    flushPendingWikiChanges();
+    if (!canTakeSnapshot()) {
+        return Promise.resolve(false);
+    }
+    if (snapshotInFlight && changeGen <= renderingGen) {
+        return snapshotInFlight;
+    }
+    const run = runSilentSnapshot(current).finally(() => {
+        if (snapshotInFlight === run) {
+            snapshotInFlight = null;
+        }
+    });
+    snapshotInFlight = run;
+    return run;
+}
+
+export function onSaverSaveStart(): number {
+    flushPendingWikiChanges();
+    renderingGen = changeGen;
+    return changeGen;
+}
+
+export function onSaverSaveDone(genAtStart: number): void {
+    savedGen = Math.max(savedGen, genAtStart);
+    if (changeGen <= savedGen) {
+        clearSnapshotTimer();
+    } else {
+        maybeScheduleSnapshot();
+    }
+}
+
+export function onSaverPeerSaved(allLocalSaved: boolean): void {
+    if (allLocalSaved) {
+        savedGen = changeGen;
+        clearSnapshotTimer();
+    }
+}
+
+// On a user click: switches "Save to" to the folder when set to one file, asks Chrome for
+// permission on a remembered folder (or opens the folder picker when none is remembered or the
+// current folder does not hold this wiki), and returns whether `wikiStorage()` is now available.
+export async function askForWikiFolder(): Promise<boolean> {
+    if (!source || !isEnabled(source.wiki)) {
+        return false;
+    }
+    const current = source;
+    if (await current.server().catch(() => null)) {
+        return true;
+    }
+    if (!current.hasPickers || !current.allowAccess || !current.chooseFile) {
+        return false;
+    }
+    if (!usesFolder(getSaverStyle(current.wiki))) {
+        setSaverStyle(current.wiki, SaverStyle.SingleFileFolder);
+        if (current.styleChanged) {
+            current.styleChanged();
+        }
+    }
+    const location = current.location();
+    const skipRemembered = Boolean(current.askForLocation && current.askForLocation());
+    const candidate = (location && location.dirHandle) || (skipRemembered ? null : await readRememberedHandle(current.wiki));
+    const dir = candidate && candidate.kind === "directory" ? candidate as FileSystemDirectoryHandle : null;
+    if (dir) {
+        const granted = (await dir.queryPermission({ mode: "readwrite" }).catch(() => "prompt")) === "granted";
+        if (!granted) {
+            await current.allowAccess();
+            if (current.idle) {
+                await current.idle();
+            }
+            return (await wikiStorage()) !== null && (!current.readyState || current.readyState());
+        }
+        if (await wikiStorage()) {
+            if (current.readyState && !current.readyState()) {
+                await current.allowAccess();
+                if (current.idle) {
+                    await current.idle();
+                }
+            }
+            return (await wikiStorage()) !== null && (!current.readyState || current.readyState());
+        }
+        if (!(await folderExists(dir))) {
+            if (current.forgetGoneFolder) {
+                await current.forgetGoneFolder(new SaveError(goneMessage(dir.name), undefined, "choose"));
+            }
+            return false;
+        }
+    }
+    await current.chooseFile();
+    if (current.idle) {
+        await current.idle();
+    }
+    return (await wikiStorage()) !== null && (!current.readyState || current.readyState());
 }
 
 // The folder the wiki is saved in, for a plugin that writes files beside it, such as the images

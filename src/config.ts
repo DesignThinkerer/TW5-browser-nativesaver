@@ -136,3 +136,10 @@ export function getSaverStyle(wiki: TWWiki): SaverStyle {
     const style = setting(wiki, SAVER_STYLE_FIELD);
     return style === SaverStyle.SingleFileVersionBackup || style === SaverStyle.SingleFileFolder ? style : SaverStyle.SingleFile;
 }
+
+export function setSaverStyle(wiki: TWWiki, style: SaverStyle) {
+    const shipped = wiki.getSubTiddler(BASE_TIDDLER_PATH, PLUGIN_SETTINGS_DATA);
+    const own = wiki.getTiddler(PLUGIN_SETTINGS_DATA);
+    const fields = { ...(shipped ? shipped.fields : {}), ...(own ? own.fields : {}), title: PLUGIN_SETTINGS_DATA, [SAVER_STYLE_FIELD]: style };
+    wiki.addTiddler(typeof $tw !== "undefined" && $tw && typeof $tw.Tiddler === "function" ? new $tw.Tiddler(fields) : fields);
+}

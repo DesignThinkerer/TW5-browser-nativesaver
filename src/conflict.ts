@@ -136,12 +136,33 @@ export class ConflictCheck {
     // each save's): a remembered file is compared with these before its first save.
     private pageOpenedAt: number;
     private revision: string | null;
-    // The file stamp adopted by "Combine and save" before a SaveLocation exists in this visit.
+    // The file stamp adopted by "Combine and save" (or a verified content-only snapshot) before a write.
     private adopted: { lastModified: number, size: number } | null = null;
 
-    constructor(private wiki: TWWiki) {
+    constructor(
+        private wiki: TWWiki,
+        private canIgnoreContent: () => boolean = () => false,
+        private contentOnlyInFile: (file: File) => Promise<boolean> = async () => false
+    ) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
         this.revision = pageRevision();
+    }
+
+    canIgnoreContentChanges(): boolean {
+        return this.canIgnoreContent();
+    }
+
+    isContentOnlyChange(file: File): Promise<boolean> {
+        return this.canIgnoreContent() ? this.contentOnlyInFile(file) : Promise.resolve(false);
+    }
+
+    async adoptVerifiedFile(file: File, location?: SaveLocation | null): Promise<void> {
+        this.revision = await fileRevision(file);
+        this.adopted = { lastModified: file.lastModified, size: file.size };
+        if (location) {
+            location.stamp = null;
+            location.unverified = false;
+        }
     }
 
     shouldCheck() {
@@ -205,6 +226,10 @@ export class ConflictCheck {
             const sameSize = file.size === stamp.size;
             const sameTime = file.lastModified === stamp.lastModified;
             if (!sameSize || (!sameTime && !(await this.hasSameRevision(file)))) {
+                if (location.dirHandle && await this.isContentOnlyChange(file)) {
+                    await this.adoptVerifiedFile(file, location);
+                    return false;
+                }
                 logDebug("Expected file stamp %o but found %o", stamp, { lastModified: file.lastModified, size: file.size });
                 // This page has saved changes of its own, so it is not just the website's version.
                 throw new SaveError(`"${location.fileHandle.name}" was changed elsewhere since this tab last saved it.`, undefined, "conflict",
@@ -218,9 +243,17 @@ export class ConflictCheck {
             }
             const conflict = this.revisionConflict(location.fileHandle.name, saved);
             if (conflict) {
+                if (location.dirHandle && await this.isContentOnlyChange(file)) {
+                    await this.adoptVerifiedFile(file, location);
+                    return false;
+                }
                 throw new SaveError(conflict, undefined, "conflict", await this.conflictHelp(file, location, true));
             }
             if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
+                if (location.dirHandle && await this.isContentOnlyChange(file)) {
+                    await this.adoptVerifiedFile(file, location);
+                    return false;
+                }
                 logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
                 throw new SaveError(`"${location.fileHandle.name}" was changed after this page was opened.`, undefined, "conflict",
                     await this.conflictHelp(file, location, true));
@@ -346,6 +379,10 @@ export class ConflictCheck {
             const file = await fileHandle.getFile();
             // An empty file has no changes to lose.
             const message = file.size === 0 ? null : this.revisionConflict(fileHandle.name, await fileRevision(file));
+            if (message && dirHandle && await this.isContentOnlyChange(file)) {
+                await this.adoptVerifiedFile(file);
+                return null;
+            }
             return message ? { message, help: await this.conflictHelp(file, { fileHandle, dirHandle }, true) } : null;
         } catch (err) {
             logDebug("Could not check the remembered file's revision: %o", err);
@@ -388,5 +425,32 @@ export class ConflictCheck {
             ...(conflict ? { error: conflict.message, "can-reload": conflict.help.reload ? "yes" : "no", "website-version": conflict.help.website ? "yes" : "" } : {})
         };
         return { state, gone: false, rememberedPlace, backupsIn, changes, help: conflict ? conflict.help : undefined };
+    }
+
+    // On opening the wiki: inspects the PUT server or remembered handle matching the current save style.
+    async inspectOpening(server: ServerWiki | null, hasPickers: boolean, isThisPage: IsThisPage, hasLocation: boolean, saveSettled: boolean): Promise<{
+        state: SaverState;
+        gone: boolean;
+        rememberedPlace: BackupPlace | null;
+        backupsIn: BackupPlace | null;
+        changes?: Partial<SaverStatus>;
+        help?: ConflictHelp;
+    }> {
+        const style = getSaverStyle(this.wiki);
+        if (server) {
+            const shown = await server.open(this, !saveSettled && this.shouldCheck());
+            return {
+                state: shown.state, gone: false, rememberedPlace: null,
+                backupsIn: style === SaverStyle.SingleFileVersionBackup ? server.backupPlace : null,
+                changes: shown,
+                help: shown.state === "conflict" ? { reload: true, website: false, file: () => server.current() } : undefined
+            };
+        }
+        const handle = hasPickers ? await readRememberedHandle(this.wiki) : null;
+        const expectedKind = style === SaverStyle.SingleFile ? "file" : "directory";
+        if (handle && handle.kind === expectedKind) {
+            return this.inspectRemembered(handle, style, isThisPage, !hasLocation && !saveSettled);
+        }
+        return { state: hasPickers ? "choose" : "unsupported", gone: false, rememberedPlace: null, backupsIn: null };
     }
 }

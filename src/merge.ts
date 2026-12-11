@@ -196,6 +196,97 @@ export const isCode = (tiddler: any) => {
         || tags.some(tag => CODE_TAG.test(tag)));
 };
 
+const SNAPSHOT_ONLY_TITLES = new Set([
+    PLUGIN_SETTINGS_DATA,
+    "$:/plugins/theophile.dev/nativesaver-tiddlers/settings-data",
+    "$:/config/nativesaver-files/enabled",
+    "$:/config/nativesaver-files/folder",
+    "$:/config/fileUploader",
+    "$:/config/fileUploadFilter",
+    "$:/config/fileUploads/uploadsEnabled"
+]);
+
+const isSnapshotOnlyTitle = (title: string) => SNAPSHOT_ONLY_TITLES.has(title)
+    || /^\$:\/(core(\/|$)|config\/(Plugins\/Disabled\/|Sync|nativesaver-tiddlers\/))/.test(title);
+
+function isDirectSnapshotOnly(tiddler: any): boolean {
+    if (!tiddler || !tiddler.fields) {
+        return false;
+    }
+    const { fields } = tiddler;
+    const tags: string[] = Array.isArray(fields.tags) ? fields.tags : [];
+    return isCode(tiddler)
+        || (typeof fields.title === "string" && isSnapshotOnlyTitle(fields.title))
+        || tags.includes("$:/core/wiki/rawmarkup");
+}
+
+// Whether `tiddler` lives only in the HTML snapshot (code, raw markup, startup actions, plugin or
+// sync settings, or a draft of one) rather than in tiddlers/ or drafts/.
+export function isSnapshotOnly(tiddler: any, lookup?: (title: string) => any): boolean {
+    if (!tiddler || !tiddler.fields) {
+        return false;
+    }
+    if (isDirectSnapshotOnly(tiddler)) {
+        return true;
+    }
+    const { fields } = tiddler;
+    if (fields["draft.of"] === undefined) {
+        return false;
+    }
+    for (const target of [fields["draft.of"], fields["draft.title"]]) {
+        if (typeof target === "string" && target.length > 0) {
+            if (isSnapshotOnlyTitle(target)) {
+                return true;
+            }
+            const existing = lookup && lookup(target);
+            if (existing && isDirectSnapshotOnly(existing)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Whether `title` is part of the saved wiki rather than tab-local or transient boot/import state.
+export const isSavedTiddler = (title: string, tiddler: any) => isContent(title, tiddler)
+    && !title.startsWith("$:/HistoryList")
+    && !title.startsWith("$:/status/")
+    && title !== "$:/isEncrypted"
+    && !(tiddler && tiddler.fields && tiddler.fields.status === "pending" && tiddler.fields["plugin-type"] === "import");
+
+// Whether any code or snapshot-only tiddler differs between `base` (the last snapshot this page
+// knew) and `theirs` (the tiddlers of the wiki file on disk).
+export function snapshotCodeDiffers(
+    base: Map<string, any>,
+    theirs: Map<string, any>,
+    check: (tiddler: any, lookup?: (title: string) => any) => boolean = isSnapshotOnly
+): boolean {
+    const lookup = (name: string) => theirs.get(name) || base.get(name);
+    for (const [title, was] of base) {
+        if (isSavedTiddler(title, was) && check(was, lookup) && !same(was, theirs.get(title))) {
+            return true;
+        }
+    }
+    for (const [title, now] of theirs) {
+        if (isSavedTiddler(title, now) && check(now, lookup) && !same(base.get(title), now)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The uncompressed HTML and parsed tiddlers of `file`, or null when it cannot be read as a wiki.
+export async function readSnapshotFile(file: Blob): Promise<{ html: string, tiddlers: Map<string, any> } | null> {
+    try {
+        const html = await uncompressedText(await file.text());
+        const tiddlers = fileTiddlers(html);
+        return tiddlers ? { html, tiddlers } : null;
+    } catch (err) {
+        logDebug("Could not read the snapshot's tiddlers: %o", err);
+        return null;
+    }
+}
+
 // The file's changes to take into this page, or null when they cannot be combined with its own:
 // one was made on both sides, or is to code, or to the saver's settings, which the save that
 // follows would obey.
@@ -212,13 +303,9 @@ const NO_CHANGES: Lists = { "changed-in-file": "", "changed-on-page": "", "chang
 // The tiddlers of the file `read` gives, or null when it gives none or they cannot be read,
 // e.g. for an encrypted wiki with another password.
 async function readTiddlers(read: () => Promise<Blob | null>): Promise<Map<string, any> | null> {
-    try {
-        const file = await read();
-        return file && fileTiddlers(await uncompressedText(await file.text()));
-    } catch (err) {
-        logDebug("Could not read what the file changed: %o", err);
-        return null;
-    }
+    const file = await read().catch(err => { logDebug("Could not read what the file changed: %o", err); return null; });
+    const parsed = file && await readSnapshotFile(file);
+    return parsed && parsed.tiddlers;
 }
 
 interface Read {
