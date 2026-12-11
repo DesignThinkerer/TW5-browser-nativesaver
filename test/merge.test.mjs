@@ -296,14 +296,18 @@ describe('the lists in the status, for a conflict', () => {
 		assert.equal(await combinable([{ ...unchanged[3], text: '{"tiddlers":{"a":{}}}' }], ['$:/plugins/x', 'Here', '']), '', 'a plugin changed in the file');
 		assert.equal(await combinable([{ title: '$:/my/module.js', type: 'application/javascript', 'module-type': 'macro', text: '' }], ['$:/my/module.js', 'Here', '']), '', 'a module added in the file');
 		assert.equal(await combinable([{ ...unchanged[0], 'save-style': 'single-file-folder' }], [SETTINGS, 'Here', '']), '', 'the saver\'s settings changed in the file: the save would follow them');
-		// A tiddler open in edit mode here: saving it would replace the file's version.
-		wiki.addTiddler({ title: 'Draft of \'There\'', text: 't, being edited', 'draft.of': 'There', 'draft.title': 'There' });
-		assert.equal(await combinable([{ title: 'There', text: 'changed there' }], ['', '[[Draft of \'There\']] Here', 'There']), '', 'a tiddler the file changed, open in edit mode here');
+		// A tiddler open in edit mode here: saving it would replace the file's version, while only the draft itself changed on this page.
+		wiki.addTiddler({ title: 'Draft of \'There\'', text: 't, being edited', 'draft.of': 'There', 'draft.title': 'Brand new' });
+		assert.equal(await combinable([{ title: 'There', text: 'changed there' }, { title: 'Brand new', text: 'added there' }], ['', '[[Draft of \'There\']] Here', '[[Brand new]] There']), '', 'a tiddler the file changed, open in edit mode here');
+		assert.equal(status['draft-only'], '[[Brand new]] There');
 		wiki.deleteTiddler('Draft of \'There\'');
 		assert.equal(await combinable([{ title: 'There', text: 'changed there' }], ['There', 'Here', '']), 'yes');
-		// The lists follow the edits made here.
+		assert.equal(status['draft-only'], '');
+		// The lists follow the edits made here: once There itself is changed on this page, it is no longer draft-only.
 		wiki.addTiddler({ title: 'There', text: 'changed here too' });
-		await until(() => status['changed-on-both'] === 'There', 'an edit here to a tiddler the file changed');
+		wiki.addTiddler({ title: 'Draft of \'There\'', text: 'further draft', 'draft.of': 'There', 'draft.title': 'There' });
+		await until(() => status['changed-on-both'] === 'There' && status['changed-on-page'].includes("Draft of 'There'"), 'an edit here to a tiddler the file changed');
+		assert.equal(status['draft-only'], '');
 		assert.equal(status['can-combine'], '');
 	});
 

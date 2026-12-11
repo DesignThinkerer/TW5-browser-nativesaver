@@ -203,10 +203,10 @@ function toCombine(changes: Changes, base: Map<string, any>, theirs: Map<string,
     return changes.both.length || changes.file.some(kept) ? null : changes.file;
 }
 
-type Lists = Pick<SaverStatus, "changed-in-file" | "changed-on-page" | "changed-on-both" | "added" | "deleted-in-file" | "deleted-on-page" | "can-combine" | "changes">;
+type Lists = Pick<SaverStatus, "changed-in-file" | "changed-on-page" | "changed-on-both" | "added" | "deleted-in-file" | "deleted-on-page" | "draft-only" | "can-combine" | "changes">;
 
 // No lists: before the file is read, or when it cannot be.
-const NO_CHANGES: Lists = { "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", added: "", "deleted-in-file": "", "deleted-on-page": "", "can-combine": "", changes: "" };
+const NO_CHANGES: Lists = { "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", added: "", "deleted-in-file": "", "deleted-on-page": "", "draft-only": "", "can-combine": "", changes: "" };
 
 // The tiddlers of the file `read` gives, or null when it gives none or they cannot be read,
 // e.g. for an encrypted wiki with another password.
@@ -309,12 +309,16 @@ export class ChangeReport {
         let lists = NO_CHANGES, take: string[] | null = null;
         try {
             if (read.tiddlers) {
+                const base = this.baseline.tiddlers || new Map<string, any>();
+                const ours = this.baseline.snapshot(this.wiki) || new Map<string, any>();
                 const changes = changesSince(this.baseline, this.wiki, read.tiddlers);
-                take = toCombine(changes, this.baseline.tiddlers || new Map<string, any>(), read.tiddlers);
+                const draftOnly = changes.both.filter(title => same(base.get(title), ours.get(title)));
+                take = toCombine(changes, base, read.tiddlers);
                 const list = (titles: string[]) => $tw.utils.stringifyList(titles);
                 lists = {
                     "changed-in-file": list(changes.file), "changed-on-page": list(changes.page), "changed-on-both": list(changes.both),
-                    added: list(changes.added), "deleted-in-file": list(changes.deletedInFile), "deleted-on-page": list(changes.deletedOnPage), "can-combine": take ? "yes" : "",
+                    added: list(changes.added), "deleted-in-file": list(changes.deletedInFile), "deleted-on-page": list(changes.deletedOnPage),
+                    "draft-only": list(draftOnly), "can-combine": take ? "yes" : "",
                     changes: "read"
                 };
             }

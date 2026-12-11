@@ -512,6 +512,9 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 			filename: 'wiki.changes.json',
 			exported: ['Delta', 'T5']
 		});
+		// A tiddler in changed-on-both only because of an open draft here is not exported over the file's newer version.
+		assert.deepEqual(wiki.exportDraftOnly.exported, ["Draft of 'UntouchedBase'"]);
+		assert.doesNotMatch(wiki.exportDraftOnly.text, /The export does not include the tiddlers deleted on this page/);
 	});
 
 	test('settings and dialog, a conflict once the file is read: each listed tiddler says whether it is new or deleted', () => {

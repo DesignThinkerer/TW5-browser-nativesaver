@@ -154,6 +154,32 @@ $tw.boot.boot(() => {
 			return false;
 		});
 		exportButton.invokeActionString(exportButton.actions, exportButton, {}, {});
+		delete $tw.rootWidget.eventListeners['tm-download-file'];
+	}
+	// When a tiddler in changed-on-both is untouched on this page (only open as a draft, or named by
+	// a new draft's draft.title), exporting exports the draft without the stale base tiddler and does
+	// not warn that tiddlers were deleted on this page.
+	$tw.wiki.addTiddler({ title: 'UntouchedBase', text: 'stale' });
+	$tw.wiki.addTiddler({ title: "Draft of 'UntouchedBase'", text: 'my draft', 'draft.of': 'UntouchedBase', 'draft.title': 'AddedInFile' });
+	$tw.wiki.addTiddler(new $tw.Tiddler({
+		title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/status',
+		state: 'conflict', file: 'wiki.html', 'can-reload': 'yes', changes: 'read',
+		'changed-in-file': '', 'changed-on-page': "[[Draft of 'UntouchedBase']]",
+		'changed-on-both': 'AddedInFile UntouchedBase', 'draft-only': 'AddedInFile UntouchedBase'
+	}));
+	const draftConflictContainer = $tw.fakeDocument.createElement('div');
+	const draftConflictWidget = $tw.wiki.makeWidget($tw.wiki.parseText('text/vnd.tiddlywiki', '<$vars nativeSaverView="' + P + '/ui/conflict"><$transclude tiddler="' + P + '/ui/state" mode="inline"/></$vars>', { parseAsInline: true }), { parentWidget: $tw.rootWidget, document: $tw.fakeDocument });
+	draftConflictWidget.render(draftConflictContainer, null);
+	const draftExportButton = (function find(node) {
+		return node.parseTreeNode.type === 'button' && node.domNodes[0] && node.domNodes[0].textContent === "Export this page's changes" ? node : node.children.map(find).find(Boolean);
+	})(draftConflictWidget);
+	if (draftExportButton) {
+		$tw.rootWidget.addEventListener('tm-download-file', event => {
+			result.exportDraftOnly = { text: draftConflictContainer.textContent, exported: $tw.wiki.filterTiddlers(event.paramObject.exportFilter) };
+			return false;
+		});
+		draftExportButton.invokeActionString(draftExportButton.actions, draftExportButton, {}, {});
+		delete $tw.rootWidget.eventListeners['tm-download-file'];
 	}
 	// In a conflict, a button of ui/conflict clicked, in the dialog (`close`) or the settings: the
 	// messages that reach the root widget, in order, or null when no button has `label`. Delta is
