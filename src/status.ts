@@ -69,6 +69,8 @@ export interface SaverStatus {
     added: string;
     "deleted-in-file": string;
     "deleted-on-page": string;
+    // Of changed-on-both, the titles whose own tiddler did not change on this page (only open in a draft here).
+    "draft-only": string;
     // "yes" when the file's changes can be taken into this page (see merge.ts).
     "can-combine": "" | "yes";
     // "reading" while the file is read for lists not known yet, "read" once they are, else "".
@@ -77,7 +79,7 @@ export interface SaverStatus {
 
 export const EMPTY_STATUS: SaverStatus = {
     state: "", file: "", remembered: "no", permission: "", "last-saved": "", error: "", "opened-from": "", "suggested-name": "", "page-file": "", "page-folder": "", "can-reload": "", "website-version": "", "on-return": "", "backup-folder": "", "backups-more": "", server: "", "no-backups": "", install: "",
-    "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", added: "", "deleted-in-file": "", "deleted-on-page": "", "can-combine": "", changes: ""
+    "changed-in-file": "", "changed-on-page": "", "changed-on-both": "", added: "", "deleted-in-file": "", "deleted-on-page": "", "draft-only": "", "can-combine": "", changes: ""
 };
 
 export interface LeftLocation {

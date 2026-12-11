@@ -1,6 +1,6 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/ui/conflict
 
-\define changed() [enlist{$:/temp/plugins/slaymaker1907/browser-nativesaver/status!!changed-on-page}] [enlist{$:/temp/plugins/slaymaker1907/browser-nativesaver/status!!changed-on-both}]
+\define changed() [enlist{$:/temp/plugins/slaymaker1907/browser-nativesaver/status!!changed-on-page}] [enlist{$:/temp/plugins/slaymaker1907/browser-nativesaver/status!!changed-on-both}] -[enlist{$:/temp/plugins/slaymaker1907/browser-nativesaver/status!!draft-only}]
 \define exported() $(changed)$ +[is[tiddler]]
 \define open(to, label) <$list filter="[<nativeSaverClose>match[yes]]" variable="ignore" emptyMessage="""<$link to=<<__to__>>><$text text=<<__label__>>/></$link>"""><$button class="tc-btn-invisible tc-nativesaver-link" actions="""<$action-navigate $to=<<__to__>>/><$action-sendmessage $message="tm-close-tiddler"/>"""><$text text=<<__label__>>/></$button></$list>
 \define items(filter) <$list filter="$filter$"><$list filter="[<currentTiddler>!is[missing]]" variable="ignore" emptyMessage="""<$text text=<<currentTiddler>>/>"""><$macrocall $name="open" to=<<currentTiddler>> label=<<currentTiddler>>/></$list><<mark>><$list filter="$filter$ +[last[]!match<currentTiddler>]" variable="ignore">, </$list></$list>
