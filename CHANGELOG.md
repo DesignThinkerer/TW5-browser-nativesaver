@@ -3,6 +3,17 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.48.1
+
+- **A compressed backup copied over the wiki file opens ready to save**, instead of saying the
+  file "has changes that this page does not have", including backups made by 0.45.0 to 0.48.0.
+  When another copy replaces the wiki file with a compressed backup while a tab is open, the
+  conflict lists what changed and offers "Combine and save".
+- **On a conflict, "Export this page's changes" leaves out the untouched tiddler behind an
+  open draft.** Importing the export after "Reload" keeps the file's newer version alongside
+  the draft, and a new draft whose title matches a tiddler added in the file no longer says
+  that tiddlers were deleted on this page.
+
 ## 0.48.0
 
 - **Open tabs of the same wiki stay in sync over http(s)**, with "Keep open tabs in sync"
