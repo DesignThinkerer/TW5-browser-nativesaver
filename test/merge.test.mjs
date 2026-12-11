@@ -380,7 +380,9 @@ describe('the saver, on a real wiki', () => {
 	// The saver of a real wiki with the tiddler "Kept", opened by `world` at `url`, whose page has
 	// the mark `revision`.
 	const realWiki = ({ world = new World(), settings = {}, url, revision, indexedDB } = {}) => {
+		world.lastBrowser?.closePage();
 		const browser = createBrowser({ world, url, revision, indexedDB });
+		world.lastBrowser = browser;
 		// What the saver uses of TiddlyWiki beyond the harness's stand-in.
 		Object.assign(browser.window.$tw, { Tiddler: $tw.Tiddler, wiki: $tw.wiki });
 		browser.window.$tw.utils.stringifyList = $tw.utils.stringifyList;

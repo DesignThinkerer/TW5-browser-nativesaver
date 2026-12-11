@@ -22,6 +22,7 @@ interface Tiddler {
     fields: Record<string, unknown>;
     // Always returns a string, but may be blank.
     getFieldString(field: string): string;
+    getFieldStrings(): Record<string, string>;
 }
 
 export interface TWWiki {
@@ -76,8 +77,9 @@ export const PLUGIN_NAME = "slaymaker1907/browser-nativesaver";
 const BASE_TIDDLER_PATH = `$:/plugins/${PLUGIN_NAME}`;
 export const PLUGIN_SETTINGS_DATA = `${BASE_TIDDLER_PATH}/settings-data`
 const ENABLE_LOGGING_FIELD = "enable-logging?";
-const ENABLE_SAVER_FIELD = "enable-saver?";
+export const ENABLE_SAVER_FIELD = "enable-saver?";
 export const CHECK_CONSISTENCY_FIELD = "check-consistency?";
+export const SYNC_TABS_FIELD = "sync-tabs?";
 export const SAVER_STYLE_FIELD = "save-style";
 export const ALLOW_INDEXED_DB_FIELD = "allow-indexedDB?";
 export const WIKI_FILENAME_FIELD = "wiki-file-name";

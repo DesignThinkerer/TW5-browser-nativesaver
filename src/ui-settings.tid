@@ -81,6 +81,12 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/settings
 
 <div class="tc-nativesaver-note">For example by another tab. Without this, the last save wins.</div>
 
+<$list filter="[<status>!field:opened-from[disk]]" variable="ignore">
+<$checkbox tiddler=<<nativeSaverSettings>> field="sync-tabs?" checked="yes" unchecked="no" default="yes"> Keep open tabs in sync</$checkbox>
+
+<div class="tc-nativesaver-note">Shares tiddler edits, open drafts and saves across tabs of this wiki</div>
+</$list>
+
 <$list filter="[<status>get[install]match[yes]]" variable="ignore">
 <h3 class="tc-nativesaver-heading">App</h3>
 

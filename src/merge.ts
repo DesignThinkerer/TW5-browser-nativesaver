@@ -17,7 +17,7 @@ declare const $tw: any;
 // pending import, and the code a save writes beside the tiddlers (the boot files, JavaScript
 // libraries), which TiddlyWiki's own save filter leaves out.
 const NOT_CONTENT = /^\$:\/(temp\/|state\/|StoryList$|HistoryList$|Import$|boot\/)/;
-const isContent = (title: string, tiddler: any) => !NOT_CONTENT.test(title)
+export const isContent = (title: string, tiddler: any) => !NOT_CONTENT.test(title)
     && !(tiddler && tiddler.fields.type === "application/javascript" && tiddler.fields.library === "yes");
 
 // The template TiddlyWiki saves the wiki with, as its save button and autosaves take it.
@@ -128,7 +128,7 @@ const compared = new WeakMap<object, { other: object, same: boolean }>();
 
 // Whether `a` and `b` are the same version of a tiddler, as a save writes it: each field as
 // text, e.g. a number or a date as the file has it.
-function same(a: any, b: any): boolean {
+export function same(a: any, b: any): boolean {
     if (a === b) {
         return true;
     }
@@ -184,7 +184,7 @@ export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<strin
 // Code TiddlyWiki runs as the wiki opens, which only a reload takes in: a plugin, the core, a
 // module, whether a plugin is disabled, raw markup for the page, or a startup action.
 const CODE_TAG = /^\$:\/tags\/(RawMarkup(Wikified)?|StartupAction)(\/|$)/;
-const isCode = (tiddler: any) => {
+export const isCode = (tiddler: any) => {
     if (!tiddler) {
         return false;
     }

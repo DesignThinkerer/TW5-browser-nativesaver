@@ -920,4 +920,99 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		assert.ok((await readSavedFile()).length > 100000, 'the whole wiki was saved');
 		await frame.waitForSelector('.tc-nativesaver-status-ready', { state: 'visible' });
 	});
+
+	test('two open tabs over http(s) share tiddler edits, show open drafts, save from either tab without conflict, and prompt to reload on code saves', async () => {
+		const context = await browser.newContext();
+		let currentHtml = wikiHtml;
+		let version = 1;
+		const etag = () => `"v${version}"`;
+		const syncedUrl = url.replace('wiki.html', 'synced.html');
+		await context.route(syncedUrl, async route => {
+			const req = route.request();
+			const method = req.method();
+			if (method === 'OPTIONS') {
+				await route.fulfill({ status: 204, headers: { dav: '1', allow: 'OPTIONS, GET, HEAD, PUT' } });
+				return;
+			}
+			if (method === 'HEAD' || method === 'GET') {
+				const bytes = Buffer.byteLength(currentHtml);
+				await route.fulfill({
+					status: 200,
+					headers: { 'content-type': 'text/html; charset=utf-8', etag: etag(), 'content-length': String(bytes) },
+					body: method === 'HEAD' ? '' : currentHtml
+				});
+				return;
+			}
+			if (method === 'PUT') {
+				const ifMatch = req.headers()['if-match'];
+				if (ifMatch && ifMatch !== etag()) {
+					await route.fulfill({ status: 412, body: 'Precondition Failed' });
+					return;
+				}
+				currentHtml = req.postData() || '';
+				version++;
+				await route.fulfill({ status: 204, headers: { etag: etag() } });
+				return;
+			}
+			await route.continue();
+		});
+
+		const tabA = await context.newPage();
+		const tabB = await context.newPage();
+		try {
+			await Promise.all([tabA.goto(syncedUrl), tabB.goto(syncedUrl)]);
+			const ready = tab => tab.waitForFunction(() =>
+				window.$tw && $tw.rootWidget && $tw.saverHandler
+				&& $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status')?.fields.state === 'ready');
+			await Promise.all([ready(tabA), ready(tabB)]);
+
+			// Create and open a tiddler in Tab A, and open a different tiddler in Tab B: content syncs while StoryList stays separate.
+			await tabA.evaluate(() => {
+				$tw.wiki.addTiddler({ title: 'Shared note', text: 'written in tab A' });
+				$tw.wiki.addTiddler({ title: 'Only open in A', text: 'story stays local' });
+				new $tw.Story().navigateTiddler('Only open in A');
+			});
+			await tabB.waitForFunction(() => $tw.wiki.getTiddlerText('Shared note') === 'written in tab A');
+			assert.equal(await tabB.evaluate(() => $tw.saverHandler.numChanges), 0, 'follower tab stays clean');
+			assert.equal(await tabB.evaluate(() => $tw.wiki.getTiddlerList('$:/StoryList').includes('Only open in A')), false);
+
+			// Open "Shared note" in Tab B, then begin editing it in Tab A: Tab B shows "Being edited in another tab".
+			await tabB.evaluate(() => new $tw.Story().navigateTiddler('Shared note'));
+			await tabB.waitForSelector('.tc-tiddler-frame[data-tiddler-title="Shared note"]', { state: 'visible' });
+			await tabA.evaluate(() => {
+				$tw.wiki.addTiddler({ title: "Draft of 'Shared note'", text: 'typing...', 'draft.of': 'Shared note', 'draft.title': 'Shared note' });
+			});
+			await tabB.waitForSelector('.tc-tiddler-frame[data-tiddler-title="Shared note"] .tc-nativesaver-tab-notice:has-text("Being edited in another tab")', { state: 'visible' });
+
+			// Commit the edit and save from Tab A, then edit and save from Tab B: no conflict, and both edits are in the saved file.
+			await tabA.evaluate(() => {
+				$tw.wiki.addTiddler({ title: 'Shared note', text: 'committed in tab A' });
+				$tw.wiki.deleteTiddler("Draft of 'Shared note'");
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			});
+			await waitFor(async () => version === 2, 'Tab A PUT save');
+			await tabB.waitForFunction(() => Boolean($tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status')?.fields['last-saved']));
+			await tabB.waitForSelector('.tc-tiddler-frame[data-tiddler-title="Shared note"] .tc-nativesaver-tab-notice', { state: 'detached' });
+			assert.match(await tabB.textContent('.tc-tiddler-frame[data-tiddler-title="Shared note"] .tc-tiddler-body'), /committed in tab A/);
+
+			await tabB.evaluate(() => {
+				$tw.wiki.addTiddler({ title: 'Added in tab B', text: 'saved from tab B' });
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			});
+			await waitFor(async () => version === 3, 'Tab B PUT save without 412 conflict');
+			assert.equal(await tabB.evaluate(() => $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.state), 'ready');
+			assert.ok(currentHtml.includes('committed in tab A') && currentHtml.includes('saved from tab B'));
+
+			// Saving a script module in Tab A prompts Tab B to reload above the story.
+			await tabA.evaluate(() => {
+				$tw.wiki.addTiddler({ title: '$:/custom/macro.js', type: 'application/javascript', 'module-type': 'macro', text: 'exports.name = "demo";' });
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			});
+			await waitFor(async () => version === 4, 'Tab A code save');
+			const banner = await tabB.waitForSelector('.story-backdrop .tc-nativesaver-tab-reload', { state: 'visible' });
+			assert.match(await banner.textContent(), /A plugin or script was saved in another tab\.\s*Reload/);
+		} finally {
+			await context.close();
+		}
+	});
 });

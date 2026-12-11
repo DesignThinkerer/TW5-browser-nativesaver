@@ -1,0 +1,10 @@
+title: $:/plugins/slaymaker1907/browser-nativesaver/ui/tab-draft
+tags: $:/tags/ViewTemplate $:/tags/EditTemplate
+list-before: $:/core/ui/ViewTemplate/classic
+
+\whitespace trim
+<$vars target={{{ [<currentTiddler>get[draft.of]] ~[<currentTiddler>] }}}>
+<$list filter="[list[$:/temp/plugins/slaymaker1907/browser-nativesaver/editing-elsewhere]match<target>]" variable="ignore">
+<div class="tc-nativesaver-tab-notice" role="status">Being edited in another tab</div>
+</$list>
+</$vars>

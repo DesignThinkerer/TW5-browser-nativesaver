@@ -214,6 +214,16 @@ export class ServerWiki {
         this.size = version ? version.size : null;
     }
 
+    snapshotVersion(): { etag: string | null, size: number | null } {
+        return { etag: this.etag, size: this.size };
+    }
+
+    // After another synced tab saved the wiki: this tab holds the same content.
+    adoptPeer(etag: string | null, size: number | null) {
+        this.etag = etag;
+        this.size = size;
+    }
+
     private conflict(): SaveError {
         const message = this.saved
             ? `"${this.name}" was changed elsewhere since this tab last saved it.`

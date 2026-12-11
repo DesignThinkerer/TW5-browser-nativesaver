@@ -160,6 +160,31 @@ export class ConflictCheck {
         this.adopted = null;
     }
 
+    currentRevision(): string | null {
+        return this.revision;
+    }
+
+    // After another synced tab saved: this tab already received its tiddler edits, so the saved
+    // file's revision, ETag and stamp are now expected here too.
+    adoptPeerSave(
+        revision: string | null,
+        stamp: { lastModified: number, size: number } | null,
+        server: ServerWiki | null,
+        location: SaveLocation | null,
+        serverVersion: { etag: string | null, size: number | null } | null
+    ) {
+        this.revision = revision;
+        this.adopted = null;
+        if (server && serverVersion) {
+            server.adoptPeer(serverVersion.etag, serverVersion.size);
+        } else if (location && stamp) {
+            location.stamp = stamp;
+            location.unverified = false;
+        } else if (stamp) {
+            this.adopted = stamp;
+        }
+    }
+
     forget() {
         this.adopted = null;
     }
