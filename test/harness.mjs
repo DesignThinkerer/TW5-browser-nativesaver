@@ -249,6 +249,10 @@ class FakeHandle {
 			throw domError('NotAllowedError', 'The request is not allowed.');
 		}
 	}
+
+	async isSameEntry(other) {
+		return other instanceof FakeHandle && other.kind === this.kind && other.world === this.world && other.path === this.path;
+	}
 }
 
 export class FakeFileHandle extends FakeHandle {
@@ -1055,8 +1059,8 @@ export function wikiPage(body, revision = null) {
 export const status = wiki => wiki.tiddlers.get(STATUS) || {};
 
 // Picks wiki.html with a click and saves `text` once, returning the parts for further steps.
-export async function savedOnce(text = 'v1', { url, settings, world = new World(), indexedDB } = {}) {
-	const browser = createBrowser({ url, world, indexedDB });
+export async function savedOnce(text = 'v1', { url, settings, world = new World(), indexedDB, revision = null } = {}) {
+	const browser = createBrowser({ url, world, indexedDB, revision });
 	const wiki = createWiki(settings);
 	const { saver, load } = startSaver(browser, wiki);
 	const first = await save(saver, text);

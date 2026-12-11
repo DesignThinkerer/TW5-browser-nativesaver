@@ -40,17 +40,29 @@ function committed(transaction: IDBTransaction): Promise<void> {
     });
 }
 
-// Opens the database, with its store the first time.
-async function openDatabase(): Promise<IDBDatabase> {
+// Opens the database, with its store the first time. If an earlier script opened version 1 without
+// creating the store, deletes the empty database and opens it again at version 1.
+async function openDatabase(recreate = true): Promise<IDBDatabase> {
     const request = window.indexedDB.open(HANDLE_DB_NAME, HANDLE_DB_VERSION);
     request.onupgradeneeded = () => {
         // No keyPath or autoIncrement: keys are stored apart from values, which can then be of
         // any kind.
-        request.result.createObjectStore(HANDLE_STORE_NAME);
+        if (!request.result.objectStoreNames.contains(HANDLE_STORE_NAME)) {
+            request.result.createObjectStore(HANDLE_STORE_NAME);
+        }
     };
     const db = await result(request);
     // Never block a version change, or the deletion of the database, while holding a connection.
     db.onversionchange = () => db.close();
+    if (recreate && db.objectStoreNames && !db.objectStoreNames.contains(HANDLE_STORE_NAME)) {
+        db.close();
+        await new Promise<void>((resolve, reject) => {
+            const del = window.indexedDB.deleteDatabase(HANDLE_DB_NAME);
+            del.onsuccess = () => resolve();
+            del.onerror = del.onblocked = () => reject(del.error || new Error("Could not recreate handle database"));
+        });
+        return openDatabase(false);
+    }
     return db;
 }
 

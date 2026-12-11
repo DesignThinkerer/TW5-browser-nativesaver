@@ -14,7 +14,7 @@ import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, startRevision } from "
 import { serverTakesPut } from "./server";
 import { SaverStatus } from "./status";
 import { BackupPlace, Backups } from "./backups";
-import { fetchStorage, fileOf, serverAnswer, WikiStorage } from "./storage";
+import { fetchStorage, fileOf, serverAnswer, stripWeakEtag, WikiStorage } from "./storage";
 
 // What the start of the file tells: the server's ETag for it, without the W/ of a weak one, or
 // null when it gives none; and the file's revision mark, or null.
@@ -27,8 +27,7 @@ interface FileStart {
 const HELP: ConflictHelp = { reload: true, website: false };
 
 function etagOf(response: Response): string | null {
-    const etag = response.headers.get("etag");
-    return etag ? etag.replace(/^W\//, "") : null;
+    return stripWeakEtag(response.headers.get("etag"));
 }
 
 // The first 64 kB of the answer's body, as text: the revision mark is near the top of the file.

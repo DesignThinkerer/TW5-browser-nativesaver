@@ -865,13 +865,26 @@ describe('documented contracts for other plugins', () => {
 			};
 		});
 		assert.equal(handle.kind, 'directory');
+		// If an early script opened version 1 without creating the FileHandles store, remembering recovers at version 1.
+		const brokenBrowser = createBrowser({ url, world, revision: 'r1' });
+		await new Promise((resolve, reject) => {
+			const req = brokenBrowser.indexedDB.open('FileHandles-QqiTNHy4qkN9TtIYbd5i', 1);
+			req.onerror = () => reject(req.error);
+			req.onsuccess = () => { req.result.close(); resolve(); };
+		});
+		const recovered = await savedOnce(wikiPage('v2', 'r2'), {
+			url, world, indexedDB: brokenBrowser.indexedDB, revision: 'r1',
+			settings: { 'save-style': 'single-file-folder' }
+		});
+		assert.equal(status(recovered.wiki).remembered, 'yes');
 	});
 
-	test('withWikiSaveLock() shares the Web Lock of the wiki file, before and after the first save, and skips locking on a PUT server', async () => {
+	test('wikiStorage() reuses one storage instance per folder, and withWikiSaveLock() matches the saver\'s lock (including on Android content:// and ETag-less PUT servers)', async () => {
 		const url = 'https://localhost:8080/notes/wiki.html';
 		const world = new World();
 		world.dirs.add('notes');
 		world.served = 'notes';
+		world.nextPicks = ['notes'];
 		world.writeFile('notes/wiki.html', wikiPage('v0', 'r0'));
 		const first = await savedOnce(wikiPage('v1', 'r1'), {
 			url, world, revision: 'r0',
@@ -880,25 +893,63 @@ describe('documented contracts for other plugins', () => {
 		const saverLock = world.lockRequests.at(-1);
 		assert.match(saverLock, /wiki\.html$/);
 
-		// Reopen before any save in the second visit: withWikiSaveLock uses the same lock name.
+		// Reopen before any save in the second visit: wikiStorage() returns the same instance across calls,
+		// and withWikiSaveLock() uses the exact same lock name.
 		const second = reopen(first, { url, revision: 'r1', settings: { 'save-style': 'single-file-folder' } });
 		await second.saver.ready;
-		world.lockRequests.length = 0;
 		const folderMod = second.load('folder.js');
+		const s1 = await folderMod.wikiStorage();
+		const s2 = await folderMod.wikiStorage();
+		assert.ok(s1);
+		assert.equal(s1, s2, 'reuses the same WikiStorage instance');
+		world.lockRequests.length = 0;
 		const value = await folderMod.withWikiSaveLock(async () => 'locked-result');
 		assert.equal(value, 'locked-result');
 		assert.deepEqual(world.lockRequests, [saverLock]);
 
-		// On a server that takes PUT, the server serialises writes: no Web Lock is requested.
-		const serverWorld = new World();
-		serverWorld.dirs.add('notes');
-		serverWorld.served = 'notes';
-		serverWorld.putServer = { etags: true, listing: true };
-		serverWorld.writeFile('notes/wiki.html', wikiPage('v1', 'r1'));
-		const onServer = reopen({ browser: createBrowser({ url, world: serverWorld }), world: serverWorld, wiki: second.wiki }, { url, revision: 'r1' });
-		await onServer.saver.ready;
-		serverWorld.lockRequests.length = 0;
-		assert.equal(await onServer.load('folder.js').withWikiSaveLock(async () => 42), 42);
-		assert.deepEqual(serverWorld.lockRequests, []);
+		// Android content:// (no filename in URL): even after another tab overwrites the file with a new
+		// revision mark, withWikiSaveLock() keeps the wiki file name found at startup instead of falling back
+		// to the wiki's title, and rejects when no wiki file is known yet.
+		const androidUrl = 'content://com.android.externalstorage.documents/document/primary%3ANotes';
+		const androidWorld = new World();
+		androidWorld.dirs.add('folder');
+		androidWorld.writeFile('folder/actual.html', wikiPage('v0', 'r0'));
+		const androidFirst = await savedOnce(wikiPage('v1', 'r1'), {
+			url: androidUrl, world: androidWorld, revision: 'r0',
+			settings: { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes' }
+		});
+		const androidLock = androidWorld.lockRequests.at(-1);
+		assert.match(androidLock, /actual\.html$/);
+		const androidSecond = reopen(androidFirst, {
+			url: androidUrl, revision: 'r1',
+			settings: { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes' }
+		});
+		await androidSecond.saver.ready;
+		// Another tab writes r99 to actual.html after startup: lock name must still be actual.html!
+		androidWorld.writeFile('folder/actual.html', wikiPage('other tab', 'r99'));
+		androidWorld.lockRequests.length = 0;
+		await androidSecond.load('folder.js').withWikiSaveLock(async () => 'ok');
+		assert.deepEqual(androidWorld.lockRequests, [androidLock]);
+
+		const unknownAndroid = reopen({ browser: createBrowser({ url: androidUrl }), world: new World(), wiki: androidSecond.wiki }, {
+			url: androidUrl, revision: 'r1', settings: { 'save-style': 'single-file-folder' }
+		});
+		await unknownAndroid.saver.ready;
+		await assert.rejects(unknownAndroid.load('folder.js').withWikiSaveLock(async () => 'nope'), /wiki file/);
+
+		// On a PUT server with ETags, the server serialises writes: no Web Lock is requested.
+		// On a PUT server WITHOUT ETags, withWikiSaveLock() takes the Web Lock so same-browser tabs do not race.
+		for (const etags of [true, false]) {
+			const serverWorld = new World();
+			serverWorld.dirs.add('notes');
+			serverWorld.served = 'notes';
+			serverWorld.putServer = { etags, listing: true };
+			serverWorld.writeFile('notes/wiki.html', wikiPage('v1', 'r1'));
+			const onServer = reopen({ browser: createBrowser({ url, world: serverWorld }), world: serverWorld, wiki: second.wiki }, { url, revision: 'r1' });
+			await onServer.saver.ready;
+			serverWorld.lockRequests.length = 0;
+			assert.equal(await onServer.load('folder.js').withWikiSaveLock(async () => 42), 42);
+			assert.equal(serverWorld.lockRequests.length, etags ? 0 : 1, 'etags=' + etags);
+		}
 	});
 });

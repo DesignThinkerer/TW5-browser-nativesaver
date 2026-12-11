@@ -484,7 +484,7 @@ A plugin that writes files beside the wiki, such as images taken out of it, gets
 this one:
 
 ```js
-const { wikiFolder, wikiStorage, withWikiSaveLock, isApplyingPeerChange } =
+const { wikiFolder, wikiStorage, withWikiSaveLock, isPeerChange } =
     require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js");
 const storage = await wikiStorage(); // the files beside the wiki, or null
 await storage.write("files/photo.png", blob); // a string or a Blob; never replaces a file
@@ -506,28 +506,42 @@ wiki, with or without backups, Chrome already allows writing to the folder, and 
 address reaches it (`file://`, or a web server that serves the folder). A path is a list of
 names with `/` between them, from the wiki's folder; a failure is a `NotFoundError`, an
 `ExistsError`, a `ConflictError` (`put()` or `delete()` found another version than expected), a
-`NotSupportedError` (the server does not list its files) or a `TypeError` (not a path of names).
-`put(path, content, expected?)` and `delete(path, expected?)` send `If-Match` when `expected`
-has an `etag` (or `If-None-Match: *` when `expected` is `null`), and check `size` and
-`lastModified` through the handle or where the server gives no ETag; omitting `expected`
-replaces or deletes unconditionally. Neither `wikiFolder()` nor `wikiStorage()` ever opens a
-picker or a permission prompt: on `null`, call again later, e.g. when the tiddler
+`NotSupportedError` (the server does not list its files) or a `TypeError` (not a path of names,
+or an empty `expected`). `put(path, content, expected?)` and `delete(path, expected?)` take
+`null` (create-only on `put`, sending `If-None-Match: *` after `HEAD`) or `{ etag, size, lastModified, sha256 }`:
+on a server, an `etag` (weak `W/` prefixes are stripped) is checked by `HEAD` first — for paths
+that send `ETag` without checking `If-Match`, such as `files/` in the loader — and sent as
+`If-Match` (enforced atomically by WebDAV servers, TiddlyStow v2 and the wiki file on the
+loader; on a PUT server without ETags, conditional writes across browsers or devices are not
+atomic). Through the folder's handle, or where the server gives no ETag, `size`, `lastModified`
+(when `> 0`) and/or `sha256` (32 or 64 hex digits) are checked; `size` and `lastModified` alone
+cannot catch a same-size edit within the disk's or HTTP header's timestamp resolution, whereas
+`sha256` does. Omitting `expected` replaces or deletes unconditionally. Through the handle,
+`put()` and `delete()` serialise writes per path within one tab; other tabs still coordinate
+through `withWikiSaveLock(fn)`. Neither `wikiFolder()` nor `wikiStorage()` ever opens a picker
+or a permission prompt: on `null`, call again later, e.g. when the tiddler
 `$:/temp/plugins/slaymaker1907/browser-nativesaver/status` changes. `entry()` does not download
 the file: on a server, it asks with HEAD, and reads the file only where the server compresses
 it. `canWrite()` asks the server by OPTIONS: the loader takes new files under `files` and
 `backups` only. It is `true` through the folder's handle, and where the server does not say.
 This plugin writes only the wiki file and its `backups` folder there.
 
-`withWikiSaveLock(fn)` runs `fn` under the Web Lock shared by tabs saving this wiki file (and
-without a lock where a PUT server serialises writes itself). `isApplyingPeerChange()` is `true`
-while "Keep open tabs in sync" applies an edit or deletion received from another open tab (and
-updates `$tw.syncer.tiddlerInfo` when a syncer is active). `$:/plugins/slaymaker1907/browser-nativesaver/merge.js`
-exports `Baseline`, `changesSince`, `isCode`, `isContent` and `same`.
+`withWikiSaveLock(fn)` runs `fn` under the Web Lock shared by tabs saving this wiki file
+(skipped only where a PUT server checks ETags and so serialises writes itself); Web Locks are
+not re-entrant, so `fn` must not `await` a save of the wiki. `isPeerChange(title)` is `true`
+while "Keep open tabs in sync" applies an edit or deletion of `title` from another open tab and
+throughout TiddlyWiki's `"change"` event for it (updating `$tw.syncer`'s `changeCount` via
+`storeTiddler` when a syncer is active so the edit is not written a second time, while the
+adaptor broadcasts the file's new revision once written).
+`$:/plugins/slaymaker1907/browser-nativesaver/merge.js` exports `Baseline`, `changesSince`,
+`isCode`, `isContent` and `same`.
 
 A script that runs before TiddlyWiki defines its modules can read the remembered file or folder
 handle directly from IndexedDB: database `FileHandles-QqiTNHy4qkN9TtIYbd5i` (version `1`),
 object store `FileHandles`, under the key `CURRENT_FILE_HANDLE` followed by the lowercase hex
-SHA-256 of `location.href.split("#")[0]`.
+SHA-256 of `location.href.split("#")[0]`. If `onupgradeneeded` fires before this plugin has
+created the database, abort the upgrade transaction (`request.transaction.abort()`) or create
+the `FileHandles` object store so version `1` is not left without it.
 
 To let the user choose that folder, transclude
 `{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}`. It shows the folder's status.

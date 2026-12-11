@@ -82,7 +82,7 @@ async function htmlFilesIn(dir: FileSystemDirectoryHandle, isThisPage: IsThisPag
 // the file the page was opened from. A page from a website with neither has no file yet, and is
 // named as TiddlyWiki names downloads, from its title. A page opened from disk has a file,
 // whose name owes nothing to the wiki's title: it is looked for in the folder.
-async function givenWikiFileName(wiki: TWWiki): Promise<string | null> {
+export async function givenWikiFileName(wiki: TWWiki): Promise<string | null> {
     const named = wikiFileNameSetting(wiki) || pageFileName();
     return named || isServedFromFS() ? named : getWikiFileName(wiki);
 }

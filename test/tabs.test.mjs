@@ -437,7 +437,7 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(tabOtherFile.wiki.getTiddler(RELOAD_NEEDED), undefined);
 		});
 
-		test('with a sync adaptor attached, peer-tab edits set isApplyingPeerChange() and do not queue duplicate adaptor saves or deletes', async () => {
+		test('with a sync adaptor attached, peer-tab edits report isPeerChange(title) in change listeners and do not queue duplicate adaptor saves or deletes', async () => {
 			const adaptorCalls = [];
 			const peerWorld = openServerWorld();
 			const sender = openTab({ world: peerWorld });
@@ -477,24 +477,27 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			});
 			receiverBrowser.window.$tw.syncer = syncer;
 
-			const flagsOnAdd = [];
-			const origAdd = receiverWiki.addTiddler.bind(receiverWiki);
-			receiverWiki.addTiddler = tiddler => {
-				const title = tiddler.fields ? tiddler.fields.title : tiddler.title;
-				if (title === 'FromPeer' || title === 'LocalInReceiver') {
-					flagsOnAdd.push([title, folder.isApplyingPeerChange()]);
+			// Registered AFTER the saver and the syncer, just like another plugin's change listener:
+			// TiddlyWiki fires this asynchronously on nextTick.
+			const seenInChangeListener = [];
+			receiverWiki.addEventListener('change', changes => {
+				for (const title of Object.keys(changes)) {
+					if (title === 'FromPeer' || title === 'Kept' || title === 'LocalInReceiver') {
+						seenInChangeListener.push([title, folder.isPeerChange(title)]);
+					}
 				}
-				return origAdd(tiddler);
-			};
+			});
 
 			await Promise.all([sender.saver.ready, receiverSaver.ready]);
 			await settle();
-			assert.equal(folder.isApplyingPeerChange(), false);
+			assert.equal(folder.isPeerChange('FromPeer'), false);
 
-			// Peer tab adds and later deletes FromPeer, and deletes Kept: receiver's syncer stays clean and never calls saveTiddler/deleteTiddler.
+			// Peer tab adds FromPeer and deletes Kept: change listener sees isPeerChange === true,
+			// and receiver's syncer stays clean without calling saveTiddler/deleteTiddler.
 			sender.wiki.addTiddler({ title: 'FromPeer', text: 'shared' });
 			await settle(8);
 			assert.equal(receiverWiki.getTiddlerText('FromPeer'), 'shared');
+			assert.equal(folder.isPeerChange('FromPeer'), false, 'cleared after the change event went out');
 			assert.equal(syncer.isDirty(), false);
 			assert.deepEqual(adaptorCalls, []);
 
@@ -504,10 +507,15 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(syncer.isDirty(), false);
 			assert.deepEqual(adaptorCalls, []);
 
-			// A local edit in the receiver tab is NOT marked as a peer change and DOES trigger saveTiddler.
+			// A local edit in the receiver tab reports isPeerChange === false and DOES trigger saveTiddler,
+			// even if it happens to write the same text to FromPeer later.
 			receiverWiki.addTiddler({ title: 'LocalInReceiver', text: 'mine' });
 			await settle(8);
-			assert.deepEqual(flagsOnAdd, [['FromPeer', true], ['LocalInReceiver', false]]);
+			assert.deepEqual(seenInChangeListener, [
+				['FromPeer', true],
+				['Kept', true],
+				['LocalInReceiver', false]
+			]);
 			assert.deepEqual(adaptorCalls, [['save', 'LocalInReceiver']]);
 			clearTimeout(syncer.taskTimerId);
 			clearTimeout(syncer.pollTimerId);
