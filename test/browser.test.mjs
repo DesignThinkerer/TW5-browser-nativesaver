@@ -995,11 +995,17 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			await tabB.waitForSelector('.tc-tiddler-frame[data-tiddler-title="Shared note"] .tc-nativesaver-tab-notice', { state: 'detached' });
 			assert.match(await tabB.textContent('.tc-tiddler-frame[data-tiddler-title="Shared note"] .tc-tiddler-body'), /committed in tab A/);
 
+			const savedAfterA = await tabA.evaluate(() => $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status')?.fields['last-saved'] || '');
 			await tabB.evaluate(() => {
 				$tw.wiki.addTiddler({ title: 'Added in tab B', text: 'saved from tab B' });
 				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 			});
 			await waitFor(async () => version === 3, 'Tab B PUT save without 412 conflict');
+			await tabA.waitForFunction(prev =>
+				$tw.wiki.getTiddlerText('Added in tab B') === 'saved from tab B'
+				&& Boolean($tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status')?.fields['last-saved'])
+				&& $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields['last-saved'] !== prev,
+				savedAfterA);
 			assert.equal(await tabB.evaluate(() => $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.state), 'ready');
 			assert.ok(currentHtml.includes('committed in tab A') && currentHtml.includes('saved from tab B'));
 

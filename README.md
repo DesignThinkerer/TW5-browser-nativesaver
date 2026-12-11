@@ -532,9 +532,22 @@ not re-entrant, so `fn` must not `await` a save of the wiki. `isPeerChange(title
 while "Keep open tabs in sync" applies an edit or deletion of `title` from another open tab and
 throughout TiddlyWiki's `"change"` event for it (updating `$tw.syncer`'s `changeCount` via
 `storeTiddler` when a syncer is active so the edit is not written a second time, while the
-adaptor broadcasts the file's new revision once written).
+adaptor broadcasts the file's new revision once written). `askForWikiFolder()` asks on a user
+click as the dialog's buttons do: it switches "Save to" from one file to the folder once a
+folder is chosen (leaving "Save to" and the current file untouched if the picker is cancelled),
+prompts for permission on a remembered folder or opens the folder picker when none is remembered
+(or when the current folder does not hold this page), and returns whether `wikiStorage()` is
+ready. A plugin that stores content tiddlers in files beside the HTML snapshot registers with
+`registerTiddlerFiles({ isActive, isSnapshotOnly?, hasSnapshotConflict?, onFolderReady?, snapshotIntervalMs? })`
+(returning an unregister function), marks external file changes with `markSnapshotDirty()`, and
+writes silent background snapshots with `saveSnapshot()` (`$tw.saverHandler.saveWiki({ method: "autosave" })`,
+every 10 minutes by default and whenever the tab is hidden, respecting `$:/config/AutoSave` so
+turning automatic saving off pauses background snapshots until a manual save, and never opening a
+picker, prompt, dialog or alert; snapshot conflicts then count only when code or snapshot-only
+tiddlers differ).
 `$:/plugins/slaymaker1907/browser-nativesaver/merge.js` exports `Baseline`, `changesSince`,
-`isCode`, `isContent` and `same`.
+`isCode`, `isContent`, `isSavedTiddler`, `isSnapshotOnly`, `readSnapshotFile`, `same` and
+`snapshotCodeDiffers`.
 
 A script that runs before TiddlyWiki defines its modules can read the remembered file or folder
 handle directly from IndexedDB: database `FileHandles-QqiTNHy4qkN9TtIYbd5i` (version `1`),

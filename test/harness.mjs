@@ -881,6 +881,10 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
 		}
 	};
+	const hidePage = () => {
+		world.hidden = true;
+		pageListeners.filter(entry => entry.type === 'visibilitychange').forEach(entry => entry.listener({ type: 'visibilitychange' }));
+	};
 	const closePage = () => {
 		for (const type of ['pagehide', 'beforeunload']) {
 			pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
@@ -889,7 +893,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 			channel.close();
 		}
 	};
-	return { window, world, indexedDB, showPage, closePage };
+	return { window, world, indexedDB, showPage, hidePage, closePage };
 }
 
 const SHIPPED_SETTINGS = readTid(new URL('../src/settings-data.tid', import.meta.url)).fields;
@@ -940,7 +944,15 @@ export function createWiki(settings = {}) {
 			return tiddlers.has(title) ? wrap(tiddlers.get(title)) : undefined;
 		},
 		addTiddler(tiddlerFields) {
-			tiddlers.set(tiddlerFields.title, { ...tiddlerFields });
+			const plain = tiddlerFields && tiddlerFields.fields ? tiddlerFields.fields : tiddlerFields;
+			if (plain.title === SETTINGS) {
+				Object.assign(fields, plain);
+				for (const listener of listeners) {
+					listener({ [SETTINGS]: { modified: true } });
+				}
+				return;
+			}
+			tiddlers.set(plain.title, { ...plain });
 		},
 		deleteTiddler(title) {
 			tiddlers.delete(title);

@@ -78,10 +78,26 @@ export class ServerWiki {
     readonly backupPlace: BackupPlace;
     // The ETag and raw Content-Length of each version current() gave.
     private versions = new WeakMap<File, { etag: string | null, size: number | null }>();
+    // The ETag of an external content-only snapshot verified by this tab before its own next write.
+    private verifiedEtag: string | null = null;
 
     constructor(private readonly address: string) {
         this.storage = fetchStorage(address);
         this.backupPlace = { storage: this.storage, wikiFileName: this.name, folderName: "", linked: async () => true };
+    }
+
+    private async acceptContentOnly(conflicts: ConflictCheck): Promise<boolean> {
+        if (!conflicts.canIgnoreContentChanges()) {
+            return false;
+        }
+        const file = await this.current();
+        if (!file || !(await conflicts.isContentOnlyChange(file))) {
+            return false;
+        }
+        this.adopt(file);
+        this.verifiedEtag = this.etag;
+        await conflicts.adoptVerifiedFile(file);
+        return true;
     }
 
     // On opening the wiki: reads the file, and gives what the status shows. Saves go to the
@@ -90,7 +106,10 @@ export class ServerWiki {
     // conflict too.
     async open(conflicts: ConflictCheck, check: boolean): Promise<Partial<SaverStatus> & { state: SaverStatus["state"] }> {
         const start = await this.start();
-        const conflict = check ? conflicts.revisionConflict(this.name, start.revision) : null;
+        let conflict = check ? conflicts.revisionConflict(this.name, start.revision) : null;
+        if (conflict && await this.acceptContentOnly(conflicts)) {
+            conflict = null;
+        }
         if (!conflict && this.etag === null) {
             this.etag = start.etag;
         }
@@ -132,19 +151,30 @@ export class ServerWiki {
         if (response.status === 404) {
             logDebug("The wiki file is gone from the server: the save creates it");
             this.etag = null;
+            this.verifiedEtag = null;
             return false;
         }
         const etag = response.ok ? etagOf(response) : null;
         if (etag !== null && etag === this.etag) {
-            return true;
+            return !(this.verifiedEtag !== null && etag === this.verifiedEtag);
+        }
+        if (etag !== null && etag === this.verifiedEtag && conflicts.canIgnoreContentChanges()) {
+            this.etag = etag;
+            return false;
         }
         const size = response.ok && !response.headers.get("content-encoding") ? response.headers.get("content-length") : null;
         if (this.size !== null && size && Number(size) !== this.size) {
+            if (await this.acceptContentOnly(conflicts)) {
+                return false;
+            }
             logDebug("The wiki file has %o bytes, this tab saved %o", size, this.size);
             throw this.conflict();
         }
         const start = await this.start();
         if (!conflicts.sameRevision(start.revision) && (this.saved || conflicts.revisionConflict(this.name, start.revision))) {
+            if (await this.acceptContentOnly(conflicts)) {
+                return false;
+            }
             throw this.conflict();
         }
         this.etag = start.etag;
@@ -166,6 +196,7 @@ export class ServerWiki {
             throw await this.refused(response);
         }
         this.saved = true;
+        this.verifiedEtag = null;
         this.size = new TextEncoder().encode(text).length;
         this.etag = etagOf(response);
         if (this.etag === null && this.checks) {
@@ -178,7 +209,19 @@ export class ServerWiki {
     async checkAndWrite(text: string, overwrite: Overwrite, conflicts: ConflictCheck, backups: Backups, keepBackups: boolean): Promise<void> {
         const check = conflicts.shouldCheck() && overwrite !== "replace";
         const untouched = check && await this.check(conflicts) && !overwrite;
-        const write = () => this.save(text, check);
+        const write = async () => {
+            try {
+                await this.save(text, check);
+            } catch (err) {
+                if (check && err instanceof SaveError && err.needs === "conflict" && conflicts.canIgnoreContentChanges()) {
+                    backups.invalidateKnown();
+                    await this.check(conflicts);
+                    await this.save(text, check);
+                    return;
+                }
+                throw err;
+            }
+        };
         if (keepBackups) {
             await backups.saveWith(this.backupPlace, text, overwrite ? () => this.current() : null, untouched, write);
         } else {
@@ -211,6 +254,7 @@ export class ServerWiki {
         const version = this.versions.get(file);
         this.etag = version ? version.etag : null;
         this.size = version ? version.size : null;
+        this.verifiedEtag = null;
     }
 
     snapshotVersion(): { etag: string | null, size: number | null } {
@@ -221,6 +265,7 @@ export class ServerWiki {
     adoptPeer(etag: string | null, size: number | null) {
         this.etag = etag;
         this.size = size;
+        this.verifiedEtag = null;
     }
 
     private conflict(): SaveError {

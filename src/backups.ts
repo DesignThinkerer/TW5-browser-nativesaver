@@ -520,6 +520,14 @@ export class Backups {
         }
     }
 
+    // Lists the backups for whichever target (PUT server, active folder or remembered folder) is known.
+    async listFor(server: { backupPlace: BackupPlace } | null, location: SaveLocation | null, rememberedPlace: BackupPlace | null): Promise<void> {
+        const place = server ? server.backupPlace : location ? location.dirHandle && placeOf(location) : rememberedPlace;
+        if (place) {
+            await this.listRemembered(place);
+        }
+    }
+
     // Another synced tab saved: backups/ may hold a new backup or have removed old ones.
     invalidateKnown() {
         this.known = null;
