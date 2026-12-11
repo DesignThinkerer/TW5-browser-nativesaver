@@ -969,7 +969,7 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 	});
 
 	test('open tabs notices: show on tiddlers edited elsewhere and above the story when a reload is needed', () => {
-		const { viewClean, viewEditing, otherEditing, editEditing, storyClean, storyReload } = wiki.tabNotices;
+		const { viewClean, viewEditing, otherEditing, editEditing, storyClean, storyReload, storyReloadFile } = wiki.tabNotices;
 		assert.doesNotMatch(viewClean, /tc-nativesaver-tab-notice/);
 		assert.equal(otherEditing, viewClean.replace(/Kept/g, 'Other').replace('hello', 'world'));
 		assert.match(viewEditing, /<div class="tc-nativesaver-tab-notice" role="status">Being edited in another tab<\/div>/);
@@ -979,7 +979,10 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		assert.match(storyReload, /class="tc-nativesaver-tab-notice tc-nativesaver-tab-reload" role="status"/);
 		assert.match(storyReload, /A plugin or script was saved in another tab\./);
 		assert.match(storyReload, /<button[^>]*>Reload<\/button>/);
-		assert.doesNotMatch(storyReload, /<p>\s*<div class="tc-nativesaver-tab-notice/);
+		assert.doesNotMatch(storyReload, /<p>\s*<div/);
+		assert.match(storyReloadFile, /A plugin or script was saved in another tab\. Open <code>my-wiki\.html<\/code> with Ctrl\+O/);
+		assert.doesNotMatch(storyReloadFile, /<button[^>]*>Reload<\/button>/);
+		assert.doesNotMatch(storyReloadFile, /<p>\s*<div/);
 		assert.match(wiki.stylesheet.css, /\.tc-nativesaver-tab-notice/);
 	});
 });

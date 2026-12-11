@@ -19,14 +19,27 @@ export const RELOAD_NEEDED_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nati
 
 const CHANNEL_PREFIX = `browser-nativesaver-tabs:${UNIQUE_PLUGIN_ID}:`;
 
+export interface TabSaverState {
+    revision: string | null;
+    conflict: boolean;
+    onServer: boolean;
+    locationFile: string | null;
+    statusFile: string;
+    remembered: boolean;
+}
+
 export interface PeerSaveInfo {
     revision: string | null;
     stamp: { lastModified: number, size: number } | null;
     serverVersion: { etag: string | null, size: number | null } | null;
+    file: string;
+    remembered: boolean;
+    canReload: boolean;
     savedAt: string;
 }
 
 export interface PreparedTabSave {
+    fromRevision: string | null;
     seq: number;
     ack: Record<string, number>;
     codeChanged: boolean;
@@ -37,9 +50,9 @@ type TabMessage =
     | { type: "hello", sender: string }
     | { type: "bye", sender: string }
     | { type: "drafts", sender: string, titles: string[] }
-    | { type: "changes", sender: string, seq: number, upserts: Record<string, string>[], deletes: string[] }
+    | { type: "changes", sender: string, prevSeq: number, seq: number, upserts: Record<string, string>[], deletes: string[] }
     | { type: "sync", sender: string, seq: number, revision: string | null, hasUnsavedCode: boolean, upserts: Record<string, string>[], deletes: string[], drafts: string[] }
-    | ({ type: "saved", sender: string, seq: number, ack: Record<string, number>, codeChanged: boolean } & PeerSaveInfo);
+    | ({ type: "saved", sender: string, fromRevision: string | null, seq: number, ack: Record<string, number>, codeChanged: boolean } & PeerSaveInfo);
 
 function canSyncTabs(): boolean {
     return isServedFromWeb()
@@ -78,15 +91,20 @@ function savedCodeChanged(before: Map<string, any> | null, written: Map<string, 
 export class TabSync {
     private readonly tabId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     private channel: BroadcastChannel | null = null;
-    // Titles written into this wiki from a peer message in the current tick, so this tab neither
-    // echoes them back nor counts them as local unsaved edits in SaverHandler.
-    private remoteTouched = new Set<string>();
+    // Titles written into this wiki from a peer message in the current tick, mapped to the remote
+    // tiddler value (or undefined on delete), so this tab neither echoes them back nor counts them
+    // as local unsaved edits in SaverHandler unless a local edit overwrote them in the same tick.
+    private remoteTouched = new Map<string, any>();
+    // Local edits flushed synchronously before TiddlyWiki's nextTick change event fires.
+    private preFlushed = new Map<string, any>();
     private pendingRemoteDiscount = 0;
     private localSeq = 0;
     private codeSeq = 0;
     private savedCodeSeq = 0;
     private pendingSaves = 0;
     private reloadNeeded = false;
+    private afterSaverAttached = false;
+    private started = false;
     private readonly peerSeq = new Map<string, number>();
     private readonly ownDrafts = new Map<string, string>();
     private readonly peerDrafts = new Map<string, string[]>();
@@ -96,7 +114,7 @@ export class TabSync {
     constructor(
         private readonly wiki: TWWiki,
         private readonly baseline: Baseline,
-        private readonly currentRevision: () => string | null,
+        private readonly state: () => TabSaverState,
         private readonly onPeerSaved: (info: PeerSaveInfo, allLocalSaved: boolean) => void
     ) {
         this.scanWiki();
@@ -105,13 +123,24 @@ export class TabSync {
         this.wiki.addEventListener("change", changes => this.onWikiChange(changes));
     }
 
-    // Called once TiddlyWiki has finished attaching SaverHandler's change listener.
+    // Called right after TiddlyWiki has finished attaching SaverHandler's change listener.
+    attachAfterSaver() {
+        if (!this.afterSaverAttached) {
+            this.afterSaverAttached = true;
+            this.wiki.addEventListener("change", () => this.afterSaverHandler());
+        }
+    }
+
+    // Called once startup has checked the server or remembered file and settled initial status.
     start() {
-        this.wiki.addEventListener("change", () => this.afterSaverHandler());
-        onSettingChange(this.wiki, SYNC_TABS_FIELD, () => this.refreshConnection());
-        onSettingChange(this.wiki, ENABLE_SAVER_FIELD, () => this.refreshConnection());
-        window.addEventListener("pagehide", () => this.disconnect());
-        window.addEventListener("beforeunload", () => this.disconnect());
+        this.attachAfterSaver();
+        if (!this.started) {
+            this.started = true;
+            onSettingChange(this.wiki, SYNC_TABS_FIELD, () => this.refreshConnection());
+            onSettingChange(this.wiki, ENABLE_SAVER_FIELD, () => this.refreshConnection());
+            window.addEventListener("pagehide", () => this.disconnect());
+            window.addEventListener("beforeunload", () => this.disconnect());
+        }
         this.refreshConnection();
     }
 
@@ -146,6 +175,7 @@ export class TabSync {
     }
 
     private connect() {
+        this.flushQueuedChanges();
         this.scanWiki();
         const delta = this.unsavedDelta();
         const drafts = this.ownDraftTitles();
@@ -157,7 +187,7 @@ export class TabSync {
             type: "sync",
             sender: this.tabId,
             seq: this.localSeq,
-            revision: this.currentRevision(),
+            revision: this.state().revision,
             hasUnsavedCode: this.codeSeq > this.savedCodeSeq,
             upserts: delta.upserts,
             deletes: delta.deletes,
@@ -223,9 +253,27 @@ export class TabSync {
         }
     }
 
+    private isRemoteUnchanged(remote: Map<string, any>, title: string): boolean {
+        if (!remote.has(title)) {
+            return false;
+        }
+        const expected = remote.get(title);
+        const actual = this.wiki.getTiddler(title);
+        return expected === undefined ? !actual : same(expected, actual);
+    }
+
+    // Flushes any local tiddler changes still queued in TiddlyWiki's nextTick event queue so a
+    // synchronous save records and broadcasts them before posting "saved".
+    private flushQueuedChanges() {
+        const queued = (this.wiki as unknown as { changedTiddlers?: Record<string, unknown> }).changedTiddlers;
+        if (queued) {
+            this.processLocalChanges(queued, true, this.remoteTouched);
+        }
+    }
+
     private onWikiChange(changes: Record<string, unknown>) {
         const remote = this.remoteTouched;
-        this.remoteTouched = new Set<string>();
+        this.remoteTouched = new Map<string, any>();
         this.pendingRemoteDiscount = 0;
 
         const handler = typeof $tw !== "undefined" && $tw.saverHandler;
@@ -233,7 +281,7 @@ export class TabSync {
             const countFor = (onlyRemote: boolean): number => handler.filterFn.call(this.wiki, (iterator: (tiddler: any, title: string) => void) => {
                 for (const [title, change] of Object.entries(changes)) {
                     const entry = change as { shadow?: boolean, normal?: boolean } | null;
-                    if ((!onlyRemote || remote.has(title)) && (!entry || !entry.shadow || entry.normal)) {
+                    if ((!onlyRemote || this.isRemoteUnchanged(remote, title)) && (!entry || !entry.shadow || entry.normal)) {
                         iterator(this.wiki.getTiddler(title), title);
                     }
                 }
@@ -245,6 +293,11 @@ export class TabSync {
             }
         }
 
+        this.processLocalChanges(changes, false, remote);
+        this.preFlushed.clear();
+    }
+
+    private processLocalChanges(changes: Record<string, unknown>, isPreFlush: boolean, remote: Map<string, any>) {
         if (!canSyncTabs()) {
             return;
         }
@@ -254,10 +307,19 @@ export class TabSync {
         let draftsTouched = false;
 
         for (const title of Object.keys(changes)) {
-            if (remote.has(title) || title === PLUGIN_SETTINGS_DATA || !isContent(title, null)) {
+            if (this.isRemoteUnchanged(remote, title) || title === PLUGIN_SETTINGS_DATA || !isContent(title, null)) {
                 continue;
             }
             const tiddler = this.wiki.getTiddler(title);
+            if (this.preFlushed.has(title)) {
+                const seen = this.preFlushed.get(title);
+                if (seen === undefined ? !tiddler : same(seen, tiddler)) {
+                    continue;
+                }
+            }
+            if (isPreFlush) {
+                this.preFlushed.set(title, tiddler);
+            }
             const draftOf = tiddler && tiddler.fields["draft.of"];
             if (draftOf) {
                 const target = String(draftOf);
@@ -295,8 +357,9 @@ export class TabSync {
         }
 
         if (upserts.length > 0 || deletes.length > 0) {
+            const prevSeq = this.localSeq;
             const seq = ++this.localSeq;
-            this.post({ type: "changes", sender: this.tabId, seq, upserts, deletes });
+            this.post({ type: "changes", sender: this.tabId, prevSeq, seq, upserts, deletes });
         }
         if (draftsTouched) {
             this.broadcastDrafts();
@@ -329,7 +392,7 @@ export class TabSync {
             if (isCode(existing) || (existing && same(existing, incoming))) {
                 continue;
             }
-            this.remoteTouched.add(fields.title);
+            this.remoteTouched.set(fields.title, incoming);
             this.wiki.addTiddler(incoming);
         }
         for (const title of deletes) {
@@ -340,7 +403,7 @@ export class TabSync {
             if (!existing || existing.fields["draft.of"] || isCode(existing)) {
                 continue;
             }
-            this.remoteTouched.add(title);
+            this.remoteTouched.set(title, undefined);
             this.wiki.deleteTiddler(title);
         }
     }
@@ -378,12 +441,13 @@ export class TabSync {
             return;
         }
         if (msg.type === "hello") {
+            this.flushQueuedChanges();
             const delta = this.unsavedDelta();
             this.post({
                 type: "sync",
                 sender: this.tabId,
                 seq: this.localSeq,
-                revision: this.currentRevision(),
+                revision: this.state().revision,
                 hasUnsavedCode: this.codeSeq > this.savedCodeSeq,
                 upserts: delta.upserts,
                 deletes: delta.deletes,
@@ -395,7 +459,6 @@ export class TabSync {
             if (this.peerDrafts.delete(msg.sender)) {
                 this.writePeerDrafts();
             }
-            this.peerSeq.delete(msg.sender);
             return;
         }
         if (msg.type === "drafts") {
@@ -403,23 +466,30 @@ export class TabSync {
             return;
         }
         if (msg.type === "changes") {
-            this.applyRemoteChanges(msg.upserts, msg.deletes);
-            const prev = this.peerSeq.get(msg.sender) || 0;
-            if (msg.seq > prev) {
-                this.peerSeq.set(msg.sender, msg.seq);
+            const current = this.state();
+            if (!current.conflict && this.peerSeq.has(msg.sender)) {
+                this.applyRemoteChanges(msg.upserts, msg.deletes);
+                if (this.peerSeq.get(msg.sender) === msg.prevSeq) {
+                    this.peerSeq.set(msg.sender, msg.seq);
+                }
             }
             return;
         }
         if (msg.type === "sync") {
             this.setPeerDrafts(msg.sender, msg.drafts);
-            if (msg.revision === this.currentRevision()) {
+            const current = this.state();
+            if (!current.conflict && msg.revision === current.revision) {
                 this.applyRemoteChanges(msg.upserts, msg.deletes);
                 if (!msg.hasUnsavedCode) {
-                    const prev = this.peerSeq.get(msg.sender) || 0;
-                    if (msg.seq > prev) {
+                    const prev = this.peerSeq.get(msg.sender);
+                    if (prev === undefined || msg.seq >= prev) {
                         this.peerSeq.set(msg.sender, msg.seq);
                     }
+                } else {
+                    this.peerSeq.delete(msg.sender);
                 }
+            } else {
+                this.peerSeq.delete(msg.sender);
             }
             return;
         }
@@ -430,8 +500,10 @@ export class TabSync {
 
     // Captures which local and peer edits are in `written`, as TiddlyWiki rendered the save.
     prepareSave(written: Map<string, any> | null): PreparedTabSave {
+        this.flushQueuedChanges();
         this.pendingSaves++;
         return {
+            fromRevision: this.state().revision,
             seq: this.localSeq,
             ack: ackRecord(this.peerSeq),
             codeChanged: this.codeSeq > this.savedCodeSeq || savedCodeChanged(this.baseline.tiddlers, written),
@@ -448,6 +520,7 @@ export class TabSync {
         this.post({
             type: "saved",
             sender: this.tabId,
+            fromRevision: prepared.fromRevision,
             seq: prepared.seq,
             ack: prepared.ack,
             codeChanged: prepared.codeChanged,
@@ -455,20 +528,46 @@ export class TabSync {
         });
     }
 
+    private matchesPeerTarget(info: PeerSaveInfo, current: TabSaverState): boolean {
+        if (current.onServer || info.serverVersion !== null) {
+            return current.onServer && info.serverVersion !== null;
+        }
+        if (current.locationFile !== null) {
+            return current.locationFile === info.file;
+        }
+        if (!info.remembered) {
+            return false;
+        }
+        return current.statusFile === "" || (current.remembered && current.statusFile === info.file);
+    }
+
     private handlePeerSaved(msg: Extract<TabMessage, { type: "saved" }>) {
+        const current = this.state();
+        if (!this.matchesPeerTarget(msg, current)) {
+            return;
+        }
         if (msg.codeChanged) {
             this.reloadNeeded = true;
-            this.wiki.addTiddler(new $tw.Tiddler({ title: RELOAD_NEEDED_TIDDLER, text: "yes" }));
+            this.wiki.addTiddler(new $tw.Tiddler({
+                title: RELOAD_NEEDED_TIDDLER,
+                text: "yes",
+                "can-reload": msg.canReload ? "yes" : "no",
+                file: msg.file
+            }));
             return;
         }
-        if (this.reloadNeeded || this.pendingSaves > 0 || this.codeSeq > this.savedCodeSeq) {
+        if (this.reloadNeeded || current.conflict || this.pendingSaves > 0 || this.codeSeq > this.savedCodeSeq) {
             return;
         }
-        if ((this.peerSeq.get(msg.sender) || 0) < msg.seq) {
+        if (msg.fromRevision !== current.revision) {
+            return;
+        }
+        const seen = this.peerSeq.get(msg.sender);
+        if (seen === undefined || seen < msg.seq) {
             return;
         }
         for (const [peerId, ackSeq] of Object.entries(msg.ack)) {
-            if (peerId !== this.tabId && (this.peerSeq.get(peerId) || 0) < ackSeq) {
+            if (peerId !== this.tabId && ackSeq > 0 && (this.peerSeq.get(peerId) ?? -1) < ackSeq) {
                 return;
             }
         }

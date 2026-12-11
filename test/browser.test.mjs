@@ -991,6 +991,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 			});
 			await waitFor(async () => version === 2, 'Tab A PUT save');
+			await tabB.waitForFunction(() => Boolean($tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status')?.fields['last-saved']));
 			await tabB.waitForSelector('.tc-tiddler-frame[data-tiddler-title="Shared note"] .tc-nativesaver-tab-notice', { state: 'detached' });
 			assert.match(await tabB.textContent('.tc-tiddler-frame[data-tiddler-title="Shared note"] .tc-tiddler-body'), /committed in tab A/);
 

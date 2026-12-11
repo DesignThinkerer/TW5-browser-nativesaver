@@ -20,7 +20,7 @@ import { launchChrome } from '../test/chrome.mjs';
 const require = createRequire(import.meta.url);
 const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
 const SETTINGS = '$:/plugins/slaymaker1907/browser-nativesaver/settings';
-const WIDTH = 708, HEIGHT = 526; // as docs/index.html shows the settings
+const WIDTH = 708, HEIGHT = 586; // as docs/index.html shows the settings
 // The dialog: half the window wide, as TiddlyWiki's theme has it, and as high as it is in Inter.
 const CONFLICT_WIDTH = 640, CONFLICT_HEIGHT = 370;
 

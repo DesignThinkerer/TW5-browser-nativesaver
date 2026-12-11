@@ -320,5 +320,121 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(tabB.wiki.getTiddlerText('WhileOff'), 'missed while off');
 			assert.deepEqual(Array.from(tabB.wiki.getTiddler(EDITING)?.fields.list || []), ['Kept']);
 		});
+
+		test('flushes same-tick tiddler and code edits when a save runs synchronously before TiddlyWiki fires its change event', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world });
+			const tabB = openTab({ world });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+
+			tabA.wiki.addTiddler({ title: "Draft of 'Kept'", text: 'd', 'draft.of': 'Kept', 'draft.title': 'Kept' });
+			await settle();
+			assert.deepEqual(Array.from(tabB.wiki.getTiddler(EDITING)?.fields.list || []), ['Kept']);
+
+			// Edit + delete draft + save in the same synchronous turn (before $tw.utils.nextTick).
+			tabA.wiki.addTiddler({ title: 'SameTick', text: 'saved at once' });
+			tabA.wiki.deleteTiddler("Draft of 'Kept'");
+			const firstSave = await save(tabA.saver, wikiPage('with SameTick', 'r2'));
+			assert.equal(firstSave.error, null);
+			await settle();
+
+			assert.equal(tabB.wiki.getTiddlerText('SameTick'), 'saved at once');
+			assert.deepEqual(Array.from(tabB.wiki.getTiddler(EDITING)?.fields.list || []), []);
+			tabB.wiki.addTiddler({ title: 'ReplyFromB', text: 'ok' });
+			assert.equal((await save(tabB.saver, wikiPage('with ReplyFromB', 'r3'))).error, null);
+			await settle();
+
+			// Same-tick code edit + save: notifies Tab B once, and does not leave Tab A stuck flagging later normal saves as code saves.
+			const codeTiddler = { title: '$:/custom/sync-macro.js', type: 'application/javascript', 'module-type': 'macro', text: 'exports.name = "sync";' };
+			tabA.wiki.addTiddler(codeTiddler);
+			assert.equal((await save(tabA.saver, wikiPage('with macro', 'r4'))).error, null);
+			await settle();
+			assert.equal(tabB.wiki.getTiddler(RELOAD_NEEDED)?.fields['can-reload'], 'yes');
+			tabB.browser.closePage();
+
+			// A fresh tab opened on r4 (which already includes the macro) stays in sync when Tab A later saves a normal tiddler.
+			const tabC = openTab({
+				world,
+				revision: 'r4',
+				initialTiddlers: [{ title: 'Kept', text: 'k' }, { title: 'SameTick', text: 'saved at once' }, { title: 'ReplyFromB', text: 'ok' }, codeTiddler]
+			});
+			await tabC.saver.ready;
+			await settle();
+
+			tabA.wiki.addTiddler({ title: 'PlainAfterCode', text: 'just text' });
+			assert.equal((await save(tabA.saver, wikiPage('with PlainAfterCode', 'r5'))).error, null);
+			await settle();
+			assert.equal(tabC.wiki.getTiddler(RELOAD_NEEDED), undefined, 'later non-code save must not trigger reload');
+			assert.equal(tabC.wiki.getTiddlerText('PlainAfterCode'), 'just text');
+			assert.equal((await save(tabC.saver, wikiPage('from C', 'r6'))).error, null);
+		});
+
+		test('refuses to adopt saves from a diverged file revision or a different local file, and omits Reload on a static website wiki', async () => {
+			// 1. Diverged revision: Tab B opens a stale website copy (r1) after Tab A already saved r2 to wiki.html.
+			const world = new World();
+			const siteUrl = 'https://example.com/demo.html';
+			const tabA = openTab({ world, url: siteUrl, revision: 'r1' });
+			await tabA.saver.ready;
+			tabA.wiki.addTiddler({ title: 'Important', text: '50 notes' });
+			assert.equal((await save(tabA.saver, wikiPage('with Important', 'r2'))).error, null);
+			await settle();
+
+			const tabStale = openTab({ world, url: siteUrl, revision: 'r1', indexedDB: tabA.browser.indexedDB });
+			await tabStale.saver.ready;
+			await settle();
+			assert.equal(tabStale.shown().state, 'conflict');
+
+			// Another edit + save in Tab A must NOT trick tabStale into adopting r3 without Important.
+			tabA.wiki.addTiddler({ title: 'OneMore', text: '51' });
+			assert.equal((await save(tabA.saver, wikiPage('with Important and OneMore', 'r3'))).error, null);
+			await settle();
+			assert.equal(tabStale.wiki.getTiddler('OneMore'), undefined);
+			const refused = await save(tabStale.saver, wikiPage('stale overwrite attempt', 'r4'), 'autosave');
+			assert.equal(refused.reported, false);
+			assert.equal(world.content('wiki.html'), wikiPage('with Important and OneMore', 'r3'));
+
+			// 2. Website wiki sharing wiki.html: a saved code change tells the peer to open wiki.html rather than offering Reload.
+			tabStale.browser.closePage();
+			const tabSameFile = openTab({
+				world,
+				url: siteUrl,
+				revision: 'r3',
+				indexedDB: tabA.browser.indexedDB,
+				initialTiddlers: [{ title: 'Kept', text: 'k' }, { title: 'Important', text: '50 notes' }, { title: 'OneMore', text: '51' }]
+			});
+			// Another tab at the same URL that chose a different local file (other.html).
+			const tabOtherFile = openTab({
+				world,
+				url: siteUrl,
+				revision: 'r3',
+				initialTiddlers: [{ title: 'Kept', text: 'k' }, { title: 'Important', text: '50 notes' }, { title: 'OneMore', text: '51' }]
+			});
+			await Promise.all([tabSameFile.saver.ready, tabOtherFile.saver.ready]);
+			await settle();
+			world.nextPicks.push('other.html');
+			assert.equal((await save(tabOtherFile.saver, wikiPage('other file', 'r3'))).error, null);
+			await settle();
+
+			tabOtherFile.saverHandler.numChanges = 0;
+			tabOtherFile.wiki.addTiddler({ title: 'ForOther', text: 'keep dirty' });
+			await settle();
+			assert.equal(tabOtherFile.saverHandler.numChanges, 1);
+
+			// Tab A saves a normal edit to wiki.html: tabOtherFile keeps its own dirty count and stamp for other.html.
+			tabA.wiki.addTiddler({ title: 'ForWiki', text: 'in wiki.html' });
+			assert.equal((await save(tabA.saver, wikiPage('wiki r4', 'r4'))).error, null);
+			await settle();
+			assert.equal(tabOtherFile.saverHandler.numChanges, 1, 'saving wiki.html must not clear other.html dirty state');
+			assert.equal((await save(tabOtherFile.saver, wikiPage('other r4', 'r4b'))).error, null);
+
+			// Tab A saves a script to wiki.html: tabSameFile gets can-reload=no for wiki.html; tabOtherFile gets no reload notice.
+			tabA.wiki.addTiddler({ title: '$:/custom/site-script.js', type: 'application/javascript', 'module-type': 'macro', text: 'exports.name = "s";' });
+			assert.equal((await save(tabA.saver, wikiPage('wiki r5', 'r5'))).error, null);
+			await settle();
+			assert.equal(tabSameFile.wiki.getTiddler(RELOAD_NEEDED)?.fields['can-reload'], 'no');
+			assert.equal(tabSameFile.wiki.getTiddler(RELOAD_NEEDED)?.fields.file, 'wiki.html');
+			assert.equal(tabOtherFile.wiki.getTiddler(RELOAD_NEEDED), undefined);
+		});
 	});
 }

@@ -1,11 +1,11 @@
 title: $:/plugins/slaymaker1907/browser-nativesaver/ui/tab-reload
 tags: $:/tags/AboveStory
 
-<$list filter="[[$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed]field:text[yes]]" variable="ignore">
+<$list filter="[[$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed]field:text[yes]]" variable="reload">
 
 <div class="tc-nativesaver-tab-notice tc-nativesaver-tab-reload" role="status">
 
-<div>A plugin or script was saved in another tab. <$button message="tm-browser-refresh">Reload</$button></div>
+<$list filter="[<reload>field:can-reload[no]]" variable="ignore" emptyMessage="""<span>A plugin or script was saved in another tab.</span> <$button message="tm-browser-refresh">Reload</$button>"""><span>A plugin or script was saved in another tab. Open <$list filter="[<reload>get[file]split[/]last[]!is[blank]]" variable="name" emptyMessage="the saved file"><code><$text text=<<name>>/></code></$list> with Ctrl+O (⌘O on a Mac).</span></$list>
 
 </div>
 

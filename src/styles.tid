@@ -221,11 +221,12 @@ tags: $:/tags/Stylesheet
 	margin: 0 0 1em;
 }
 
-.tc-nativesaver-tab-reload > div {
+.tc-nativesaver-tab-reload > p {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.5em 0.75em;
+	margin: 0;
 }
 
 .tc-nativesaver-tab-reload button {

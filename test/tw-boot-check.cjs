@@ -194,14 +194,17 @@ $tw.boot.boot(() => {
 	const viewClean = renderView('Kept');
 	const storyClean = $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story');
 	$tw.wiki.addTiddler(new $tw.Tiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/editing-elsewhere', list: ['Kept'] }));
-	$tw.wiki.addTiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed', text: 'yes' });
+	$tw.wiki.addTiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed', text: 'yes', 'can-reload': 'yes' });
+	const storyReload = $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story');
+	$tw.wiki.addTiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed', text: 'yes', 'can-reload': 'no', file: 'notes/my-wiki.html' });
 	result.tabNotices = {
 		viewClean,
 		viewEditing: renderView('Kept'),
 		otherEditing: renderView('Other'),
 		editEditing: renderEdit("Draft of 'Kept'"),
 		storyClean,
-		storyReload: $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story')
+		storyReload,
+		storyReloadFile: $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story')
 	};
 	process.stdout.write(JSON.stringify(result));
 });

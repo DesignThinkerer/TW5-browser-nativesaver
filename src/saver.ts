@@ -16,6 +16,7 @@ import { canUseIndexedDB, forgetRememberedHandle, readRememberedHandle } from ".
 import { provideWikiFolder } from "./folder";
 import { fileOfOtherStyle, fileToStartIn, findLocation, followWikiFileName, locationName, pickerId, SaveLocation } from "./location";
 import { ServerWiki, serverWiki } from "./put";
+import { pageIsServedFrom } from "./server";
 import { canSaveHere, EMPTY_STATUS, failureOutcome, hasFilePickers, LeftLocation, pageStatus, savedStatus, SaverState, SaverStatus, statusAfterReset, statusOnStyleSwitch, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
 import { installApp } from "./install";
@@ -82,7 +83,10 @@ class FileSystemSaver implements TWSaver {
         this.backups = new Backups(wiki, changes => this.updateStatus(changes));
         this.conflicts = new ConflictCheck(wiki);
         this.changes.opened();
-        this.tabs = new TabSync(wiki, this.changes.baseline, () => this.conflicts.currentRevision(), (info, allLocalSaved) => this.onPeerSaved(info, allLocalSaved));
+        this.tabs = new TabSync(wiki, this.changes.baseline, () => ({
+            revision: this.conflicts.currentRevision(), conflict: this.status.state === "conflict", onServer: !!this.serverKnown,
+            locationFile: this.location ? locationName(this.location) : null, statusFile: this.status.file, remembered: this.status.remembered === "yes"
+        }), (info, allLocalSaved) => this.onPeerSaved(info, allLocalSaved));
         provideWikiFolder({ wiki, location: () => this.location, isThisPage: this.isThisPage, server: () => this.server });
         setupLogging(wiki);
         logDebug("Constructing a FileSystemSaver");
@@ -331,7 +335,7 @@ class FileSystemSaver implements TWSaver {
         }
         // Let TiddlyWiki finish starting up: its root widget and modal manager come after the savers.
         await new Promise(resolve => window.setTimeout(resolve, 0));
-        this.tabs.start();
+        this.tabs.attachAfterSaver();
         this.listenToButtons();
         onPageShown(() => this.lookAtFile());
         onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
@@ -374,6 +378,7 @@ class FileSystemSaver implements TWSaver {
         } catch (err) {
             logDebug("Could not check the remembered file: %o", err);
         }
+        this.tabs.start();
 
         const showDialog = setting(this.wiki, SHOW_WELCOME_MODAL_FIELD) === YES;
         if (showDialog && isEnabled(this.wiki) && state !== "ready" && state !== "unsupported" && !this.saveSettled) {
@@ -447,12 +452,19 @@ class FileSystemSaver implements TWSaver {
             const savedAt = $tw.utils.stringifyDate(new Date());
             if (resets === this.resets) {
                 this.updateStatus(savedStatus(savedAt));
-                this.tabs.finishSave(preparedSave, true, {
+                const file = this.serverKnown ? this.serverKnown.name : (this.location ? locationName(this.location) : this.status.file);
+                const remembered = Boolean(this.location && this.location.remembered);
+                const finish = (canReload: boolean) => this.tabs.finishSave(preparedSave, true, {
                     revision: this.conflicts.currentRevision(),
                     stamp: this.location && this.location.stamp ? { ...this.location.stamp } : null,
                     serverVersion: this.serverKnown ? this.serverKnown.snapshotVersion() : null,
-                    savedAt
+                    file, remembered, canReload, savedAt
                 });
+                if (this.serverKnown || !preparedSave.codeChanged || !this.location) {
+                    finish(Boolean(this.serverKnown));
+                } else {
+                    this.location.fileHandle.getFile().then(pageIsServedFrom).catch(() => false).then(finish);
+                }
             } else {
                 this.tabs.finishSave(preparedSave, false);
             }
