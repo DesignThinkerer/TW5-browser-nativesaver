@@ -705,6 +705,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		Blob: FakeBlob,
 		Response,
 		get CompressionStream() { return world.compressionAvailable ? CompressionStream : undefined; },
+		get DecompressionStream() { return world.compressionAvailable ? DecompressionStream : undefined; },
 		get BroadcastChannel() {
 			if (!world.broadcastAvailable) {
 				return undefined;

@@ -694,4 +694,28 @@ describe('the saver, on a real wiki', () => {
 		await until(() => page.shown().changes === 'read', 'read changes');
 		assert.match(page.shown()['changed-on-page'], /Startup edit/);
 	});
+
+	test('when the wiki file is replaced externally by a compressed backup while a tab is open, the conflict lists its tiddlers and "Combine and save" works', async () => {
+		const page = realWiki({ settings: { 'save-style': 'single-file-version-backup', 'minutes-between-backups': '0' } });
+		const fullOther = page.savedElsewhere([{ title: 'In backup', text: 'kept from backup ' + 'x'.repeat(4000) }], 'r2');
+		await save(page.saver, wikiPage('v1', 'r1'));
+		await page.saver.ready;
+		const compressed = await page.browser.window.$tw
+			? await moduleLoader(page.browser.window)('compressed.js').compressedPage(fullOther, 'wiki.backup.html')
+			: fullOther;
+		assert.match(compressed, /id="nativesaver-backup"/);
+		// Test even without an outer revision mark (as 0.45.0-0.48.0 wrote it).
+		const legacyCompressed = compressed.replace(/<meta name="tw-nativesaver-revision"[^>]*>\n?/, '');
+		page.world.writeFile('folder/wiki.html', legacyCompressed);
+		page.wiki.addTiddler({ title: 'Edited here', text: 'mine' });
+		await save(page.saver, wikiPage('v2', 'r3'));
+		assert.equal(page.shown().state, 'conflict');
+		await until(() => page.shown()['can-combine'] === 'yes', 'can combine with compressed backup');
+		assert.equal(page.shown()['changed-in-file'], '[[In backup]]');
+		assert.equal(page.shown()['changed-on-page'], '[[Edited here]]');
+		await page.saver.combine();
+		assert.equal(page.wiki.getTiddlerText('In backup'), 'kept from backup ' + 'x'.repeat(4000));
+		assert.equal((await save(page.saver, wikiPage('combined', 'r4'))).error, null);
+		assert.equal(page.shown().state, 'ready');
+	});
 });

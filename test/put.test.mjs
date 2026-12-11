@@ -575,4 +575,26 @@ describe('on a server that takes PUT, such as the loader', () => {
 			assert.deepEqual(world.modals, [DIALOG], url);
 		}
 	});
+
+	test('a > 64 kB compressed backup copied over the wiki file on the server (including one from 0.45.0 to 0.48.0) opens as ready, reading only the start, and saves by PUT', async () => {
+		const { randomBytes } = await import('node:crypto');
+		const largeBody = Array.from({ length: 14000 }, (_, i) => `<div title="Note ${i}">${randomBytes(12).toString('hex')}</div>`).join('\n');
+		const made = open({ settings: BACKUPS });
+		await made.saver.ready;
+		await save(made.saver, wikiPage(largeBody, 'r1'));
+		const newBackup = made.world.content('notes/backups/notes/' + backups(made.world)[0]);
+		const legacyBackup = newBackup.replace(/<meta name="tw-nativesaver-revision"[^>]*>\n?/, '');
+		assert.ok(legacyBackup.length > 70 * 1024, `expected > 64 kB backup, got ${legacyBackup.length}`);
+		for (const [label, backupHtml] of [['new backup', newBackup], ['0.45.0-0.48.0 backup', legacyBackup]]) {
+			const world = new World();
+			world.dirs.add('notes');
+			world.writeFile('notes/notes.html', backupHtml);
+			const { saver, wiki } = open({ world, revision: 'r1' });
+			await saver.ready;
+			assert.equal(status(wiki).state, 'ready', label);
+			assert.ok(world.streamed < 100000, `${label}: streamed only ${world.streamed} bytes`);
+			assert.equal((await save(saver, wikiPage('saved after restore', 'r2'))).error, null, label);
+			assert.equal(world.content('notes/notes.html'), wikiPage('saved after restore', 'r2'), label);
+		}
+	});
 });

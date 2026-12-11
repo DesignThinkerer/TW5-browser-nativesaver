@@ -38,6 +38,91 @@ const OPEN = `(function () {
 // Bytes encoded at a time: a multiple of 3, so that the parts join.
 const CHUNK = 3 * 8192;
 
+export const REVISION_META = "tw-nativesaver-revision";
+const REVISION_PATTERN = /<meta name="tw-nativesaver-revision" content="([^"]*)">/;
+// How much of the file is read to find the mark; TiddlyWiki writes it near the top of <head>.
+export const REVISION_SEARCH_BYTES = 64 * 1024;
+
+const BACKUP_TAG = '<script id="nativesaver-backup" type="application/octet-stream">';
+const BACKUP_START = /<script id="nativesaver-backup" type="application\/octet-stream">([A-Za-z0-9+/=]*)/;
+const BACKUP_SCRIPT = /<script id="nativesaver-backup" type="application\/octet-stream">([A-Za-z0-9+/=]*)<\/script>/;
+
+const isBackupPage = (text: string) => text.slice(0, 1024).includes(BACKUP_TAG);
+const decompression = () => window && "DecompressionStream" in window ? window.DecompressionStream
+    : typeof DecompressionStream === "function" ? DecompressionStream : undefined;
+const ResponseOf = () => (window && window.Response) || Response;
+
+// The revision mark in the text of a save, or at the start of a file, or null if it has none.
+export function textRevision(text: string): string | null {
+    const match = REVISION_PATTERN.exec(text.slice(0, REVISION_SEARCH_BYTES));
+    return match ? match[1] : null;
+}
+
+function fromBase64(encoded: string): Uint8Array<ArrayBuffer> {
+    const binary = atob(encoded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+}
+
+// The revision mark at the start of a file (`start` is its first REVISION_SEARCH_BYTES),
+// including inside a compressed backup from 0.45.0 to 0.48.0 that had none in its <head>.
+export async function startRevision(start: string): Promise<string | null> {
+    const direct = textRevision(start);
+    if (direct !== null) {
+        return direct;
+    }
+    const Decompress = isBackupPage(start) ? decompression() : undefined;
+    const match = Decompress && BACKUP_START.exec(start);
+    if (!match || !Decompress) {
+        return null;
+    }
+    const complete = start.slice(match.index + match[0].length).startsWith("</script>");
+    const encoded = complete ? match[1] : match[1].slice(0, match[1].length & ~3);
+    if (!encoded) {
+        return null;
+    }
+    const Resp = ResponseOf();
+    let text = "";
+    try {
+        const stream = new Resp(fromBase64(encoded)).body!.pipeThrough(new Decompress("gzip"));
+        const reader = stream.getReader();
+        const decoder = new TextDecoder();
+        try {
+            while (text.length < REVISION_SEARCH_BYTES) {
+                const { value, done } = await reader.read();
+                if (done) {
+                    break;
+                }
+                if (value) {
+                    text += decoder.decode(value, { stream: true });
+                }
+            }
+        } catch (err) {
+            // A 64 kB prefix cuts the gzip stream short once the start of the wiki is decoded.
+        } finally {
+            reader.cancel().catch(() => {});
+        }
+    } catch (err) {
+        return null;
+    }
+    return textRevision(text);
+}
+
+// `html` unzipped when it is a compressed backup page, else `html` itself.
+export async function uncompressedText(html: string): Promise<string> {
+    const Decompress = isBackupPage(html) ? decompression() : undefined;
+    const match = Decompress && BACKUP_SCRIPT.exec(html);
+    if (!match || !Decompress) {
+        return html;
+    }
+    const Resp = ResponseOf();
+    const stream = new Resp(fromBase64(match[1])).body!.pipeThrough(new Decompress("gzip"));
+    return new Resp(stream).text();
+}
+
 // The size of `content` once written, in bytes.
 export function sizeOf(content: string | Blob): number {
     return typeof content === "string" ? new TextEncoder().encode(content).length : content.size;
@@ -65,10 +150,16 @@ export async function compressedPage(content: string | Blob, name: string): Prom
     }
     let page: string;
     try {
+        const start = typeof content === "string" ? content.slice(0, REVISION_SEARCH_BYTES) : await content.slice(0, REVISION_SEARCH_BYTES).text();
+        if (isBackupPage(start)) {
+            return content;
+        }
+        const revision = textRevision(start);
+        const mark = revision === null ? "" : `\n<meta name="${REVISION_META}" content="${$tw.utils.htmlEncode(revision)}">`;
         page = `<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
+<meta charset="utf-8">${mark}
 <title>${$tw.utils.htmlEncode(name)}</title>
 </head>
 <body>
