@@ -401,19 +401,19 @@ export class ConflictCheck {
 
     // On opening the wiki with a remembered file or folder matching `style`: checks its permission,
     // whether it still exists, and whether it already has changes this page lacks.
-    async inspectRemembered(handle: FileSystemHandle, style: SaverStyle, isThisPage: IsThisPage, canCheckNow: boolean): Promise<{
+    async inspectRemembered(handle: FileSystemHandle, style: SaverStyle, isThisPage: IsThisPage, canCheckNow: () => boolean): Promise<{
         state: SaverState;
         gone: boolean;
         rememberedPlace: BackupPlace | null;
         backupsIn: BackupPlace | null;
-        changes: Partial<SaverStatus>;
+        changes?: Partial<SaverStatus>;
         help?: ConflictHelp;
     }> {
         const permission = await handle.queryPermission({ mode: "readwrite" });
         const wikiFile = style === SaverStyle.SingleFile ? null : await knownWikiFileName(handle as FileSystemDirectoryHandle, this.wiki, isThisPage);
         const file = wikiFile ? `${handle.name}/${wikiFile}` : handle.name;
         let state: SaverState = permission === "granted" ? "ready" : "allow";
-        const checkNow = state === "ready" && canCheckNow;
+        const checkNow = state === "ready" && canCheckNow();
         const gone = checkNow && !(await stillExists(handle));
         let rememberedPlace: BackupPlace | null = null;
         let backupsIn: BackupPlace | null = null;
@@ -423,6 +423,11 @@ export class ConflictCheck {
             backupsIn = style === SaverStyle.SingleFileVersionBackup ? rememberedPlace : null;
         }
         const conflict = checkNow && !gone && this.shouldCheck() ? await this.openingConflict(handle, style, wikiFile) : null;
+        if (!canCheckNow()) {
+            rememberedPlace = null;
+            backupsIn = null;
+            return { state, gone: false, rememberedPlace, backupsIn };
+        }
         if (gone) {
             return { state: "choose", gone: true, rememberedPlace, backupsIn, changes: { state: "choose", file: "", remembered: "no", permission, error: goneMessage(handle.name) } };
         }
@@ -437,7 +442,7 @@ export class ConflictCheck {
     }
 
     // On opening the wiki: inspects the PUT server or remembered handle matching the current save style.
-    async inspectOpening(server: ServerWiki | null, hasPickers: boolean, isThisPage: IsThisPage, hasLocation: boolean, saveSettled: boolean): Promise<{
+    async inspectOpening(server: ServerWiki | null, hasPickers: boolean, isThisPage: IsThisPage, canCheckNow: () => boolean): Promise<{
         state: SaverState;
         gone: boolean;
         rememberedPlace: BackupPlace | null;
@@ -447,7 +452,7 @@ export class ConflictCheck {
     }> {
         const style = getSaverStyle(this.wiki);
         if (server) {
-            const shown = await server.open(this, !saveSettled && this.shouldCheck());
+            const shown = await server.open(this, canCheckNow() && this.shouldCheck());
             return {
                 state: shown.state, gone: false, rememberedPlace: null,
                 backupsIn: style === SaverStyle.SingleFileVersionBackup ? server.backupPlace : null,
@@ -458,7 +463,7 @@ export class ConflictCheck {
         const handle = hasPickers ? await readRememberedHandle(this.wiki) : null;
         const expectedKind = style === SaverStyle.SingleFile ? "file" : "directory";
         if (handle && handle.kind === expectedKind) {
-            return this.inspectRemembered(handle, style, isThisPage, !hasLocation && !saveSettled);
+            return this.inspectRemembered(handle, style, isThisPage, canCheckNow);
         }
         return { state: hasPickers ? "choose" : "unsupported", gone: false, rememberedPlace: null, backupsIn: null };
     }

@@ -338,9 +338,11 @@ class FileSystemSaver implements TWSaver {
         try {
             const where = await pageStatus(this.wiki);
             this.updateStatus(this.saveSettled ? where : { ...where, state });
-            const found = await this.conflicts.inspectOpening(await this.server, this.hasPickers, this.isThisPage, !!this.location, this.saveSettled);
+            const found = await this.conflicts.inspectOpening(await this.server, this.hasPickers, this.isThisPage, () => !this.location && !this.saveSettled);
             state = found.state;
-            this.rememberedPlace = found.rememberedPlace;
+            if (!this.location) {
+                this.rememberedPlace = found.rememberedPlace;
+            }
             backupsIn = found.backupsIn;
             if (found.gone) {
                 await this.forgetGone();
@@ -359,7 +361,7 @@ class FileSystemSaver implements TWSaver {
         if (shouldShowWelcome(this.wiki, state, this.saveSettled)) {
             this.showDialog(false);
         }
-        if (backupsIn && isEnabled(this.wiki)) {
+        if (backupsIn && (!this.location || Boolean(this.serverKnown)) && isEnabled(this.wiki)) {
             await this.backups.listRemembered(backupsIn);
         }
         // Left by an earlier visit, before the setting was disabled. Nothing stores one meanwhile.
