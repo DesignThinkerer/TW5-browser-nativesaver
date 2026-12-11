@@ -60,14 +60,14 @@ function revisionConflict(name: string, saved: string | null, page: string | nul
 // lock is named after the wiki file, not the page: pages saving the same file take turns, and
 // other wikis on the site, such as all pages opened from disk, do not wait. Two wikis whose
 // files have the same name share a lock, which is the safe side.
-const saveLockName = (location: SaveLocation) => `browser-nativesaver-${UNIQUE_PLUGIN_ID}-${location.fileHandle.name.toLowerCase()}`;
+const saveLockName = (fileName: string) => `browser-nativesaver-${UNIQUE_PLUGIN_ID}-${fileName.toLowerCase()}`;
 // How long a save waits for the tab that holds the lock.
 const SAVE_LOCK_WAIT_MS = 30 * 1000;
 
-// Runs `save` once no other tab is checking or writing the wiki file of `location`. Chrome frees
-// the lock when `save` is over, or its tab is closed. Where the browser has no locks, or refuses
-// them, `save` runs right away.
-export async function withSaveLock(location: SaveLocation, save: () => Promise<void>): Promise<void> {
+// Runs `save` once no other tab is checking or writing the wiki file named `fileName`. Chrome
+// frees the lock when `save` is over, or its tab is closed. Where the browser has no locks, or
+// refuses them, `save` runs right away.
+export async function withNamedSaveLock<T>(fileName: string, save: () => Promise<T>): Promise<T> {
     const locks = window.navigator && window.navigator.locks;
     if (!locks) {
         return save();
@@ -76,7 +76,7 @@ export async function withSaveLock(location: SaveLocation, save: () => Promise<v
     const waiting = new AbortController();
     const timer = window.setTimeout(() => waiting.abort(), SAVE_LOCK_WAIT_MS);
     try {
-        await locks.request(saveLockName(location), { signal: waiting.signal }, () => {
+        return await locks.request(saveLockName(fileName), { signal: waiting.signal }, () => {
             started = true;
             window.clearTimeout(timer);
             return save();
@@ -89,10 +89,14 @@ export async function withSaveLock(location: SaveLocation, save: () => Promise<v
             throw new SaveError("Another tab is still saving this wiki.", err);
         }
         logDebug("Saving without the lock shared by the tabs: %o", err);
-        await save();
+        return await save();
     } finally {
         window.clearTimeout(timer);
     }
+}
+
+export function withSaveLock<T>(location: SaveLocation, save: () => Promise<T>): Promise<T> {
+    return withNamedSaveLock(location.fileHandle.name, save);
 }
 
 // Calls `look` when the page comes back into view, or its window gets the focus: the wiki file

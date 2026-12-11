@@ -91,6 +91,13 @@ function savedCodeChanged(before: Map<string, any> | null, written: Map<string, 
 export class TabSync {
     private readonly tabId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     private channel: BroadcastChannel | null = null;
+    private dispatchingRemote: Map<string, any> | null = null;
+
+    // True while a peer edit or deletion of `title` is being applied or dispatched to "change" listeners.
+    isPeerChange(title: string): boolean {
+        return (this.dispatchingRemote !== null && this.isRemoteUnchanged(this.dispatchingRemote, title))
+            || this.isRemoteUnchanged(this.remoteTouched, title);
+    }
     // Titles written into this wiki from a peer message in the current tick, mapped to the remote
     // tiddler value (or undefined on delete), so this tab neither echoes them back nor counts them
     // as local unsaved edits in SaverHandler unless a local edit overwrote them in the same tick.
@@ -274,6 +281,14 @@ export class TabSync {
     private onWikiChange(changes: Record<string, unknown>) {
         const remote = this.remoteTouched;
         this.remoteTouched = new Map<string, any>();
+        this.dispatchingRemote = remote.size > 0 ? remote : null;
+        if (remote.size > 0) {
+            Promise.resolve().then(() => {
+                if (this.dispatchingRemote === remote) {
+                    this.dispatchingRemote = null;
+                }
+            });
+        }
         this.pendingRemoteDiscount = 0;
 
         const handler = typeof $tw !== "undefined" && $tw.saverHandler;
@@ -380,32 +395,36 @@ export class TabSync {
     }
 
     private applyRemoteChanges(upserts: Record<string, string>[], deletes: string[]) {
+        const syncer = typeof $tw !== "undefined" && $tw.syncer && $tw.syncer.wiki === this.wiki ? $tw.syncer : null;
+        let touchedSyncer = false;
         for (const fields of upserts) {
-            if (!fields || !fields.title || fields.title === PLUGIN_SETTINGS_DATA || !isContent(fields.title, null)) {
-                continue;
-            }
+            if (!fields || !fields.title || fields.title === PLUGIN_SETTINGS_DATA || !isContent(fields.title, null)) continue;
             const incoming = new $tw.Tiddler(fields);
-            if (incoming.fields["draft.of"] || isCode(incoming) || !isContent(fields.title, incoming)) {
-                continue;
-            }
+            if (incoming.fields["draft.of"] || isCode(incoming) || !isContent(fields.title, incoming)) continue;
             const existing = this.wiki.getTiddler(fields.title);
-            if (isCode(existing) || (existing && same(existing, incoming))) {
-                continue;
-            }
+            if (isCode(existing) || (existing && same(existing, incoming))) continue;
             this.remoteTouched.set(fields.title, incoming);
-            this.wiki.addTiddler(incoming);
+            // Keeps the syncer's changeCount in step so the peer edit is not written again; the
+            // adaptor records the new file revision once written.
+            if (syncer && syncer.syncadaptor && typeof syncer.storeTiddler === "function") {
+                syncer.storeTiddler(fields);
+                touchedSyncer = true;
+            } else {
+                this.wiki.addTiddler(incoming);
+            }
         }
         for (const title of deletes) {
-            if (!title || title === PLUGIN_SETTINGS_DATA || !isContent(title, null) || this.knownCodeTitles.has(title)) {
-                continue;
-            }
+            if (!title || title === PLUGIN_SETTINGS_DATA || !isContent(title, null) || this.knownCodeTitles.has(title)) continue;
             const existing = this.wiki.getTiddler(title);
-            if (!existing || existing.fields["draft.of"] || isCode(existing)) {
-                continue;
-            }
+            if (!existing || existing.fields["draft.of"] || isCode(existing)) continue;
             this.remoteTouched.set(title, undefined);
+            if (syncer && syncer.tiddlerInfo) {
+                delete syncer.tiddlerInfo[title];
+                touchedSyncer = true;
+            }
             this.wiki.deleteTiddler(title);
         }
+        if (touchedSyncer && typeof syncer.updateDirtyStatus === "function") syncer.updateDirtyStatus();
     }
 
     private unsavedDelta(): { upserts: Record<string, string>[], deletes: string[] } {

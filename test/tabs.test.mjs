@@ -436,5 +436,89 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(tabSameFile.wiki.getTiddler(RELOAD_NEEDED)?.fields.file, 'wiki.html');
 			assert.equal(tabOtherFile.wiki.getTiddler(RELOAD_NEEDED), undefined);
 		});
+
+		test('with a sync adaptor attached, peer-tab edits report isPeerChange(title) in change listeners and do not queue duplicate adaptor saves or deletes', async () => {
+			const adaptorCalls = [];
+			const peerWorld = openServerWorld();
+			const sender = openTab({ world: peerWorld });
+			const receiverBrowser = createBrowser({ world: peerWorld, url: ADDRESS, revision: 'r1' });
+			const receiverWiki = new coreTw.Wiki();
+			receiverWiki.addTiddler({ title: SETTINGS, ...createWiki().settings, 'sync-tabs?': 'yes' });
+			receiverWiki.addTiddler({ title: '$:/config/SyncFilter', text: '[is[tiddler]] -[prefix[$:/status/]] -[prefix[$:/state/]] -[prefix[$:/temp/]]' });
+			receiverWiki.addTiddler({ title: 'Kept', text: 'k' });
+			receiverWiki.clearTiddlerEventQueue();
+			Object.assign(receiverBrowser.window.$tw, { Tiddler: coreTw.Tiddler, wiki: receiverWiki });
+			receiverBrowser.window.$tw.utils.stringifyList = coreTw.utils.stringifyList;
+			receiverBrowser.window.$tw.utils.parseStringArray = coreTw.utils.parseStringArray;
+
+			const { saver: receiverSaver, load: receiverLoad } = startSaver(receiverBrowser, receiverWiki);
+			const folder = receiverLoad('folder.js');
+			const syncadaptor = {
+				name: 'test-tiddler-files',
+				isReady: () => true,
+				getTiddlerInfo: () => ({}),
+				saveTiddler(tiddler, callback) {
+					adaptorCalls.push(['save', tiddler.fields.title]);
+					callback(null, {}, 1);
+				},
+				deleteTiddler(title, callback) {
+					adaptorCalls.push(['delete', title]);
+					callback(null);
+				}
+			};
+			const syncer = new coreTw.Syncer({
+				wiki: receiverWiki,
+				syncadaptor,
+				throttleInterval: 10,
+				taskTimerInterval: 10,
+				pollTimerInterval: 60000,
+				logging: false,
+				disableUI: true
+			});
+			receiverBrowser.window.$tw.syncer = syncer;
+
+			// Registered AFTER the saver and the syncer, just like another plugin's change listener:
+			// TiddlyWiki fires this asynchronously on nextTick.
+			const seenInChangeListener = [];
+			receiverWiki.addEventListener('change', changes => {
+				for (const title of Object.keys(changes)) {
+					if (title === 'FromPeer' || title === 'Kept' || title === 'LocalInReceiver') {
+						seenInChangeListener.push([title, folder.isPeerChange(title)]);
+					}
+				}
+			});
+
+			await Promise.all([sender.saver.ready, receiverSaver.ready]);
+			await settle();
+			assert.equal(folder.isPeerChange('FromPeer'), false);
+
+			// Peer tab adds FromPeer and deletes Kept: change listener sees isPeerChange === true,
+			// and receiver's syncer stays clean without calling saveTiddler/deleteTiddler.
+			sender.wiki.addTiddler({ title: 'FromPeer', text: 'shared' });
+			await settle(8);
+			assert.equal(receiverWiki.getTiddlerText('FromPeer'), 'shared');
+			assert.equal(folder.isPeerChange('FromPeer'), false, 'cleared after the change event went out');
+			assert.equal(syncer.isDirty(), false);
+			assert.deepEqual(adaptorCalls, []);
+
+			sender.wiki.deleteTiddler('Kept');
+			await settle(8);
+			assert.equal(receiverWiki.getTiddler('Kept'), undefined);
+			assert.equal(syncer.isDirty(), false);
+			assert.deepEqual(adaptorCalls, []);
+
+			// A local edit in the receiver tab reports isPeerChange === false and DOES trigger saveTiddler,
+			// even if it happens to write the same text to FromPeer later.
+			receiverWiki.addTiddler({ title: 'LocalInReceiver', text: 'mine' });
+			await settle(8);
+			assert.deepEqual(seenInChangeListener, [
+				['FromPeer', true],
+				['Kept', true],
+				['LocalInReceiver', false]
+			]);
+			assert.deepEqual(adaptorCalls, [['save', 'LocalInReceiver']]);
+			clearTimeout(syncer.taskTimerId);
+			clearTimeout(syncer.pollTimerId);
+		});
 	});
 }
