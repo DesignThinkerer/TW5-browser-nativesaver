@@ -996,7 +996,8 @@ export function moduleLoader(window, requireMap = {}) {
 					return requireMap[id];
 				}
 				if (/^\.\/[\w-]+$/.test(id)) {
-					return load(id.slice(2) + '.js');
+					const dir = name.includes('/') ? name.slice(0, name.lastIndexOf('/') + 1) : '';
+					return load(dir + id.slice(2) + '.js');
 				}
 				throw new Error('Unexpected require: ' + id);
 			};

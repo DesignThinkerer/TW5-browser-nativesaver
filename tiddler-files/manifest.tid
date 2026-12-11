@@ -1,0 +1,5 @@
+title: $:/plugins/theophile.dev/nativesaver-tiddlers/manifest
+tags: $:/tags/RawMarkupWikified
+
+\rules only macrocallinline html
+<$text text=<<nativesaver-tiddlers-manifest>>/>

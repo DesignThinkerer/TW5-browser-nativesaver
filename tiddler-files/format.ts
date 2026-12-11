@@ -52,7 +52,7 @@ const SNAPSHOT_ONLY_TITLES = new Set([
     "$:/config/fileUploads/uploadsEnabled"
 ]);
 
-function isSnapshotOnlyTitle(title: string): boolean {
+export function isSnapshotOnlyTitle(title: string): boolean {
     return SNAPSHOT_ONLY_TITLES.has(title)
         || /^\$:\/(core(\/|$)|config\/(Plugins\/Disabled\/|Sync|nativesaver-tiddlers\/))/.test(title);
 }
@@ -331,7 +331,7 @@ export async function hash128(content: string | Uint8Array): Promise<string> {
     return hex;
 }
 
-function isWikiEncrypted(wiki?: any): boolean {
+export function isWikiEncrypted(wiki?: any): boolean {
     if ($tw.crypto && typeof $tw.crypto.hasPassword === "function" && $tw.crypto.hasPassword()) {
         return true;
     }
