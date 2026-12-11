@@ -7,10 +7,10 @@ For other plugins: the folder the wiki is saved in, and the files beside it, whe
 there.
 
 \*/
-import { getSaverStyle, isEnabled, logDebug, SaverStyle, setSaverStyle, TWWiki, usesFolder, wikiFileNameSetting } from "./config";
+import { getSaverStyle, isEnabled, logDebug, SaverStyle, TWWiki, usesFolder, wikiFileNameSetting } from "./config";
 import { withNamedSaveLock, withSaveLock } from "./conflict";
 import { goneMessage, SaveError } from "./errors";
-import { folderExists } from "./files";
+import { folderExists, queryReadWrite } from "./files";
 import { givenWikiFileName, IsThisPage, knownWikiFileName, SaveLocation } from "./location";
 import { Baseline, isSavedTiddler, isSnapshotOnly, readSnapshotFile, snapshotCodeDiffers } from "./merge";
 import { readRememberedHandle } from "./remembered";
@@ -38,7 +38,7 @@ export interface TiddlerFilesBridge {
 }
 
 // What the saver tells this module about itself.
-interface Source {
+export interface FolderSource {
     wiki: TWWiki;
     hasPickers?: boolean;
     askForLocation?(): boolean;
@@ -52,10 +52,9 @@ interface Source {
     // Whether TabSync is currently applying or dispatching an edit or deletion of `title` from another tab.
     isPeerChange?(title: string): boolean;
     readyState?(): boolean;
-    allowAccess?(): Promise<void>;
-    chooseFile?(): Promise<void>;
+    allowAccess?(handle?: FileSystemHandle, skipQuery?: boolean): Promise<void>;
+    chooseFile?(styleOverride?: SaverStyle): Promise<void>;
     forgetGoneFolder?(err: SaveError): Promise<void>;
-    styleChanged?(): void;
     idle?(): Promise<void>;
     ensureLocation?(): Promise<SaveLocation>;
     checkFolderConflict?(location: SaveLocation): Promise<SaveError | null>;
@@ -67,13 +66,14 @@ interface Source {
     clearArmedSnapshot?(done: (ok: boolean) => void): void;
 }
 
-let source: Source | null = null;
+let source: FolderSource | null = null;
 let cachedStorage: { folder: FileSystemDirectoryHandle, storage: WikiStorage } | null = null;
 let cachedWikiFile: { folder: FileSystemDirectoryHandle, name: string } | null = null;
 let tiddlerFiles: TiddlerFilesBridge | null = null;
 let detachSourceListeners: (() => void) | null = null;
 let snapshotTimer: number | null = null;
 let snapshotInFlight: Promise<boolean> | null = null;
+let reconcilingFolder = 0;
 let changeGen = 0;
 let savedGen = 0;
 let renderingGen = -1;
@@ -138,7 +138,7 @@ function flushPendingWikiChanges() {
 }
 
 // Called by the saver when TiddlyWiki creates it. Without a saver, there is no folder.
-export function provideWikiFolder(from: Source) {
+export function provideWikiFolder(from: FolderSource) {
     if (detachSourceListeners) {
         detachSourceListeners();
         detachSourceListeners = null;
@@ -148,12 +148,16 @@ export function provideWikiFolder(from: Source) {
     cachedStorage = null;
     cachedWikiFile = null;
     snapshotInFlight = null;
+    reconcilingFolder = 0;
     changeGen = 0;
     savedGen = 0;
     renderingGen = -1;
     preCounted.clear();
 
-    from.wiki.addEventListener("change", changes => {
+    const onChange = (changes: Record<string, unknown>) => {
+        if (source !== from) {
+            return;
+        }
         try {
             if (!tiddlerFilesActive()) {
                 return;
@@ -178,7 +182,8 @@ export function provideWikiFolder(from: Source) {
         } finally {
             preCounted.clear();
         }
-    });
+    };
+    from.wiki.addEventListener("change", onChange);
 
     const onVisibility = () => {
         if (source === from && window.document && window.document.visibilityState === "hidden" && tiddlerFilesActive()) {
@@ -188,14 +193,18 @@ export function provideWikiFolder(from: Source) {
             }
         }
     };
-    if (window.document && typeof window.document.addEventListener === "function") {
+    const hasDoc = Boolean(window.document && typeof window.document.addEventListener === "function");
+    if (hasDoc) {
         window.document.addEventListener("visibilitychange", onVisibility);
-        detachSourceListeners = () => {
-            if (typeof window.document.removeEventListener === "function") {
-                window.document.removeEventListener("visibilitychange", onVisibility);
-            }
-        };
     }
+    detachSourceListeners = () => {
+        if (typeof from.wiki.removeEventListener === "function") {
+            from.wiki.removeEventListener("change", onChange);
+        }
+        if (hasDoc && typeof window.document.removeEventListener === "function") {
+            window.document.removeEventListener("visibilitychange", onVisibility);
+        }
+    };
 }
 
 // Registers (or clears) the tiddler-files plugin bridge. Returns a function that unregisters it.
@@ -238,6 +247,7 @@ export async function finishFolderReady(picked: boolean): Promise<void> {
     if (!ensureLocation || !checkFolderConflict || !markFolderReady || !failAction || !saveNow) {
         return;
     }
+    reconcilingFolder++;
     try {
         const location = picked && current.location() ? current.location()! : await ensureLocation();
         const conflict = await checkFolderConflict(location);
@@ -245,15 +255,25 @@ export async function finishFolderReady(picked: boolean): Promise<void> {
             failAction(conflict);
             return;
         }
-        await markFolderReady();
         const shouldSave = await notifyFolderReady(picked);
+        await markFolderReady();
         const file = await location.fileHandle.getFile().catch(() => null);
         if (shouldSave || (file !== null && file.size === 0)) {
             saveNow();
         }
     } catch (err) {
         failAction(err);
+    } finally {
+        reconcilingFolder--;
     }
+}
+
+export async function finishFolderOrSave(picked: boolean, isDir: boolean, save: () => void): Promise<void> {
+    if (hasFolderReadyHook() && isDir) {
+        await finishFolderReady(picked);
+        return;
+    }
+    save();
 }
 
 export async function isContentOnlySnapshot(baseline: Baseline, file: File): Promise<boolean> {
@@ -280,7 +300,9 @@ export function markSnapshotDirty(): void {
     maybeScheduleSnapshot();
 }
 
-async function runSilentSnapshot(current: Source): Promise<boolean> {
+// Renders and writes a snapshot via TiddlyWiki's saverHandler with method "autosave", so turning
+// $:/config/AutoSave off also disables background snapshots until a manual save.
+async function runSilentSnapshot(current: FolderSource): Promise<boolean> {
     const handler = typeof $tw !== "undefined" && $tw && $tw.saverHandler;
     const { armSnapshot, clearArmedSnapshot } = current;
     if (!handler || typeof handler.saveWiki !== "function" || !armSnapshot || !clearArmedSnapshot) {
@@ -307,7 +329,7 @@ async function runSilentSnapshot(current: Source): Promise<boolean> {
 export function saveSnapshot(): Promise<boolean> {
     const current = source;
     const canTakeSnapshot = current && current.canTakeSnapshot;
-    if (!current || !canTakeSnapshot) {
+    if (!current || !canTakeSnapshot || reconcilingFolder > 0) {
         return Promise.resolve(false);
     }
     flushPendingWikiChanges();
@@ -348,7 +370,7 @@ export function onSaverPeerSaved(allLocalSaved: boolean): void {
     }
 }
 
-// On a user click: switches "Save to" to the folder when set to one file, asks Chrome for
+// On a user click: switches "Save to" from one file to the folder once picked, asks Chrome for
 // permission on a remembered folder (or opens the folder picker when none is remembered or the
 // current folder does not hold this wiki), and returns whether `wikiStorage()` is now available.
 export async function askForWikiFolder(): Promise<boolean> {
@@ -362,46 +384,60 @@ export async function askForWikiFolder(): Promise<boolean> {
     if (!current.hasPickers || !current.allowAccess || !current.chooseFile) {
         return false;
     }
-    if (!usesFolder(getSaverStyle(current.wiki))) {
-        setSaverStyle(current.wiki, SaverStyle.SingleFileFolder);
-        if (current.styleChanged) {
-            current.styleChanged();
+    const ready = async () => (await wikiStorage()) !== null && (!current.readyState || current.readyState());
+    const previousStyle = getSaverStyle(current.wiki);
+    if (!usesFolder(previousStyle)) {
+        await current.chooseFile(SaverStyle.SingleFileFolder);
+        if (current.idle) {
+            await current.idle();
         }
+        return ready();
     }
     const location = current.location();
     const skipRemembered = Boolean(current.askForLocation && current.askForLocation());
     const candidate = (location && location.dirHandle) || (skipRemembered ? null : await readRememberedHandle(current.wiki));
     const dir = candidate && candidate.kind === "directory" ? candidate as FileSystemDirectoryHandle : null;
     if (dir) {
-        const granted = (await dir.queryPermission({ mode: "readwrite" }).catch(() => "prompt")) === "granted";
+        const granted = (await queryReadWrite(dir)) === "granted";
         if (!granted) {
-            await current.allowAccess();
+            await current.allowAccess(dir, true);
             if (current.idle) {
                 await current.idle();
             }
-            return (await wikiStorage()) !== null && (!current.readyState || current.readyState());
+            return ready();
         }
         if (await wikiStorage()) {
             if (current.readyState && !current.readyState()) {
-                await current.allowAccess();
+                await current.allowAccess(dir);
                 if (current.idle) {
                     await current.idle();
                 }
             }
-            return (await wikiStorage()) !== null && (!current.readyState || current.readyState());
+            return ready();
         }
-        if (!(await folderExists(dir))) {
+        // Chrome expires click user activation after ~5 s: open the directory picker right away
+        // instead of waiting on folderExists(dir) first, and only mark the old folder gone if
+        // picking fails or is cancelled.
+        await current.chooseFile();
+        if (current.idle) {
+            await current.idle();
+        }
+        if (await ready()) {
+            return true;
+        }
+        const activeLoc = current.location();
+        if ((!activeLoc || activeLoc.dirHandle === dir) && !(await folderExists(dir))) {
             if (current.forgetGoneFolder) {
                 await current.forgetGoneFolder(new SaveError(goneMessage(dir.name), undefined, "choose"));
             }
-            return false;
         }
+        return false;
     }
     await current.chooseFile();
     if (current.idle) {
         await current.idle();
     }
-    return (await wikiStorage()) !== null && (!current.readyState || current.readyState());
+    return ready();
 }
 
 // The folder the wiki is saved in, for a plugin that writes files beside it, such as the images

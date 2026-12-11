@@ -10,13 +10,15 @@ import { CHECK_CONSISTENCY_FIELD, getSaverStyle, logDebug, SaverStyle, setting, 
 import { isServedFromFS, reloadOpensFile } from "./page";
 import { pageIsServedFrom } from "./server";
 import { ConflictHelp, errorName, goneMessage, SaveError } from "./errors";
-import { IsThisPage, isOwnWrite, knownWikiFileName, SaveLocation } from "./location";
+import { FileStamp, followWikiFileName, IsThisPage, isOwnWrite, knownWikiFileName, locationName, SaveLocation } from "./location";
 import { readRememberedHandle } from "./remembered";
 import { ServerWiki } from "./put";
-import { stillExists, writeFile } from "./files";
-import { BackupPlace, Backups, placeIn, placeOf, replacedFile } from "./backups";
+import { ensurePermission, stillExists, writeFile } from "./files";
+import { BackupPlace, Backups, fileToReplace, keepFirst, placeIn, placeOf, replacedFile } from "./backups";
 import { handleStorage } from "./storage";
 import { SaverState, SaverStatus } from "./status";
+import { ChangeReport } from "./merge";
+import { PreparedTabSave, TabSync } from "./tabs";
 import { REVISION_META, REVISION_SEARCH_BYTES, startRevision, textRevision } from "./compressed";
 export { REVISION_SEARCH_BYTES, startRevision, textRevision };
 
@@ -366,6 +368,13 @@ export class ConflictCheck {
         return null;
     }
 
+    checkFolderLocation(location: SaveLocation, isThisPage: IsThisPage): Promise<SaveError | null> {
+        if (!this.shouldCheck()) {
+            return Promise.resolve(null);
+        }
+        return this.changedElsewhere({ server: null, location, useRemembered: false, wikiFile: location.fileHandle.name, isThisPage });
+    }
+
     // On opening the wiki: the conflict message, and what it means for this page, if the
     // remembered file has changes that this page doesn't have, or null. Any failure leaves it to the check before the first save.
     // `wikiFile` is the wiki file's name in a remembered folder, or null when it cannot be told.
@@ -452,5 +461,67 @@ export class ConflictCheck {
             return this.inspectRemembered(handle, style, isThisPage, !hasLocation && !saveSettled);
         }
         return { state: hasPickers ? "choose" : "unsupported", gone: false, rememberedPlace: null, backupsIn: null };
+    }
+
+    async prepareReplace(noBackups: boolean, server: ServerWiki | null, location: SaveLocation | null, isThisPage: IsThisPage, found: string | null): Promise<void> {
+        await keepFirst(this.wiki, noBackups, () => server ? server.current() : fileToReplace(this.wiki, location, isThisPage, found));
+    }
+
+    async prepareCombine(changes: ChangeReport, noBackups: boolean, server: ServerWiki | null, location: SaveLocation | null, handle: FileSystemHandle | null): Promise<boolean> {
+        if (handle) {
+            await ensurePermission(handle, true);
+        }
+        const file = await changes.combine(version => keepFirst(this.wiki, noBackups, async () => version));
+        if (!file) {
+            return false;
+        }
+        await this.adopt(file, server, location);
+        return true;
+    }
+
+    async writeToLocation(
+        location: SaveLocation,
+        text: string,
+        interactive: boolean,
+        overwrite: Overwrite,
+        isThisPage: IsThisPage,
+        backups: Backups,
+        onRename: (next: SaveLocation) => void,
+        onGone: () => Promise<void>
+    ): Promise<void> {
+        try {
+            const followed = await followWikiFileName(location, this.wiki, isThisPage, interactive);
+            if (followed !== location) {
+                location = followed;
+                onRename(followed);
+            }
+            await ensurePermission(location.permissionHandle, interactive);
+            await withSaveLock(location, () => this.checkAndWrite(location, text, overwrite, backups));
+        } catch (err) {
+            if (errorName(err) !== "NotFoundError") {
+                throw err;
+            }
+            // The file or its folder was moved or deleted: ask for a new one, without an alert.
+            await onGone();
+            throw new SaveError(goneMessage(locationName(location)), err, "choose");
+        }
+    }
+
+    finishTabSave(tabs: TabSync, preparedSave: PreparedTabSave, server: ServerWiki | null, location: SaveLocation | null, statusFile: string, savedAt: string): void {
+        const file = server ? server.name : (location ? locationName(location) : statusFile);
+        const finish = (canReload: boolean) => tabs.finishSave(preparedSave, true, {
+            revision: this.currentRevision(),
+            stamp: location && location.stamp ? { ...location.stamp } : null,
+            serverVersion: server ? server.snapshotVersion() : null,
+            file,
+            remembered: Boolean(location && location.remembered),
+            canReload,
+            savedAt
+        });
+        if (server || !preparedSave.codeChanged || !location) {
+            finish(Boolean(server));
+        } else {
+            location.fileHandle.getFile().then(pageIsServedFrom).catch(() => false).then(finish);
+        }
     }
 }

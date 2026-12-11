@@ -7,11 +7,13 @@ What the settings page and the dialog show about saving.
 
 \*/
 import { isBackupCopy } from "./backups";
-import { logDebug, setupLogging, TWWiki } from "./config";
-import { ConflictHelp, errorText, SaveError } from "./errors";
+import { isEnabled, logDebug, SaverStyle, setting, setupLogging, SHOW_WELCOME_MODAL_FIELD, TWWiki, usesFolder, YES } from "./config";
+import { ConflictHelp, errorText, notAllowedMessage, SaveError } from "./errors";
 import { canInstallApp } from "./install";
 import { locationName, SaveLocation } from "./location";
 import { getWikiFileName, isServedFromFS, isServedFromWeb, pageFileName, pageFolder } from "./page";
+
+declare const $tw: any;
 
 // Not saved with the wiki ($:/temp/); the settings page shows it.
 const STATUS_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
@@ -99,8 +101,20 @@ export async function pageStatus(wiki: TWWiki): Promise<Partial<SaverStatus>> {
     };
 }
 
+export function readyStatus(): Partial<SaverStatus> {
+    return { state: "ready", permission: "granted", error: "", "can-reload": "", "website-version": "" };
+}
+
 export function savedStatus(lastSaved: string): Partial<SaverStatus> {
-    return { state: "ready", permission: "granted", "last-saved": lastSaved, error: "", "can-reload": "", "website-version": "" };
+    return { ...readyStatus(), "last-saved": lastSaved };
+}
+
+export function clearSaverDirty(): void {
+    const handler = typeof $tw !== "undefined" && $tw.saverHandler;
+    if (handler && typeof handler.updateDirtyStatus === "function") {
+        handler.numChanges = 0;
+        handler.updateDirtyStatus();
+    }
 }
 
 // What a failed save or file choice means for the status, the dialog, and TiddlyWiki's alert.
@@ -125,13 +139,41 @@ export function failureOutcome(err: unknown, onReturn = false): { changes: Parti
 }
 
 // Status update when "Save to" switches between one file and the folder.
-export function statusOnStyleSwitch(status: SaverStatus, current: SaveLocation | null, matching: SaveLocation | null, left: LeftLocation | null): { left: LeftLocation | null, changes: Partial<SaverStatus> } {
+export function statusOnStyleSwitch(status: SaverStatus, current: SaveLocation | null, style: SaverStyle, shownStyle: SaverStyle, left: LeftLocation | null): { left: LeftLocation | null, changes: Partial<SaverStatus> } | null {
+    // On a server that takes PUT, saves go to its file whatever the choice.
+    if (status.server || usesFolder(style) === usesFolder(shownStyle)) {
+        return null;
+    }
+    const matching = current && usesFolder(current.style) === usesFolder(style) ? current : null;
     const restored = left && left.location === matching ? left.status : { state: "ready" as SaverState };
     const { state, error, "can-reload": canReload, "website-version": websiteVersion } = status;
     const nextLeft = matching || !current ? null : { location: current, status: { state, error, "can-reload": canReload, "website-version": websiteVersion } };
     const changes = matching ? { ...restored, file: locationName(matching) }
         : { state: "choose" as SaverState, file: "", error: "", "can-reload": "" as const, "website-version": "" as const };
     return { left: nextLeft, changes };
+}
+
+export function allowRefusedStatus(name: string, permission: PermissionState): Partial<SaverStatus> {
+    return { state: "allow", permission, error: notAllowedMessage(name), "can-reload": "", "website-version": "" };
+}
+
+export function triggerSave() {
+    $tw.rootWidget.dispatchEvent({ type: "tm-save-wiki" });
+}
+
+export function tabSaverState(revision: string | null, status: SaverStatus, onServer: boolean, location: SaveLocation | null) {
+    return {
+        revision,
+        conflict: status.state === "conflict",
+        onServer,
+        locationFile: location ? locationName(location) : null,
+        statusFile: status.file,
+        remembered: status.remembered === "yes"
+    };
+}
+
+export function shouldShowWelcome(wiki: TWWiki, state: SaverState, saveSettled: boolean): boolean {
+    return setting(wiki, SHOW_WELCOME_MODAL_FIELD) === YES && isEnabled(wiki) && state !== "ready" && state !== "unsupported" && !saveSettled;
 }
 
 // After "Forget the file": nothing chosen, and what the page and the browser tell, as before.

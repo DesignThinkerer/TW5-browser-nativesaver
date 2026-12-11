@@ -6,7 +6,29 @@ module-type: library
 Reading and writing through File System Access handles.
 
 \*/
+import { logDebug } from "./config";
 import { errorName, notAllowedMessage, SaveError } from "./errors";
+
+export async function queryReadWrite(handle: FileSystemHandle): Promise<PermissionState | null> {
+    try {
+        return await handle.queryPermission({ mode: "readwrite" });
+    } catch (err) {
+        logDebug("Could not query permission: %o", err);
+        return null;
+    }
+}
+
+export async function promptReadWrite(handle: FileSystemHandle, skipQuery = false): Promise<PermissionState | null> {
+    try {
+        if (!skipQuery && (await handle.queryPermission({ mode: "readwrite" })) === "granted") {
+            return "granted";
+        }
+        return await handle.requestPermission({ mode: "readwrite" });
+    } catch (err) {
+        logDebug("Could not ask for permission: %o", err);
+        return null;
+    }
+}
 
 export async function hasFile(dir: FileSystemDirectoryHandle, name: string): Promise<boolean> {
     try {

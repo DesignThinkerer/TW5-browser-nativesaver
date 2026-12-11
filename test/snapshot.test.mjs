@@ -115,7 +115,7 @@ for (const core of CORES) describe('tiddler-files saver plumbing, on ' + core.la
 			return false;
 		});
 
-		const { saver, load } = startSaver(browser, wiki);
+		const { saverModule, saver, load } = startSaver(browser, wiki);
 		saverRef = saver;
 		const folderMod = load('folder.js');
 		const mergeMod = load('merge.js');
@@ -135,7 +135,7 @@ for (const core of CORES) describe('tiddler-files saver plumbing, on ' + core.la
 			return wikiPage(store([...byTitle.values()]), mark);
 		};
 
-		return { world, browser, wiki, saver, load, folderMod, mergeMod, saverHandler, autosaves, notifications, renderSnapshot, htmlWith, shown };
+		return { world, browser, wiki, saverModule, saver, load, folderMod, mergeMod, saverHandler, autosaves, notifications, renderSnapshot, htmlWith, shown };
 	}
 
 	describe('asking for the wiki folder on a click', () => {
@@ -285,6 +285,105 @@ for (const core of CORES) describe('tiddler-files saver plumbing, on ' + core.la
 			assert.equal(second.shown().state, 'conflict');
 			assert.equal(world.content('folder/wiki.html'), withPlugin);
 		});
+
+		test('cancelling askForWikiFolder() in one-file mode keeps "Save to" and the current file status untouched', async () => {
+			// 1. Before any file is chosen:
+			const freshWorld = new World();
+			freshWorld.nextPicks = ['cancel'];
+			const fresh = openRealTab({
+				world: freshWorld,
+				url: 'file:///home/me/wiki.html',
+				settings: { 'save-style': 'single-file' }
+			});
+			await fresh.saver.ready;
+			assert.equal(await fresh.folderMod.askForWikiFolder(), false);
+			assert.equal(fresh.wiki.getTiddler(SETTINGS).fields['save-style'], 'single-file');
+			assert.equal(fresh.shown().state, 'choose');
+
+			// 2. While saving to a single file already:
+			const fileWorld = new World();
+			fileWorld.nextPicks = ['wiki.html', 'cancel'];
+			const inFile = openRealTab({
+				world: fileWorld,
+				url: 'file:///home/me/wiki.html',
+				settings: { 'save-style': 'single-file' }
+			});
+			await inFile.saver.ready;
+			inFile.saverHandler.saveWiki({ method: 'save' });
+			await inFile.saver.idle();
+			assert.equal(inFile.shown().state, 'ready');
+			assert.equal(inFile.shown().file, 'wiki.html');
+			assert.equal(await inFile.folderMod.askForWikiFolder(), false);
+			assert.equal(inFile.wiki.getTiddler(SETTINGS).fields['save-style'], 'single-file');
+			assert.equal(inFile.shown().state, 'ready');
+			assert.equal(inFile.shown().file, 'wiki.html');
+
+			// 3. Even when an old deleted folder handle sits in IndexedDB:
+			const seedWorld = new World();
+			seedWorld.dirs.add('gone');
+			seedWorld.nextPicks = ['gone'];
+			const seeded = openRealTab({ world: seedWorld, settings: { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes' } });
+			await seeded.saver.ready;
+			seeded.saverHandler.saveWiki({ method: 'save' });
+			await seeded.saver.idle();
+			seedWorld.dirs.delete('gone');
+			seedWorld.files.delete('gone/wiki.html');
+			seedWorld.nextPicks = ['cancel'];
+			const reopened = openRealTab({
+				world: seedWorld,
+				indexedDB: seeded.browser.indexedDB,
+				url: 'file:///home/me/wiki.html',
+				settings: { 'save-style': 'single-file', 'allow-indexedDB?': 'yes' }
+			});
+			await reopened.saver.ready;
+			assert.equal(await reopened.folderMod.askForWikiFolder(), false);
+			assert.equal(reopened.wiki.getTiddler(SETTINGS).fields['save-style'], 'single-file');
+			assert.equal(reopened.shown().state, 'choose');
+		});
+
+		test('a snapshot cannot run while onFolderReady is still reconciling the folder', async () => {
+			const world = new World();
+			world.dirs.add('folder');
+			world.nextPicks = ['folder'];
+			const initial = wikiPage(store([
+				{ title: SETTINGS, ...createWiki({ 'save-style': 'single-file' }).settings },
+				{ title: 'Note A', text: 'in snapshot' }
+			]), 'r1');
+			world.writeFile('folder/wiki.html', initial);
+
+			const tab = openRealTab({
+				world, revision: 'r1',
+				settings: { 'save-style': 'single-file' },
+				tiddlers: [{ title: 'Note A', text: 'in snapshot' }]
+			});
+			await tab.saver.ready;
+
+			let enteredReady, releaseReady;
+			const inHook = new Promise(resolve => { enteredReady = resolve; });
+			const waitHook = new Promise(resolve => { releaseReady = resolve; });
+			tab.folderMod.registerTiddlerFiles({
+				isActive: () => true,
+				async onFolderReady() {
+					enteredReady();
+					await waitHook;
+					tab.wiki.addTiddler({ title: 'From Folder', text: 'reconciled' });
+				}
+			});
+
+			const asking = tab.folderMod.askForWikiFolder();
+			await inHook;
+			assert.notEqual(tab.shown().state, 'ready', 'not ready until onFolderReady completes');
+			tab.browser.hidePage();
+			assert.equal(await tab.folderMod.saveSnapshot(), false, 'background snapshot blocked during onFolderReady');
+			assert.equal(tab.autosaves.length, 0);
+			assert.equal(world.content('folder/wiki.html'), initial);
+
+			releaseReady();
+			assert.equal(await asking, true);
+			await tab.saver.idle();
+			assert.equal(tab.shown().state, 'ready');
+			assert.equal(tab.mergeMod.fileTiddlers(world.content('folder/wiki.html')).get('From Folder')?.fields.text, 'reconciled');
+		});
 	});
 
 	describe('silent background snapshots on timer and hidden tab', () => {
@@ -387,6 +486,110 @@ for (const core of CORES) describe('tiddler-files saver plumbing, on ' + core.la
 				assert.deepEqual(world.modals, []);
 			} finally {
 				stop();
+			}
+		});
+
+		test('respects $:/config/AutoSave: disables background snapshots while off, keeps manual saves working, and resumes when turned back on', async () => {
+			const world = new World();
+			world.dirs.add('folder');
+			world.nextPicks = ['folder'];
+			const tab = openRealTab({ world });
+			await tab.saver.ready;
+			tab.saverHandler.saveWiki({ method: 'save' });
+			await tab.saver.idle();
+			tab.autosaves.length = 0;
+
+			const stop = tab.folderMod.registerTiddlerFiles({ isActive: () => true, snapshotIntervalMs: () => 25 });
+			try {
+				tab.wiki.addTiddler({ title: '$:/config/AutoSave', text: 'no' });
+				tab.wiki.addTiddler({ title: 'Note A', text: 'edited while autosave off' });
+				await sleep(60);
+				assert.equal(tab.autosaves.length, 0);
+				tab.browser.hidePage();
+				assert.equal(await tab.folderMod.saveSnapshot(), false);
+				await tab.saver.idle();
+				assert.equal(tab.autosaves.length, 0);
+
+				// Manual save still writes the snapshot.
+				tab.browser.window.$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+				await tab.saver.idle();
+				assert.equal(tab.autosaves.length, 0);
+				assert.equal(tab.mergeMod.fileTiddlers(world.content('folder/wiki.html')).get('Note A')?.fields.text, 'edited while autosave off');
+
+				// Re-enabling $:/config/AutoSave resumes background snapshots on new edits.
+				tab.browser.showPage();
+				tab.wiki.addTiddler({ title: '$:/config/AutoSave', text: 'yes' });
+				tab.wiki.addTiddler({ title: 'Note B', text: 'edited after autosave on' });
+				await until(() => tab.autosaves.length === 1, 'snapshot resumes once AutoSave is re-enabled');
+				await tab.saver.idle();
+				assert.equal(tab.mergeMod.fileTiddlers(world.content('folder/wiki.html')).get('Note B')?.fields.text, 'edited after autosave on');
+			} finally {
+				stop();
+			}
+		});
+
+		test('recreating the saver on the same wiki detaches the previous folder change listener', async () => {
+			const world = new World();
+			world.dirs.add('folder');
+			world.nextPicks = ['folder'];
+			const tab = openRealTab({ world });
+			await tab.saver.ready;
+
+			const removed = [];
+			const origRemove = tab.wiki.removeEventListener.bind(tab.wiki);
+			tab.wiki.removeEventListener = (type, listener) => {
+				if (type === 'change') {
+					removed.push(listener);
+				}
+				return origRemove(type, listener);
+			};
+
+			const beforeListeners = [...tab.wiki.eventListeners.change];
+			const recreated = tab.saverModule.create(tab.wiki);
+			await recreated.ready;
+			assert.equal(removed.length, 1, 'previous folder.js change listener was removed');
+			assert.equal(beforeListeners.includes(removed[0]), true, 'removed listener was registered on wiki');
+			assert.equal(tab.wiki.eventListeners.change.includes(removed[0]), false, 'stale listener is gone from wiki');
+
+			// Also without removeEventListener: stale listeners ignore events once replaced by another wiki.
+			const oldListeners = [];
+			const oldWiki = {
+				...createWiki({ 'save-style': 'single-file-folder' }),
+				addEventListener(type, fn) {
+					if (type === 'change') {
+						oldListeners.push(fn);
+					}
+				}
+			};
+			const newWiki = createWiki({ 'save-style': 'single-file-folder' });
+			const stubSource = w => ({
+				wiki: w,
+				location: () => null,
+				isThisPage: async () => false,
+				server: async () => null,
+				canTakeSnapshot: () => true,
+				armSnapshot: done => done(true),
+				clearArmedSnapshot: () => {}
+			});
+			const stopBridge = tab.folderMod.registerTiddlerFiles({ isActive: () => true, snapshotIntervalMs: () => 20 });
+			try {
+				tab.folderMod.provideWikiFolder(stubSource(oldWiki));
+				tab.folderMod.provideWikiFolder(stubSource(newWiki));
+				oldWiki.addTiddler({ title: 'Stale Note', text: 'ignored' });
+				let snapshotRuns = 0;
+				tab.browser.window.$tw.saverHandler = {
+					saveWiki() {
+						snapshotRuns++;
+						return true;
+					}
+				};
+				for (const fn of oldListeners) {
+					fn({ 'Stale Note': { modified: true } });
+				}
+				await sleep(50);
+				assert.equal(snapshotRuns, 0);
+			} finally {
+				stopBridge();
 			}
 		});
 	});
@@ -620,6 +823,58 @@ for (const core of CORES) describe('tiddler-files saver plumbing, on ' + core.la
 				assert.equal(tab.shown().state, 'ready');
 			} finally {
 				stop();
+			}
+		});
+
+		test('other plugins declare their own snapshot-only titles via registerTiddlerFiles({ isSnapshotOnly }) instead of Native Saver hardcoding them', async () => {
+			const otherPluginTitles = [
+				{ title: '$:/plugins/theophile.dev/nativesaver-tiddlers/settings-data', text: 'x' },
+				{ title: '$:/config/nativesaver-files/enabled', text: 'no' },
+				{ title: '$:/config/fileUploader', text: 'nativesaver' }
+			];
+
+			// Without custom isSnapshotOnly, Native Saver treats other plugins' config tiddlers as content.
+			const plainWorld = new World();
+			plainWorld.dirs.add('folder');
+			plainWorld.nextPicks = ['folder'];
+			const plainTab = openRealTab({ world: plainWorld });
+			const stopPlain = plainTab.folderMod.registerTiddlerFiles({ isActive: () => true });
+			try {
+				await plainTab.saver.ready;
+				plainTab.saverHandler.saveWiki({ method: 'save' });
+				await plainTab.saver.idle();
+				plainWorld.writeFile('folder/wiki.html', plainTab.htmlWith([otherPluginTitles[1]], 'r50'));
+				plainTab.saverHandler.saveWiki({ method: 'save' });
+				await plainTab.saver.idle();
+				assert.equal(plainTab.shown().state, 'ready', 'Native Saver does not hardcode nativesaver-files titles');
+			} finally {
+				stopPlain();
+			}
+
+			// With tiddler-files/format.js providing isSnapshotOnly, those titles trigger snapshot conflicts.
+			for (const item of otherPluginTitles) {
+				const world = new World();
+				world.dirs.add('folder');
+				world.nextPicks = ['folder'];
+				const tab = openRealTab({ world });
+				const format = moduleLoader({ $tw }, { '$:/plugins/slaymaker1907/browser-nativesaver/merge.js': tab.mergeMod })('tiddler-files/format.js');
+				const stop = tab.folderMod.registerTiddlerFiles({
+					isActive: () => true,
+					isSnapshotOnly: (tiddler, lookup) => ['code', 'draft-of-code'].includes(format.tiddlerGroup(tiddler, lookup))
+				});
+				try {
+					await tab.saver.ready;
+					tab.saverHandler.saveWiki({ method: 'save' });
+					await tab.saver.idle();
+					const diskHtml = tab.htmlWith([item], 'r88');
+					world.writeFile('folder/wiki.html', diskHtml);
+					tab.saverHandler.saveWiki({ method: 'save' });
+					await tab.saver.idle();
+					assert.equal(tab.shown().state, 'conflict', 'format.js flags conflict on ' + item.title);
+					assert.equal(world.content('folder/wiki.html'), diskHtml);
+				} finally {
+					stop();
+				}
 			}
 		});
 	});

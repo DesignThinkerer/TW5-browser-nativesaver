@@ -214,6 +214,7 @@ export class ServerWiki {
                 await this.save(text, check);
             } catch (err) {
                 if (check && err instanceof SaveError && err.needs === "conflict" && conflicts.canIgnoreContentChanges()) {
+                    backups.invalidateKnown();
                     await this.check(conflicts);
                     await this.save(text, check);
                     return;

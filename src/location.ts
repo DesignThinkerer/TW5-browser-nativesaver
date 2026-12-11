@@ -231,7 +231,7 @@ export const getDirectoryHandle = async (wiki: TWWiki, isThisPage: IsThisPage, s
 };
 
 // The size and modification time of the wiki file right after this tab wrote it.
-interface FileStamp {
+export interface FileStamp {
     lastModified: number;
     size: number;
 }
@@ -371,4 +371,11 @@ export async function rememberedWikiFile(wiki: TWWiki, isThisPage: IsThisPage, f
 
 export function locationName(location: SaveLocation): string {
     return location.dirHandle ? `${location.dirHandle.name}/${location.fileHandle.name}` : location.fileHandle.name;
+}
+
+export async function permissionHandleFor(wiki: TWWiki, hasServer: boolean, location: SaveLocation | null, hasPickers: boolean): Promise<FileSystemHandle | null> {
+    if (hasServer || !hasPickers) {
+        return null;
+    }
+    return location ? location.permissionHandle : readRememberedHandle(wiki);
 }

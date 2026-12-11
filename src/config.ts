@@ -32,6 +32,7 @@ export interface TWWiki {
     addTiddler(tiddler: any): void;
     deleteTiddler(title: string): void;
     addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+    removeEventListener?(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     // Each tiddler, but not the shadow tiddlers of plugins.
     each(callback: (tiddler: any, title: string) => void): void;
     filterTiddlers(filter: string): string[];

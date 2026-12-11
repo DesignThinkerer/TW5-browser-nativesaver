@@ -196,18 +196,11 @@ export const isCode = (tiddler: any) => {
         || tags.some(tag => CODE_TAG.test(tag)));
 };
 
-const SNAPSHOT_ONLY_TITLES = new Set([
-    PLUGIN_SETTINGS_DATA,
-    "$:/plugins/theophile.dev/nativesaver-tiddlers/settings-data",
-    "$:/config/nativesaver-files/enabled",
-    "$:/config/nativesaver-files/folder",
-    "$:/config/fileUploader",
-    "$:/config/fileUploadFilter",
-    "$:/config/fileUploads/uploadsEnabled"
-]);
-
-const isSnapshotOnlyTitle = (title: string) => SNAPSHOT_ONLY_TITLES.has(title)
-    || /^\$:\/(core(\/|$)|config\/(Plugins\/Disabled\/|Sync|nativesaver-tiddlers\/))/.test(title);
+// Settings of this plugin, TiddlyWiki's core and disabled-plugin markers, and every
+// $:/config/Sync* setting ($:/config/SyncFilter, SyncPollingInterval, SyncThrottleInterval, ...):
+// other plugins declare their own snapshot-only titles via registerTiddlerFiles({ isSnapshotOnly }).
+const isSnapshotOnlyTitle = (title: string) => title === PLUGIN_SETTINGS_DATA
+    || /^\$:\/(core(\/|$)|config\/(Plugins\/Disabled\/|Sync))/.test(title);
 
 function isDirectSnapshotOnly(tiddler: any): boolean {
     if (!tiddler || !tiddler.fields) {
