@@ -833,3 +833,72 @@ describe('the wiki\'s folder without backups', () => {
 		assert.equal(first.world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 	});
 });
+
+describe('documented contracts for other plugins', () => {
+	test('the remembered handle is stored under the documented IndexedDB database, store and SHA-256 address key', async () => {
+		const { sha256Hex, loadModule } = await import('./harness.mjs');
+		const url = 'https://localhost:8080/notes/wiki.html#SomeTiddler';
+		const world = new World();
+		world.dirs.add('folder');
+		world.writeFile('folder/wiki.html', wikiPage('v0', 'r0'));
+		const first = await savedOnce(wikiPage('v1', 'r1'), {
+			url, world, revision: 'r0',
+			settings: { 'save-style': 'single-file-folder' }
+		});
+		const remembered = loadModule('remembered.js', first.browser.window);
+		assert.equal(remembered.HANDLE_DB_NAME, 'FileHandles-QqiTNHy4qkN9TtIYbd5i');
+		assert.equal(remembered.HANDLE_DB_VERSION, 1);
+		assert.equal(remembered.HANDLE_STORE_NAME, 'FileHandles');
+		assert.equal(remembered.HANDLE_KEY_PREFIX, 'CURRENT_FILE_HANDLE');
+		const expectedKey = 'CURRENT_FILE_HANDLE' + await sha256Hex('https://localhost:8080/notes/wiki.html');
+		assert.equal(await remembered.handleStorageKey(), expectedKey);
+
+		// Read the handle directly from IndexedDB using only the documented format, as an opening script does.
+		const handle = await new Promise((resolve, reject) => {
+			const req = first.browser.indexedDB.open('FileHandles-QqiTNHy4qkN9TtIYbd5i', 1);
+			req.onerror = () => reject(req.error);
+			req.onsuccess = () => {
+				const db = req.result;
+				const get = db.transaction('FileHandles', 'readonly').objectStore('FileHandles').get(expectedKey);
+				get.onsuccess = () => { db.close(); resolve(get.result); };
+				get.onerror = () => { db.close(); reject(get.error); };
+			};
+		});
+		assert.equal(handle.kind, 'directory');
+	});
+
+	test('withWikiSaveLock() shares the Web Lock of the wiki file, before and after the first save, and skips locking on a PUT server', async () => {
+		const url = 'https://localhost:8080/notes/wiki.html';
+		const world = new World();
+		world.dirs.add('notes');
+		world.served = 'notes';
+		world.writeFile('notes/wiki.html', wikiPage('v0', 'r0'));
+		const first = await savedOnce(wikiPage('v1', 'r1'), {
+			url, world, revision: 'r0',
+			settings: { 'save-style': 'single-file-folder' }
+		});
+		const saverLock = world.lockRequests.at(-1);
+		assert.match(saverLock, /wiki\.html$/);
+
+		// Reopen before any save in the second visit: withWikiSaveLock uses the same lock name.
+		const second = reopen(first, { url, revision: 'r1', settings: { 'save-style': 'single-file-folder' } });
+		await second.saver.ready;
+		world.lockRequests.length = 0;
+		const folderMod = second.load('folder.js');
+		const value = await folderMod.withWikiSaveLock(async () => 'locked-result');
+		assert.equal(value, 'locked-result');
+		assert.deepEqual(world.lockRequests, [saverLock]);
+
+		// On a server that takes PUT, the server serialises writes: no Web Lock is requested.
+		const serverWorld = new World();
+		serverWorld.dirs.add('notes');
+		serverWorld.served = 'notes';
+		serverWorld.putServer = { etags: true, listing: true };
+		serverWorld.writeFile('notes/wiki.html', wikiPage('v1', 'r1'));
+		const onServer = reopen({ browser: createBrowser({ url, world: serverWorld }), world: serverWorld, wiki: second.wiki }, { url, revision: 'r1' });
+		await onServer.saver.ready;
+		serverWorld.lockRequests.length = 0;
+		assert.equal(await onServer.load('folder.js').withWikiSaveLock(async () => 42), 42);
+		assert.deepEqual(serverWorld.lockRequests, []);
+	});
+});

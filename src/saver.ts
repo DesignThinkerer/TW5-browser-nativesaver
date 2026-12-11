@@ -87,7 +87,7 @@ class FileSystemSaver implements TWSaver {
             revision: this.conflicts.currentRevision(), conflict: this.status.state === "conflict", onServer: !!this.serverKnown,
             locationFile: this.location ? locationName(this.location) : null, statusFile: this.status.file, remembered: this.status.remembered === "yes"
         }), (info, allLocalSaved) => this.onPeerSaved(info, allLocalSaved));
-        provideWikiFolder({ wiki, location: () => this.location, isThisPage: this.isThisPage, server: () => this.server });
+        provideWikiFolder({ wiki, location: () => this.location, isThisPage: this.isThisPage, server: () => this.server, isApplyingPeerChange: () => this.tabs.isApplyingPeerChange() });
         setupLogging(wiki);
         logDebug("Constructing a FileSystemSaver");
     }

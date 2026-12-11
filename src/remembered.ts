@@ -10,11 +10,12 @@ import { ALLOW_INDEXED_DB_FIELD, logDebug, setting, TWWiki, UNIQUE_PLUGIN_ID, YE
 import { isServedFromFS } from "./page";
 
 // The database has one store, where each wiki's handle is under a key made from its address.
-// The names are those of the fork's origin: wikis have handles stored under them.
-const DB_NAME = `FileHandles-${UNIQUE_PLUGIN_ID}`;
-const DB_VERSION = 1;
-const STORE_NAME = "FileHandles";
-const KEY_PREFIX = "CURRENT_FILE_HANDLE";
+// The names are those of the fork's origin, and are a documented format for plugins that read the
+// remembered handle before TiddlyWiki boots.
+export const HANDLE_DB_NAME = `FileHandles-${UNIQUE_PLUGIN_ID}`;
+export const HANDLE_DB_VERSION = 1;
+export const HANDLE_STORE_NAME = "FileHandles";
+export const HANDLE_KEY_PREFIX = "CURRENT_FILE_HANDLE";
 
 // Whether the file may be remembered between visits: always over http(s), and from disk only
 // with "Remember the wiki file between visits". Pages opened from disk are one origin in
@@ -41,11 +42,11 @@ function committed(transaction: IDBTransaction): Promise<void> {
 
 // Opens the database, with its store the first time.
 async function openDatabase(): Promise<IDBDatabase> {
-    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
+    const request = window.indexedDB.open(HANDLE_DB_NAME, HANDLE_DB_VERSION);
     request.onupgradeneeded = () => {
         // No keyPath or autoIncrement: keys are stored apart from values, which can then be of
         // any kind.
-        request.result.createObjectStore(STORE_NAME);
+        request.result.createObjectStore(HANDLE_STORE_NAME);
     };
     const db = await result(request);
     // Never block a version change, or the deletion of the database, while holding a connection.
@@ -69,8 +70,8 @@ async function openHandleStore(wiki: TWWiki): Promise<IDBDatabase> {
 // transaction is over.
 async function inStore<T>(db: IDBDatabase, mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
     try {
-        const transaction = db.transaction([STORE_NAME], mode);
-        const [value] = await Promise.all([result(operation(transaction.objectStore(STORE_NAME))), committed(transaction)]);
+        const transaction = db.transaction([HANDLE_STORE_NAME], mode);
+        const [value] = await Promise.all([result(operation(transaction.objectStore(HANDLE_STORE_NAME))), committed(transaction)]);
         return value;
     } finally {
         db.close();
@@ -78,7 +79,8 @@ async function inStore<T>(db: IDBDatabase, mode: IDBTransactionMode, operation: 
 }
 
 // The key of this wiki's handle.
-const storageKey = async () => KEY_PREFIX + (await pageHash());
+export const handleStorageKey = async () => HANDLE_KEY_PREFIX + (await pageHash());
+const storageKey = handleStorageKey;
 
 // The hash of the page's address, without the #fragment: it changes with permalinks and
 // navigation, not with the wiki file.

@@ -484,15 +484,17 @@ A plugin that writes files beside the wiki, such as images taken out of it, gets
 this one:
 
 ```js
-const { wikiFolder, wikiStorage } =
+const { wikiFolder, wikiStorage, withWikiSaveLock, isApplyingPeerChange } =
     require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js");
 const storage = await wikiStorage(); // the files beside the wiki, or null
 await storage.write("files/photo.png", blob); // a string or a Blob; never replaces a file
+const created = await storage.put("tiddlers/Note.tid", text, null); // create only; ConflictError if there
+const updated = await storage.put("tiddlers/Note.tid", next, created); // replace if still `created`
 const can = await storage.canWrite("files/photo.png"); // false where the server takes no file there
-const entries = await storage.list("files"); // [{ kind, name, size, lastModified }], folders first
-const file = await storage.read("files/photo.png"); // a File
-const entry = await storage.entry("files/photo.png"); // { kind, name, size, lastModified }
-await storage.delete("files/photo.png");
+const entries = await storage.list("files"); // [{ kind, name, size, lastModified, etag? }], folders first
+const file = await storage.read("files/photo.png"); // a File (with file.etag on a server that sends one)
+const entry = await storage.entry("files/photo.png"); // { kind, name, size, lastModified, etag? }
+await storage.delete("tiddlers/Note.tid", updated); // or storage.delete(path) unconditionally
 const folder = await wikiFolder(); // a FileSystemDirectoryHandle, or null
 ```
 
@@ -503,14 +505,29 @@ folder's handle, which `wikiFolder()` gives: this plugin saves to the folder tha
 wiki, with or without backups, Chrome already allows writing to the folder, and the page's
 address reaches it (`file://`, or a web server that serves the folder). A path is a list of
 names with `/` between them, from the wiki's folder; a failure is a `NotFoundError`, an
-`ExistsError`, a `NotSupportedError` (the server does not list its files) or a `TypeError` (not
-a path of names). Neither ever opens a picker or a permission prompt: on `null`, call again
-later, e.g. when the tiddler `$:/temp/plugins/slaymaker1907/browser-nativesaver/status`
-changes. `entry()` does not download the file: on a server, it asks with HEAD, and reads the
-file only where the server compresses it. `canWrite()` asks the server by OPTIONS: the loader
-takes new files under `files` and `backups` only. It is `true` through the folder's handle, and
-where the server does not say. This plugin writes only the wiki file and its `backups` folder
-there.
+`ExistsError`, a `ConflictError` (`put()` or `delete()` found another version than expected), a
+`NotSupportedError` (the server does not list its files) or a `TypeError` (not a path of names).
+`put(path, content, expected?)` and `delete(path, expected?)` send `If-Match` when `expected`
+has an `etag` (or `If-None-Match: *` when `expected` is `null`), and check `size` and
+`lastModified` through the handle or where the server gives no ETag; omitting `expected`
+replaces or deletes unconditionally. Neither `wikiFolder()` nor `wikiStorage()` ever opens a
+picker or a permission prompt: on `null`, call again later, e.g. when the tiddler
+`$:/temp/plugins/slaymaker1907/browser-nativesaver/status` changes. `entry()` does not download
+the file: on a server, it asks with HEAD, and reads the file only where the server compresses
+it. `canWrite()` asks the server by OPTIONS: the loader takes new files under `files` and
+`backups` only. It is `true` through the folder's handle, and where the server does not say.
+This plugin writes only the wiki file and its `backups` folder there.
+
+`withWikiSaveLock(fn)` runs `fn` under the Web Lock shared by tabs saving this wiki file (and
+without a lock where a PUT server serialises writes itself). `isApplyingPeerChange()` is `true`
+while "Keep open tabs in sync" applies an edit or deletion received from another open tab (and
+updates `$tw.syncer.tiddlerInfo` when a syncer is active). `$:/plugins/slaymaker1907/browser-nativesaver/merge.js`
+exports `Baseline`, `changesSince`, `isCode`, `isContent` and `same`.
+
+A script that runs before TiddlyWiki defines its modules can read the remembered file or folder
+handle directly from IndexedDB: database `FileHandles-QqiTNHy4qkN9TtIYbd5i` (version `1`),
+object store `FileHandles`, under the key `CURRENT_FILE_HANDLE` followed by the lowercase hex
+SHA-256 of `location.href.split("#")[0]`.
 
 To let the user choose that folder, transclude
 `{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}`. It shows the folder's status.

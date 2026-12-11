@@ -9,36 +9,55 @@ server takes PUT. One interface for the backups, and for other plugins.
 \*/
 import { hasFile, removeFile, writeFile } from "./files";
 
-// A file or folder in a listing. A folder has no size or time.
+// A file or folder in a listing. A folder has no size, time or ETag.
 export interface StorageEntry {
     kind: "file" | "directory";
     name: string;
     size: number;
     lastModified: number;
+    etag?: string;
+}
+
+export interface StorageFile extends File {
+    readonly etag?: string;
+}
+
+// The version of a file expected before replacing or deleting it: its ETag on a server that gives
+// one, else its size and modification time.
+export interface ExpectedVersion {
+    etag?: string | null;
+    size?: number;
+    lastModified?: number;
 }
 
 // The files beside the wiki. A path is relative to the wiki's folder, with "/" between names:
 // "backups/notes/notes.2026-01-01T00-00-00-000Z.html". A failure names itself, as the File
 // System Access API's do:
 // - NotFoundError: no such file or folder;
-// - ExistsError: a write would replace a file, which it never does;
+// - ExistsError: write() would replace a file, which it never does;
+// - ConflictError: put() or delete() found a version other than `expected`;
 // - NotSupportedError: the server does not list its files;
 // - TypeError: a path that is not a list of names.
 export interface WikiStorage {
     // The entries of the folder at `path` ("" for the wiki's own): folders first, then files,
     // names in order. A file that cannot be read, e.g. one deleted meanwhile, is left out.
     list(path: string): Promise<StorageEntry[]>;
-    // The file at `path`.
-    read(path: string): Promise<File>;
+    // The file at `path` (with `etag` when read from a server that sends one).
+    read(path: string): Promise<StorageFile>;
     // The entry of the file at `path`, as list() gives it, without its content.
     entry(path: string): Promise<StorageEntry>;
-    // Writes a new file at `path`, and the folders on the way.
+    // Writes a new file at `path`, and the folders on the way. Never replaces an existing file.
     write(path: string, content: Blob | string): Promise<void>;
+    // Creates or replaces the file at `path`, creating folders on the way, and returns its new
+    // entry. When `expected` is null, fails with ConflictError if the file already exists; when
+    // `expected` is an ExpectedVersion, fails with ConflictError unless the file still matches it.
+    put(path: string, content: Blob | string, expected?: ExpectedVersion | null): Promise<StorageEntry>;
     // Whether a new file can be written at `path`: false where the server says it does not take
     // one there. True through the folder's handle, and where the server does not say.
     canWrite(path: string): Promise<boolean>;
-    // Deletes the file at `path`.
-    delete(path: string): Promise<void>;
+    // Deletes the file at `path`. When `expected` is given, fails with ConflictError unless the
+    // file still matches it (and with NotFoundError if already gone).
+    delete(path: string, expected?: ExpectedVersion | null): Promise<void>;
 }
 
 export function namedError(name: string, message: string): Error {
@@ -49,6 +68,12 @@ export function namedError(name: string, message: string): Error {
 
 const notFound = (path: string) => namedError("NotFoundError", `There is no "${path}".`);
 const exists = (path: string) => namedError("ExistsError", `"${path}" already exists.`);
+const conflict = (path: string) => namedError("ConflictError", `"${path}" changed elsewhere.`);
+
+function matchesVersion(actual: { size: number, lastModified: number }, expected: ExpectedVersion): boolean {
+    return (expected.size === undefined || actual.size === expected.size)
+        && (expected.lastModified === undefined || actual.lastModified === expected.lastModified);
+}
 
 // The names in `path`: none empty, "." or "..", or with a slash or backslash. A file's path has
 // at least one.
@@ -68,6 +93,20 @@ const LIST_BATCH = 64;
 // The storage of `folder`, through its handle.
 export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
     const creating = new Set<string>();
+    const queues = new Map<string, Promise<void>>();
+    const pathKey = (names: string[]) => names.join("/").normalize("NFC").toLowerCase();
+    const inOrder = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+        const prev = queues.get(key) || Promise.resolve();
+        const next = prev.then(fn, fn);
+        const done = next.then(() => {}, () => {});
+        queues.set(key, done);
+        done.then(() => {
+            if (queues.get(key) === done) {
+                queues.delete(key);
+            }
+        });
+        return next;
+    };
     const folderAt = async (names: string[], create: boolean) => {
         let dir = folder;
         for (const name of names) {
@@ -79,6 +118,16 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
     const parentOf = async (path: string, create: boolean) => {
         const names = namesOf(path, true);
         return { dir: await folderAt(names.slice(0, -1), create), name: names[names.length - 1] };
+    };
+    const existingIn = async (dir: FileSystemDirectoryHandle, name: string): Promise<FileSystemFileHandle | null> => {
+        try {
+            return await dir.getFileHandle(name);
+        } catch (err: any) {
+            if (err && err.name === "NotFoundError") {
+                return null;
+            }
+            throw err;
+        }
     };
     return {
         async list(path) {
@@ -117,7 +166,7 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
         },
         async write(path, content) {
             const names = namesOf(path, true);
-            const key = names.join("/").toLowerCase();
+            const key = pathKey(names);
             if (creating.has(key)) {
                 throw exists(path);
             }
@@ -140,14 +189,75 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
                 creating.delete(key);
             }
         },
+        async put(path, content, expected) {
+            const names = namesOf(path, true);
+            const key = pathKey(names);
+            const name = names[names.length - 1];
+            return inOrder(key, async () => {
+                if (expected !== undefined && expected !== null) {
+                    let dir: FileSystemDirectoryHandle;
+                    try {
+                        dir = await folderAt(names.slice(0, -1), false);
+                    } catch (err: any) {
+                        if (err && err.name === "NotFoundError") {
+                            throw conflict(path);
+                        }
+                        throw err;
+                    }
+                    const currentHandle = await existingIn(dir, name);
+                    if (!currentHandle) {
+                        throw conflict(path);
+                    }
+                    const currentFile = await currentHandle.getFile();
+                    if (!matchesVersion(currentFile, expected)) {
+                        throw conflict(path);
+                    }
+                    await writeFile(currentHandle, content);
+                    const written = await currentHandle.getFile();
+                    return { kind: "file", name: currentHandle.name, size: written.size, lastModified: written.lastModified };
+                }
+                if (expected === null && creating.has(key)) {
+                    throw conflict(path);
+                }
+                const dir = await folderAt(names.slice(0, -1), true);
+                const currentHandle = await existingIn(dir, name);
+                if (expected === null && currentHandle) {
+                    throw conflict(path);
+                }
+                const handle = currentHandle || await dir.getFileHandle(name, { create: true });
+                try {
+                    await writeFile(handle, content);
+                } catch (err) {
+                    if (!currentHandle) {
+                        await removeFile(dir, name).catch(() => {});
+                    }
+                    throw err;
+                }
+                const written = await handle.getFile();
+                return { kind: "file", name: handle.name, size: written.size, lastModified: written.lastModified };
+            });
+        },
         async canWrite(path) {
             namesOf(path, true);
             return true;
         },
-        async delete(path) {
-            const { dir, name } = await parentOf(path, false);
-            await dir.getFileHandle(name);
-            await dir.removeEntry(name);
+        async delete(path, expected) {
+            const names = namesOf(path, true);
+            return inOrder(pathKey(names), async () => {
+                const dir = await folderAt(names.slice(0, -1), false);
+                const name = names[names.length - 1];
+                const handle = await dir.getFileHandle(name);
+                if (expected !== undefined) {
+                    if (expected === null) {
+                        throw conflict(path);
+                    }
+                    const file = await handle.getFile();
+                    if (!matchesVersion(file, expected)) {
+                        throw conflict(path);
+                    }
+                }
+                await dir.removeEntry(name);
+            });
         }
     };
 }
@@ -159,15 +269,37 @@ export async function serverAnswer(response: Response): Promise<string> {
     return text && text.length <= 300 && !/[<>]/.test(text) ? text : `${response.status} ${response.statusText}`.trim();
 }
 
+function byteSize(content: Blob | string): number {
+    return typeof content === "string" ? new TextEncoder().encode(content).length : content.size;
+}
+
 // The storage of the files beside the wiki at `address`, the page's own, on a server that takes
-// PUT: the loader, TiddlyStow, a WebDAV server. Each file is at its path from the page. A write
-// sends If-None-Match: *, after a HEAD for a server that ignores the header. A WebDAV server takes
-// no file in a folder it lacks (409): the folders on the way are created with MKCOL, then the file
-// is sent again. The listing is the loader's: a folder's address, with Accept: application/json.
+// PUT: the loader, TiddlyStow, a WebDAV server. Each file is at its path from the page. write()
+// sends If-None-Match: *, after a HEAD for a server that ignores the header; put() and delete()
+// send If-Match when an ETag is expected (or check size and time where the server gives none). A
+// WebDAV server takes no file in a folder it lacks (409): the folders on the way are created with
+// MKCOL, then the file is sent again. The listing is the loader's: a folder's address, with
+// Accept: application/json.
 export function fetchStorage(address: string): WikiStorage {
     const urlOf = (names: string[], folder: boolean) =>
         new URL(names.length ? names.map(encodeURIComponent).join("/") + (folder ? "/" : "") : "./", address).href;
     const failure = async (what: string, response: Response) => new Error(`${what}: ${response.status} ${await serverAnswer(response)}`);
+    const putWithFolders = async (names: string[], headers: Record<string, string>, content: Blob | string): Promise<Response> => {
+        const url = urlOf(names, false);
+        const send = () => window.fetch(url, { method: "PUT", headers, body: content });
+        const response = await send();
+        if (response.status !== 409 || names.length <= 1) {
+            return response;
+        }
+        // From the top: a folder is created only in one that exists. 405: it is there.
+        for (let depth = 1; depth < names.length; depth++) {
+            const made = await window.fetch(urlOf(names.slice(0, depth), true), { method: "MKCOL" });
+            if (!made.ok && made.status !== 405) {
+                throw await failure(`Could not create the folder "${names.slice(0, depth).join("/")}"`, made);
+            }
+        }
+        return send();
+    };
     const storage: WikiStorage = {
         async list(path) {
             const response = await window.fetch(urlOf(namesOf(path, false), true), { headers: { accept: "application/json" }, cache: "no-store" });
@@ -183,7 +315,8 @@ export function fetchStorage(address: string): WikiStorage {
                 kind: entry.kind === "directory" ? "directory" : "file",
                 name: String(entry.name),
                 size: Number(entry.size) || 0,
-                lastModified: Number(entry.lastModified) || 0
+                lastModified: Number(entry.lastModified) || 0,
+                ...(typeof entry.etag === "string" && entry.etag ? { etag: entry.etag } : {})
             })).sort(byKindAndName);
         },
         async read(path) {
@@ -211,7 +344,11 @@ export function fetchStorage(address: string): WikiStorage {
             const encoding = (response.headers.get("content-encoding") || "identity").trim().toLowerCase();
             const file = length !== null && encoding === "identity" ? null : await storage.read(path);
             const modified = file ? file.lastModified : fileOf(response, "", new Blob()).lastModified;
-            return { kind: "file", name: names[names.length - 1], size: file ? file.size : Number(length), lastModified: modified };
+            const etag = (file && file.etag) || response.headers.get("etag");
+            return {
+                kind: "file", name: names[names.length - 1], size: file ? file.size : Number(length), lastModified: modified,
+                ...(etag ? { etag } : {})
+            };
         },
         async write(path, content) {
             const names = namesOf(path, true);
@@ -219,24 +356,65 @@ export function fetchStorage(address: string): WikiStorage {
             if ((await window.fetch(url, { method: "HEAD", cache: "no-store" })).ok) {
                 throw exists(path);
             }
-            const put = () => window.fetch(url, { method: "PUT", headers: { "if-none-match": "*" }, body: content });
-            let response = await put();
-            if (response.status === 409 && names.length > 1) {
-                // From the top: a folder is created only in one that exists. 405: it is there.
-                for (let depth = 1; depth < names.length; depth++) {
-                    const made = await window.fetch(urlOf(names.slice(0, depth), true), { method: "MKCOL" });
-                    if (!made.ok && made.status !== 405) {
-                        throw await failure(`Could not create the folder "${names.slice(0, depth).join("/")}"`, made);
-                    }
-                }
-                response = await put();
-            }
+            const response = await putWithFolders(names, { "if-none-match": "*" }, content);
             if (response.status === 412) {
                 throw exists(path);
             }
             if (!response.ok) {
                 throw await failure(`Could not write "${path}"`, response);
             }
+        },
+        async put(path, content, expected) {
+            const names = namesOf(path, true);
+            const url = urlOf(names, false);
+            let response: Response;
+            if (expected === null) {
+                if ((await window.fetch(url, { method: "HEAD", cache: "no-store" })).ok) {
+                    throw conflict(path);
+                }
+                response = await putWithFolders(names, { "if-none-match": "*" }, content);
+            } else if (expected !== undefined) {
+                if (expected.etag) {
+                    response = await window.fetch(url, { method: "PUT", headers: { "if-match": expected.etag }, body: content });
+                    if (response.status === 404) {
+                        throw conflict(path);
+                    }
+                } else {
+                    let current: StorageEntry;
+                    try {
+                        current = await storage.entry(path);
+                    } catch (err: any) {
+                        if (err && err.name === "NotFoundError") {
+                            throw conflict(path);
+                        }
+                        throw err;
+                    }
+                    if (!matchesVersion(current, expected)) {
+                        throw conflict(path);
+                    }
+                    response = await window.fetch(url, { method: "PUT", body: content });
+                }
+            } else {
+                response = await putWithFolders(names, {}, content);
+            }
+            if (response.status === 412) {
+                throw conflict(path);
+            }
+            if (!response.ok) {
+                throw await failure(`Could not write "${path}"`, response);
+            }
+            const etag = response.headers.get("etag");
+            const modified = Date.parse(response.headers.get("last-modified") || "");
+            if (!etag && isNaN(modified)) {
+                return storage.entry(path).catch((): StorageEntry => ({
+                    kind: "file", name: names[names.length - 1], size: byteSize(content), lastModified: Date.now()
+                }));
+            }
+            return {
+                kind: "file", name: names[names.length - 1], size: byteSize(content),
+                lastModified: isNaN(modified) ? Date.now() : modified,
+                ...(etag ? { etag } : {})
+            };
         },
         // By the methods its answer to OPTIONS allows, as the loader gives them for each address.
         async canWrite(path) {
@@ -248,10 +426,34 @@ export function fetchStorage(address: string): WikiStorage {
                 return true;
             }
         },
-        async delete(path) {
-            const response = await window.fetch(urlOf(namesOf(path, true), false), { method: "DELETE" });
+        async delete(path, expected) {
+            const names = namesOf(path, true);
+            const url = urlOf(names, false);
+            const headers: Record<string, string> = {};
+            if (expected === null) {
+                const head = await window.fetch(url, { method: "HEAD", cache: "no-store" });
+                if (head.status === 404) {
+                    throw notFound(path);
+                }
+                if (head.ok) {
+                    throw conflict(path);
+                }
+            } else if (expected !== undefined) {
+                if (expected.etag) {
+                    headers["if-match"] = expected.etag;
+                } else {
+                    const current = await storage.entry(path);
+                    if (!matchesVersion(current, expected)) {
+                        throw conflict(path);
+                    }
+                }
+            }
+            const response = await window.fetch(url, { method: "DELETE", headers });
             if (response.status === 404) {
                 throw notFound(path);
+            }
+            if (response.status === 412) {
+                throw conflict(path);
             }
             if (!response.ok) {
                 throw await failure(`Could not delete "${path}"`, response);
@@ -261,8 +463,13 @@ export function fetchStorage(address: string): WikiStorage {
     return storage;
 }
 
-// A file read from the server: its content, named, with the time the server gives.
-export function fileOf(response: Response, name: string, content: Blob): File {
+// A file read from the server: its content, named, with the time and ETag the server gives.
+export function fileOf(response: Response, name: string, content: Blob): StorageFile {
     const modified = Date.parse(response.headers.get("last-modified") || "");
-    return new File([content], name, { lastModified: isNaN(modified) ? Date.now() : modified });
+    const file = new File([content], name, { lastModified: isNaN(modified) ? Date.now() : modified }) as StorageFile;
+    const etag = response.headers.get("etag");
+    if (etag) {
+        Object.defineProperty(file, "etag", { value: etag, enumerable: true });
+    }
+    return file;
 }

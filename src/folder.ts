@@ -8,7 +8,9 @@ there.
 
 \*/
 import { getSaverStyle, isEnabled, logDebug, TWWiki, usesFolder } from "./config";
+import { withNamedSaveLock, withSaveLock } from "./conflict";
 import { IsThisPage, knownWikiFileName, SaveLocation } from "./location";
+import { getWikiFileName, pageFileName } from "./page";
 import { readRememberedHandle } from "./remembered";
 import { ServerWiki } from "./put";
 import { pageIsIn } from "./server";
@@ -22,6 +24,8 @@ interface Source {
     isThisPage: IsThisPage;
     // The wiki file on the page's server, when the server takes PUT and so saves the wiki.
     server(): Promise<ServerWiki | null>;
+    // Whether TabSync is currently applying an incoming tiddler edit or deletion from another tab.
+    isApplyingPeerChange?(): boolean;
 }
 
 let source: Source | null = null;
@@ -81,4 +85,30 @@ export async function wikiStorage(): Promise<WikiStorage | null> {
     }
     const folder = await wikiFolder();
     return folder ? handleStorage(folder) : null;
+}
+
+// Runs `run` under the Web Lock shared by tabs saving this wiki file (unless the wiki saves by PUT
+// on a server, which serialises writes itself).
+export async function withWikiSaveLock<T>(run: () => Promise<T>): Promise<T> {
+    if (!source || await source.server().catch(() => null)) {
+        return run();
+    }
+    const location = source.location();
+    if (location) {
+        return withSaveLock(location, run);
+    }
+    const { wiki } = source;
+    let fileName: string | null = null;
+    const remembered = await readRememberedHandle(wiki);
+    if (remembered && remembered.kind === "file") {
+        fileName = remembered.name;
+    } else if (remembered && remembered.kind === "directory") {
+        fileName = await knownWikiFileName(remembered as FileSystemDirectoryHandle, wiki, source.isThisPage).catch(() => null);
+    }
+    return withNamedSaveLock(fileName || pageFileName() || await getWikiFileName(wiki), run);
+}
+
+// True while TabSync is applying an incoming tiddler edit or deletion from another open tab.
+export function isApplyingPeerChange(): boolean {
+    return Boolean(source && source.isApplyingPeerChange && source.isApplyingPeerChange());
 }

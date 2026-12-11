@@ -105,13 +105,70 @@ for (const { name, make } of IMPLEMENTATIONS) {
 			assert.equal(await (await storage.read('files/été photo.png')).text(), 'png');
 		});
 
-		test('gives a file\'s entry, as a listing does, without its content', async () => {
-			const { storage } = setUp();
-			await storage.write('files/photo.png', 'PNGDATA');
-			const entry = await storage.entry('files/photo.png');
-			assert.deepEqual({ ...entry, lastModified: typeof entry.lastModified }, { kind: 'file', name: 'photo.png', size: 7, lastModified: 'number' });
-			assert.deepEqual(entry, (await storage.list('files'))[0]);
-			await assert.rejects(storage.entry('files/other.png'), { name: 'NotFoundError' });
+		test('gives a file\'s entry, as a listing does, without its content, and its ETag where the server sends one', async () => {
+			const { world, storage } = setUp({ tiddlers: true });
+			await storage.write('tiddlers/note.tid', 'title: Note\n\nhi');
+			const entry = await storage.entry('tiddlers/note.tid');
+			const expectedEtag = name === IMPLEMENTATIONS[1].name ? world.etagOf('notes/tiddlers/note.tid') : undefined;
+			assert.equal(entry.kind, 'file');
+			assert.equal(entry.name, 'note.tid');
+			assert.equal(entry.size, 15);
+			assert.equal(typeof entry.lastModified, 'number');
+			assert.equal(entry.etag, expectedEtag);
+			assert.deepEqual(entry, (await storage.list('tiddlers'))[0]);
+			const readFile = await storage.read('tiddlers/note.tid');
+			assert.equal(readFile.etag, expectedEtag);
+			await assert.rejects(storage.entry('tiddlers/other.tid'), { name: 'NotFoundError' });
+		});
+
+		test('put() creates or replaces a file at the expected version, and refuses with ConflictError when changed or deleted elsewhere', async () => {
+			const { world, storage } = setUp({ tiddlers: true });
+			// Create-only when expected is null.
+			const created = await storage.put('tiddlers/Hello.tid', 'v1', null);
+			assert.equal(world.content('notes/tiddlers/Hello.tid'), 'v1');
+			assert.equal(created.name, 'Hello.tid');
+			assert.equal(created.size, 2);
+			await assert.rejects(storage.put('tiddlers/Hello.tid', 'v1-dup', null), { name: 'ConflictError' });
+			assert.equal(world.content('notes/tiddlers/Hello.tid'), 'v1');
+
+			// Conditional replace succeeds when the version still matches.
+			const updated = await storage.put('tiddlers/Hello.tid', 'version 2', created);
+			assert.equal(world.content('notes/tiddlers/Hello.tid'), 'version 2');
+			assert.equal(updated.size, 9);
+
+			// Stale expected version fails with ConflictError and leaves the newer file intact.
+			await assert.rejects(storage.put('tiddlers/Hello.tid', 'stale overwrite', created), { name: 'ConflictError' });
+			assert.equal(world.content('notes/tiddlers/Hello.tid'), 'version 2');
+
+			// File modified externally fails conditional replace, while unconditional put() replaces it.
+			world.writeFile('notes/tiddlers/Hello.tid', 'external edit');
+			await assert.rejects(storage.put('tiddlers/Hello.tid', 'mine', updated), { name: 'ConflictError' });
+			assert.equal(world.content('notes/tiddlers/Hello.tid'), 'external edit');
+			const forced = await storage.put('tiddlers/Hello.tid', 'forced');
+			assert.equal(world.content('notes/tiddlers/Hello.tid'), 'forced');
+
+			// A failed write while replacing an existing file leaves the previous version intact.
+			world.failNextWrite = true;
+			await assert.rejects(storage.put('tiddlers/Hello.tid', 'broken write', forced));
+			assert.equal(world.content('notes/tiddlers/Hello.tid'), 'forced');
+
+			// File deleted externally fails conditional replace with ConflictError without re-creating it.
+			world.files.delete('notes/tiddlers/Hello.tid');
+			await assert.rejects(storage.put('tiddlers/Hello.tid', 'recreate?', forced), { name: 'ConflictError' });
+			assert.equal(world.files.has('notes/tiddlers/Hello.tid'), false);
+		});
+
+		test('delete() with an expected version deletes only when unchanged, refusing with ConflictError if modified and NotFoundError if gone', async () => {
+			const { world, storage } = setUp({ tiddlers: true });
+			const v1 = await storage.put('tiddlers/Temp.tid', 'first', null);
+			world.writeFile('notes/tiddlers/Temp.tid', 'edited elsewhere');
+			await assert.rejects(storage.delete('tiddlers/Temp.tid', v1), { name: 'ConflictError' });
+			assert.equal(world.content('notes/tiddlers/Temp.tid'), 'edited elsewhere');
+
+			const current = await storage.entry('tiddlers/Temp.tid');
+			await storage.delete('tiddlers/Temp.tid', current);
+			assert.equal(world.files.has('notes/tiddlers/Temp.tid'), false);
+			await assert.rejects(storage.delete('tiddlers/Temp.tid', current), { name: 'NotFoundError' });
 		});
 
 		test('can write a file in "files": the folder\'s handle always can, the loader there', async () => {
@@ -328,5 +385,44 @@ describe('the wiki\'s storage on a server that takes PUT', () => {
 		await assert.rejects(storage.delete('files/x.txt'), /405/);
 		world.writeFile('notes/backups/notes/other.html', 'x');
 		await assert.rejects(storage.delete('backups/notes/other.html'), /403/);
+	});
+
+	test('put() and delete() fall back to size and time on a PUT server without ETags, and put() creates missing WebDAV folders with MKCOL', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		const storage = serverOnly.make(world, { etags: false, tiddlers: true });
+		const v1 = await storage.put('tiddlers/NoEtag.tid', 'v1', null);
+		assert.equal(v1.etag, undefined);
+		const v2 = await storage.put('tiddlers/NoEtag.tid', 'version 2', v1);
+		assert.equal(world.content('notes/tiddlers/NoEtag.tid'), 'version 2');
+		await assert.rejects(storage.put('tiddlers/NoEtag.tid', 'stale', v1), { name: 'ConflictError' });
+		await assert.rejects(storage.delete('tiddlers/NoEtag.tid', v1), { name: 'ConflictError' });
+		await storage.delete('tiddlers/NoEtag.tid', v2);
+		assert.equal(world.files.has('notes/tiddlers/NoEtag.tid'), false);
+
+		const davWorld = new World();
+		davWorld.dirs.add('notes');
+		const davStorage = serverOnly.make(davWorld, { tiddlers: true });
+		webDav(davWorld);
+		await davStorage.put('tiddlers/NewNote.tid', 'created via put');
+		assert.equal(davWorld.content('notes/tiddlers/NewNote.tid'), 'created via put');
+	});
+});
+
+describe('concurrent put() on the folder\'s handle', () => {
+	test('serialises concurrent conditional puts to the same path so the second sees the first\'s write and fails with ConflictError', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.writeDelayMs = 15;
+		const storage = IMPLEMENTATIONS[0].make(world);
+		const v1 = await storage.put('tiddlers/Race.tid', 'v1', null);
+		const [a, b] = await Promise.allSettled([
+			storage.put('tiddlers/Race.tid', 'winner', v1),
+			storage.put('tiddlers/race.tid', 'loser', v1)
+		]);
+		assert.equal(a.status, 'fulfilled');
+		assert.equal(b.status, 'rejected');
+		assert.equal(b.reason.name, 'ConflictError');
+		assert.equal(world.content('notes/tiddlers/Race.tid'), 'winner');
 	});
 });

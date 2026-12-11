@@ -582,10 +582,11 @@ async function serveRequest(world, location, address, options = {}) {
 		return file ? answer(200, headersOf(file), method === 'GET' ? file.content : null) : answer(404, {}, 'File not found');
 	}
 	const isFolder = parts[parts.length - 1] === '';
+	const isTiddlerDir = Boolean(server.tiddlers) && (parts[0] === 'tiddlers' || parts[0] === 'drafts');
 	const allow = isWiki ? 'GET, HEAD, PUT, OPTIONS'
 		: parts.length < 2 || isFolder ? 'GET, HEAD, OPTIONS'
 		: parts[0] === 'files' ? 'GET, HEAD, PUT, OPTIONS'
-		: parts[0] === 'backups' ? 'GET, HEAD, PUT, DELETE, OPTIONS'
+		: parts[0] === 'backups' || isTiddlerDir ? 'GET, HEAD, PUT, DELETE, OPTIONS'
 		: 'GET, HEAD, OPTIONS';
 	if (method === 'OPTIONS') {
 		return answer(200, isWiki ? { allow, dav: '1' } : { allow });
@@ -620,8 +621,12 @@ async function serveRequest(world, location, address, options = {}) {
 			...dirs.map(name => ({ kind: 'directory', name })).sort(byName),
 			// As loader/sw.js, which leaves out a file Chrome cannot read.
 			...files.filter(name => !world.unreadable.has(dir ? dir + '/' + name : name)).map(name => {
-				const file = world.files.get(dir ? dir + '/' + name : name);
-				return { kind: 'file', name, size: file.content.length, lastModified: file.mtime };
+				const full = dir ? dir + '/' + name : name;
+				const file = world.files.get(full);
+				return {
+					kind: 'file', name, size: file.content.length, lastModified: file.mtime,
+					...(server.etags && server.tiddlers ? { etag: world.etagOf(full) } : {})
+				};
 			}).sort(byName)
 		];
 		return answer(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' }, method === 'GET' ? JSON.stringify(entries) : null);
@@ -630,6 +635,17 @@ async function serveRequest(world, location, address, options = {}) {
 		return answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);
 	}
 	if (method === 'DELETE') {
+		if (isTiddlerDir) {
+			if (!file) {
+				return answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);
+			}
+			const match = headers['if-match'];
+			if (server.etags && match && match.replace(/^W\//, '') !== world.etagOf(path)) {
+				return answer(412, {}, 'The file changed elsewhere.');
+			}
+			world.files.delete(path);
+			return answer(204);
+		}
 		const dated = parts.length === 3 && parts[0] === 'backups' && parts[2].startsWith(parts[1] + '.') && DATED_BACKUP.test(parts[2].slice(parts[1].length + 1));
 		if (!dated) {
 			return answer(403, {}, 'Only dated backups, "backups/<name>/<name>.<time>.html", can be deleted');
@@ -641,6 +657,10 @@ async function serveRequest(world, location, address, options = {}) {
 			const match = headers['if-match'];
 			if (server.etags && match && (!file || match.replace(/^W\//, '') !== world.etagOf(path))) {
 				return answer(412, {}, `Another tab or program saved "${pageFile}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
+			}
+		} else if (isTiddlerDir && headers['if-match']) {
+			if (server.etags && (!file || headers['if-match'].replace(/^W\//, '') !== world.etagOf(path))) {
+				return answer(412, {}, 'The file changed elsewhere.');
 			}
 		} else if (file && (parts[0] === 'backups' || headers['if-none-match'] === '*')) {
 			return answer(412, {}, `The folder "${folderName}" already has the file "${parts.join('/')}". Nothing was replaced.`);
@@ -1051,5 +1071,6 @@ export function reopen(previous, { url, settings, revision = null } = {}) {
 	previous.browser.closePage?.();
 	const browser = createBrowser({ url, world: previous.world, indexedDB: previous.browser.indexedDB, revision });
 	const wiki = createWiki(settings ?? previous.wiki.settings);
-	return { browser, wiki, saver: startSaver(browser, wiki).saver, world: previous.world };
+	const { saver, load } = startSaver(browser, wiki);
+	return { browser, wiki, saver, load, world: previous.world };
 }
