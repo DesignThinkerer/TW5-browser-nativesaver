@@ -240,7 +240,7 @@ describe('the tests', () => {
 			assert.doesNotMatch(source, /execFileSync\(\s*'(npm|npx|tsc)'/, name + ' runs npm or tsc');
 		}
 		const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-		assert.equal(scripts.compile, 'tsc && tsc -p companion', 'the saver, then its companion');
+		assert.equal(scripts.compile, 'tsc && tsc -p companion && tsc -p tiddler-files', 'the saver, its companion, then tiddler-files');
 		// Node applies --test-timeout to each test file as a whole, not only to each test: the Chrome
 		// tests take up to a minute on GitHub, so a file has three.
 		assert.equal(scripts.test, 'npm run compile && node --test --test-timeout=180000 test/*.test.mjs');

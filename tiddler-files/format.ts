@@ -1,0 +1,412 @@
+/*\
+title: $:/plugins/theophile.dev/nativesaver-tiddlers/format.js
+type: application/javascript
+module-type: library
+
+Tiddler groups, .tid and .json files, Node.js file names, and the manifest in <head>, for keeping
+tiddlers as separate files beside the wiki snapshot.
+
+\*/
+
+const { isCode, isContent } = require("$:/plugins/slaymaker1907/browser-nativesaver/merge.js");
+
+export const MANIFEST_ID = "nativesaver-tiddlers-manifest";
+
+export type TiddlerGroup = "ephemeral" | "code" | "draft-of-code" | "draft" | "content";
+
+export type TiddlerExtension = ".tid" | ".json";
+
+export type ManifestTuple = [title: string, size: number, mtime: number, hash: string | null];
+
+export interface TiddlerFilesManifest {
+    version: 1;
+    tiddlers: Record<string, ManifestTuple>;
+    drafts: Record<string, ManifestTuple>;
+}
+
+export interface ManifestEntry {
+    file: string;
+    title: string;
+    size: number;
+    mtime: number;
+    hash: string | null;
+}
+
+export interface FileNameOptions {
+    currentFile?: string | null;
+    taken?: Iterable<string>;
+}
+
+const MAX_STEM_CHARS = 200;
+const MAX_FILENAME_BYTES = 255;
+
+// Settings and config tiddlers that stay in the HTML snapshot alongside plugins, modules, raw
+// markup and startup actions: changing one changes how TiddlyWiki or the saver plugins run.
+const SNAPSHOT_ONLY_TITLES = new Set([
+    "$:/plugins/slaymaker1907/browser-nativesaver/settings-data",
+    "$:/plugins/theophile.dev/nativesaver-tiddlers/settings-data",
+    "$:/config/nativesaver-files/enabled",
+    "$:/config/nativesaver-files/folder",
+    "$:/config/fileUploader",
+    "$:/config/fileUploadFilter",
+    "$:/config/fileUploads/uploadsEnabled"
+]);
+
+function isSnapshotOnlyTitle(title: string): boolean {
+    return SNAPSHOT_ONLY_TITLES.has(title)
+        || /^\$:\/(core(\/|$)|config\/(Plugins\/Disabled\/|Sync|nativesaver-tiddlers\/))/.test(title);
+}
+
+// Wraps plain field objects in $tw.Tiddler so tags are parsed and field helpers exist.
+function asTiddler(value: any): any | null {
+    if (!value || typeof value !== "object") {
+        return null;
+    }
+    if (value.fields && typeof value.getFieldStrings === "function") {
+        return typeof value.fields.title === "string" && value.fields.title.length > 0 ? value : null;
+    }
+    if (typeof value.title !== "string" || value.title.length === 0) {
+        return null;
+    }
+    return new $tw.Tiddler(value);
+}
+
+function isSnapshotOnly(twTiddler: any): boolean {
+    const { fields } = twTiddler;
+    const tags: string[] = Array.isArray(fields.tags) ? fields.tags : [];
+    return isCode(twTiddler)
+        || isSnapshotOnlyTitle(fields.title)
+        || tags.includes("$:/core/wiki/rawmarkup");
+}
+
+// Which bucket `tiddler` belongs to. Used both when writing edits and when reading files from
+// disk, so a file in tiddlers/ or drafts/ can never load code or tab-local state.
+export function tiddlerGroup(tiddler: any, getTiddler?: (title: string) => any): TiddlerGroup {
+    const twTiddler = asTiddler(tiddler);
+    if (!twTiddler) {
+        return "ephemeral";
+    }
+    const { fields } = twTiddler;
+    const title: string = fields.title;
+    if (!isContent(title, twTiddler)
+        || title.startsWith("$:/HistoryList")
+        || title.startsWith("$:/status/")
+        || title === "$:/isEncrypted"
+        || (fields.status === "pending" && fields["plugin-type"] === "import")) {
+        return "ephemeral";
+    }
+    if (fields["draft.of"] !== undefined) {
+        if (isSnapshotOnly(twTiddler)) {
+            return "draft-of-code";
+        }
+        const lookup = getTiddler || ((name: string) => $tw.wiki && $tw.wiki.getTiddler(name));
+        for (const target of [fields["draft.of"], fields["draft.title"]]) {
+            if (typeof target === "string" && target.length > 0) {
+                if (isSnapshotOnlyTitle(target)) {
+                    return "draft-of-code";
+                }
+                const existing = asTiddler(lookup(target));
+                if (existing && isSnapshotOnly(existing)) {
+                    return "draft-of-code";
+                }
+            }
+        }
+        return "draft";
+    }
+    return isSnapshotOnly(twTiddler) ? "code" : "content";
+}
+
+// Whether a tiddler deserialised from `folder` ("tiddlers" or "drafts") is allowed to be loaded.
+export function canReadFromFolder(tiddler: any, folder: "tiddlers" | "drafts", getTiddler?: (title: string) => any): boolean {
+    const group = tiddlerGroup(tiddler, getTiddler);
+    return folder === "drafts" ? group === "draft" : group === "content";
+}
+
+// Whether `tiddler` can be written as a .tid file without losing any field name, field value or
+// line break when TiddlyWiki 5.2.2+ reads it back, following 5.4.1's generateTiddlerFileInfo plus
+// guards for field-name whitespace/control characters and CRLF blank lines in text.
+export function tiddlerExtension(tiddler: any): TiddlerExtension {
+    const twTiddler = asTiddler(tiddler);
+    if (!twTiddler) {
+        return ".json";
+    }
+    const fieldStrings: Record<string, string> = twTiddler.getFieldStrings({ exclude: ["bag"] });
+    for (const [name, value] of Object.entries(fieldStrings)) {
+        if (name.trim() !== name || /[\x00-\x1f:#]/.test(name)) {
+            return ".json";
+        }
+        if (name !== "text") {
+            if (/[\x00-\x1f]/.test(value) || $tw.utils.trim(value) !== value) {
+                return ".json";
+            }
+        } else if (/\r\n\r?\n|\n\r\n/.test(value)) {
+            return ".json";
+        }
+    }
+    const tiddlerType: string = twTiddler.fields.type || "text/vnd.tiddlywiki";
+    if (tiddlerType === "text/vnd.tiddlywiki"
+        || tiddlerType === "text/vnd.tiddlywiki-multiple"
+        || twTiddler.hasField("_canonical_uri")) {
+        return ".tid";
+    }
+    return ".json";
+}
+
+// Serialise `tiddler` as a .tid file or a one-element .json array, matching TiddlyWiki on Node.js
+// while preserving an empty `text: ""` field distinctly from an absent `text` field.
+export function serializeTiddler(tiddler: any): { extension: TiddlerExtension, text: string } {
+    const twTiddler = asTiddler(tiddler);
+    if (!twTiddler) {
+        throw new TypeError("Cannot serialise a tiddler without a title.");
+    }
+    const extension = tiddlerExtension(twTiddler);
+    if (extension === ".tid") {
+        const header: string = twTiddler.getFieldStringBlock({ exclude: ["text", "bag"] });
+        const body = twTiddler.fields.text !== undefined ? "\n\n" + twTiddler.fields.text : "";
+        return { extension, text: header + body };
+    }
+    const spaces = ($tw.config && $tw.config.preferences && $tw.config.preferences.jsonSpaces) ?? 4;
+    return {
+        extension,
+        text: JSON.stringify([twTiddler.getFieldStrings({ exclude: ["bag"] })], null, spaces)
+    };
+}
+
+function isPlainFieldsObject(value: unknown): value is Record<string, string> {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return false;
+    }
+    const record = value as Record<string, unknown>;
+    if (typeof record.title !== "string" || record.title.length === 0) {
+        return false;
+    }
+    for (const key of Object.keys(record)) {
+        if (typeof record[key] !== "string") {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Deserialise one .tid or .json file into a $tw.Tiddler, or null when the filename is not a
+// tiddler file or its contents are invalid. Parses .json directly so field names with control
+// characters round-trip at th-boot-tiddlers-loaded (before core/modules/deserializers.js loads)
+// and corrupt JSON never produces a "JSON error: ..." tiddler.
+export function deserializeTiddlerFile(filename: string, text: string): any | null {
+    const lower = filename.toLowerCase();
+    if (lower.endsWith(".tid")) {
+        const list = $tw.wiki.deserializeTiddlers(".tid", text, Object.create(null));
+        const first = Array.isArray(list) && list.length > 0 ? list[0] : null;
+        return first && typeof first.title === "string" && first.title.length > 0 ? new $tw.Tiddler(first) : null;
+    }
+    if (lower.endsWith(".json")) {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(text);
+        } catch {
+            return null;
+        }
+        const entry = Array.isArray(parsed) ? (parsed.length === 1 ? parsed[0] : null) : parsed;
+        return isPlainFieldsObject(entry) ? new $tw.Tiddler(entry) : null;
+    }
+    return null;
+}
+
+// Canonical key for matching and deduplicating filenames across Linux, macOS (including NFD on
+// HFS+) and Windows (case-insensitive).
+export function fileNameKey(name: string): string {
+    return name.normalize("NFC").toLowerCase();
+}
+
+// UTF-8 byte count of one Unicode scalar value (or unpaired UTF-16 surrogate, which encodes as
+// 3-byte U+FFFD).
+function codePointUtf8Bytes(cp: number): number {
+    return cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+}
+
+// Truncate `text` on Unicode code-point boundaries to at most `maxChars` UTF-16 code units and
+// `maxBytes` UTF-8 bytes, never splitting a surrogate pair.
+function cutCodePoints(text: string, maxChars: number, maxBytes: number): string {
+    let chars = 0, bytes = 0, out = "";
+    for (const ch of text) {
+        const chBytes = codePointUtf8Bytes(ch.codePointAt(0)!);
+        if (chars + ch.length > maxChars || bytes + chBytes > maxBytes) {
+            break;
+        }
+        out += ch;
+        chars += ch.length;
+        bytes += chBytes;
+    }
+    return out;
+}
+
+function baseStem(title: string, extension: TiddlerExtension): string {
+    let stem = title.replace(/\/|\\/g, "_");
+    stem = stem.replace(/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i, "_$1_");
+    stem = stem.replace(/^ +/, u => "_".repeat(u.length));
+    if (!/^\.{1,2}[/\\]/.test(stem)) {
+        stem = stem.replace(/^\.+/, u => "_".repeat(u.length));
+    }
+    stem = stem.replace(/[\x00-\x1f\x80-\x9f]/g, "_");
+    stem = $tw.utils.transliterate(stem.replace(/<|>|~|:|"|\||\?|\*|\^/g, "_"));
+    if (stem.endsWith(extension)) {
+        stem = stem.slice(0, -extension.length);
+        stem = stem.replace(/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i, "_$1_");
+    }
+    const maxBytes = MAX_FILENAME_BYTES - extension.length;
+    stem = cutCodePoints(stem, MAX_STEM_CHARS, maxBytes);
+    if (!stem || /^_+$/.test(stem)) {
+        const codes: string[] = [];
+        for (let i = 0; i < title.length; i++) {
+            codes.push(String(title.charCodeAt(i)));
+        }
+        stem = cutCodePoints(codes.join("-") || "0", Infinity, maxBytes);
+    }
+    return stem;
+}
+
+// Filename for `title` with `extension` (".tid" or ".json"). Keeps `currentFile` when its
+// extension still matches and no other tiddler took it; otherwise builds a Node.js-compatible
+// name of at most 255 UTF-8 bytes (suffix and extension included), resolving NFC + lowercase
+// collisions with _1, _2, ...
+export function tiddlerFileName(title: string, extension: TiddlerExtension, options: FileNameOptions = {}): string {
+    const takenKeys = new Set<string>();
+    if (options.taken) {
+        for (const used of options.taken) {
+            takenKeys.add(fileNameKey(used));
+        }
+    }
+    const current = options.currentFile;
+    if (current
+        && current.length > extension.length
+        && !/[/\\]/.test(current)
+        && current.toLowerCase().endsWith(extension)
+        && !takenKeys.has(fileNameKey(current))) {
+        return current;
+    }
+    const stem = baseStem(title, extension);
+    for (let count = 0; ; count++) {
+        const suffix = count === 0 ? "" : `_${count}`;
+        const tail = suffix + extension;
+        const candidate = cutCodePoints(stem, MAX_STEM_CHARS, MAX_FILENAME_BYTES - tail.length) + tail;
+        if (!takenKeys.has(fileNameKey(candidate))) {
+            return candidate;
+        }
+    }
+}
+
+function encodeUtf8(text: string): Uint8Array {
+    if (typeof TextEncoder !== "undefined") {
+        return new TextEncoder().encode(text);
+    }
+    const bytes: number[] = [];
+    for (const ch of text) {
+        const cp = ch.codePointAt(0)!;
+        if (cp <= 0x7f) {
+            bytes.push(cp);
+        } else if (cp <= 0x7ff) {
+            bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+        } else if (cp >= 0xd800 && cp <= 0xdfff) {
+            bytes.push(0xef, 0xbf, 0xbd);
+        } else if (cp <= 0xffff) {
+            bytes.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+        } else {
+            bytes.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+        }
+    }
+    return new Uint8Array(bytes);
+}
+
+// First 128 bits (32 lowercase hex characters) of the SHA-256 hash of `content`.
+export async function hash128(content: string | Uint8Array): Promise<string> {
+    const webCrypto = typeof window !== "undefined" && window.crypto ? window.crypto : crypto;
+    const data = typeof content === "string" ? encodeUtf8(content) : content;
+    const bytes = new Uint8Array(data.byteLength);
+    bytes.set(data);
+    const digest = new Uint8Array(await webCrypto.subtle.digest("SHA-256", bytes));
+    let hex = "";
+    for (let i = 0; i < 16; i++) {
+        hex += digest[i].toString(16).padStart(2, "0");
+    }
+    return hex;
+}
+
+function isWikiEncrypted(wiki?: any): boolean {
+    if ($tw.crypto && typeof $tw.crypto.hasPassword === "function" && $tw.crypto.hasPassword()) {
+        return true;
+    }
+    const target = wiki || $tw.wiki;
+    return !!(target && typeof target.getTiddlerText === "function" && target.getTiddlerText("$:/isEncrypted") === "yes");
+}
+
+// The <script> element for <head>, with "<" escaped so titles or filenames cannot close the tag.
+// Empty when the wiki has a password: <head> is not encrypted, so titles must not appear there.
+export function renderManifestScript(manifest: TiddlerFilesManifest, wiki?: any): string {
+    if (isWikiEncrypted(wiki)) {
+        return "";
+    }
+    const json = JSON.stringify(manifest).replace(/</g, "\\u003c");
+    return `<script id="${MANIFEST_ID}" type="application/json">${json}</script>`;
+}
+
+function isValidSection(value: unknown): value is Record<string, ManifestTuple> {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return false;
+    }
+    for (const [file, tuple] of Object.entries(value as Record<string, unknown>)) {
+        if (!file || file === "." || file === ".." || /[/\\]/.test(file)) {
+            return false;
+        }
+        if (!Array.isArray(tuple) || tuple.length !== 4) {
+            return false;
+        }
+        const [title, size, mtime, hash] = tuple;
+        if (typeof title !== "string" || title.length === 0) {
+            return false;
+        }
+        if (typeof size !== "number" || !Number.isFinite(size) || size < 0) {
+            return false;
+        }
+        if (typeof mtime !== "number" || !Number.isFinite(mtime)) {
+            return false;
+        }
+        if (hash !== null && (typeof hash !== "string" || !/^[0-9a-f]{32}$/.test(hash))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+export function parseManifest(jsonText: string): TiddlerFilesManifest | null {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(jsonText);
+    } catch {
+        return null;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return null;
+    }
+    const candidate = parsed as Record<string, unknown>;
+    if (candidate.version !== 1 || !isValidSection(candidate.tiddlers) || !isValidSection(candidate.drafts)) {
+        return null;
+    }
+    return { version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts };
+}
+
+const MANIFEST_SCRIPT_RE = /<script\b[^>]*\bid=["']nativesaver-tiddlers-manifest["'][^>]*>([\s\S]*?)<\/script>/i;
+
+export function extractManifest(html: string): TiddlerFilesManifest | null {
+    const match = MANIFEST_SCRIPT_RE.exec(html);
+    return match ? parseManifest(match[1]) : null;
+}
+
+// Index a manifest section ("tiddlers" or "drafts") by NFC + lowercase filename so folder
+// listings from case-insensitive or NFD filesystems match their manifest entry.
+export function manifestIndex(section: Record<string, ManifestTuple>): Map<string, ManifestEntry> {
+    const map = new Map<string, ManifestEntry>();
+    for (const [file, [title, size, mtime, hash]] of Object.entries(section)) {
+        map.set(fileNameKey(file), { file, title, size, mtime, hash });
+    }
+    return map;
+}
