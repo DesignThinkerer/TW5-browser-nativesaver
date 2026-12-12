@@ -347,7 +347,8 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
         const l = currentContent.get(title) || null;
         const d = canonicalByTitle.get(title) || null;
 
-        const localEdited = !sameExactFields(l, s) || hasUnsyncedLocalChange(wiki, title);
+        // Gone from both the wiki and its snapshot: the deletion is the snapshot's, e.g. made while turned off.
+        const localEdited = !sameExactFields(l, s) || (Boolean(l || s) && hasUnsyncedLocalChange(wiki, title));
         let snapshotEdited = false;
         if (!snapshotClean) {
             if (!m) {
