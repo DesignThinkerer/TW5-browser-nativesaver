@@ -3,6 +3,14 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.49.1
+
+- **Native Saver Tiddlers: an edit no longer replaces a tiddler file that another tab of the
+  wiki changed, when the page does not have that tab's edit**, e.g. with "Keep open tabs in
+  sync" disabled. The edit is kept as a conflict copy, with an alert, as for a file changed by
+  another program. Before, the second tab saved over the first one's file with no alert.
+- Native Saver and its companion are unchanged.
+
 ## 0.49.0
 
 - **A new optional plugin, Native Saver Tiddlers, saves each tiddler to a file of its own**:
