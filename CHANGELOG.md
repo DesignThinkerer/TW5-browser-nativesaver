@@ -3,6 +3,21 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.49.0
+
+- **A new optional plugin, Native Saver Tiddlers, saves each tiddler to a file of its own**:
+  tiddlers in `tiddlers` beside the wiki, and drafts in `drafts`. A save writes only the
+  tiddlers that changed, Git and sync tools see which ones, and the wiki file stays a complete
+  wiki, saved every 10 minutes and each time the tab is hidden. It is experimental: keep
+  backups. It is attached to the release and on the project site, and is not in "Get more
+  plugins" yet. See "Saving each tiddler to a file" in the README.
+- **It starts once installed**: the dialog asks for the wiki's folder, then every tiddler and
+  draft is written to its file. In a folder that already has other tiddler files, it asks
+  before it loads them, and keeps the wiki's version of a tiddler that differs as a conflict
+  copy. Clearing "Save each tiddler to a file of its own" in its settings saves the wiki as one
+  file again, and deletes no file.
+- Native Saver and its companion are unchanged.
+
 ## 0.48.1
 
 - **A compressed backup copied over the wiki file opens ready to save**, instead of saying the
