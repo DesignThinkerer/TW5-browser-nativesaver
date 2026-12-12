@@ -75,6 +75,26 @@ describe('the tiddler files plugin', () => {
 		assert.match(readme, /TiddlyStow v2/);
 	});
 
+	test('README.md says how to use it with Git, sync tools and TiddlyWiki on Node.js, and where the wiki stays one file', () => {
+		const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+		const section = readme.split('\n# Saving each tiddler to a file\n')[1].split('\n# ')[0];
+		const subsections = [...section.matchAll(/^## (.*)$/gm)].map(match => match[1]);
+		assert.deepEqual(subsections, ['Changes made elsewhere', 'Git and sync tools', 'TiddlyWiki on Node.js', 'Disabling it', 'Limits']);
+		const text = section.replace(/\n\s*/g, ' ');
+		assert.match(text, /It is experimental: keep backups\./);
+		assert.match(text, /not in "Get more plugins" yet/);
+		assert.match(text, /Add `drafts\/` to `\.gitignore`\./);
+		assert.match(text, /the wiki file rarely/);
+		assert.match(text, /Syncthing, Dropbox or Nextcloud/);
+		assert.match(text, /The plugins of the wiki file are not there/);
+		assert.match(text, /Use one at a time/);
+		assert.match(text, /TiddlyStow v2\]\([^)]*\), which takes PUT at the wiki's address only/);
+		assert.match(text, /A wiki with a password stays one file\./);
+		// The settings' label and the dialog's button, as the plugin writes them.
+		assert.ok(text.includes('"' + /> ([^<]*)<\/\$checkbox>/.exec(plugin().tiddlers[P + '/settings'].text)[1] + '"'), 'the setting, by its label');
+		assert.match(text, /"Choose the wiki folder"/);
+	});
+
 	test('writes its readme and its settings as TiddlyWiki writes its own interface', () => {
 		const { tiddlers } = plugin();
 		for (const title of [P + '/readme', P + '/settings']) {
@@ -141,7 +161,7 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			yes: /Tiddlers go into tiddlers beside the wiki file, and drafts into drafts(?! ?\.)/,
 			wait: /Nothing is written yet: the wiki has to be saved to its folder, or by a server, and opened from there(?! ?\.)/,
 			password: /The wiki has a password: it is saved as one file(?! ?\.)/,
-			refused: /The tiddler files cannot be written here: the wiki is saved as one file(?! ?\.)/,
+			refused: /Tiddler files cannot be kept here: the wiki is saved as one file(?! ?\.)/,
 			off: /Save and reload the wiki to start(?! ?\.)/
 		};
 		const DISABLED = /The wiki is saved as one file\. The files in tiddlers and drafts stay as they are\./;

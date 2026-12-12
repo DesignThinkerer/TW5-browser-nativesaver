@@ -9,8 +9,11 @@ that is not http(s) counts as opened from disk, e.g. a file opened on Android (`
 The repository also holds its optional companion, `$:/plugins/theophile.dev/nativesaver-files`
 ("Native Saver Companion"): with the File Uploads plugin (`$:/plugins/commons/file-uploads`, by
 Saq Imtiaz, from his plugin library at https://saqimtiaz.github.io/SQPL/), it moves images out
-of the wiki into a folder beside it. The two plugins have one version and are released
-together.
+of the wiki into a folder beside it.
+
+A third plugin, `$:/plugins/theophile.dev/nativesaver-tiddlers` ("Native Saver Tiddlers"),
+experimental, saves each tiddler to a file of its own beside the wiki (issue #286). The three
+plugins have one version and are released together.
 
 ## Layout
 
@@ -77,9 +80,33 @@ together.
   has that tiddler. Its `plugin.info` has no version: the build takes the saver's. Its
   `parent-plugin` is File Uploads, as for File Uploads' own uploaders: "Get more plugins"
   lists it under File Uploads and installs File Uploads with it, from the same library.
-- `scripts/plugin-files.mjs`: builds the two plugin files, the demo wiki and the site, updates
-  `docs/`, makes the release notes. `SAVER` and `FILES` describe the two plugins, `SITE` gives
-  the site's address. `scripts/screenshot.mjs` retakes the two screenshots in Chrome.
+- `tiddler-files/`: the tiddler files plugin, compiled by its own `tsconfig.json` into
+  `build/tiddler-files/`. Content tiddlers go to `tiddlers/` and drafts to `drafts/` beside the
+  wiki, through `wikiStorage()`; code and the plugins' settings stay in the wiki file, which is
+  then a snapshot, saved by the saver (`saveSnapshot`, `markSnapshotDirty` in `src/folder.ts`).
+  - `format.ts`: the groups of tiddlers, `.tid` and `.json` files, filenames by the rules of
+    TiddlyWiki on Node.js, the manifest. `store.ts`: what is known of each file, and the
+    syncer's side. `conflicts.ts`: conflict copies, alerts, the revision a draft was opened from,
+    the saver's settings, and the whole-wiki saves while the adaptor is inactive.
+  - `adaptor.ts`: the sync adaptor. TiddlyWiki picks it as the wiki opens, when the setting is
+    selected and Native Saver is there. `remove.ts`: deleting a tiddler's file.
+  - `manifest-macro.ts`, `manifest.tid`: the manifest in `<head>` at each save (each file's
+    title, size, time and hash, and `snapshot` when the files and the wiki file agree), and
+    the opening script. `open.ts`, `open-hook.ts`: that script, which reads the changed files
+    before TiddlyWiki starts. It is written into the page by `toString()`: no import, no
+    `require`, no `for await`.
+  - `reconcile.ts`, `scan.ts`: the check as the folder is reached, between the manifest, the
+    wiki file's tiddlers, the page and the files. Without a manifest (`first`), every tiddler
+    is written, and for one that differs from its file the newer is kept, the other as a copy.
+  - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `yes`), the
+    state tiddler the settings read, and "Save to" set to the folder the first time. Cleared,
+    the page writes what is pending and stays one file until it is opened again; the manifest
+    stays, without `snapshot` and without the opening script.
+  - `settings.tid`, `readme.tid`, `plugin.info` (no version: the build takes the saver's).
+- `scripts/plugin-files.mjs`: builds the three plugin files, the demo wiki and the site,
+  updates `docs/`, makes the release notes. `SAVER`, `FILES` and `TIDDLERS` describe the
+  plugins, `SITE` gives the site's address. `scripts/screenshot.mjs` retakes the two
+  screenshots in Chrome.
 - `test/`: `harness.mjs` is the fake browser behind the saver's tests, and holds their shared
   steps (`savedOnce`, `reopen`, `status`): `saver.test.mjs` (saving, its status and dialog,
   autosaves, the buttons), `location.test.mjs` (choosing and remembering the file or the
@@ -92,8 +119,13 @@ together.
   for the companion (`companion-oldest.test.mjs` runs it on the oldest), with File Uploads, and
   a stand-in for the saver's `folder.js` that gives the saver's own storage over the fake folder
   or the fake server, and calls the uploader as File Uploads does. `plugin.test.mjs`
-  checks the tiddlers and modules of both plugins, `release.test.mjs` the release notes and
-  workflow. `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
+  checks the tiddlers and modules of the three plugins, `release.test.mjs` the release notes and
+  workflow. The `tiddler-files*.test.mjs` run that plugin on both TiddlyWiki versions, with
+  TiddlyWiki's own syncer in the fake page of `tiddler-files-rig.mjs`, over a folder handle and
+  a PUT server: the formats (`tiddler-files`), the adaptor (`-adaptor`), the opening script
+  and check (`-open`), enabling and disabling (`-switch`), the plugin as built (`-plugin`), and
+  Chrome with a folder handle (`-browser`); `loader.test.mjs` has it in the loader.
+  `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
   serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
   `sw.test.mjs` runs functions of the loader's service worker in Node, with fake handles.
   `screenshot.test.mjs` runs `scripts/screenshot.mjs` into a temporary folder.
@@ -110,6 +142,7 @@ together.
   from `main`, `release.yml` publishes a release when a merge brings a new version.
 - `docs/`: the GitHub Pages site. `index.html` is the landing page,
   `browser-nativesaver.json` the download, `nativesaver-files.json` the companion's,
+  `nativesaver-tiddlers.json` the tiddler files plugin's,
   `settings.webp` and `conflict.webp` the screenshots of the settings and of the conflict dialog.
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki, with
   the two plugins. It also has File Uploads (`demo/tiddlers/file-uploads.json`, 0.1.8,
@@ -134,12 +167,13 @@ together.
 ## Commands
 
 - `npm test`: compiles and runs every test.
-- `npm run compile`: compiles `src/`, then `companion/`.
+- `npm run compile`: compiles `src/`, then `companion/`, then `tiddler-files/`.
 - One test: `npm run compile`, then
   `node --test --test-name-pattern="..." test/saver.test.mjs`. The tests load `build/`.
-- `npm run build`: writes the two plugins to `dist/`.
-- `npm run update-docs`: puts the current plugins into `docs/browser-nativesaver.json` and
-  `docs/nativesaver-files.json`. A test fails when one is out of date.
+- `npm run build`: writes the three plugins to `dist/`.
+- `npm run update-docs`: puts the current plugins into `docs/browser-nativesaver.json`,
+  `docs/nativesaver-files.json` and `docs/nativesaver-tiddlers.json`. A test fails when one is
+  out of date.
 - `npm run build-site`: writes the site as it is deployed to `dist/site`.
 - `npm run site`: builds the site and serves it on localhost, as GitHub Pages does
   (`scripts/serve-site.mjs`, which `docs.test.mjs` uses too).
@@ -188,19 +222,28 @@ together.
 
 ## Things that bite
 
-- The names people see, "Native Saver" and "Native Saver Companion" (up to 0.39.0 "HTML Native
-  File System Saver" and "Native Saver Files"), are not the plugins' titles. The titles never
+- The names people see, "Native Saver", "Native Saver Companion" and "Native Saver Tiddlers"
+  (up to 0.39.0 "HTML Native File System Saver" and "Native Saver Files"), are not the plugins'
+  titles. The titles never
   change: wikis, their settings, other plugins and the library know the plugins by them.
 - `src/*.ts`, `src/*.tid` and `tsconfig.json` have CRLF line endings. Keep them: replace
   exact strings, and never rewrite these files with a tool that turns CRLF into LF. The files
-  in `companion/` have LF.
+  in `companion/` and `tiddler-files/` have LF.
 - Only a `file://` address is a path (`hasFilePath`). A `content://` one gives no folder, and
   sometimes no file name: the texts and the code must do without them.
 - `core-version` in `src/plugin.info`, the `tiddlywiki-oldest` dev dependency and the demo's
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 582 of its 600 lines: a new feature there starts by moving code out.
+- `saver.ts` is at 582 of its 600 lines, and `tiddler-files/adaptor.ts` at 597: a new feature
+  there starts by moving code out.
+- The tiddler files plugin is not in `demo/`, and so not in "Get more plugins", while it is
+  experimental. TiddlyWiki runs its adaptor and its macro as it starts: they must load, and do
+  nothing, in a wiki without Native Saver.
+- Tiddler files need `wikiStorage()`: a server that takes PUT beside the wiki, or the folder's
+  handle when the page is in that folder, i.e. opened from disk or served from it. A Chrome
+  test over http has to answer HEAD with the size and time of the file in the folder.
+- `docs/index.html` is at its limit of words (a test): a new line there replaces another.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
 - The site is deployed by the Pages workflow; in the repository's settings, Pages has
@@ -267,7 +310,7 @@ Fixes and refactors bump the patch number; changes in behaviour bump the minor o
 4. Run `npm run update-docs`, then `npm test`.
 5. Open the pull request and wait for its Tests run.
 6. The merge publishes the release: when the version on `main` has no release yet, the
-   Release workflow tags it `vX` and attaches the two plugin files and the loader's zip.
+   Release workflow tags it `vX` and attaches the three plugin files and the loader's zip.
    Pushing the tag by hand still works; Claude sessions cannot push tags. The merge also
    deploys the site, so wikis are offered the new version from then on.
 

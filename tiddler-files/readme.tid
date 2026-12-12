@@ -16,11 +16,11 @@ Every tiddler and every draft is then written to its file, and the wiki file is 
 !! How it works
 
 * A tiddler goes to `tiddlers` beside the wiki file a few seconds after it changes, e.g. `tiddlers/HelloThere.tid`. A draft goes to `drafts`. The filenames follow the rules of ~TiddlyWiki on Node.js.
-* Plugins, modules and settings stay in the wiki file. A change to one saves the wiki file at once.
+* Plugins and modules stay in the wiki file, with the settings of Native Saver and of this plugin: no file holds code. A change to one saves the wiki file at once.
 * The wiki file is also saved every 10 minutes, and each time the tab is hidden, when a tiddler changed.
 * As the wiki opens, it takes in the files changed elsewhere since it was saved, e.g. by Git: edited, added or deleted. Opened from disk, it does so once you allow access.
 * A file changed elsewhere is not replaced. Its version comes into the wiki, and this page's version is kept as a tiddler with "(conflict" and the date after its title.
-* The first time, in a folder that already has tiddler files, the newer version of each tiddler is kept, and the other one as such a copy. No file is deleted.
+* The first time, in a folder that already has tiddler files, the newer version of each tiddler is kept, and the other one as such a copy. A tiddler that only the wiki or only the folder has is kept.
 
 !! Disabling it
 

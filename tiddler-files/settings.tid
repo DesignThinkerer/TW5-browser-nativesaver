@@ -7,7 +7,7 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/settings
 <$list filter="[<state>match[yes]]" variable="ignore"><p>Tiddlers go into <code>tiddlers</code> beside the wiki file, and drafts into <code>drafts</code></p></$list>
 <$list filter="[<state>match[wait]]" variable="ignore"><p>Nothing is written yet: the wiki has to be saved to its folder, or by a server, and opened from there</p></$list>
 <$list filter="[<state>match[password]]" variable="ignore"><p>The wiki has a password: it is saved as one file</p></$list>
-<$list filter="[<state>match[refused]]" variable="ignore"><p>The tiddler files cannot be written here: the wiki is saved as one file</p></$list>
+<$list filter="[<state>match[refused]]" variable="ignore"><p>Tiddler files cannot be kept here: the wiki is saved as one file</p></$list>
 <$list filter="[<state>match[off]]" variable="ignore"><p>Save and reload the wiki to start</p></$list>
 </$vars>
 </$list>

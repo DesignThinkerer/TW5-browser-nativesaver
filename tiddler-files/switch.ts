@@ -16,8 +16,8 @@ export const ENABLED_CONFIG = "$:/config/nativesaver-tiddlers/enabled";
 export const STATE = "$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state";
 
 // What the settings say: files are written ("yes"), the folder is not reached yet ("wait"), the
-// wiki stays one file, for its password ("password") or where the tiddler files cannot be
-// written ("refused"), or the setting was cleared in this page ("off"). Without the tiddler, the
+// wiki stays one file, for its password ("password") or where tiddler files cannot be written
+// or listed ("refused"), or the setting was cleared in this page ("off"). Without the tiddler, the
 // page was opened with the setting cleared, or the plugin is installed and the wiki not reloaded.
 export type FilesState = "yes" | "wait" | "password" | "refused" | "off";
 
