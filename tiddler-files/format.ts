@@ -22,6 +22,7 @@ export interface TiddlerFilesManifest {
     version: 1;
     tiddlers: Record<string, ManifestTuple>;
     drafts: Record<string, ManifestTuple>;
+    snapshot?: string;
 }
 
 export interface ManifestEntry {
@@ -79,9 +80,30 @@ function isSnapshotOnly(twTiddler: any): boolean {
         || tags.includes("$:/core/wiki/rawmarkup");
 }
 
+function lookupPackedShadow(wiki: any, target: string): any | null {
+    if (!wiki || typeof wiki.each !== "function" || !target.startsWith("$:/")) {
+        return null;
+    }
+    let found: any | null = null;
+    wiki.each((tiddler: any) => {
+        if (found || !tiddler || !tiddler.fields || !tiddler.fields["plugin-type"] || typeof tiddler.fields.text !== "string") {
+            return;
+        }
+        try {
+            const parsed = JSON.parse(tiddler.fields.text);
+            const sub = parsed && parsed.tiddlers && parsed.tiddlers[target];
+            if (sub && typeof sub === "object") {
+                found = asTiddler({ title: target, ...sub });
+            }
+        } catch {
+        }
+    });
+    return found;
+}
+
 // Which bucket `tiddler` belongs to. Used both when writing edits and when reading files from
 // disk, so a file in tiddlers/ or drafts/ can never load code or tab-local state.
-export function tiddlerGroup(tiddler: any, getTiddler?: (title: string) => any): TiddlerGroup {
+export function tiddlerGroup(tiddler: any, getTiddler?: (title: string) => any, wiki?: any): TiddlerGroup {
     const twTiddler = asTiddler(tiddler);
     if (!twTiddler) {
         return "ephemeral";
@@ -99,13 +121,14 @@ export function tiddlerGroup(tiddler: any, getTiddler?: (title: string) => any):
         if (isSnapshotOnly(twTiddler)) {
             return "draft-of-code";
         }
-        const lookup = getTiddler || ((name: string) => $tw.wiki && $tw.wiki.getTiddler(name));
+        const targetWiki = wiki || (typeof $tw !== "undefined" ? $tw.wiki : null);
+        const lookup = getTiddler || ((name: string) => targetWiki && targetWiki.getTiddler(name));
         for (const target of [fields["draft.of"], fields["draft.title"]]) {
             if (typeof target === "string" && target.length > 0) {
                 if (isSnapshotOnlyTitle(target)) {
                     return "draft-of-code";
                 }
-                const existing = asTiddler(lookup(target));
+                const existing = asTiddler(lookup(target)) || lookupPackedShadow(targetWiki, target);
                 if (existing && isSnapshotOnly(existing)) {
                     return "draft-of-code";
                 }
@@ -117,8 +140,8 @@ export function tiddlerGroup(tiddler: any, getTiddler?: (title: string) => any):
 }
 
 // Whether a tiddler deserialised from `folder` ("tiddlers" or "drafts") is allowed to be loaded.
-export function canReadFromFolder(tiddler: any, folder: "tiddlers" | "drafts", getTiddler?: (title: string) => any): boolean {
-    const group = tiddlerGroup(tiddler, getTiddler);
+export function canReadFromFolder(tiddler: any, folder: "tiddlers" | "drafts", getTiddler?: (title: string) => any, wiki?: any): boolean {
+    const group = tiddlerGroup(tiddler, getTiddler, wiki);
     return folder === "drafts" ? group === "draft" : group === "content";
 }
 
@@ -396,7 +419,12 @@ export function parseManifest(jsonText: string): TiddlerFilesManifest | null {
     if (candidate.version !== 1 || !isValidSection(candidate.tiddlers) || !isValidSection(candidate.drafts)) {
         return null;
     }
-    return { version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts };
+    const snapshot = typeof candidate.snapshot === "string" && /^[0-9a-f]{16}$/.test(candidate.snapshot)
+        ? candidate.snapshot
+        : undefined;
+    return snapshot
+        ? { version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts, snapshot }
+        : { version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts };
 }
 
 const MANIFEST_SCRIPT_RE = /<script\b[^>]*\bid=["']nativesaver-tiddlers-manifest["'][^>]*>([\s\S]*?)<\/script>/i;
@@ -414,4 +442,57 @@ export function manifestIndex(section: Record<string, ManifestTuple>): Map<strin
         map.set(fileNameKey(file), { file, title, size, mtime, hash });
     }
     return map;
+}
+
+// 64-bit FNV-1a fingerprint over sorted "content" and "draft" tiddlers and their serialized field
+// strings (excluding "bag"). Computed with real-tiddler lookup only so save time and pre-unpack
+// th-boot-tiddlers-loaded produce the same 16-hex-character value.
+export function snapshotFingerprintFromTiddlers(items: any[]): string {
+    const wrapped: any[] = [];
+    for (const item of items) {
+        const tw = asTiddler(item);
+        if (tw) {
+            wrapped.push(tw);
+        }
+    }
+    wrapped.sort((a, b) => (a.fields.title < b.fields.title ? -1 : a.fields.title > b.fields.title ? 1 : 0));
+    let h1 = 0x811c9dc5;
+    let h2 = 0xcbf29ce4;
+    const feed = (str: string) => {
+        h1 = Math.imul(h1 ^ str.length, 0x01000193);
+        h2 = Math.imul(h2 ^ (str.length ^ 0x55), 0x01000193);
+        for (let i = 0; i < str.length; i++) {
+            const c = str.charCodeAt(i);
+            h1 = Math.imul(h1 ^ (c & 0xff), 0x01000193);
+            h2 = Math.imul(h2 ^ ((c >>> 8) ^ (i & 0xff)), 0x01000193);
+        }
+    };
+    for (const tw of wrapped) {
+        const fields: Record<string, string> = tw.getFieldStrings({ exclude: ["bag"] });
+        const keys = Object.keys(fields).sort();
+        feed(tw.fields.title);
+        h1 = Math.imul(h1 ^ keys.length, 0x01000193);
+        for (const key of keys) {
+            feed(key);
+            feed(fields[key]);
+        }
+    }
+    return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
+}
+
+export function snapshotFingerprint(wiki: any): string {
+    const realLookup = (name: string) =>
+        wiki && typeof wiki.tiddlerExists === "function" && wiki.tiddlerExists(name)
+            ? wiki.getTiddler(name)
+            : undefined;
+    const items: any[] = [];
+    if (wiki && typeof wiki.each === "function") {
+        wiki.each((tiddler: any) => {
+            const group = tiddlerGroup(tiddler, realLookup);
+            if (group === "content" || group === "draft") {
+                items.push(tiddler);
+            }
+        });
+    }
+    return snapshotFingerprintFromTiddlers(items);
 }

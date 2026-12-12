@@ -3,22 +3,38 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/manifest-macro.js
 type: application/javascript
 module-type: macro
 
-Renders the <script id="nativesaver-tiddlers-manifest"> block into <head> when tiddler-files is
-active and unencrypted.
+Renders <script id="nativesaver-tiddlers-manifest"> and <script id="nativesaver-tiddlers-open"> into
+<head> when tiddler-files is active (or preserving the last disk manifest across saves made by
+another browser or saver such as Firefox or Timimi) and unencrypted.
 
 \*/
 
-import { isWikiEncrypted, renderManifestScript } from "./format";
-import { getStore } from "./store";
+import { isPluginEnabled } from "./adaptor";
+import { isWikiEncrypted, renderManifestScript, snapshotFingerprint, TiddlerFilesManifest } from "./format";
+import { renderOpenScript } from "./open";
+import { getStore, readHeadManifest } from "./store";
 
 export const name = "nativesaver-tiddlers-manifest";
 export const params: any[] = [];
 
 export function run(this: any): string {
     const wiki = (this && this.wiki) || (typeof $tw !== "undefined" && $tw.wiki);
-    const store = wiki ? getStore(wiki) : null;
-    if (!store || !store.isManifestActive() || isWikiEncrypted(wiki)) {
+    if (!wiki || !isPluginEnabled(wiki) || isWikiEncrypted(wiki)) {
         return "";
     }
-    return renderManifestScript(store.manifest(), wiki);
+    const store = getStore(wiki);
+    let manifest: TiddlerFilesManifest | null = null;
+    if (store && store.isManifestActive()) {
+        const base = store.manifest();
+        manifest = store.isWikiSynced() ? { ...base, snapshot: snapshotFingerprint(wiki) } : base;
+    } else if (store && store.hasPreservedManifest()) {
+        manifest = store.manifest();
+    } else if (!store) {
+        const head = readHeadManifest();
+        manifest = head ? { version: 1, tiddlers: head.tiddlers, drafts: head.drafts } : null;
+    }
+    if (!manifest) {
+        return "";
+    }
+    return `${renderManifestScript(manifest, wiki)}\n${renderOpenScript(wiki)}`;
 }
