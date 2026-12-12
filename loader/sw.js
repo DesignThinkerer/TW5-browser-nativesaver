@@ -1,20 +1,21 @@
 // The loader's service worker. It serves each wiki that the loader page added at an address of
 // its own, w/<name>/<file>, from the wiki's folder, through the handle kept in IndexedDB, and
 // the files beside it at theirs, in parts when asked (a video seeks that way). It is a file
-// server with rules. Only the wiki's own address takes PUT with If-Match (TiddlyWiki's own saver
-// for http(s), and the plugin's), and has the manifest link. Under files/, PUT creates or
-// replaces a file; under backups/, it only creates one; under tiddlers/ and drafts/, PUT creates
-// or replaces with optional If-Match / If-None-Match, and DELETE removes files with optional
-// If-Match; under backups/, DELETE deletes a dated backup. A folder lists itself as JSON,
-// including each file's ETag. Every other file of the folder is read-only, so that a backup
-// opened at its address is never saved over. A read of backups/<name>/files/<file> that finds no
-// file there gets files/<file>, for such a backup.
+// server with rules. The wiki's own address has the manifest link, answers OPTIONS with DAV, and
+// takes PUT with If-Match (TiddlyWiki's own saver for http(s), and the plugin's). Under files/,
+// tiddlers/ and drafts/, PUT creates or replaces a file, checking If-Match and If-None-Match;
+// under tiddlers/ and drafts/, DELETE removes a file, checking If-Match and If-None-Match, and
+// ETags are SHA-256 hashes of the file's content (elsewhere, time and size). Under backups/, PUT
+// only creates a file, and DELETE deletes a dated backup. A folder lists itself as JSON, with
+// each file's ETag. Every other file of the folder is read-only, so that a backup opened at its
+// address is never saved over. A read of backups/<name>/files/<file> that finds no file there
+// gets files/<file>, for such a backup.
 'use strict';
 
 // The flag 404.html puts in the address when it reloads a page after a hard reload.
 const RETRY = 'loader-retry';
 const MANIFEST = 'manifest.webmanifest';
-// The folders of the wiki's folder that take new files: the companion's, and the plugins'.
+// The folders of the wiki's folder that take new files: the companion's, and the plugin's.
 const FILES = 'files';
 const BACKUPS = 'backups';
 const TIDDLERS = 'tiddlers';
@@ -224,11 +225,20 @@ async function respond(request, url, { name, path }) {
 		}
 		return noFile(request, wiki, path);
 	}
+	let body = file;
+	let etag;
+	if (!isWiki && isTiddlerFolder(path[0])) {
+		const bytes = new Uint8Array(await file.arrayBuffer());
+		etag = await sha256Etag(bytes);
+		body = bytes;
+	} else {
+		etag = etagOf(file);
+	}
 	const headers = {
 		'content-type': typeOf(path[path.length - 1], file),
 		'last-modified': new Date(file.lastModified).toUTCString(),
 		'cache-control': 'no-cache',
-		etag: etagOf(file)
+		etag
 	};
 	if (request.method === 'HEAD') {
 		// The file's size: the plugin tells a file edited elsewhere from one rewritten unchanged.
@@ -248,9 +258,10 @@ async function respond(request, url, { name, path }) {
 	if (range) {
 		headers['content-range'] = `bytes ${range.start}-${range.end}/${file.size}`;
 		headers['content-length'] = String(range.end - range.start + 1);
-		return new Response(file.slice(range.start, range.end + 1), { status: 206, headers });
+		const slice = body instanceof Uint8Array ? body.subarray(range.start, range.end + 1) : file.slice(range.start, range.end + 1);
+		return new Response(slice, { status: 206, headers });
 	}
-	return new Response(request.method === 'HEAD' ? null : file, { headers });
+	return new Response(request.method === 'HEAD' ? null : body, { headers });
 }
 
 // The part of a file of `size` bytes that a Range header asks for, as { start, end }, both
@@ -328,15 +339,28 @@ async function fileAt(folder, path) {
 
 const etagOf = file => `"${file.lastModified}-${file.size}"`;
 
-function etagMatches(header, file) {
-	if (!file) {
+// For tiddlers/ and drafts/, the ETag is the SHA-256 hash of the file's bytes: small files edited
+// twice within a coarse filesystem timestamp tick (FAT32, HFS+, exFAT) can keep the same time and
+// size, and must not share an ETag.
+async function sha256Etag(buffer) {
+	const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
+	return `"${Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')}"`;
+}
+
+const etagFor = async (path, file) => isTiddlerFolder(path[0])
+	? sha256Etag(await file.arrayBuffer())
+	: etagOf(file);
+
+// Whether an If-Match or If-None-Match header value matches `etag` (null when no file is there):
+// "*" matches any existing file, and weak W/ prefixes are stripped to match the plugin's client.
+function etagMatches(header, etag) {
+	if (!etag) {
 		return false;
 	}
 	if (header.trim() === '*') {
 		return true;
 	}
-	const current = etagOf(file);
-	return header.split(',').some(tag => tag.trim().replace(/^W\//, '') === current);
+	return header.split(',').some(tag => tag.trim().replace(/^W\//, '') === etag);
 }
 
 // The writes to one wiki's folder run one after the other, so that a save checks the file it
@@ -400,7 +424,7 @@ function save(request, wiki, givenHandle) {
 			file = await handle.getFile();
 		}
 		const match = request.headers.get('if-match');
-		if (match && !etagMatches(match, file)) {
+		if (match && !etagMatches(match, file && etagOf(file))) {
 			// TiddlyWiki's own saver shows this after "File changed on server", and cannot save
 			// again from that tab until the page is reloaded.
 			return text(412, `Another tab or program saved "${wiki.file}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
@@ -425,10 +449,9 @@ function save(request, wiki, givenHandle) {
 }
 
 // Writes a file under files/, backups/, tiddlers/, or drafts/: created (201), or replaced (204).
-// Under backups/, and with If-None-Match: *, an existing file is kept (412). Under tiddlers/ and
-// drafts/, If-Match and If-None-Match are verified before reading the request body or writing. The
-// folders on the way are created, and nothing before the body is read: a request cut off leaves no
-// file.
+// Under backups/, an existing file is never replaced (412). If-Match and If-None-Match are
+// verified before reading the request body or opening a writable: a request cut off or refused
+// leaves no file.
 function write(request, wiki, path) {
 	return queued(wiki, async () => {
 		let handle = null;
@@ -447,20 +470,18 @@ function write(request, wiki, path) {
 		if (handle && (path[0] === BACKUPS || noneStar)) {
 			return text(412, `The folder "${wiki.folder.name}" already has the file "${path.join('/')}". Nothing was replaced.`);
 		}
-		if (isTiddlerFolder(path[0])) {
-			const match = request.headers.get('if-match');
-			const checkNone = noneMatch && !noneStar ? noneMatch : null;
-			if (match || checkNone) {
-				if (!handle && !await folderExists(wiki.folder)) {
-					return folderGone(request, wiki);
-				}
-				const file = handle ? await handle.getFile() : null;
-				if (checkNone && etagMatches(checkNone, file)) {
-					return text(412, `The folder "${wiki.folder.name}" already has that version of "${path.join('/')}". Nothing was replaced.`);
-				}
-				if (match && !etagMatches(match, file)) {
-					return text(412, `Another tab or program saved "${path.join('/')}" since this page read it. Nothing was replaced.`);
-				}
+		const match = request.headers.get('if-match');
+		const checkNone = noneMatch && !noneStar ? noneMatch : null;
+		if (match || checkNone) {
+			if (!handle && !await folderExists(wiki.folder)) {
+				return folderGone(request, wiki);
+			}
+			const etag = handle ? await etagFor(path, await handle.getFile()) : null;
+			if (checkNone && etagMatches(checkNone, etag)) {
+				return text(412, `The folder "${wiki.folder.name}" already has that version of "${path.join('/')}". Nothing was replaced.`);
+			}
+			if (match && !etagMatches(match, etag)) {
+				return text(412, `Another tab or program saved "${path.join('/')}" since this page read it. Nothing was replaced.`);
 			}
 		}
 		const body = await request.blob();
@@ -484,7 +505,7 @@ function write(request, wiki, path) {
 			}
 			throw error;
 		}
-		return new Response(null, { status: created ? 201 : 204, headers: { etag: etagOf(await handle.getFile()) } });
+		return new Response(null, { status: created ? 201 : 204, headers: { etag: await etagFor(path, await handle.getFile()) } });
 	});
 }
 
@@ -513,8 +534,11 @@ function remove(request, wiki, path) {
 				return text(412, `The folder "${wiki.folder.name}" already has the file "${path.join('/')}". Nothing was deleted.`);
 			}
 			if (match || noneMatch) {
-				const file = await handle.getFile();
-				if ((match && !etagMatches(match, file)) || (noneMatch && etagMatches(noneMatch, file))) {
+				const etag = await etagFor(path, await handle.getFile());
+				if (noneMatch && etagMatches(noneMatch, etag)) {
+					return text(412, `The folder "${wiki.folder.name}" still has that version of "${path.join('/')}". Nothing was deleted.`);
+				}
+				if (match && !etagMatches(match, etag)) {
 					return text(412, `Another tab or program saved "${path.join('/')}" since this page read it. Nothing was deleted.`);
 				}
 			}
@@ -538,6 +562,7 @@ const LIST_BATCH = 64;
 // file Chrome cannot read, e.g. one deleted meanwhile or a broken link, is left out.
 async function list(request, wiki, path) {
 	const entries = [];
+	const hashContent = isTiddlerFolder(path[0]);
 	try {
 		const dir = await folderIn(wiki.folder, path.slice(0, -1));
 		const files = [];
@@ -550,8 +575,13 @@ async function list(request, wiki, path) {
 		}
 		for (let at = 0; at < files.length; at += LIST_BATCH) {
 			const batch = await Promise.all(files.slice(at, at + LIST_BATCH).map(async ([name, handle]) => {
-				const file = await handle.getFile().catch(() => null);
-				return file ? { kind: 'file', name, size: file.size, lastModified: file.lastModified, etag: etagOf(file) } : null;
+				try {
+					const file = await handle.getFile();
+					const etag = hashContent ? await sha256Etag(await file.arrayBuffer()) : etagOf(file);
+					return { kind: 'file', name, size: file.size, lastModified: file.lastModified, etag };
+				} catch (error) {
+					return null;
+				}
 			}));
 			for (const entry of batch) {
 				if (entry) {

@@ -9,7 +9,7 @@
 // - file handles survive being stored in IndexedDB (fake-indexeddb, with a structuredClone shim).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
 import { readTid } from '../scripts/plugin-files.mjs';
 import tiddlywiki from 'tiddlywiki';
@@ -70,9 +70,10 @@ export class World {
 		// its own.
 		this.served = null;
 		// A server that takes PUT, as the loader does, serving `served` with the rules of
-		// loader/sw.js: { etags, listing }. `etags: false` gives no ETag and checks no If-Match,
-		// as TiddlyStow; `listing: false` opens the wiki at a folder's address instead of listing
-		// it, as the loader did before 0.41.0.
+		// loader/sw.js: { etags, listing, tiddlers }. `etags: false` gives no ETag and checks no
+		// If-Match, as TiddlyStow; `listing: false` opens the wiki at a folder's address instead of
+		// listing it, as the loader did before 0.41.0; `tiddlers` enables PUT/DELETE and SHA-256
+		// ETags under tiddlers/ and drafts/, and defaults to Boolean(listing).
 		this.putServer = null;
 		this.fetches = []; // requests the page made to its server: { url, method, headers? }
 		this.offline = false;
@@ -194,9 +195,16 @@ export class World {
 		this.writeFile(path, this.content(path));
 	}
 
-	// The ETag the fake server gives for a file, from its time and size, as loader/sw.js does.
+	// The ETag the fake server gives for a file, as loader/sw.js does: a SHA-256 content hash
+	// under tiddlers/ and drafts/ when tiddler support is on, and time and size elsewhere.
 	etagOf(path) {
 		const file = this.files.get(path);
+		const hasTiddlers = Boolean(this.putServer && (this.putServer.tiddlers ?? this.putServer.listing));
+		const prefix = this.served ? this.served + '/' : '';
+		const relative = this.served !== null && path.startsWith(prefix) ? path.slice(prefix.length) : '';
+		if (hasTiddlers && (relative.startsWith('tiddlers/') || relative.startsWith('drafts/'))) {
+			return `"${createHash('sha256').update(file.content, 'utf8').digest('hex')}"`;
+		}
 		return `"${file.mtime}-${file.content.length}"`;
 	}
 
@@ -517,9 +525,10 @@ function response(world, status, headers = {}, body = null) {
 // What the web server that sent the page answers to fetch(): a website with a copy of its own
 // (`world.served` null), a local server run in a folder, as python3 -m http.server (`served`
 // names the folder, '' for the top), or one that takes PUT as the loader does (`world.putServer`),
-// with the rules of loader/sw.js: only the page's own address takes PUT with If-Match, PUT creates
-// files under files/ and backups/, DELETE deletes dated backups, and a folder's address with
-// Accept: application/json lists it.
+// with the rules of loader/sw.js: the page's own address and files under files/, tiddlers/ and
+// drafts/ take PUT with If-Match / If-None-Match, backups/ only creates files and deletes dated
+// backups, tiddlers/ and drafts/ take DELETE with If-Match / If-None-Match, and a folder's address
+// with Accept: application/json lists it.
 async function serveRequest(world, location, address, options = {}) {
 	const method = options.method || 'GET';
 	const url = new URL(address, location.href);
@@ -577,7 +586,7 @@ async function serveRequest(world, location, address, options = {}) {
 		'content-type': typeOf(parts[parts.length - 1]),
 		'content-length': String(file.content.length),
 		'last-modified': new Date(file.mtime).toUTCString(),
-		...(server && server.etags ? { etag: `"${file.mtime}-${file.content.length}"` } : {})
+		...(server && server.etags ? { etag: world.etagOf(path) } : {})
 	});
 	const etagMatches = (header, targetPath) => {
 		if (!world.files.has(targetPath)) {
@@ -681,7 +690,7 @@ async function serveRequest(world, location, address, options = {}) {
 			}
 		} else if (file && (parts[0] === 'backups' || noneStar)) {
 			return answer(412, {}, `The folder "${folderName}" already has the file "${parts.join('/')}". Nothing was replaced.`);
-		} else if (isTiddlerDir) {
+		} else {
 			const match = headers['if-match'];
 			const checkNone = noneMatch && !noneStar ? noneMatch : null;
 			if (server.etags && ((checkNone && etagMatches(checkNone, path)) || (match && !etagMatches(match, path)))) {

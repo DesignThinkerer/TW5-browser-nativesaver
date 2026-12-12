@@ -2010,17 +2010,18 @@ describe('the loader, in Chrome', { skip }, () => {
 			const dirOpt = await page.evaluate(async p => (await fetch(p, { method: 'OPTIONS' })).headers.get('allow'), `${dir}/`);
 			assert.equal(dirOpt, 'GET, HEAD, OPTIONS');
 
-			// Conditional PUT on missing file -> 412; create-only -> 201 + strong ETag.
+			// Conditional PUT on missing file -> 412; create-only -> 201 + SHA-256 content-hash ETag.
 			assert.equal((await request(filePath, { method: 'PUT', body: 'nope', headers: { 'if-match': '"1-2"' } })).status, 412);
 			const created = await request(filePath, { method: 'PUT', body: 'title: Note\n\nv1', headers: { 'if-none-match': '*' } });
 			assert.equal(created.status, 201);
-			assert.ok(created.etag && !created.etag.startsWith('W/'));
+			assert.match(created.etag, /^"[0-9a-f]{64}"$/);
 			assert.equal((await request(filePath, { method: 'PUT', body: 'dup', headers: { 'if-none-match': '*' } })).status, 412);
 			assert.equal((await request(filePath, { method: 'PUT', body: 'dup', headers: { 'if-none-match': created.etag } })).status, 412);
 
-			// Conditional replace updates ETag; listing JSON carries matching ETag; stale If-Match returns 412.
+			// Conditional replace (same byte length!) updates SHA-256 ETag; listing JSON carries matching ETag; stale If-Match returns 412.
 			const updated = await request(filePath, { method: 'PUT', body: 'title: Note\n\nv2', headers: { 'if-match': created.etag } });
 			assert.equal(updated.status, 204);
+			assert.match(updated.etag, /^"[0-9a-f]{64}"$/);
 			assert.notEqual(updated.etag, created.etag);
 			assert.equal((await request(filePath, { method: 'PUT', body: 'stale', headers: { 'if-match': created.etag } })).status, 412);
 
@@ -2031,6 +2032,7 @@ describe('the loader, in Chrome', { skip }, () => {
 			// Stale/matching precondition blocks DELETE (412); matching ETag deletes (204); subsequent DELETE -> 404.
 			assert.equal((await request(filePath, { method: 'DELETE', headers: { 'if-match': created.etag } })).status, 412);
 			assert.equal((await request(filePath, { method: 'DELETE', headers: { 'if-none-match': '*' } })).status, 412);
+			assert.equal((await request(filePath, { method: 'DELETE', headers: { 'if-none-match': updated.etag } })).status, 412);
 			assert.equal((await request(filePath, { method: 'DELETE', headers: { 'if-match': updated.etag } })).status, 204);
 			assert.equal((await request(filePath, { method: 'DELETE' })).status, 404);
 		}
@@ -2054,13 +2056,14 @@ describe('the loader, in Chrome', { skip }, () => {
 		});
 		assert.equal(storageRes.canTiddlers, true);
 		assert.equal(storageRes.canDrafts, true);
-		assert.ok(storageRes.v1Etag);
-		assert.ok(storageRes.v2Etag && storageRes.v2Etag !== storageRes.v1Etag);
+		assert.match(storageRes.v1Etag, /^"[0-9a-f]{64}"$/);
+		assert.match(storageRes.v2Etag, /^"[0-9a-f]{64}"$/);
+		assert.notEqual(storageRes.v2Etag, storageRes.v1Etag);
 		assert.equal(storageRes.listedEtag, storageRes.v2Etag);
 
-		// External OPFS edit triggers ConflictError on stale put/delete via wikiStorage(), then fresh entry succeeds.
-		await writeFile('tidfiles/tiddlers/FromStorage.tid', 'title: FromStorage\n\nexternal');
-		const conflictRes = await page.evaluate(async oldEtag => {
+		// 1. Same-size external OPFS edit before put/delete is caught by verifyHeadEtag -> ConflictError.
+		await writeFile('tidfiles/tiddlers/FromStorage.tid', 'title: FromStorage\n\nv3');
+		const preHeadConflict = await page.evaluate(async oldEtag => {
 			const folder = $tw.modules.execute('$:/plugins/slaymaker1907/browser-nativesaver/folder.js');
 			const storage = await folder.wikiStorage();
 			const results = {};
@@ -2074,11 +2077,66 @@ describe('the loader, in Chrome', { skip }, () => {
 			} catch (err) {
 				results.delErr = err.name;
 			}
-			const current = await storage.entry('tiddlers/FromStorage.tid');
-			await storage.delete('tiddlers/FromStorage.tid', current);
 			return results;
 		}, storageRes.v2Etag);
-		assert.deepEqual(conflictRes, { putErr: 'ConflictError', delErr: 'ConflictError' });
+		assert.deepEqual(preHeadConflict, { putErr: 'ConflictError', delErr: 'ConflictError' });
+		assert.equal(await readFile('tidfiles/tiddlers/FromStorage.tid'), 'title: FromStorage\n\nv3');
+
+		// 2. Same-size external OPFS edit racing right after HEAD reaches the service worker's own 412 on PUT and DELETE.
+		const swConflict = await page.evaluate(async () => {
+			const writeOpfs = async content => {
+				let dir = await navigator.storage.getDirectory();
+				for (const part of ['tidfiles', 'tiddlers']) {
+					dir = await dir.getDirectoryHandle(part);
+				}
+				const writable = await (await dir.getFileHandle('FromStorage.tid')).createWritable();
+				await writable.write(content);
+				await writable.close();
+			};
+			const folder = $tw.modules.execute('$:/plugins/slaymaker1907/browser-nativesaver/folder.js');
+			const storage = await folder.wikiStorage();
+			const v3 = await storage.entry('tiddlers/FromStorage.tid');
+			const origFetch = window.fetch;
+			let nextRaceEdit = null;
+			const statuses = [];
+			window.fetch = async (input, init) => {
+				const res = await origFetch(input, init);
+				const method = (init && init.method) || 'GET';
+				if (String(input).includes('FromStorage.tid')) {
+					statuses.push([method, res.status]);
+					if (method === 'HEAD' && nextRaceEdit) {
+						const edit = nextRaceEdit;
+						nextRaceEdit = null;
+						await writeOpfs(edit);
+					}
+				}
+				return res;
+			};
+			const results = { statuses };
+			try {
+				nextRaceEdit = 'title: FromStorage\n\nv4';
+				try {
+					await storage.put('tiddlers/FromStorage.tid', 'stale', v3);
+				} catch (err) {
+					results.putErr = err.name;
+				}
+				const v4 = await storage.entry('tiddlers/FromStorage.tid');
+				nextRaceEdit = 'title: FromStorage\n\nv5';
+				try {
+					await storage.delete('tiddlers/FromStorage.tid', v4);
+				} catch (err) {
+					results.delErr = err.name;
+				}
+			} finally {
+				window.fetch = origFetch;
+			}
+			const v5 = await storage.entry('tiddlers/FromStorage.tid');
+			await storage.delete('tiddlers/FromStorage.tid', v5);
+			return results;
+		});
+		assert.equal(swConflict.putErr, 'ConflictError');
+		assert.equal(swConflict.delErr, 'ConflictError');
+		assert.deepEqual(swConflict.statuses, [['HEAD', 200], ['PUT', 412], ['HEAD', 200], ['HEAD', 200], ['DELETE', 412]]);
 		assert.deepEqual(browserDialogs, []);
 
 		await page.goto(loader);

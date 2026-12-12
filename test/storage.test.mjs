@@ -456,14 +456,22 @@ describe('the wiki\'s storage on a server that takes PUT', () => {
 		await weakStorage.delete('tiddlers/Weak.tid', w2);
 		assert.equal(weakWorld.files.has('notes/tiddlers/Weak.tid'), false);
 
-		// 2. Server that serves ETags on HEAD/GET but ignores If-Match on PUT (as loader/sw.js does on files/).
+		// 2. Server that serves ETags on HEAD/GET but ignores If-Match on PUT.
 		const loaderWorld = new World();
 		loaderWorld.dirs.add('notes');
+		loaderWorld.answerWith = (method, path) => {
+			if (method !== 'PUT' || path !== 'files/note.txt') return null;
+			const existed = loaderWorld.files.has('notes/' + path);
+			loaderWorld.dirs.add('notes/files');
+			loaderWorld.writeFile('notes/' + path, 'unconditional');
+			return { status: existed ? 204 : 201, headers: { etag: loaderWorld.etagOf('notes/' + path) } };
+		};
 		const loaderStorage = serverOnly.make(loaderWorld);
 		const f1 = await loaderStorage.put('files/note.txt', 'v1', null);
 		assert.ok(f1.etag);
 		loaderWorld.writeFile('notes/files/note.txt', 'changed elsewhere');
 		await assert.rejects(loaderStorage.put('files/note.txt', 'stale overwrite', f1), { name: 'ConflictError' });
+		assert.equal(loaderWorld.fetches.at(-1).method, 'HEAD', 'verifyHeadEtag rejected before PUT');
 		assert.equal(loaderWorld.content('notes/files/note.txt'), 'changed elsewhere');
 
 		// 3. Server that sends neither ETag nor Last-Modified.

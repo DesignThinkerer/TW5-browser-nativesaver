@@ -6,6 +6,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import vm from 'node:vm';
 
 const SOURCE = readFileSync(new URL('../loader/sw.js', import.meta.url), 'utf8');
@@ -26,7 +27,8 @@ function serviceWorker(wikis = {}) {
 		caches: { open: async () => ({ addAll: async () => {}, put: async () => {}, match: async () => undefined }) },
 		indexedDB: idb,
 		fetch: () => Promise.reject(new Error('No network in the test')),
-		Response, Request, Blob, TextDecoder, TextEncoder, URL, atob, setTimeout
+		crypto: webcrypto,
+		Response, Request, Blob, TextDecoder, TextEncoder, Uint8Array, URL, atob, setTimeout
 	});
 	vm.runInContext(SOURCE, context, { filename: 'sw.js' });
 	return { call: (name, ...args) => vm.runInContext(name, context)(...args), idb };
@@ -328,19 +330,27 @@ describe('the files of the folder, in respond() of the service worker', () => {
 		assert.equal(await textAt(folder, 'notes.html'), 'again');
 	});
 
-	test('PUT under files/ creates a file (201) or replaces it (204); with If-None-Match: * it keeps an existing one (412)', async () => {
+	test('PUT under files/ creates a file (201) or replaces it (204), checking If-Match and If-None-Match', async () => {
 		const folder = folderOf();
 		const serve = servedFrom(folder);
+		assert.equal((await serve('files/sub/missing.txt', { method: 'PUT', body: 'nope', headers: { 'if-match': '"1-1"' } })).status, 412);
+		assert.equal(await textAt(folder, 'files/sub/missing.txt'), null);
 		const created = await serve('files/sub/note.txt', { method: 'PUT', body: 'one' });
 		assert.equal(created.status, 201);
 		assert.equal(await textAt(folder, 'files/sub/note.txt'), 'one');
 		const replaced = await serve('files/sub/note.txt', { method: 'PUT', body: 'two' });
 		assert.equal(replaced.status, 204);
-		assert.match(replaced.headers.get('etag'), /^"\d+-3"$/);
+		const etag = replaced.headers.get('etag');
+		assert.match(etag, /^"\d+-3"$/);
 		assert.equal(await textAt(folder, 'files/sub/note.txt'), 'two');
-		const kept = await serve('files/sub/note.txt', { method: 'PUT', body: 'three', headers: { 'if-none-match': '*' } });
-		assert.equal(kept.status, 412);
-		assert.equal(await textAt(folder, 'files/sub/note.txt'), 'two');
+		for (const headers of [{ 'if-none-match': '*' }, { 'if-none-match': etag }, { 'if-match': '"0-0"' }]) {
+			const kept = await serve('files/sub/note.txt', { method: 'PUT', body: 'three', headers });
+			assert.equal(kept.status, 412, JSON.stringify(headers));
+			assert.equal(await textAt(folder, 'files/sub/note.txt'), 'two');
+		}
+		const matched = await serve('files/sub/note.txt', { method: 'PUT', body: 'three', headers: { 'if-match': etag } });
+		assert.equal(matched.status, 204);
+		assert.equal(await textAt(folder, 'files/sub/note.txt'), 'three');
 		// As the PUT uploader of File Uploads sends a file: the same name again replaces it.
 		assert.equal((await serve('files/photo.png', { method: 'PUT', body: 'PNG2' })).status, 204);
 		assert.equal(await textAt(folder, 'files/photo.png'), 'PNG2');
@@ -515,11 +525,11 @@ describe('the files of the folder, in respond() of the service worker', () => {
 			assert.equal(missingPut.status, 412);
 			assert.equal(folder.children.has(dir), false);
 
-			// Create with If-None-Match: * -> 201 + strong ETag.
+			// Create with If-None-Match: * -> 201 + SHA-256 content-hash ETag.
 			const v1 = await serve(path, { method: 'PUT', body: 'v1', headers: { 'if-none-match': '*' } });
 			assert.equal(v1.status, 201);
 			const etag1 = v1.headers.get('etag');
-			assert.ok(etag1 && !etag1.startsWith('W/'));
+			assert.match(etag1, /^"[0-9a-f]{64}"$/);
 			assert.equal(await textAt(folder, path), 'v1');
 
 			// GET, HEAD, and JSON folder listing expose the matching ETag.
@@ -527,6 +537,7 @@ describe('the files of the folder, in respond() of the service worker', () => {
 			assert.equal(head.status, 200);
 			assert.equal(head.headers.get('etag'), etag1);
 			assert.equal(head.headers.get('content-type'), 'text/plain; charset=utf-8');
+			assert.equal((await serve(path)).headers.get('etag'), etag1);
 			const list = await (await serve(`${dir}/`, { headers: { accept: 'application/json' } })).json();
 			assert.deepEqual(list.map(e => [e.kind, e.name, e.etag]), [['file', 'Hello.tid', etag1]]);
 
@@ -543,6 +554,7 @@ describe('the files of the folder, in respond() of the service worker', () => {
 			const v2 = await serve(path, { method: 'PUT', body: 'version 2', headers: { 'if-match': `W/${etag1}, "0-0"` } });
 			assert.equal(v2.status, 204);
 			const etag2 = v2.headers.get('etag');
+			assert.match(etag2, /^"[0-9a-f]{64}"$/);
 			assert.notEqual(etag2, etag1);
 			assert.equal(await textAt(folder, path), 'version 2');
 
@@ -555,16 +567,37 @@ describe('the files of the folder, in respond() of the service worker', () => {
 			assert.equal(v3.status, 204);
 			const etag3 = v3.headers.get('etag');
 
-			// Conditional DELETE: stale If-Match / If-None-Match: * / matching If-None-Match refuse 412; exact or weak If-Match deletes (204).
-			assert.equal((await serve(path, { method: 'DELETE', headers: { 'if-match': etag2 } })).status, 412);
-			assert.equal((await serve(path, { method: 'DELETE', headers: { 'if-none-match': '*' } })).status, 412);
-			assert.equal((await serve(path, { method: 'DELETE', headers: { 'if-none-match': etag3 } })).status, 412);
+			// Conditional DELETE: stale If-Match / If-None-Match: * / matching If-None-Match refuse 412 with distinct messages; exact or weak If-Match deletes (204).
+			const staleDel = await serve(path, { method: 'DELETE', headers: { 'if-match': etag2 } });
+			assert.equal(staleDel.status, 412);
+			assert.equal(await staleDel.text(), `Another tab or program saved "${path}" since this page read it. Nothing was deleted.`);
+			const starDel = await serve(path, { method: 'DELETE', headers: { 'if-none-match': '*' } });
+			assert.equal(starDel.status, 412);
+			assert.equal(await starDel.text(), `The folder "folder" already has the file "${path}". Nothing was deleted.`);
+			const matchingNoneDel = await serve(path, { method: 'DELETE', headers: { 'if-none-match': etag3 } });
+			assert.equal(matchingNoneDel.status, 412);
+			assert.equal(await matchingNoneDel.text(), `The folder "folder" still has that version of "${path}". Nothing was deleted.`);
 			assert.equal(await textAt(folder, path), 'v3!');
 			assert.equal((await serve(path, { method: 'DELETE', headers: { 'if-match': `W/${etag3}` } })).status, 204);
 			assert.equal(await textAt(folder, path), null);
 
 			// DELETE on missing file returns 404 even when If-Match is present.
 			assert.equal((await serve(path, { method: 'DELETE', headers: { 'if-match': etag3 } })).status, 404);
+
+			// Same-size, same-lastModified rewrite (as on FAT32/exFAT/HFS+) still changes the SHA-256 ETag and rejects stale If-Match.
+			const samePath = `${dir}/CoarseTick.tid`;
+			folder.children.get(dir).children.set('CoarseTick.tid', fakeHandle(fakeFile('title: A\n\nv1', 5000)));
+			const tickEtag1 = (await serve(samePath, { method: 'HEAD' })).headers.get('etag');
+			assert.match(tickEtag1, /^"[0-9a-f]{64}"$/);
+			folder.children.get(dir).children.set('CoarseTick.tid', fakeHandle(fakeFile('title: A\n\nv2', 5000)));
+			const tickEtag2 = (await serve(samePath, { method: 'HEAD' })).headers.get('etag');
+			assert.notEqual(tickEtag2, tickEtag1);
+			assert.equal((await serve(samePath)).headers.get('etag'), tickEtag2);
+			const tickList = await (await serve(`${dir}/`, { headers: { accept: 'application/json' } })).json();
+			assert.deepEqual(tickList.map(e => [e.name, e.etag]), [['CoarseTick.tid', tickEtag2]]);
+			assert.equal((await serve(samePath, { method: 'PUT', body: 'stale', headers: { 'if-match': tickEtag1 } })).status, 412);
+			assert.equal((await serve(samePath, { method: 'DELETE', headers: { 'if-match': tickEtag1 } })).status, 412);
+			assert.equal((await serve(samePath, { method: 'DELETE', headers: { 'if-match': tickEtag2 } })).status, 204);
 
 			// Unconditional DELETE + lingering lock retry works under tiddlers/ and drafts/.
 			assert.equal((await serve(`${dir}/Retry.tid`, { method: 'PUT', body: 'retry' })).status, 201);
@@ -720,16 +753,28 @@ describe('failure and concurrency cases in respond() and accessPage()', () => {
 		}
 	});
 
-	test('a transient read error (e.g. NotReadableError) on HEAD or GET rejects instead of answering 404', async () => {
+	test('unexpected handle errors on HEAD, GET and PUT reject (for a 500) instead of answering 404', async () => {
 		const locked = {
 			kind: 'file',
 			getFile: async () => { throw new DOMException('File locked', 'NotReadableError'); }
 		};
+		const deniedDir = {
+			kind: 'directory',
+			name: 'denied',
+			getFileHandle: async () => { throw new DOMException('Access lost', 'NotAllowedError'); },
+			getDirectoryHandle: async () => deniedDir
+		};
 		const folder = fakeFolder({});
 		folder.children.set('notes.html', locked);
+		folder.children.set('files', deniedDir);
+		folder.children.set('backups', deniedDir);
+		folder.children.set('tiddlers', deniedDir);
 		const serve = servedFrom(folder);
 		await assert.rejects(serve('notes.html', { method: 'HEAD' }), { name: 'NotReadableError' });
 		await assert.rejects(serve('notes.html', { method: 'GET' }), { name: 'NotReadableError' });
+		await assert.rejects(serve('files/photo.png', { method: 'PUT', body: 'PNG' }), { name: 'NotAllowedError' });
+		await assert.rejects(serve('backups/notes/notes.2026-03-03T00-00-00-000Z.html', { method: 'PUT', body: 'bak' }), { name: 'NotAllowedError' });
+		await assert.rejects(serve('tiddlers/Hello.tid', { method: 'PUT', body: 'hi' }), { name: 'NotAllowedError' });
 	});
 
 	test('two PUTs arriving together while the wiki file is missing run one after the other inside the queue', async () => {
