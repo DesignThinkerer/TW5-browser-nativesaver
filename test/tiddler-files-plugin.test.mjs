@@ -1,0 +1,271 @@
+// The tiddler files plugin as it is built and released: its fields, its settings and its readme,
+// then loaded into TiddlyWiki on Node.js, current and oldest supported, with Native Saver and
+// without it.
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PLUGIN } from './harness.mjs';
+import { buildPlugin, distFile, docsFile, pluginFileText, PLUGINS, SAVER, TIDDLERS } from '../scripts/plugin-files.mjs';
+import { CORES, ENABLED_CONFIG, LOAD_FILES_STATE } from './tiddler-files-rig.mjs';
+
+const require = createRequire(import.meta.url);
+const P = '$:/plugins/theophile.dev/nativesaver-tiddlers';
+const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
+
+describe('the tiddler files plugin', () => {
+	const saver = () => buildPlugin(SAVER).fields;
+	const plugin = () => buildPlugin(TIDDLERS);
+
+	test('has the version of the saver, which it needs, and the same oldest TiddlyWiki', () => {
+		const { fields } = plugin();
+		assert.equal(fields.title, P);
+		assert.equal(fields.name, 'Native Saver Tiddlers');
+		assert.equal(fields.version, saver().version);
+		const written = JSON.parse(readFileSync(new URL('../tiddler-files/plugin.info', import.meta.url), 'utf8'));
+		assert.equal(written.version, undefined, 'the version is written once, in src/plugin.info');
+		assert.equal(fields['core-version'], saver()['core-version']);
+		assert.equal(fields.dependents, PLUGIN);
+		assert.equal(fields['plugin-type'], 'plugin');
+		assert.equal(fields['parent-plugin'], undefined, 'it is no sub-plugin');
+	});
+
+	test('its description fits on one line, says that it is experimental, and names the model, as the saver\'s does', () => {
+		const { fields } = plugin();
+		assert.equal(fields.description, 'Saves each tiddler to a file of its own. Experimental. Made with Claude Fable 5.2 & Opus 5.5');
+		// TiddlyWiki 5.3.7 and later show it as a mark beside the plugin's name.
+		assert.equal(fields.stability, 'STABILITY_1_EXPERIMENTAL');
+	});
+
+	test('has readme and settings tabs, and ships its setting, enabled, and the tiddler that writes the manifest', () => {
+		const { fields, tiddlers } = plugin();
+		assert.equal(fields.list, 'readme settings');
+		assert.ok(tiddlers[P + '/readme'].text.length > 500, 'readme short');
+		assert.ok(tiddlers[P + '/settings']);
+		assert.equal(tiddlers[P + '/manifest'].tags, '$:/tags/RawMarkupWikified');
+		assert.deepEqual(Object.keys(tiddlers).filter(title => !title.startsWith(P + '/')), [ENABLED_CONFIG]);
+		assert.equal(tiddlers[ENABLED_CONFIG].text, 'yes');
+	});
+
+	test('is one of the plugins the build writes, with a file for the site and one for a release', () => {
+		assert.ok(PLUGINS.includes(TIDDLERS));
+		assert.ok(distFile(TIDDLERS).endsWith('/dist/$__plugins_theophile.dev_nativesaver-tiddlers.json'));
+		assert.ok(docsFile(TIDDLERS).endsWith('/docs/nativesaver-tiddlers.json'));
+		const file = JSON.parse(pluginFileText(TIDDLERS));
+		assert.equal(file.length, 1);
+		assert.equal(file[0].title, P);
+		assert.deepEqual(Object.keys(JSON.parse(file[0].text).tiddlers).sort(), Object.keys(plugin().tiddlers).sort());
+	});
+
+	test('its readme says what it needs, that it is experimental, where the tiddlers go, and what is never deleted', () => {
+		const readme = plugin().tiddlers[P + '/readme'].text;
+		assert.match(readme, /''Native Saver''/);
+		assert.match(readme, /''Experimental''/);
+		assert.match(readme, /Made with Claude Fable 5\.2 & Opus 5\.5\./);
+		assert.match(readme, /"Choose the wiki folder"/);
+		assert.match(readme, /`tiddlers`/);
+		assert.match(readme, /`drafts`/);
+		assert.match(readme, /the loader/);
+		assert.match(readme, /"Save each tiddler to a file of its own"/, 'the setting, by its label');
+		assert.match(readme, /"\(conflict" and the date after its title/, 'how a conflict copy is named');
+		assert.match(readme, /asks before it loads them/, 'a folder that already has tiddler files');
+		assert.match(readme, /"Keep the wiki's"/);
+		assert.match(readme, /No file is deleted/);
+		assert.match(readme, /password/);
+		assert.match(readme, /TiddlyStow v2/);
+	});
+
+	test('README.md says how to use it with Git, sync tools and TiddlyWiki on Node.js, and where the wiki stays one file', () => {
+		const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+		const section = readme.split('\n# Saving each tiddler to a file\n')[1].split('\n# ')[0];
+		const subsections = [...section.matchAll(/^## (.*)$/gm)].map(match => match[1]);
+		assert.deepEqual(subsections, ['Changes made elsewhere', 'Git and sync tools', 'TiddlyWiki on Node.js', 'Disabling it', 'Limits']);
+		const text = section.replace(/\n\s*/g, ' ');
+		assert.match(text, /It is experimental: keep backups\./);
+		assert.match(text, /not in "Get more plugins" yet/);
+		assert.match(text, /Add `drafts\/` to `\.gitignore`\./);
+		assert.match(text, /the wiki file rarely/);
+		assert.match(text, /Syncthing, Dropbox or Nextcloud/);
+		assert.match(text, /The plugins of the wiki file are not there/);
+		assert.match(text, /Use one at a time/);
+		assert.match(text, /TiddlyStow v2\]\([^)]*\), which takes PUT at the wiki's address only/);
+		assert.match(text, /asks before it loads them/, 'a folder that already has tiddler files');
+		assert.match(text, /"Keep the wiki's"/);
+		assert.match(text, /A wiki with a password stays one file\./);
+		// The settings' label and the dialog's button, as the plugin writes them.
+		assert.ok(text.includes('"' + /> ([^<]*)<\/\$checkbox>/.exec(plugin().tiddlers[P + '/settings'].text)[1] + '"'), 'the setting, by its label');
+		assert.match(text, /"Choose the wiki folder"/);
+	});
+
+	test('writes its readme and its settings as TiddlyWiki writes its own interface', () => {
+		const { tiddlers } = plugin();
+		for (const title of [P + '/readme', P + '/settings']) {
+			const text = tiddlers[title].text;
+			assert.doesNotMatch(text, /Control Panel/, title + ': the core writes "control panel"');
+			assert.doesNotMatch(text, /\b(can't|don't|doesn't|won't|isn't)\b|\bi\.e\.|\betc\b|…|—/, title);
+			assert.doesNotMatch(text, /(?<![~\w/])TiddlyWiki/, title + ': ~TiddlyWiki, or it is a link');
+			assert.doesNotMatch(text, /\bturn(ed|ing)? (it )?(on|off)\b/i, title + ': "enable" and "disable"');
+		}
+	});
+});
+
+for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on ' + core.label, () => {
+	const folders = [];
+	let $tw, alone;
+
+	async function boot(files) {
+		const folder = mkdtempSync(join(tmpdir(), 'nativesaver-tiddlers-plugin-'));
+		folders.push(folder);
+		mkdirSync(join(folder, 'tiddlers'));
+		writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: [] }));
+		for (const [name, text] of Object.entries(files)) {
+			writeFileSync(join(folder, 'tiddlers', name), text);
+		}
+		const tw = require(core.pkg).TiddlyWiki();
+		tw.boot.argv = [folder];
+		await new Promise(resolve => tw.boot.boot(resolve));
+		return tw;
+	}
+
+	before(async () => {
+		$tw = await boot({ 'saver.json': pluginFileText(SAVER), 'tiddlers.json': pluginFileText(TIDDLERS) });
+		alone = await boot({ 'tiddlers.json': pluginFileText(TIDDLERS) });
+	});
+
+	after(() => {
+		folders.forEach(folder => rmSync(folder, { recursive: true, force: true }));
+	});
+
+	const render = (tw, title) => tw.wiki.renderTiddler('text/html', title);
+	const settings = (tw = $tw) => render(tw, P + '/settings').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+	test('loads beside Native Saver, with its sync adaptor, for a browser only, and its macro', () => {
+		assert.equal($tw.utils.stringifyList($tw.wiki.getTiddler(P).fields.list), 'readme settings');
+		assert.ok(Object.keys($tw.modules.types.syncadaptor).includes(P + '/adaptor.js'));
+		assert.equal($tw.modules.execute(P + '/adaptor.js').adaptorClass, undefined, 'TiddlyWiki on Node.js keeps its own way of saving');
+		assert.ok(Object.keys($tw.modules.types.macro).includes(P + '/manifest-macro.js'));
+		assert.equal($tw.wiki.getTiddlerText(ENABLED_CONFIG), 'yes');
+		assert.ok($tw.wiki.isShadowTiddler(ENABLED_CONFIG));
+	});
+
+	test('its readme and its settings render, without a link to a missing tiddler', () => {
+		for (const title of [P + '/readme', P + '/settings']) {
+			const html = render($tw, title);
+			assert.ok(html.length > 100, title);
+			assert.doesNotMatch(html, /Undefined widget|tc-tiddlylink-missing/, title);
+		}
+		assert.match(render($tw, P + '/settings'), /type="checkbox"/);
+		assert.match(settings(), /Save each tiddler to a file of its own/);
+	});
+
+	test('its settings say what happens to the tiddlers, for each state of the page', () => {
+		const SENTENCES = {
+			yes: /Tiddlers go into tiddlers beside the wiki file, and drafts into drafts(?! ?\.)/,
+			wait: /Nothing is written yet: the wiki has to be saved to its folder, or by a server, and opened from there(?! ?\.)/,
+			ask: /The folder has 2 tiddler files that would change the wiki\. Nothing is written there until you choose\./,
+			keep: /The wiki is saved as one file until it is opened again(?! ?\.)/,
+			password: /The wiki has a password: it is saved as one file(?! ?\.)/,
+			refused: /Tiddler files cannot be kept here: the wiki is saved as one file(?! ?\.)/,
+			none: /Save and reload the wiki to start(?! ?\.)/
+		};
+		const DISABLED = /The wiki is saved as one file\. The files in tiddlers and drafts stay as they are\./;
+		const all = Object.values(SENTENCES).concat(DISABLED);
+		const only = (shown, what) => {
+			const text = settings();
+			assert.match(text, shown, what);
+			for (const other of all.filter(sentence => sentence !== shown)) {
+				assert.doesNotMatch(text, other, what);
+			}
+		};
+		try {
+			// Installed, and not opened again yet, or opened disabled: the adaptor has not said anything.
+			only(SENTENCES.none, 'no state');
+			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '2' });
+			for (const [state, sentence] of Object.entries(SENTENCES).filter(([state]) => state !== 'none')) {
+				$tw.wiki.addTiddler({ title: STATE, text: state });
+				only(sentence, state);
+			}
+			// Disabled: whatever the page was doing, it is one file from now on.
+			$tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
+			for (const state of ['ask', 'yes']) {
+				$tw.wiki.addTiddler({ title: STATE, text: state });
+				only(DISABLED, 'disabled, ' + state);
+			}
+			$tw.wiki.deleteTiddler(STATE);
+			only(DISABLED, 'disabled, no state');
+		} finally {
+			$tw.wiki.deleteTiddler(STATE);
+			$tw.wiki.deleteTiddler(LOAD_FILES_STATE);
+			$tw.wiki.deleteTiddler(ENABLED_CONFIG);
+		}
+	});
+
+	test('in a folder with other tiddler files, its settings ask, with a button to load them and one to keep the wiki\'s', () => {
+		const buttons = () => {
+			const widget = $tw.wiki.makeTranscludeWidget(P + '/settings', { document: $tw.fakeDocument, parseAsInline: false });
+			const container = $tw.fakeDocument.createElement('div');
+			widget.render(container, null);
+			const found = [];
+			const walk = node => {
+				if (node.parseTreeNode && node.parseTreeNode.type === 'button') {
+					found.push({ message: node.getAttribute('message'), label: node.domNodes[0].textContent.replace(/\s+/g, ' ').trim() });
+				}
+				(node.children || []).forEach(walk);
+			};
+			walk(widget);
+			return found.filter(button => /^nst-/.test(button.message || ''));
+		};
+		try {
+			assert.deepEqual(buttons(), [], 'nothing to ask');
+			$tw.wiki.addTiddler({ title: STATE, text: 'ask' });
+			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '2' });
+			assert.deepEqual(buttons(), [
+				{ message: 'nst-load-files', label: 'Load 2 tiddler files' },
+				{ message: 'nst-keep-wiki', label: 'Keep the wiki\'s' }
+			]);
+			const text = settings();
+			assert.match(text, /A file that is loaded replaces its tiddler in the wiki\. The wiki's version is kept as a tiddler with "\(conflict" and the date after its title\./);
+			assert.match(text, /Otherwise the wiki stays one file, and asks again the next time it is opened\./);
+			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '1' });
+			assert.match(settings(), /The folder has 1 tiddler file that would change the wiki\./);
+			assert.equal(buttons()[0].label, 'Load 1 tiddler file');
+			// Answered, or disabled: no question.
+			$tw.wiki.addTiddler({ title: STATE, text: 'keep' });
+			assert.deepEqual(buttons(), []);
+			$tw.wiki.addTiddler({ title: STATE, text: 'ask' });
+			$tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
+			assert.deepEqual(buttons(), []);
+		} finally {
+			$tw.wiki.deleteTiddler(STATE);
+			$tw.wiki.deleteTiddler(LOAD_FILES_STATE);
+			$tw.wiki.deleteTiddler(ENABLED_CONFIG);
+		}
+	});
+
+	// TiddlyWiki runs the adaptor's module and the macro's as it starts: an error there would show
+	// at each opening. Dragged into a wiki that has no Native Saver, the plugin does nothing.
+	test('without Native Saver, it loads without an error, with no sync adaptor, and writes nothing into <head>', () => {
+		assert.equal(alone.wiki.getTiddler(PLUGIN), undefined);
+		assert.equal(alone.modules.execute(P + '/adaptor.js').adaptorClass, undefined);
+		assert.equal(alone.modules.execute(P + '/format.js').hasSaver, false);
+		assert.equal($tw.modules.execute(P + '/format.js').hasSaver, true);
+		const manifest = { version: 1, tiddlers: { 'A.tid': ['A', 1, 1, null] }, drafts: {} };
+		const written = tw => {
+			const store = new (tw.modules.execute(P + '/store.js').TiddlerFilesStore)(tw.wiki);
+			store.seedFromManifest(manifest);
+			tw.modules.execute(P + '/store.js').setStore(tw.wiki, store);
+			return tw.wiki.renderTiddler('text/plain', P + '/manifest');
+		};
+		assert.match(written($tw), /id="nativesaver-tiddlers-manifest"/, 'with the saver, the manifest of the page is kept');
+		assert.equal(written(alone).trim(), '');
+	});
+
+	test('its settings show the saver\'s folder, with the button to choose it, or say that the saver is needed', () => {
+		assert.match(render($tw, P + '/settings'), /Choose the wiki folder/);
+		assert.doesNotMatch(settings(), /Needs the Native Saver plugin/);
+		assert.match(settings(alone), /Needs the Native Saver plugin(?! ?\.)/);
+		assert.doesNotMatch(render(alone, P + '/settings'), /Choose the wiki folder|tc-tiddlylink-missing/);
+	});
+});

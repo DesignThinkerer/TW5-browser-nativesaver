@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildSite, pluginFileText, FILES } from '../scripts/plugin-files.mjs';
+import { buildSite, pluginFileText, FILES, TIDDLERS } from '../scripts/plugin-files.mjs';
 import { serveSite, SITE_PATH } from '../scripts/serve-site.mjs';
 import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
@@ -26,6 +26,19 @@ describe('docs/ files', () => {
 
 	test('nativesaver-files.json is the current file of the companion plugin', () => {
 		assert.equal(readFileSync(docs('nativesaver-files.json'), 'utf8'), pluginFileText(FILES));
+	});
+
+	test('nativesaver-tiddlers.json is the current file of the tiddler files plugin', () => {
+		assert.equal(readFileSync(docs('nativesaver-tiddlers.json'), 'utf8'), pluginFileText(TIDDLERS));
+	});
+
+	test('index.html offers the tiddler files plugin as experimental, in a line under the companion, not at the top', () => {
+		const html = indexHtml();
+		const at = section => html.indexOf(`<section aria-labelledby="${section}">`);
+		const section = html.slice(at('files'), at('browsers'));
+		assert.ok(section.includes('<p>Experimental: <a href="nativesaver-tiddlers.json" download>Native Saver Tiddlers</a> saves tiddlers as files.</p>'));
+		assert.ok(section.indexOf('nativesaver-files.json') < section.indexOf('nativesaver-tiddlers.json'), 'after the companion');
+		assert.equal(html.split('nativesaver-tiddlers').length - 1, 1, 'once');
 	});
 
 	test('index.html offers the companion, with no version of its own to set', () => {
@@ -106,7 +119,8 @@ describe('docs/ files', () => {
 	test('index.html stays short, since people read about a fifth of a page: under 60% of its 948 words of 0.39.0', () => {
 		const text = indexHtml().replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ');
 		const words = text.split(/\s+/).filter(Boolean).length;
-		assert.ok(words <= 560, `${words} words`);
+		// 560 words, and the 8 of the line that offers the tiddler files plugin.
+		assert.ok(words <= 568, `${words} words`);
 	});
 
 	test('Jekyll is turned off, so GitHub Pages serves every file as is', () => {
@@ -245,6 +259,17 @@ describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 		const plugin = await page.evaluate(async href => (await fetch(href)).json(), href);
 		assert.equal(plugin[0].title, '$:/plugins/theophile.dev/nativesaver-files');
 		assert.equal(plugin[0].version, info.version);
+		await page.close();
+	});
+
+	test('the link of the tiddler files plugin gets its plugin file, of the same version', async () => {
+		const { page } = await open(1280);
+		const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images outside the wiki' }) });
+		const href = await section.getByRole('link', { name: 'Native Saver Tiddlers' }).getAttribute('href');
+		const plugin = await page.evaluate(async href => (await fetch(href)).json(), href);
+		assert.equal(plugin[0].title, '$:/plugins/theophile.dev/nativesaver-tiddlers');
+		assert.equal(plugin[0].version, info.version);
+		assert.equal(plugin[0].stability, 'STABILITY_1_EXPERIMENTAL');
 		await page.close();
 	});
 

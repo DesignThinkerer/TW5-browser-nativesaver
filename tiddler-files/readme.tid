@@ -1,0 +1,38 @@
+title: $:/plugins/theophile.dev/nativesaver-tiddlers/readme
+
+Saves each tiddler to a file of its own, in a folder beside the wiki. A save writes only the tiddlers that changed, and Git or a sync tool sees which ones. The wiki file stays a complete wiki, saved less often. Made with Claude Fable 5.2 & Opus 5.5.
+
+''Experimental'': keep backups, e.g. with "Keep backups" in the settings of Native Saver.
+
+It needs ''Native Saver'', saving to the wiki's folder, or by PUT to a server that takes files beside the wiki, such as the loader.
+
+!! Setting up
+
+# Install this plugin, then save and reload the wiki.
+# Click "Choose the wiki folder", in the dialog or in the ''settings'' tab, then allow access. In the loader, there is nothing to choose.
+
+Every tiddler and every draft is then written to its file, and the wiki file is saved.
+
+In a folder that already has other tiddler files, e.g. from ~TiddlyWiki on Node.js, the plugin asks before it loads them: an alert sends to the ''settings'' tab.
+
+!! How it works
+
+* A tiddler goes to `tiddlers` beside the wiki file a few seconds after it changes, e.g. `tiddlers/HelloThere.tid`. A draft goes to `drafts`. The filenames follow the rules of ~TiddlyWiki on Node.js.
+* Plugins and modules stay in the wiki file, with the settings of Native Saver and of this plugin: no file holds code. A change to one saves the wiki file at once.
+* The wiki file is also saved every 10 minutes, and each time the tab is hidden, when a tiddler changed.
+* As the wiki opens, it takes in the files changed elsewhere since it was saved, e.g. by Git: edited, added or deleted. Opened from disk, it does so once you allow access.
+* A file changed elsewhere is not replaced. Its version comes into the wiki, and this page's version is kept as a tiddler with "(conflict" and the date after its title.
+* A file that is loaded the first time replaces its tiddler in the wiki, and the wiki's version is kept as such a copy. With "Keep the wiki's", the wiki stays one file, and asks again the next time it is opened.
+
+!! Disabling it
+
+Clear "Save each tiddler to a file of its own" in the ''settings'' tab. The wiki is saved as one file, as before. No file is deleted.
+
+To enable it again, select it. The edits made meanwhile go to their files, and the files changed meanwhile come in. A wiki opened while it was disabled needs a save and a reload first.
+
+!! Limits
+
+* The wiki has to be opened from disk on a computer, or saved by a server that takes PUT in `tiddlers` and `drafts`, such as the loader. Elsewhere it stays one file: on Android, and on ~TiddlyStow v2, which takes PUT at the wiki's address only.
+* A wiki with a password stays one file.
+* The `tiddlers` and `drafts` folders have to move with the wiki file. A wiki file opened without them writes them again.
+* Backups are copies of the wiki file. They do not hold the edits made since it was last saved.
