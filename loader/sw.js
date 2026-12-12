@@ -3,18 +3,22 @@
 // the files beside it at theirs, in parts when asked (a video seeks that way). It is a file
 // server with rules. Only the wiki's own address takes PUT with If-Match (TiddlyWiki's own saver
 // for http(s), and the plugin's), and has the manifest link. Under files/, PUT creates or
-// replaces a file; under backups/, it only creates one,
-// and DELETE deletes a dated backup. A folder lists itself as JSON. Every other file of the
-// folder is read-only, so that a backup opened at its address is never saved over. A read of
-// backups/<name>/files/<file> that finds no file there gets files/<file>, for such a backup.
+// replaces a file; under backups/, it only creates one; under tiddlers/ and drafts/, PUT creates
+// or replaces with optional If-Match / If-None-Match, and DELETE removes files with optional
+// If-Match; under backups/, DELETE deletes a dated backup. A folder lists itself as JSON,
+// including each file's ETag. Every other file of the folder is read-only, so that a backup
+// opened at its address is never saved over. A read of backups/<name>/files/<file> that finds no
+// file there gets files/<file>, for such a backup.
 'use strict';
 
 // The flag 404.html puts in the address when it reloads a page after a hard reload.
 const RETRY = 'loader-retry';
 const MANIFEST = 'manifest.webmanifest';
-// The folders of the wiki's folder that take new files: the companion's, and the plugin's.
+// The folders of the wiki's folder that take new files: the companion's, and the plugins'.
 const FILES = 'files';
 const BACKUPS = 'backups';
+const TIDDLERS = 'tiddlers';
+const DRAFTS = 'drafts';
 // The time in a dated backup's name, as the plugin writes it: notes.2026-11-29T10-15-00-000Z.html.
 const BACKUP_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
 // The tag the manifest link goes after, and how much of the wiki's file is read to find it:
@@ -100,9 +104,11 @@ const isFolderPath = path => path.length === 0 || path[path.length - 1] === '';
 // are ever deleted.
 const isDatedBackup = path => path.length === 3 && path[0] === BACKUPS
 	&& path[2].startsWith(path[1] + '.') && BACKUP_TIME.test(path[2].slice(path[1].length + 1));
+const isTiddlerFolder = folder => folder === TIDDLERS || folder === DRAFTS;
 
-// The methods an address answers. The wiki's own takes PUT. Under files/ and backups/, a file
-// takes PUT, and under backups/ DELETE. Everything else is read-only.
+// The methods an address answers. The wiki's own takes PUT. Under files/, backups/, tiddlers/ and
+// drafts/, a file takes PUT, and under backups/, tiddlers/ and drafts/ DELETE. Everything else is
+// read-only.
 function methodsOf(wiki, path) {
 	if (isWikiPath(wiki, path)) {
 		return 'GET, HEAD, PUT, OPTIONS';
@@ -111,7 +117,7 @@ function methodsOf(wiki, path) {
 		return 'GET, HEAD, OPTIONS';
 	}
 	return path[0] === FILES ? 'GET, HEAD, PUT, OPTIONS'
-		: path[0] === BACKUPS ? 'GET, HEAD, PUT, DELETE, OPTIONS'
+		: path[0] === BACKUPS || isTiddlerFolder(path[0]) ? 'GET, HEAD, PUT, DELETE, OPTIONS'
 		: 'GET, HEAD, OPTIONS';
 }
 
@@ -182,8 +188,8 @@ async function respond(request, url, { name, path }) {
 	}
 	if (!allow.split(', ').includes(request.method)) {
 		return text(405, request.method === 'DELETE'
-			? 'Only dated backups under "backups/" can be deleted'
-			: 'Only the wiki, and files under "files/" and "backups/", can be written', { allow });
+			? 'Only dated backups under "backups/", and files under "tiddlers/" and "drafts/", can be deleted'
+			: 'Only the wiki, and files under "files/", "backups/", "tiddlers/" and "drafts/", can be written', { allow });
 	}
 	// The wiki's page needs to write, so that TiddlyWiki's saver is not refused later. A wiki kept
 	// in the browser's storage needs no permission, and Firefox's handles cannot be asked.
@@ -322,6 +328,17 @@ async function fileAt(folder, path) {
 
 const etagOf = file => `"${file.lastModified}-${file.size}"`;
 
+function etagMatches(header, file) {
+	if (!file) {
+		return false;
+	}
+	if (header.trim() === '*') {
+		return true;
+	}
+	const current = etagOf(file);
+	return header.split(',').some(tag => tag.trim().replace(/^W\//, '') === current);
+}
+
 // The writes to one wiki's folder run one after the other, so that a save checks the file it
 // replaces, and a write that creates a file checks that none has its name.
 const writing = new Map();
@@ -383,7 +400,7 @@ function save(request, wiki, givenHandle) {
 			file = await handle.getFile();
 		}
 		const match = request.headers.get('if-match');
-		if (match && (!file || match.replace(/^W\//, '') !== etagOf(file))) {
+		if (match && !etagMatches(match, file)) {
 			// TiddlyWiki's own saver shows this after "File changed on server", and cannot save
 			// again from that tab until the page is reloaded.
 			return text(412, `Another tab or program saved "${wiki.file}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
@@ -407,9 +424,11 @@ function save(request, wiki, givenHandle) {
 	});
 }
 
-// Writes a file under files/ or backups/: created (201), or under files/ replaced (204). Under
-// backups/, and with If-None-Match: *, an existing file is kept (412). The folders on the way
-// are created, and nothing before the body is read: a request cut off leaves no file.
+// Writes a file under files/, backups/, tiddlers/, or drafts/: created (201), or replaced (204).
+// Under backups/, and with If-None-Match: *, an existing file is kept (412). Under tiddlers/ and
+// drafts/, If-Match and If-None-Match are verified before reading the request body or writing. The
+// folders on the way are created, and nothing before the body is read: a request cut off leaves no
+// file.
 function write(request, wiki, path) {
 	return queued(wiki, async () => {
 		let handle = null;
@@ -417,11 +436,32 @@ function write(request, wiki, path) {
 			handle = await fileIn(wiki.folder, path);
 		} catch (error) {
 			if (error.name !== 'NotFoundError') {
-				return noFile(request, wiki, path);
+				if (['TypeMismatchError', 'TypeError'].includes(error.name)) {
+					return noFile(request, wiki, path);
+				}
+				throw error;
 			}
 		}
-		if (handle && (path[0] === BACKUPS || request.headers.get('if-none-match') === '*')) {
+		const noneMatch = request.headers.get('if-none-match');
+		const noneStar = Boolean(noneMatch && noneMatch.trim() === '*');
+		if (handle && (path[0] === BACKUPS || noneStar)) {
 			return text(412, `The folder "${wiki.folder.name}" already has the file "${path.join('/')}". Nothing was replaced.`);
+		}
+		if (isTiddlerFolder(path[0])) {
+			const match = request.headers.get('if-match');
+			const checkNone = noneMatch && !noneStar ? noneMatch : null;
+			if (match || checkNone) {
+				if (!handle && !await folderExists(wiki.folder)) {
+					return folderGone(request, wiki);
+				}
+				const file = handle ? await handle.getFile() : null;
+				if (checkNone && etagMatches(checkNone, file)) {
+					return text(412, `The folder "${wiki.folder.name}" already has that version of "${path.join('/')}". Nothing was replaced.`);
+				}
+				if (match && !etagMatches(match, file)) {
+					return text(412, `Another tab or program saved "${path.join('/')}" since this page read it. Nothing was replaced.`);
+				}
+			}
 		}
 		const body = await request.blob();
 		const created = !handle;
@@ -448,15 +488,39 @@ function write(request, wiki, path) {
 	});
 }
 
-// Deletes a dated backup (204), or finds none (404), after the writes before it. Any other name
-// is refused (403): nothing else is ever deleted.
+// Deletes a dated backup under backups/ or a tiddler/draft file under tiddlers/ or drafts/ (204),
+// or finds none (404), after the writes before it. Any other path or a stale If-Match / matching
+// If-None-Match is refused (403 / 412).
 function remove(request, wiki, path) {
-	if (!isDatedBackup(path)) {
+	if (path[0] === BACKUPS && !isDatedBackup(path)) {
 		return text(403, 'Only dated backups, "backups/<name>/<name>.<time>.html", can be deleted');
 	}
 	return queued(wiki, async () => {
+		let dir, handle;
 		try {
-			await removeFromFolder(await folderIn(wiki.folder, path.slice(0, -1)), path[path.length - 1]);
+			dir = await folderIn(wiki.folder, path.slice(0, -1));
+			handle = await fileIn(dir, [path[path.length - 1]]);
+		} catch (error) {
+			if (!['NotFoundError', 'TypeMismatchError', 'TypeError'].includes(error.name)) {
+				throw error;
+			}
+			return noFile(request, wiki, path);
+		}
+		if (isTiddlerFolder(path[0])) {
+			const match = request.headers.get('if-match');
+			const noneMatch = request.headers.get('if-none-match');
+			if (noneMatch && noneMatch.trim() === '*') {
+				return text(412, `The folder "${wiki.folder.name}" already has the file "${path.join('/')}". Nothing was deleted.`);
+			}
+			if (match || noneMatch) {
+				const file = await handle.getFile();
+				if ((match && !etagMatches(match, file)) || (noneMatch && etagMatches(noneMatch, file))) {
+					return text(412, `Another tab or program saved "${path.join('/')}" since this page read it. Nothing was deleted.`);
+				}
+			}
+		}
+		try {
+			await removeFromFolder(dir, path[path.length - 1]);
 		} catch (error) {
 			if (!['NotFoundError', 'TypeMismatchError', 'TypeError'].includes(error.name)) {
 				throw error;
@@ -470,8 +534,8 @@ function remove(request, wiki, path) {
 const LIST_BATCH = 64;
 
 // The content of a folder, for a page that asks for JSON: its folders, then its files, by name,
-// each file with its size and time. TiddlyStow's shape, plus the size and the time. A file
-// Chrome cannot read, e.g. one deleted meanwhile or a broken link, is left out.
+// each file with its size, time and ETag. TiddlyStow's shape, plus the size, the time and ETag. A
+// file Chrome cannot read, e.g. one deleted meanwhile or a broken link, is left out.
 async function list(request, wiki, path) {
 	const entries = [];
 	try {
@@ -487,7 +551,7 @@ async function list(request, wiki, path) {
 		for (let at = 0; at < files.length; at += LIST_BATCH) {
 			const batch = await Promise.all(files.slice(at, at + LIST_BATCH).map(async ([name, handle]) => {
 				const file = await handle.getFile().catch(() => null);
-				return file ? { kind: 'file', name, size: file.size, lastModified: file.lastModified } : null;
+				return file ? { kind: 'file', name, size: file.size, lastModified: file.lastModified, etag: etagOf(file) } : null;
 			}));
 			for (const entry of batch) {
 				if (entry) {

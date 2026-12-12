@@ -568,6 +568,7 @@ async function serveRequest(world, location, address, options = {}) {
 		return answer(405, { allow: 'GET, HEAD' }, 'Method Not Allowed');
 	}
 	const server = world.putServer;
+	const hasTiddlers = Boolean(server && (server.tiddlers ?? server.listing));
 	const pathOf = parts => (world.served ? world.served + '/' : '') + parts.join('/');
 	const path = pathOf(parts);
 	const file = world.files.get(path);
@@ -578,6 +579,16 @@ async function serveRequest(world, location, address, options = {}) {
 		'last-modified': new Date(file.mtime).toUTCString(),
 		...(server && server.etags ? { etag: `"${file.mtime}-${file.content.length}"` } : {})
 	});
+	const etagMatches = (header, targetPath) => {
+		if (!world.files.has(targetPath)) {
+			return false;
+		}
+		if (header.trim() === '*') {
+			return true;
+		}
+		const current = world.etagOf(targetPath);
+		return header.split(',').some(tag => tag.trim().replace(/^W\//, '') === current);
+	};
 	if (!server) {
 		// python3 -m http.server: files only.
 		if (method !== 'GET' && method !== 'HEAD') {
@@ -586,7 +597,7 @@ async function serveRequest(world, location, address, options = {}) {
 		return file ? answer(200, headersOf(file), method === 'GET' ? file.content : null) : answer(404, {}, 'File not found');
 	}
 	const isFolder = parts[parts.length - 1] === '';
-	const isTiddlerDir = Boolean(server.tiddlers) && (parts[0] === 'tiddlers' || parts[0] === 'drafts');
+	const isTiddlerDir = hasTiddlers && (parts[0] === 'tiddlers' || parts[0] === 'drafts');
 	const allow = isWiki ? 'GET, HEAD, PUT, OPTIONS'
 		: parts.length < 2 || isFolder ? 'GET, HEAD, OPTIONS'
 		: parts[0] === 'files' ? 'GET, HEAD, PUT, OPTIONS'
@@ -597,8 +608,8 @@ async function serveRequest(world, location, address, options = {}) {
 	}
 	if (!allow.split(', ').includes(method)) {
 		return answer(405, { allow }, method === 'DELETE'
-			? 'Only dated backups under "backups/" can be deleted'
-			: 'Only the wiki, and files under "files/" and "backups/", can be written');
+			? (hasTiddlers ? 'Only dated backups under "backups/", and files under "tiddlers/" and "drafts/", can be deleted' : 'Only dated backups under "backups/" can be deleted')
+			: (hasTiddlers ? 'Only the wiki, and files under "files/", "backups/", "tiddlers/" and "drafts/", can be written' : 'Only the wiki, and files under "files/" and "backups/", can be written'));
 	}
 	const folderName = world.served ? world.served.split('/').pop() : 'folder';
 	// As loader/sw.js, which asks Chrome for reading, or for writing, before any request.
@@ -629,7 +640,7 @@ async function serveRequest(world, location, address, options = {}) {
 				const file = world.files.get(full);
 				return {
 					kind: 'file', name, size: file.content.length, lastModified: file.mtime,
-					...(server.etags && server.tiddlers ? { etag: world.etagOf(full) } : {})
+					...(server.etags && hasTiddlers ? { etag: world.etagOf(full) } : {})
 				};
 			}).sort(byName)
 		];
@@ -644,7 +655,11 @@ async function serveRequest(world, location, address, options = {}) {
 				return answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);
 			}
 			const match = headers['if-match'];
-			if (server.etags && match && match.replace(/^W\//, '') !== world.etagOf(path)) {
+			const noneMatch = headers['if-none-match'];
+			if (noneMatch && noneMatch.trim() === '*') {
+				return answer(412, {}, 'The file already exists.');
+			}
+			if (server.etags && ((match && !etagMatches(match, path)) || (noneMatch && etagMatches(noneMatch, path)))) {
 				return answer(412, {}, 'The file changed elsewhere.');
 			}
 			world.files.delete(path);
@@ -657,17 +672,21 @@ async function serveRequest(world, location, address, options = {}) {
 		return world.files.delete(path) ? answer(204) : answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);
 	}
 	if (method === 'PUT') {
+		const noneMatch = headers['if-none-match'];
+		const noneStar = Boolean(noneMatch && noneMatch.trim() === '*');
 		if (isWiki) {
 			const match = headers['if-match'];
-			if (server.etags && match && (!file || match.replace(/^W\//, '') !== world.etagOf(path))) {
+			if (server.etags && match && !etagMatches(match, path)) {
 				return answer(412, {}, `Another tab or program saved "${pageFile}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
 			}
-		} else if (isTiddlerDir && headers['if-match']) {
-			if (server.etags && (!file || headers['if-match'].replace(/^W\//, '') !== world.etagOf(path))) {
+		} else if (file && (parts[0] === 'backups' || noneStar)) {
+			return answer(412, {}, `The folder "${folderName}" already has the file "${parts.join('/')}". Nothing was replaced.`);
+		} else if (isTiddlerDir) {
+			const match = headers['if-match'];
+			const checkNone = noneMatch && !noneStar ? noneMatch : null;
+			if (server.etags && ((checkNone && etagMatches(checkNone, path)) || (match && !etagMatches(match, path)))) {
 				return answer(412, {}, 'The file changed elsewhere.');
 			}
-		} else if (file && (parts[0] === 'backups' || headers['if-none-match'] === '*')) {
-			return answer(412, {}, `The folder "${folderName}" already has the file "${parts.join('/')}". Nothing was replaced.`);
 		}
 		const body = typeof options.body === 'string' ? options.body : await options.body.text();
 		if (world.failNextWrite || world.failWritesTo.has(path)) {
