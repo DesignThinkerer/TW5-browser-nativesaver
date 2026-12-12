@@ -9,7 +9,7 @@
 // - file handles survive being stored in IndexedDB (fake-indexeddb, with a structuredClone shim).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
 import { readTid } from '../scripts/plugin-files.mjs';
 import tiddlywiki from 'tiddlywiki';
@@ -70,9 +70,10 @@ export class World {
 		// its own.
 		this.served = null;
 		// A server that takes PUT, as the loader does, serving `served` with the rules of
-		// loader/sw.js: { etags, listing }. `etags: false` gives no ETag and checks no If-Match,
-		// as TiddlyStow; `listing: false` opens the wiki at a folder's address instead of listing
-		// it, as the loader did before 0.41.0.
+		// loader/sw.js: { etags, listing, tiddlers }. `etags: false` gives no ETag and checks no
+		// If-Match, as TiddlyStow; `listing: false` opens the wiki at a folder's address instead of
+		// listing it, as the loader did before 0.41.0; `tiddlers` enables PUT/DELETE and SHA-256
+		// ETags under tiddlers/ and drafts/, and defaults to Boolean(listing).
 		this.putServer = null;
 		this.fetches = []; // requests the page made to its server: { url, method, headers? }
 		this.offline = false;
@@ -194,9 +195,16 @@ export class World {
 		this.writeFile(path, this.content(path));
 	}
 
-	// The ETag the fake server gives for a file, from its time and size, as loader/sw.js does.
+	// The ETag the fake server gives for a file, as loader/sw.js does: a SHA-256 content hash
+	// under tiddlers/ and drafts/ when tiddler support is on, and time and size elsewhere.
 	etagOf(path) {
 		const file = this.files.get(path);
+		const hasTiddlers = Boolean(this.putServer && (this.putServer.tiddlers ?? this.putServer.listing));
+		const prefix = this.served ? this.served + '/' : '';
+		const relative = this.served !== null && path.startsWith(prefix) ? path.slice(prefix.length) : '';
+		if (hasTiddlers && (relative.startsWith('tiddlers/') || relative.startsWith('drafts/'))) {
+			return `"${createHash('sha256').update(file.content, 'utf8').digest('hex')}"`;
+		}
 		return `"${file.mtime}-${file.content.length}"`;
 	}
 
@@ -517,9 +525,10 @@ function response(world, status, headers = {}, body = null) {
 // What the web server that sent the page answers to fetch(): a website with a copy of its own
 // (`world.served` null), a local server run in a folder, as python3 -m http.server (`served`
 // names the folder, '' for the top), or one that takes PUT as the loader does (`world.putServer`),
-// with the rules of loader/sw.js: only the page's own address takes PUT with If-Match, PUT creates
-// files under files/ and backups/, DELETE deletes dated backups, and a folder's address with
-// Accept: application/json lists it.
+// with the rules of loader/sw.js: the page's own address and files under files/, tiddlers/ and
+// drafts/ take PUT with If-Match / If-None-Match, backups/ only creates files and deletes dated
+// backups, tiddlers/ and drafts/ take DELETE with If-Match / If-None-Match, and a folder's address
+// with Accept: application/json lists it.
 async function serveRequest(world, location, address, options = {}) {
 	const method = options.method || 'GET';
 	const url = new URL(address, location.href);
@@ -568,6 +577,7 @@ async function serveRequest(world, location, address, options = {}) {
 		return answer(405, { allow: 'GET, HEAD' }, 'Method Not Allowed');
 	}
 	const server = world.putServer;
+	const hasTiddlers = Boolean(server && (server.tiddlers ?? server.listing));
 	const pathOf = parts => (world.served ? world.served + '/' : '') + parts.join('/');
 	const path = pathOf(parts);
 	const file = world.files.get(path);
@@ -576,8 +586,18 @@ async function serveRequest(world, location, address, options = {}) {
 		'content-type': typeOf(parts[parts.length - 1]),
 		'content-length': String(file.content.length),
 		'last-modified': new Date(file.mtime).toUTCString(),
-		...(server && server.etags ? { etag: `"${file.mtime}-${file.content.length}"` } : {})
+		...(server && server.etags ? { etag: world.etagOf(path) } : {})
 	});
+	const etagMatches = (header, targetPath) => {
+		if (!world.files.has(targetPath)) {
+			return false;
+		}
+		if (header.trim() === '*') {
+			return true;
+		}
+		const current = world.etagOf(targetPath);
+		return header.split(',').some(tag => tag.trim().replace(/^W\//, '') === current);
+	};
 	if (!server) {
 		// python3 -m http.server: files only.
 		if (method !== 'GET' && method !== 'HEAD') {
@@ -586,7 +606,7 @@ async function serveRequest(world, location, address, options = {}) {
 		return file ? answer(200, headersOf(file), method === 'GET' ? file.content : null) : answer(404, {}, 'File not found');
 	}
 	const isFolder = parts[parts.length - 1] === '';
-	const isTiddlerDir = Boolean(server.tiddlers) && (parts[0] === 'tiddlers' || parts[0] === 'drafts');
+	const isTiddlerDir = hasTiddlers && (parts[0] === 'tiddlers' || parts[0] === 'drafts');
 	const allow = isWiki ? 'GET, HEAD, PUT, OPTIONS'
 		: parts.length < 2 || isFolder ? 'GET, HEAD, OPTIONS'
 		: parts[0] === 'files' ? 'GET, HEAD, PUT, OPTIONS'
@@ -597,8 +617,8 @@ async function serveRequest(world, location, address, options = {}) {
 	}
 	if (!allow.split(', ').includes(method)) {
 		return answer(405, { allow }, method === 'DELETE'
-			? 'Only dated backups under "backups/" can be deleted'
-			: 'Only the wiki, and files under "files/" and "backups/", can be written');
+			? (hasTiddlers ? 'Only dated backups under "backups/", and files under "tiddlers/" and "drafts/", can be deleted' : 'Only dated backups under "backups/" can be deleted')
+			: (hasTiddlers ? 'Only the wiki, and files under "files/", "backups/", "tiddlers/" and "drafts/", can be written' : 'Only the wiki, and files under "files/" and "backups/", can be written'));
 	}
 	const folderName = world.served ? world.served.split('/').pop() : 'folder';
 	// As loader/sw.js, which asks Chrome for reading, or for writing, before any request.
@@ -629,7 +649,7 @@ async function serveRequest(world, location, address, options = {}) {
 				const file = world.files.get(full);
 				return {
 					kind: 'file', name, size: file.content.length, lastModified: file.mtime,
-					...(server.etags && server.tiddlers ? { etag: world.etagOf(full) } : {})
+					...(server.etags && hasTiddlers ? { etag: world.etagOf(full) } : {})
 				};
 			}).sort(byName)
 		];
@@ -644,7 +664,11 @@ async function serveRequest(world, location, address, options = {}) {
 				return answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);
 			}
 			const match = headers['if-match'];
-			if (server.etags && match && match.replace(/^W\//, '') !== world.etagOf(path)) {
+			const noneMatch = headers['if-none-match'];
+			if (noneMatch && noneMatch.trim() === '*') {
+				return answer(412, {}, 'The file already exists.');
+			}
+			if (server.etags && ((match && !etagMatches(match, path)) || (noneMatch && etagMatches(noneMatch, path)))) {
 				return answer(412, {}, 'The file changed elsewhere.');
 			}
 			world.files.delete(path);
@@ -657,17 +681,21 @@ async function serveRequest(world, location, address, options = {}) {
 		return world.files.delete(path) ? answer(204) : answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);
 	}
 	if (method === 'PUT') {
+		const noneMatch = headers['if-none-match'];
+		const noneStar = Boolean(noneMatch && noneMatch.trim() === '*');
 		if (isWiki) {
 			const match = headers['if-match'];
-			if (server.etags && match && (!file || match.replace(/^W\//, '') !== world.etagOf(path))) {
+			if (server.etags && match && !etagMatches(match, path)) {
 				return answer(412, {}, `Another tab or program saved "${pageFile}" since this page read it. Export your changes, then reload the page to see that version. Nothing was replaced.`);
 			}
-		} else if (isTiddlerDir && headers['if-match']) {
-			if (server.etags && (!file || headers['if-match'].replace(/^W\//, '') !== world.etagOf(path))) {
+		} else if (file && (parts[0] === 'backups' || noneStar)) {
+			return answer(412, {}, `The folder "${folderName}" already has the file "${parts.join('/')}". Nothing was replaced.`);
+		} else {
+			const match = headers['if-match'];
+			const checkNone = noneMatch && !noneStar ? noneMatch : null;
+			if (server.etags && ((checkNone && etagMatches(checkNone, path)) || (match && !etagMatches(match, path)))) {
 				return answer(412, {}, 'The file changed elsewhere.');
 			}
-		} else if (file && (parts[0] === 'backups' || headers['if-none-match'] === '*')) {
-			return answer(412, {}, `The folder "${folderName}" already has the file "${parts.join('/')}". Nothing was replaced.`);
 		}
 		const body = typeof options.body === 'string' ? options.body : await options.body.text();
 		if (world.failNextWrite || world.failWritesTo.has(path)) {
