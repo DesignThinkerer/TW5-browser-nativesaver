@@ -95,6 +95,9 @@ for (const core of CORES) describe('turning tiddler files on and off, on ' + cor
 				w.writeFile('folder/tiddlers/WikiNewer.tid', tid('WikiNewer', '20260101000000000', 'from the file'));
 				w.writeFile('folder/tiddlers/Undated.tid', 'title: Undated\n\nfrom the file');
 				w.writeFile('folder/tiddlers/FileOnly.tid', tid('FileOnly', '20260101000000000', 'only in the folder'));
+				// A second file for one tiddler, as a sync tool leaves after a conflict.
+				w.writeFile('folder/tiddlers/Synced.tid', tid('Synced', '20260101000000000', 'on this device'));
+				w.writeFile('folder/tiddlers/Synced (conflicted copy 2026-01-02).tid', tid('Synced', '20260102000000000', 'on another device'));
 				w.writeFile('folder/tiddlers/code.json', JSON.stringify([{ title: '$:/from-file.js', type: 'application/javascript', 'module-type': 'startup', text: 'throw 1' }]));
 			});
 			const tab = open({
@@ -104,6 +107,7 @@ for (const core of CORES) describe('turning tiddler files on and off, on ' + cor
 					{ title: 'FileNewer', text: 'from the wiki', modified: '20260201000000000' },
 					{ title: 'WikiNewer', text: 'from the wiki', modified: '20260201000000000' },
 					{ title: 'Undated', text: 'from the wiki' },
+					{ title: 'Synced', text: 'on this device', modified: '20260101000000000' },
 					{ title: 'WikiOnly', text: 'only in the wiki' }
 				]
 			});
@@ -128,6 +132,12 @@ for (const core of CORES) describe('turning tiddler files on and off, on ' + cor
 				assert.equal(tab.wiki.getTiddlerText('Undated'), 'from the file', 'without dates, the file is kept');
 				assert.equal(tab.wiki.getTiddlerText(copies('Undated')[0]), 'from the wiki');
 
+				assert.equal(tab.wiki.getTiddlerText('Synced'), 'on this device');
+				assert.equal(copies('Synced').length, 1, 'the sync tool\'s copy becomes a copy of the tiddler');
+				assert.equal(tab.wiki.getTiddlerText(copies('Synced')[0]), 'on another device');
+				assert.equal(world.files.has('folder/tiddlers/Synced (conflicted copy 2026-01-02).tid'), false, 'under the name of that tiddler');
+				assert.equal(tiddlerFile(tab, world, copies('Synced')[0].replace(/:/g, '_') + '.tid').fields.text, 'on another device');
+
 				assert.equal(tab.wiki.getTiddlerText('FileOnly'), 'only in the folder', 'a file the wiki does not have comes in');
 				assert.equal(tiddlerFile(tab, world, 'WikiOnly.tid').fields.text, 'only in the wiki');
 				assert.equal(tab.wiki.tiddlerExists('$:/from-file.js'), false, 'code never comes from a file');
@@ -136,12 +146,14 @@ for (const core of CORES) describe('turning tiddler files on and off, on ' + cor
 				// Each copy has its file too, and the wiki file is saved with them all.
 				const manifest = tab.formatMod.extractManifest(world.content('folder/wiki.html'));
 				assert.deepEqual(Object.values(manifest.tiddlers).map(entry => entry[0]).sort(),
-					['FileNewer', 'FileOnly', 'Same', 'Undated', 'WikiNewer', 'WikiOnly', ...copies('FileNewer'), ...copies('WikiNewer'), ...copies('Undated')].sort());
+					['FileNewer', 'FileOnly', 'Same', 'Synced', 'Undated', 'WikiNewer', 'WikiOnly', ...copies('FileNewer'), ...copies('WikiNewer'), ...copies('Undated'), ...copies('Synced')].sort());
 				assert.ok(manifest.snapshot);
 
-				assert.equal(tab.alerts().length, 1, 'one alert for them all');
-				assert.equal(tab.alerts()[0].fields.message,
+				const messages = tab.alerts().map(alert => alert.fields.message).sort();
+				assert.equal(messages.length, 2, 'one alert for the tiddlers that differed, and one for the sync tool\'s copy');
+				assert.equal(messages[0],
 					'3 tiddlers differed from their files. The newer version is kept. The other one is a tiddler with "(conflict" and the date after its title.');
+				assert.equal(messages[1], `Sync conflict on "Synced" (Synced (conflicted copy 2026-01-02).tid); kept copy as "${copies('Synced')[0]}".`);
 			} finally {
 				tab.close();
 			}

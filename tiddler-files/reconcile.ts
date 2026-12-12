@@ -184,19 +184,21 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     let needsSnapshot = !snapshotClean;
     let differed = 0;
 
-    const saveConflict = async (tiddler: any, reason: string) => {
+    // `reason` is the alert. Without one, the caller has its own. The first time, one alert counts them all.
+    const saveConflict = async (tiddler: any, reason: string | null): Promise<string> => {
         const { copy, file: copyFile, hash: copyHash, entry: written } = await store.writeConflictTiddler(storage, tiddler, createdConflicts);
         const copyTitle: string = copy.fields.title;
         createdConflicts.add(copyTitle);
         changedTitles.add(copyTitle);
         store.recordWritten("tiddlers", { file: copyFile, title: copyTitle, size: written.size, mtime: written.lastModified, hash: copyHash, etag: written.etag });
         storeInWiki(copy.getFieldStrings());
-        if (first) {
+        if (reason !== null && first) {
             differed++;
-        } else {
+        } else if (reason !== null) {
             alerts.push(reason);
         }
         needsSnapshot = true;
+        return copyTitle;
     };
 
     const writeOver = async (title: string, l: any, diskName: string, expected: ExpectedVersion) => {
@@ -216,8 +218,10 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
 
     const resolveBothModified = async (title: string, l: any, diskName: string, size: number, mtime: number, dTid: any, dHash: string, dEtag?: string) => {
         if (sameContent(l, dTid)) {
-            clearSyncerEntry(wiki, title);
+            // A tiddler that is its file already keeps its place with the syncer: forgotten there, it
+            // would be saved again, and the wiki file would not be up to date with the files.
             if (!sameExactFields(l, dTid)) {
+                clearSyncerEntry(wiki, title);
                 storeInWiki(dTid.getFieldStrings());
             }
             store.recordWritten("tiddlers", { file: diskName, title, size, mtime, hash: dHash, etag: dEtag });
@@ -414,9 +418,8 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
             await storage.delete(`tiddlers/${extra.diskEntry.name}`, expectedFromEntry(extra.diskEntry)).catch(() => {});
             continue;
         }
-        await saveConflict(extra.tiddler, "");
-        const copyTitle = [...createdConflicts].at(-1)!;
-        alerts[alerts.length - 1] = `Sync conflict on "${extra.title}" (${extra.diskEntry.name}); kept copy as "${copyTitle}".`;
+        const copyTitle = await saveConflict(extra.tiddler, null);
+        alerts.push(`Sync conflict on "${extra.title}" (${extra.diskEntry.name}); kept copy as "${copyTitle}".`);
         await storage.delete(`tiddlers/${extra.diskEntry.name}`, expectedFromEntry(extra.diskEntry)).catch(() => {});
     }
 
