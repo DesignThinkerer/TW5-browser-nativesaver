@@ -410,7 +410,10 @@ export class TiddlerFilesStore {
         for (const [title, group] of byTitle) {
             const tracked = this.tiddlers.get(title);
             const trackedDisk = tracked && diskByKey.get(fileNameKey(tracked.file));
-            const canonicalFromGroup = group.find(item => !item.syncConflict && tracked && fileNameKey(item.entry.name) === fileNameKey(tracked.file))
+            // An unchanged tracked file is not read again, but it still holds the title.
+            const trackedUnread = Boolean(tracked && trackedDisk && !group.some(item => fileNameKey(item.entry.name) === fileNameKey(tracked.file)));
+            const canonicalFromGroup = trackedUnread ? null
+                : group.find(item => !item.syncConflict && tracked && fileNameKey(item.entry.name) === fileNameKey(tracked.file))
                 || group.find(item => !item.syncConflict && fileNameKey(item.entry.name) === fileNameKey(tiddlerFileName(title, ".tid")))
                 || group.find(item => !item.syncConflict && fileNameKey(item.entry.name) === fileNameKey(tiddlerFileName(title, ".json")))
                 || group.find(item => !item.syncConflict)

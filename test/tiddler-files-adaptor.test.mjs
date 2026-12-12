@@ -17,6 +17,7 @@ const CORES = [
 ];
 
 const ENABLED_CONFIG = '$:/config/nativesaver-tiddlers/enabled';
+const LOAD_FILES_STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files';
 const MANIFEST_TID_PATH = new URL('../tiddler-files/manifest.tid', import.meta.url);
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -404,6 +405,13 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		};
 	}
 
+	// Answers "Load N tiddler files" and waits until the folder is open and synced.
+	async function loadFolderFiles(tab) {
+		tab.tw.rootWidget.dispatchEvent({ type: 'nst-load-files' });
+		await until(() => tab.adaptor.isActive() && tab.adaptor.isReady(), 'folder opened after "Load"');
+		await tab.flushAndWait();
+	}
+
 	test('adaptor.js sets adaptorClass only when $tw.browser is true and enabled is not no', () => {
 		const off = openAdaptorTab({ enabled: false, attachSyncer: false });
 		assert.equal(off.adaptorMod.adaptorClass, undefined);
@@ -686,6 +694,195 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		});
 	});
 
+	for (const backend of BACKENDS) describe('turning on and off, over ' + backend.name, () => {
+		// The wiki file as last saved, by a silent snapshot or by the save after picking the folder.
+		const lastSnapshot = tab => {
+			const saved = tab.world.content('folder/wiki.html');
+			return typeof saved === 'string' ? saved : new TextDecoder().decode(saved);
+		};
+		const savedWithManifest = tab => until(() => tab.formatMod.extractManifest(lastSnapshot(tab)), 'snapshot carrying the manifest');
+		const OPEN_SCRIPT = 'id="nativesaver-tiddlers-open"';
+		const titlesIn = section => Object.values(section).map(entry => entry[0]).sort();
+
+		test('turning on writes every content tiddler and draft, then a snapshot carrying the manifest', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tab = openAdaptorTab({
+				world, url, autoPick: onDisk,
+				tiddlers: [
+					{ title: 'A', text: 'alpha' },
+					{ title: 'B', type: 'application/json', text: '{"b":1}' },
+					{ title: "Draft of 'A'", text: 'alpha edit', 'draft.of': 'A', 'draft.title': 'A' },
+					{ title: '$:/config/SyncCustom', text: 'stays in the HTML' }
+				]
+			});
+			try {
+				await tab.flushAndWait();
+				await savedWithManifest(tab);
+				assert.equal(tab.wiki.tiddlerExists(LOAD_FILES_STATE), false, 'nothing to ask');
+				assert.ok(world.content('folder/tiddlers/A.tid').includes('alpha'));
+				assert.ok(world.files.has('folder/tiddlers/B.json'));
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), ['folder/tiddlers/A.tid', 'folder/tiddlers/B.json'], 'settings and code stay in the HTML');
+				assert.equal(world.filesUnder('folder/drafts/').length, 1);
+				const manifest = tab.formatMod.extractManifest(lastSnapshot(tab));
+				assert.deepEqual(titlesIn(manifest.tiddlers), ['A', 'B']);
+				assert.deepEqual(titlesIn(manifest.drafts), ["Draft of 'A'"]);
+				assert.ok(manifest.snapshot, 'snapshot stamp');
+				assert.ok(lastSnapshot(tab).includes(OPEN_SCRIPT));
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('an export cut short resumes at the next opening, keeping the files already written', async () => {
+			const { world, url, onDisk } = backend.makeWorld(w => {
+				w.dirs.add('folder/tiddlers');
+				w.writeFile('folder/tiddlers/A.tid', 'title: A\n\nalpha');
+			});
+			const writtenBefore = world.files.get('folder/tiddlers/A.tid').mtime;
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: 'A', text: 'alpha' }, { title: 'B', text: 'beta' }] });
+			try {
+				await tab.flushAndWait();
+				await savedWithManifest(tab);
+				assert.equal(tab.wiki.tiddlerExists(LOAD_FILES_STATE), false, 'files holding the wiki\'s tiddlers need no question');
+				assert.equal(world.files.get('folder/tiddlers/A.tid').mtime, writtenBefore, 'A.tid not written again');
+				assert.ok(world.content('folder/tiddlers/B.tid').includes('beta'));
+				assert.deepEqual(titlesIn(tab.formatMod.extractManifest(lastSnapshot(tab)).tiddlers), ['A', 'B']);
+			} finally {
+				tab.close();
+			}
+		});
+
+		const seedNodeFolder = w => {
+			w.dirs.add('folder/tiddlers');
+			w.writeFile('folder/tiddlers/Note.tid', 'title: Note\n\ndisk note');
+			w.writeFile('folder/tiddlers/FromNode.tid', 'title: FromNode\n\nfrom node');
+			w.writeFile('folder/tiddlers/Same.tid', 'title: Same\n\nsame body');
+		};
+		const wikiTiddlers = [
+			{ title: 'Note', text: 'wiki note' },
+			{ title: 'Same', text: 'same body' },
+			{ title: 'Local', text: 'local only' }
+		];
+
+		test('a folder with other tiddler files asks first; "Load" lets the files win and keeps the wiki\'s versions as conflict copies', async () => {
+			const { world, url, onDisk } = backend.makeWorld(seedNodeFolder);
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: wikiTiddlers });
+			try {
+				await tab.flushAndWait();
+				assert.equal(tab.wiki.getTiddler(LOAD_FILES_STATE).fields.count, '2', 'Note and FromNode would change the wiki');
+				assert.equal(tab.adaptor.isActive(), false);
+				assert.equal(world.files.has('folder/tiddlers/Local.tid'), false, 'nothing written before the answer');
+				assert.equal(tab.wiki.getTiddlerText('Note'), 'wiki note');
+
+				await loadFolderFiles(tab);
+				await savedWithManifest(tab);
+				assert.equal(tab.wiki.tiddlerExists(LOAD_FILES_STATE), false);
+				assert.equal(tab.wiki.getTiddlerText('Note'), 'disk note');
+				assert.equal(tab.wiki.getTiddlerText('FromNode'), 'from node');
+				const copies = tab.wiki.allTitles().filter(t => t.startsWith('Note (conflict '));
+				assert.equal(copies.length, 1);
+				assert.equal(tab.wiki.getTiddlerText(copies[0]), 'wiki note');
+				assert.equal(world.content('folder/tiddlers/Note.tid'), 'title: Note\n\ndisk note', 'the file is not written over');
+				assert.ok(world.content('folder/tiddlers/Local.tid').includes('local only'));
+				assert.ok(world.filesUnder('folder/tiddlers/Note (conflict ').length === 1, 'the conflict copy has a file too');
+				assert.ok(tab.alerts().length >= 1);
+				const manifest = tab.formatMod.extractManifest(lastSnapshot(tab));
+				assert.deepEqual(titlesIn(manifest.tiddlers), ['FromNode', 'Local', 'Note', copies[0], 'Same'].sort());
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('"Keep the wiki\'s" writes nothing to the folder for this visit, and the next opening asks again', async () => {
+			const { world, url, onDisk } = backend.makeWorld(seedNodeFolder);
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: wikiTiddlers });
+			try {
+				await tab.flushAndWait();
+				assert.ok(tab.wiki.tiddlerExists(LOAD_FILES_STATE));
+				tab.tw.rootWidget.dispatchEvent({ type: 'nst-keep-wiki' });
+				await tab.flushAndWait();
+				assert.equal(tab.wiki.tiddlerExists(LOAD_FILES_STATE), false);
+				assert.equal(tab.adaptor.isActive(), false);
+
+				tab.wiki.addTiddler({ title: 'Later', text: 'after keeping' });
+				tab.wiki.addTiddler({ title: 'Note', text: 'wiki note 2' });
+				await tab.flushAndWait();
+				await until(() => lastSnapshot(tab).includes('after keeping'), 'edits saved in the HTML');
+				assert.ok(lastSnapshot(tab).includes('after keeping'));
+				assert.equal(tab.formatMod.extractManifest(lastSnapshot(tab)), null, 'no manifest before the folder is loaded');
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), ['folder/tiddlers/FromNode.tid', 'folder/tiddlers/Note.tid', 'folder/tiddlers/Same.tid']);
+				assert.equal(world.content('folder/tiddlers/Note.tid'), 'title: Note\n\ndisk note');
+			} finally {
+				tab.close();
+			}
+
+			const next = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: wikiTiddlers });
+			try {
+				await next.flushAndWait();
+				assert.equal(next.wiki.getTiddler(LOAD_FILES_STATE).fields.count, '2', 'asks again');
+			} finally {
+				next.close();
+			}
+		});
+
+		test('turning off stops writing files and deletes none, keeps the last manifest; turning on again writes the edits made meanwhile', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: 'A', text: 'alpha' }, { title: 'B', text: 'beta' }] });
+			try {
+				await tab.flushAndWait();
+				await until(() => world.files.has('folder/tiddlers/B.tid'), 'export');
+
+				tab.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
+				await tab.flushAndWait();
+				assert.equal(tab.adaptor.isActive(), false);
+				tab.wiki.addTiddler({ title: 'New', text: 'while off' });
+				tab.wiki.addTiddler({ title: 'A', text: 'alpha 2' });
+				tab.wiki.deleteTiddler('B');
+				await tab.flushAndWait();
+				await until(() => lastSnapshot(tab).includes('while off'), 'edits saved in the HTML');
+				assert.equal(world.files.has('folder/tiddlers/New.tid'), false);
+				assert.equal(world.content('folder/tiddlers/A.tid').includes('alpha 2'), false);
+				assert.ok(world.files.has('folder/tiddlers/B.tid'), 'no file is deleted');
+				const html = lastSnapshot(tab);
+				assert.equal(html.includes(OPEN_SCRIPT), false, 'no open script while off');
+				const kept = tab.formatMod.extractManifest(html);
+				assert.deepEqual(titlesIn(kept.tiddlers), ['A', 'B'], 'the last manifest stays');
+				assert.equal(kept.snapshot, undefined, 'no snapshot stamp while off');
+
+				tab.wiki.deleteTiddler(ENABLED_CONFIG);
+				await until(() => tab.adaptor.isActive() && tab.adaptor.isReady(), 'on again');
+				await tab.flushAndWait();
+				await until(() => world.files.has('folder/tiddlers/New.tid'), 'edits made while off written');
+				assert.equal(tab.wiki.tiddlerExists(LOAD_FILES_STATE), false, 'no question when turning on again');
+				assert.ok(world.content('folder/tiddlers/A.tid').includes('alpha 2'));
+				assert.equal(world.files.has('folder/tiddlers/B.tid'), false, 'B deleted while off');
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('opened turned off, the page keeps the manifest it had, without the open script', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const first = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: 'A', text: 'alpha' }] });
+			let html;
+			try {
+				await first.flushAndWait();
+				await savedWithManifest(first);
+				html = lastSnapshot(first);
+			} finally {
+				first.close();
+			}
+			const off = openAdaptorTab({ world, url, enabled: false, attachSyncer: false, manifestHtml: html, tiddlers: [{ title: 'A', text: 'alpha' }] });
+			try {
+				const rendered = off.macroMod.run.call({ wiki: off.wiki });
+				assert.equal(rendered.includes(OPEN_SCRIPT), false);
+				assert.deepEqual(titlesIn(off.formatMod.extractManifest(rendered).tiddlers), ['A']);
+			} finally {
+				off.close();
+			}
+		});
+	});
+
 	test('on disk before user click: queues edits while !isReady() and flushes when askForWikiFolder() grants access', async () => {
 		const world = new World();
 		world.dirs.add('folder');
@@ -905,6 +1102,9 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			world.activation = true;
 			assert.equal(await tab.folderMod.askForWikiFolder(), true);
 			await tab.flushAndWait();
+			assert.equal(tab.wiki.getTiddler(LOAD_FILES_STATE).fields.count, '2', 'asks before loading the two differing files');
+			assert.equal(tab.wiki.getTiddlerText('Note'), 'local offline edit');
+			await loadFolderFiles(tab);
 
 			// Clean external tiddler is loaded into the wiki; dirty local Note edit is NOT clobbered nor allowed to overwrite disk v2.
 			assert.equal(tab.wiki.getTiddlerText('CleanExternal'), 'updated externally cleanly');
@@ -1074,6 +1274,9 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			const tab = openAdaptorTab({ world, url, autoPick: onDisk });
 			try {
 				await tab.flushAndWait();
+				assert.equal(tab.wiki.getTiddler(LOAD_FILES_STATE).fields.count, '1', 'asks before loading A:B');
+				await loadFolderFiles(tab);
+				assert.equal(tab.wiki.getTiddlerText('A:B'), 'existing colon tid');
 				tab.wiki.addTiddler({ title: 'A/B', text: 'slash body' });
 				await tab.flushAndWait();
 
