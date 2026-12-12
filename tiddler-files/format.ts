@@ -122,6 +122,11 @@ export function canReadFromFolder(tiddler: any, folder: "tiddlers" | "drafts", g
     return folder === "drafts" ? group === "draft" : group === "content";
 }
 
+export function isSnapshotOnlyTiddler(tiddler: any, lookup?: (title: string) => any): boolean {
+    const group = tiddlerGroup(tiddler, lookup);
+    return group === "code" || group === "draft-of-code";
+}
+
 // Whether `tiddler` can be written as a .tid file without losing any field name, field value or
 // line break when TiddlyWiki 5.2.2+ reads it back, following 5.4.1's generateTiddlerFileInfo plus
 // guards for field-name whitespace/control characters and CRLF blank lines in text.

@@ -8,25 +8,8 @@ In-memory file/hash/ETag index for tiddlers/ and drafts/, BroadcastChannel peer 
 
 \*/
 
-import {
-    canReadFromFolder,
-    deserializeTiddlerFile,
-    extractManifest,
-    fileNameKey,
-    hash128,
-    isWikiEncrypted,
-    ManifestTuple,
-    serializeTiddler,
-    TiddlerExtension,
-    tiddlerFileName,
-    TiddlerFilesManifest
-} from "./format";
-import {
-    isSyncToolConflictFile,
-    makeConflictCopy,
-    sameContent,
-    showConflictAlert
-} from "./conflicts";
+import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, isWikiEncrypted, ManifestTuple, parseManifest, serializeTiddler, TiddlerExtension, tiddlerFileName, TiddlerFilesManifest } from "./format";
+import { isSyncToolConflictFile, makeConflictCopy, sameContent, showConflictAlert } from "./conflicts";
 
 export interface StorageEntry {
     kind: "file" | "directory";
@@ -68,6 +51,7 @@ export interface TrackedFile {
 
 export type FolderSection = "tiddlers" | "drafts";
 
+const utf8Decoder = typeof TextDecoder === "function" ? new TextDecoder() : null;
 const stores = new WeakMap<object, TiddlerFilesStore>();
 
 export function setStore(wiki: object, store: TiddlerFilesStore): void {
@@ -101,16 +85,30 @@ export function clearSyncerEntry(wiki: any, title: string) {
     }
 }
 
+export function hasUnsyncedLocalChange(wiki: any, title: string): boolean {
+    const syncer = getSyncer(wiki);
+    const exists = Boolean(wiki.tiddlerExists(title));
+    const changeCount = typeof wiki.getChangeCount === "function" ? wiki.getChangeCount(title) : 0;
+    if (syncer && syncer.tiddlerInfo) {
+        const info = syncer.tiddlerInfo[title];
+        return exists ? (!info || changeCount > info.changeCount) : (Boolean(info) || changeCount > 0);
+    }
+    return changeCount > 0;
+}
+
 export function readHeadManifest(): TiddlerFilesManifest | null {
     if (typeof window === "undefined" || !window.document || typeof window.document.querySelector !== "function") {
         return null;
     }
     const el = window.document.querySelector("#nativesaver-tiddlers-manifest");
     const json = el && typeof el.textContent === "string" ? el.textContent : "";
-    if (!json) {
-        return null;
-    }
-    return extractManifest(`<script id="nativesaver-tiddlers-manifest" type="application/json">${json}</script>`);
+    return json ? parseManifest(json) : null;
+}
+
+export async function readBytesAndText(file: StorageFile): Promise<{ bytes: Uint8Array, text: string }> {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const text = utf8Decoder ? utf8Decoder.decode(bytes) : await file.text();
+    return { bytes, text };
 }
 
 export async function readOrNull(storage: WikiStorage, path: string): Promise<StorageFile | null> {
@@ -178,12 +176,15 @@ export class TiddlerFilesStore {
         if (typeof window === "undefined" || typeof window.BroadcastChannel !== "function" || !window.location) {
             return;
         }
-        const { protocol, origin, pathname } = window.location;
+        const { protocol, href, origin, pathname, search } = window.location;
         if (protocol !== "http:" && protocol !== "https:") {
             return;
         }
         try {
-            const name = `tw-nativesaver-tiddlers:${origin}${pathname}`;
+            const address = typeof href === "string" && href.length > 0
+                ? href.split("#")[0]
+                : `${origin}${pathname}${search || ""}`;
+            const name = `tw-nativesaver-tiddlers:${address}`;
             this.channel = new window.BroadcastChannel(name);
             this.channel.onmessage = (event: MessageEvent) => this.onChannelMessage(event.data);
         } catch {
@@ -308,12 +309,17 @@ export class TiddlerFilesStore {
         }
     }
 
+    rememberDiskFile(folder: FolderSection, file: string) {
+        this.knownDiskFiles[folder].add(file);
+    }
+
     // Detects and normalizes sync-tool conflicted copies (Dropbox/Syncthing/Seafile) and any second
     // file in tiddlers/ deserializing to an already-claimed title, always writing the safe conflict
     // tiddler before deleting the raw duplicate file.
     async reconcileSyncToolConflicts(
         storage: WikiStorage,
-        storeInWiki: (fields: Record<string, any>) => void
+        storeInWiki: (fields: Record<string, any>) => void,
+        hasOpenDraft: (title: string) => boolean = () => false
     ): Promise<string[]> {
         let entries: StorageEntry[];
         try {
@@ -361,12 +367,12 @@ export class TiddlerFilesStore {
                 }
                 throw err;
             }
-            const text = await file.text();
+            const { bytes, text } = await readBytesAndText(file);
             const tiddler = deserializeTiddlerFile(entry.name, text);
             if (!tiddler || !canReadFromFolder(tiddler, "tiddlers")) {
                 continue;
             }
-            const hash = await hash128(new Uint8Array(await file.arrayBuffer()));
+            const hash = await hash128(bytes);
             parsedList.push({
                 entry,
                 tiddler,
@@ -387,6 +393,7 @@ export class TiddlerFilesStore {
         // Include unchanged tracked titles so an extra file matching a tracked title collides against it.
         const diskByKey = new Map(diskFiles.map(e => [fileNameKey(e.name), e]));
         const createdTitles = new Set<string>();
+        const changedTitles = new Set<string>();
         const alerts: string[] = [];
 
         for (const [title, group] of byTitle) {
@@ -402,8 +409,9 @@ export class TiddlerFilesStore {
             if (!canonicalTiddler && trackedDisk && tracked) {
                 try {
                     const cf = await storage.read(`tiddlers/${tracked.file}`);
-                    const ct = deserializeTiddlerFile(tracked.file, await cf.text());
-                    if (ct && canReadFromFolder(ct, "tiddlers")) {
+                    const { text: ctText } = await readBytesAndText(cf);
+                    const ct = deserializeTiddlerFile(tracked.file, ctText);
+                    if (ct && canReadFromFolder(ct, "tiddlers") && ct.fields.title === title) {
                         canonicalTiddler = ct;
                     }
                 } catch {
@@ -414,14 +422,32 @@ export class TiddlerFilesStore {
             }
 
             if (canonicalFromGroup) {
-                this.recordWritten("tiddlers", {
-                    file: canonicalFromGroup.entry.name,
-                    title,
-                    size: canonicalFromGroup.entry.size,
-                    mtime: canonicalFromGroup.entry.lastModified,
-                    hash: canonicalFromGroup.hash,
-                    etag: canonicalFromGroup.etag
-                }, false);
+                const wikiTiddler = this.wiki.tiddlerExists(title) ? this.wiki.getTiddler(title) : null;
+                const matchesWiki = Boolean(wikiTiddler && sameContent(wikiTiddler, canonicalFromGroup.tiddler));
+                const localPending = hasUnsyncedLocalChange(this.wiki, title);
+                const draftBlocking = !matchesWiki && hasOpenDraft(title);
+                if (!localPending && !draftBlocking) {
+                    this.recordWritten("tiddlers", {
+                        file: canonicalFromGroup.entry.name,
+                        title,
+                        size: canonicalFromGroup.entry.size,
+                        mtime: canonicalFromGroup.entry.lastModified,
+                        hash: canonicalFromGroup.hash,
+                        etag: canonicalFromGroup.etag
+                    });
+                    if (!matchesWiki) {
+                        storeInWiki(canonicalFromGroup.tiddler.getFieldStrings());
+                        changedTitles.add(title);
+                    }
+                } else if (!tracked) {
+                    this.recordWritten("tiddlers", {
+                        file: canonicalFromGroup.entry.name,
+                        title,
+                        size: -1,
+                        mtime: -1,
+                        hash: null
+                    }, false);
+                }
             }
 
             const extras = canonicalFromGroup ? group.filter(item => item !== canonicalFromGroup) : group;
@@ -431,13 +457,10 @@ export class TiddlerFilesStore {
                     this.knownDiskFiles.tiddlers.delete(extra.entry.name);
                     continue;
                 }
-                const copy = makeConflictCopy(extra.tiddler, candidate => this.wiki.tiddlerExists(candidate) || createdTitles.has(candidate));
+                const { copy, file: copyFile, hash: copyHash, entry: written } = await this.writeConflictTiddler(storage, extra.tiddler, createdTitles);
                 const copyTitle: string = copy.fields.title;
                 createdTitles.add(copyTitle);
-                const { extension, text } = serializeTiddler(copy);
-                const { file: copyFile } = this.allocateFile("tiddlers", copyTitle, extension);
-                const written = await storage.put(`tiddlers/${copyFile}`, text, null);
-                const copyHash = await hash128(text);
+                changedTitles.add(copyTitle);
                 this.recordWritten("tiddlers", {
                     file: copyFile,
                     title: copyTitle,
@@ -456,19 +479,103 @@ export class TiddlerFilesStore {
         if (alerts.length > 0) {
             showConflictAlert(this.wiki, alerts.join(" "));
         }
-        return [...createdTitles];
+        return [...changedTitles];
+    }
+
+    private async writeConflictTiddler(
+        storage: WikiStorage,
+        tiddler: any,
+        extraTitles?: Set<string>
+    ): Promise<{ copy: any, file: string, hash: string, entry: StorageEntry }> {
+        const triedTitles = new Set<string>();
+        for (let attempt = 0; attempt < 16; attempt++) {
+            const copy = makeConflictCopy(
+                tiddler,
+                candidate => this.wiki.tiddlerExists(candidate)
+                    || this.tiddlers.has(candidate)
+                    || Boolean(extraTitles && extraTitles.has(candidate))
+                    || triedTitles.has(candidate)
+            );
+            const copyTitle: string = copy.fields.title;
+            triedTitles.add(copyTitle);
+            const { extension, text } = serializeTiddler(copy);
+            const { file: copyFile } = this.allocateFile("tiddlers", copyTitle, extension);
+            try {
+                const entry = await storage.put(`tiddlers/${copyFile}`, text, null);
+                const hash = await hash128(text);
+                return { copy, file: copyFile, hash, entry };
+            } catch (err: any) {
+                if (err && err.name === "ConflictError") {
+                    this.rememberDiskFile("tiddlers", copyFile);
+                    continue;
+                }
+                throw err;
+            }
+        }
+        throw new Error(`Could not allocate unique conflict file for "${tiddler && tiddler.fields && tiddler.fields.title}".`);
+    }
+
+    async claimCollisionOrTrack(storage: WikiStorage, folder: FolderSection, file: string, title: string): Promise<"other" | "same" | "missing"> {
+        const clash = await readOrNull(storage, `${folder}/${file}`);
+        if (!clash) {
+            return "missing";
+        }
+        const { text } = await readBytesAndText(clash);
+        const parsed = deserializeTiddlerFile(file, text);
+        if (!parsed || !canReadFromFolder(parsed, folder) || parsed.fields.title !== title) {
+            this.rememberDiskFile(folder, file);
+            return "other";
+        }
+        return "same";
+    }
+
+    async saveDraft(storage: WikiStorage, tiddler: any): Promise<{ file: string, revision: string }> {
+        const title: string = tiddler.fields.title;
+        const { extension, text } = serializeTiddler(tiddler);
+        for (let attempt = 0; attempt < 8; attempt++) {
+            const existing = this.get("drafts", title);
+            const { file, previousFile } = this.allocateFile("drafts", title, extension);
+            let entry: StorageEntry;
+            try {
+                entry = existing ? await storage.put(`drafts/${file}`, text) : await storage.put(`drafts/${file}`, text, null);
+            } catch (err: any) {
+                if (err && err.name === "ConflictError") {
+                    if (await this.claimCollisionOrTrack(storage, "drafts", file, title) === "other") {
+                        continue;
+                    }
+                    entry = await storage.put(`drafts/${file}`, text);
+                } else {
+                    throw err;
+                }
+            }
+            const hash = await hash128(text);
+            this.recordWritten("drafts", { file, title, size: entry.size, mtime: entry.lastModified, hash, etag: entry.etag });
+            if (previousFile && previousFile !== file) {
+                await storage.delete(`drafts/${previousFile}`).catch(() => {});
+            }
+            return { file, revision: hash };
+        }
+        throw new Error(`Could not allocate unique draft file for "${title}".`);
+    }
+
+    async deleteDraft(storage: WikiStorage, title: string): Promise<void> {
+        const tracked = this.get("drafts", title);
+        if (!tracked) {
+            return;
+        }
+        await storage.delete(`drafts/${tracked.file}`).catch(err => {
+            if (!err || err.name !== "NotFoundError") {
+                throw err;
+            }
+        });
+        this.recordDeleted("drafts", title);
     }
 
     async writeConflictCopy(storage: WikiStorage, tiddler: any, message: string): Promise<any> {
-        const copy = makeConflictCopy(tiddler, candidate => this.wiki.tiddlerExists(candidate));
-        const copyTitle: string = copy.fields.title;
-        const { extension, text } = serializeTiddler(copy);
-        const { file: copyFile } = this.allocateFile("tiddlers", copyTitle, extension);
-        const entry = await storage.put(`tiddlers/${copyFile}`, text, null);
-        const hash = await hash128(text);
+        const { copy, file: copyFile, hash, entry } = await this.writeConflictTiddler(storage, tiddler);
         this.recordWritten("tiddlers", {
             file: copyFile,
-            title: copyTitle,
+            title: copy.fields.title,
             size: entry.size,
             mtime: entry.lastModified,
             hash,

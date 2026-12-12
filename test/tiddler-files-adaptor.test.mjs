@@ -101,6 +101,8 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		revision = 'r1',
 		indexedDB,
 		settings = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'yes' },
+		rawSettings = null,
+		shippedSettings = null,
 		tiddlers = [],
 		manifestHtml = null,
 		encrypted = false,
@@ -111,6 +113,31 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 	} = {}) {
 		const browser = createBrowser({ world, url, revision, indexedDB });
 		const win = browser.window;
+		const bodyClasses = new Set();
+		const syncBodyClassAttr = () => [...bodyClasses].join(' ');
+		win.document.body = {
+			classList: {
+				contains: c => bodyClasses.has(c),
+				add: (...cs) => cs.forEach(c => bodyClasses.add(c)),
+				remove: (...cs) => cs.forEach(c => bodyClasses.delete(c)),
+				toggle: (c, force) => {
+					const on = force === undefined ? !bodyClasses.has(c) : Boolean(force);
+					if (on) bodyClasses.add(c);
+					else bodyClasses.delete(c);
+					return on;
+				}
+			},
+			hasAttribute: name => name === 'class' && bodyClasses.size > 0,
+			getAttribute: name => name === 'class' ? syncBodyClassAttr() : null,
+			setAttribute: (name, value) => {
+				if (name === 'class') {
+					bodyClasses.clear();
+					for (const part of String(value || '').split(/\s+/).filter(Boolean)) {
+						bodyClasses.add(part);
+					}
+				}
+			}
+		};
 		const origQuery = win.document.querySelector.bind(win.document);
 		win.document.querySelector = sel => {
 			if (sel === 'script#nativesaver-tiddlers-manifest' || sel === '#nativesaver-tiddlers-manifest') {
@@ -130,7 +157,16 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		wiki.readPluginInfo();
 		wiki.registerPluginTiddlers('plugin', ['$:/core']);
 		wiki.unpackPluginTiddlers();
-		wiki.addTiddler({ title: SETTINGS, ...createWiki(settings).settings });
+		if (shippedSettings) {
+			const origGetSub = wiki.getSubTiddler.bind(wiki);
+			wiki.getSubTiddler = (plugin, title) => {
+				if (plugin === '$:/plugins/slaymaker1907/browser-nativesaver' && title === SETTINGS) {
+					return new $tw.Tiddler({ title: SETTINGS, type: 'application/json', ...shippedSettings });
+				}
+				return origGetSub(plugin, title);
+			};
+		}
+		wiki.addTiddler(rawSettings ? { title: SETTINGS, ...rawSettings } : { title: SETTINGS, ...createWiki(settings).settings });
 		wiki.addTiddler(readManifestTid());
 		wiki.addTiddler({ title: '$:/plugins/slaymaker1907/browser-nativesaver/revision-mark', tags: '$:/tags/RawMarkupWikified/TopHead', 'list-before': '', text: '\\rules only macrocallinline\n<meta name="tw-nativesaver-revision" content="r-test">' });
 		if (!enabled) {
@@ -147,12 +183,17 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 
 		let passwordActive = encrypted;
 		const rootHandlers = new Map();
+		const unloadTasks = [];
 		const fakeTw = {
 			...win.$tw,
 			browser: browserFlag,
 			Tiddler: $tw.Tiddler,
 			Wiki: $tw.Wiki,
 			wiki,
+			language: { getString: key => key === 'UnsavedChangesWarning' ? 'You have unsaved changes' : key },
+			addUnloadTask(fn) {
+				unloadTasks.push(fn);
+			},
 			config: { ...($tw.config || {}), disableAutoSave: false },
 			crypto: {
 				hasPassword: () => passwordActive,
@@ -188,7 +229,9 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		};
 		win.$tw = fakeTw;
 
+		let renderCount = 0;
 		const renderHtml = () => {
+			renderCount++;
 			if (!fakeTw.macros['nativesaver-tiddlers-manifest'] && macroMod) {
 				fakeTw.macros['nativesaver-tiddlers-manifest'] = macroMod;
 			}
@@ -207,14 +250,23 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 
 		let saverRef = null;
 		const autosaves = [];
+		const saveWikiCalls = [];
 		const saverHandler = {
 			numChanges: 0,
-			updateDirtyStatus() {},
+			isDirty() {
+				return this.numChanges > 0;
+			},
+			updateDirtyStatus() {
+				if (win.document.body && fakeTw.utils && typeof fakeTw.utils.toggleClass === 'function') {
+					fakeTw.utils.toggleClass(win.document.body, 'tc-dirty', this.isDirty());
+				}
+			},
 			saveWiki(options = {}) {
 				const method = options.method || 'save';
-				if (method === 'autosave' && (fakeTw.config.disableAutoSave || wiki.getTiddlerText('$:/config/AutoSave', 'yes') !== 'yes')) {
+				if (!saverRef || (method === 'autosave' && (fakeTw.config.disableAutoSave || wiki.getTiddlerText('$:/config/AutoSave', 'yes') !== 'yes'))) {
 					return false;
 				}
+				saveWikiCalls.push({ method });
 				const text = renderHtml();
 				if (method === 'autosave') {
 					autosaves.push(text);
@@ -223,6 +275,7 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 					if (!err) {
 						saverHandler.numChanges = 0;
 					}
+					saverHandler.updateDirtyStatus();
 					if (options.callback) {
 						options.callback(err);
 					}
@@ -260,11 +313,18 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		const syncer = (adaptor && attachSyncer)
 			? new $tw.Syncer({ wiki, syncadaptor: adaptor, disableUI: true, logging: false, throttleInterval: 10, taskTimerInterval: 10, errorRetryInterval: 40 })
 			: null;
+		if (syncer) {
+			syncer.updateDirtyStatus = () => {
+				if (fakeTw.browser && win.document.body && fakeTw.utils && typeof fakeTw.utils.toggleClass === 'function') {
+					fakeTw.utils.toggleClass(win.document.body, 'tc-dirty', syncer.isDirty());
+				}
+			};
+		}
 		fakeTw.syncer = syncer;
 
-		saverRef = saverMod.create(wiki);
+		saverRef = saverMod.canSave({ wiki }) ? saverMod.create(wiki) : null;
 
-		if (autoPick) {
+		if (autoPick && saverRef) {
 			saverRef.ready = saverRef.ready.then(async () => {
 				if (url.startsWith('file://') || !world.putServer) {
 					await folderMod.askForWikiFolder();
@@ -274,18 +334,35 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		}
 
 		const flushAndWait = async () => {
-			await saverRef.ready;
-			await saverRef.idle();
+			if (saverRef) {
+				await saverRef.ready;
+				await saverRef.idle();
+			}
 			await sleep(25);
 			if (syncer) {
 				await until(() => syncer.numTasksInProgress === 0 && !syncer.isDirty(), 'syncer idle');
 			}
-			await saverRef.idle();
+			if (saverRef) {
+				await saverRef.idle();
+			}
 		};
 
 		const alerts = () => wiki.allTitles()
 			.filter(t => t.startsWith('$:/temp/alerts/'))
 			.map(t => wiki.getTiddler(t));
+
+		const runUnloadTasks = () => {
+			const messages = [];
+			for (const fn of unloadTasks) {
+				const event = {};
+				const res = fn(event);
+				const msg = res || event.returnValue;
+				if (msg) {
+					messages.push(msg);
+				}
+			}
+			return { messages };
+		};
 
 		const close = () => {
 			$tw.crypto.setPassword(null);
@@ -306,6 +383,7 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			syncer,
 			adaptor,
 			adaptorMod,
+			saverMod,
 			folderMod,
 			mergeMod,
 			formatMod,
@@ -313,7 +391,12 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			storeMod,
 			macroMod,
 			world,
+			Blob: win.Blob,
+			body: win.document.body,
 			autosaves,
+			saveWikiCalls,
+			getRenderCount: () => renderCount,
+			runUnloadTasks,
 			alerts,
 			renderHtml,
 			flushAndWait,
@@ -714,6 +797,600 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		} finally {
 			tabA.close();
 			tabB.close();
+		}
+	});
+
+	test('Thread 1: isSnapshotOnly bridge distinguishes content-only snapshots from all snapshot-only categories', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.nextPicks = ['folder'];
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const tab = openAdaptorTab({
+			world,
+			url: 'file:///home/me/folder/wiki.html',
+			autoPick: true,
+			tiddlers: [
+				{ title: 'PlainNote', text: 'v1' },
+				{ title: '$:/plugins/demo/macro', 'module-type': 'macro', text: 'exports.run = () => "v1";' },
+				{ title: 'CustomRaw', tags: '$:/tags/RawMarkup', text: '<meta name="raw" content="1">' },
+				{ title: 'BootAction', tags: '$:/tags/StartupAction', text: '<$action-setfield $tiddler="$:/temp/boot" text="1"/>' }
+			]
+		});
+		try {
+			await tab.flushAndWait();
+			tab.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			await tab.flushAndWait();
+
+			const baseline = new tab.mergeMod.Baseline();
+			baseline.take(tab.wiki);
+			const baseSnapshot = tab.renderHtml();
+			const makeSnapshotFile = mutate => {
+				const list = [];
+				for (const [title, tiddler] of baseline.tiddlers) {
+					list.push({ ...tiddler.getFieldStrings(), title });
+				}
+				mutate(list);
+				const store = '<script class="tiddlywiki-tiddler-store" type="application/json">' + JSON.stringify(list).replace(/</g, '\\u003C') + '</script>';
+				const html = `<!doctype html><html><head><meta name="tw-nativesaver-revision" content="rev-other"></head><body>${store}</body></html>`;
+				return new tab.Blob([html], { type: 'text/html' });
+			};
+
+			assert.equal(await tab.folderMod.isContentOnlySnapshot(baseline, new tab.Blob([baseSnapshot], { type: 'text/html' })), true);
+			assert.equal(await tab.folderMod.isContentOnlySnapshot(baseline, makeSnapshotFile(list => {
+				const note = list.find(t => t.title === 'PlainNote');
+				note.text = 'updated externally in snapshot';
+				list.push({ title: 'NewContent', text: 'hello' });
+			})), true, 'content-only edits must not trigger snapshot conflict');
+
+			const codeMutations = [
+				['module-type change', list => { list.find(t => t.title === '$:/plugins/demo/macro').text = 'exports.run = () => "v2";'; }],
+				['$:/tags/RawMarkup change', list => { list.find(t => t.title === 'CustomRaw').text = '<meta name="raw" content="2">'; }],
+				['$:/tags/StartupAction change', list => { list.find(t => t.title === 'BootAction').text = 'v2'; }],
+				['settings-data change', list => {
+					const s = list.find(t => t.title === SETTINGS);
+					if (s) s['save-style'] = 'single-file';
+					else list.push({ title: SETTINGS, 'save-style': 'single-file' });
+				}],
+				['tiddler-files enabled config change', list => { list.push({ title: ENABLED_CONFIG, text: 'no' }); }],
+				['draft of code tiddler added', list => {
+					list.push({ title: "Draft of '$:/plugins/demo/macro'", 'draft.of': '$:/plugins/demo/macro', 'draft.title': '$:/plugins/demo/macro', text: 'drafting code' });
+				}]
+			];
+			for (const [label, mutate] of codeMutations) {
+				assert.equal(await tab.folderMod.isContentOnlySnapshot(baseline, makeSnapshotFile(mutate)), false, label);
+			}
+
+			// End-to-end save when disk wiki.html has newer revision + only content diff: saves cleanly without conflict state.
+			const contentOnlyDisk = `<!doctype html><html><head><meta name="tw-nativesaver-revision" content="rev-external"></head><body><script class="tiddlywiki-tiddler-store" type="application/json">${JSON.stringify([
+				...[...baseline.tiddlers.values()].map(t => t.getFieldStrings()),
+				{ title: 'ExternalContent', text: 'content diff only' }
+			]).replace(/</g, '\\u003C')}</script></body></html>`;
+			world.writeFile('folder/wiki.html', contentOnlyDisk);
+			tab.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			await tab.flushAndWait();
+			assert.equal(tab.wiki.getTiddler(tab.conflictsMod.SAVER_STATUS).fields.state, 'ready');
+			assert.equal(world.confirms.length, 0);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test('Thread 2: folder unlock preserves dirty pre-unlock edits as conflict copies and adopts clean external .tid updates', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.dirs.add('folder/tiddlers');
+		world.nextPicks = ['folder'];
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		world.writeFile('folder/tiddlers/Note.tid', 'title: Note\n\nexternal v2 on disk');
+		world.writeFile('folder/tiddlers/CleanExternal.tid', 'title: CleanExternal\n\nupdated externally cleanly');
+
+		const tab = openAdaptorTab({
+			world,
+			url: 'file:///home/me/folder/wiki.html',
+			autoPick: false,
+			tiddlers: [
+				{ title: 'Note', text: 'initial v1' },
+				{ title: 'CleanExternal', text: 'initial v1' }
+			]
+		});
+		try {
+			await tab.saver.ready;
+			assert.equal(tab.adaptor.isReady(), false);
+
+			// User modifies Note locally BEFORE clicking to grant folder access.
+			tab.wiki.addTiddler({ title: 'Note', text: 'local offline edit' });
+			await sleep(25);
+			assert.equal(tab.syncer.isDirty(), true);
+
+			world.activation = true;
+			assert.equal(await tab.folderMod.askForWikiFolder(), true);
+			await tab.flushAndWait();
+
+			// Clean external tiddler is loaded into the wiki; dirty local Note edit is NOT clobbered nor allowed to overwrite disk v2.
+			assert.equal(tab.wiki.getTiddlerText('CleanExternal'), 'updated externally cleanly');
+			assert.equal(tab.wiki.getTiddlerText('Note'), 'external v2 on disk');
+			assert.ok(world.content('folder/tiddlers/Note.tid').includes('external v2 on disk'));
+			const copyTitle = tab.wiki.allTitles().find(t => t.startsWith('Note (conflict '));
+			assert.ok(copyTitle, 'conflict copy created for dirty offline edit against external disk update');
+			assert.equal(tab.wiki.getTiddlerText(copyTitle), 'local offline edit');
+			assert.ok(tab.alerts().length >= 1);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test('Thread 3: non-folder/unsupported environments report isActive=false, isReady=true, and encryption reset re-reconciles', async () => {
+		// (a) enable-saver?: no
+		{
+			const tab = openAdaptorTab({
+				url: 'file:///home/me/folder/wiki.html',
+				settings: { 'enable-saver?': 'no', 'save-style': 'single-file-folder' }
+			});
+			try {
+				await tab.saver.ready;
+				await sleep(20);
+				assert.equal(tab.adaptor.isActive(), false);
+				assert.equal(tab.adaptor.isReady(), true);
+				tab.wiki.addTiddler({ title: 'LocalOnly', text: 'ok' });
+				await tab.flushAndWait();
+				assert.equal(tab.syncer.isDirty(), false);
+			} finally {
+				tab.close();
+			}
+		}
+
+		// (b) settings-data omitting save-style falls back to shipped plugin sub-tiddler
+		{
+			const singleTab = openAdaptorTab({
+				url: 'file:///home/me/folder/wiki.html',
+				rawSettings: { 'enable-saver?': 'yes' },
+				shippedSettings: { 'save-style': 'single-file' }
+			});
+			try {
+				await singleTab.saver.ready;
+				await sleep(20);
+				assert.equal(singleTab.adaptor.isActive(), false);
+				assert.equal(singleTab.adaptor.isReady(), true);
+			} finally {
+				singleTab.close();
+			}
+
+			const folderTab = openAdaptorTab({
+				url: 'file:///home/me/folder/wiki.html',
+				rawSettings: { 'enable-saver?': 'yes' },
+				shippedSettings: { 'save-style': 'single-file-folder' }
+			});
+			try {
+				await folderTab.saver.ready;
+				await sleep(20);
+				assert.equal(folderTab.adaptor.isActive(), true);
+				assert.equal(folderTab.adaptor.isReady(), false);
+			} finally {
+				folderTab.close();
+			}
+		}
+
+		// (c) content:// URI
+		{
+			const tab = openAdaptorTab({ url: 'content://downloads/public_downloads/123' });
+			try {
+				await tab.saver.ready;
+				await sleep(20);
+				assert.equal(tab.adaptor.isActive(), false);
+				assert.equal(tab.adaptor.isReady(), true);
+			} finally {
+				tab.close();
+			}
+		}
+
+		// (d) remote web site saved to local folder (pageIsIn === false -> state: ready, no storage)
+		{
+			const world = new World();
+			world.dirs.add('folder');
+			world.nextPicks = ['folder'];
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			const tab = openAdaptorTab({ world, url: 'https://remote.example/wiki.html', autoPick: false });
+			try {
+				await tab.saver.ready;
+				world.activation = true;
+				await tab.saver.chooseFile();
+				await tab.flushAndWait();
+				assert.equal(tab.wiki.getTiddler(tab.conflictsMod.SAVER_STATUS).fields.state, 'ready');
+				assert.equal(tab.adaptor.isActive(), false);
+				assert.equal(tab.adaptor.isReady(), true);
+			} finally {
+				tab.close();
+			}
+		}
+
+		// (e) opened backup copy with remembered parent folder handle (state: copy)
+		{
+			const world = new World();
+			world.dirs.add('folder');
+			world.dirs.add('folder/backups');
+			world.dirs.add('folder/backups/wiki');
+			world.nextPicks = ['folder'];
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			world.writeFile('folder/backups/wiki/wiki.2026-11-29T08-18-18-664Z.html', wikiPage('init', 'r1'));
+			const first = openAdaptorTab({ world, url: 'file:///home/me/folder/wiki.html', autoPick: true });
+			await first.flushAndWait();
+			const idb = first.browser.indexedDB;
+			first.close();
+
+			const copyTab = openAdaptorTab({
+				world,
+				indexedDB: idb,
+				url: 'file:///home/me/folder/backups/wiki/wiki.2026-11-29T08-18-18-664Z.html',
+				autoPick: false
+			});
+			try {
+				assert.equal(copyTab.saver, null);
+				await sleep(25);
+				assert.equal(copyTab.wiki.getTiddler(copyTab.conflictsMod.SAVER_STATUS).fields.state, 'copy');
+				assert.equal(copyTab.adaptor.isActive(), false);
+				assert.equal(copyTab.adaptor.isReady(), true);
+			} finally {
+				copyTab.close();
+			}
+		}
+
+		// (f) toggling encryption off resets reconciledStorage so reconcileSyncToolConflicts runs again
+		{
+			const world = new World();
+			world.dirs.add('folder');
+			world.nextPicks = ['folder'];
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			const tab = openAdaptorTab({ world, url: 'file:///home/me/folder/wiki.html', autoPick: true });
+			try {
+				await tab.flushAndWait();
+				tab.wiki.addTiddler({ title: 'Note', text: 'v1' });
+				await tab.flushAndWait();
+
+				tab.tw.crypto.setPassword('pw');
+				await tab.flushAndWait();
+				assert.equal(tab.adaptor.isActive(), false);
+
+				world.writeFile("folder/tiddlers/Note (someone's conflicted copy 2026-12-11).tid", 'title: Note\n\nfrom dropbox while encrypted');
+
+				tab.tw.crypto.clearPassword();
+				await tab.flushAndWait();
+				assert.equal(tab.adaptor.isActive(), true);
+				const imported = tab.wiki.allTitles().find(t => t.startsWith('Note (conflict '));
+				assert.ok(imported, 'sync-tool conflict imported when returning from encryption');
+				assert.equal(tab.wiki.getTiddlerText(imported), 'from dropbox while encrypted');
+				assert.equal(world.files.has("folder/tiddlers/Note (someone's conflicted copy 2026-12-11).tid"), false);
+			} finally {
+				tab.close();
+			}
+		}
+	});
+
+	for (const backend of BACKENDS) describe('Thread 4 collisions over ' + backend.name, () => {
+		test('preserves untracked colliding .tid/.json files on save and extension switch', async () => {
+			const { world, url, onDisk } = backend.makeWorld(w => {
+				w.dirs.add('folder/tiddlers');
+				w.writeFile('folder/tiddlers/A_B.tid', 'title: A:B\n\nexisting colon tid');
+			});
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk });
+			try {
+				await tab.flushAndWait();
+				tab.wiki.addTiddler({ title: 'A/B', text: 'slash body' });
+				await tab.flushAndWait();
+
+				assert.ok(world.content('folder/tiddlers/A_B.tid').includes('title: A:B'), 'untracked A:B.tid untouched');
+				assert.ok(world.files.has('folder/tiddlers/A_B_1.tid'), 'A/B gets suffix _1.tid');
+				assert.ok(world.content('folder/tiddlers/A_B_1.tid').includes('slash body'));
+
+				// Write an untracked colliding .json file externally, then switch A/B to JSON so ConflictError must track it before retry.
+				world.writeFile('folder/tiddlers/A_B.json', JSON.stringify([{ title: 'A?B', type: 'application/json', text: '{"question":1}' }]));
+				tab.wiki.addTiddler({ title: 'A/B', type: 'application/json', text: '{"slash":2}' });
+				await tab.flushAndWait();
+
+				assert.deepEqual(JSON.parse(world.content('folder/tiddlers/A_B.json')), [{ title: 'A?B', type: 'application/json', text: '{"question":1}' }]);
+				assert.equal(world.files.has('folder/tiddlers/A_B_1.tid'), false, 'old .tid deleted after extension switch');
+				assert.ok(world.files.has('folder/tiddlers/A_B_1.json'), 'switched to A_B_1.json without overwrite');
+				assert.ok(world.content('folder/tiddlers/A_B_1.json').includes('slash'));
+			} finally {
+				tab.close();
+			}
+		});
+	});
+
+	test('Thread 4: cross-tab conflict adoption broadcasts adopted disk hash/etag to peer tab', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.dirs.add('folder/tiddlers');
+		world.served = 'folder';
+		world.putServer = { tiddlers: true, etags: true, listing: true };
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		world.writeFile('folder/tiddlers/Shared.tid', 'title: Shared\n\nv1');
+
+		const noTabSync = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'no' };
+		const tabA = openAdaptorTab({ world, url: 'https://me.github.io/loader/w/folder/wiki.html', settings: noTabSync, tiddlers: [{ title: 'Shared', text: 'v1' }] });
+		const tabB = openAdaptorTab({ world, url: 'https://me.github.io/loader/w/folder/wiki.html', settings: noTabSync, tiddlers: [{ title: 'Shared', text: 'v1' }] });
+		try {
+			await tabA.flushAndWait();
+			await tabB.flushAndWait();
+
+			// External change happens on disk; Tab A hits conflict and adopts disk v2.
+			world.writeFile('folder/tiddlers/Shared.tid', 'title: Shared\n\nexternal v2');
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'local A edit' });
+			await tabA.flushAndWait();
+
+			assert.equal(tabA.wiki.getTiddlerText('Shared'), 'external v2');
+			assert.equal(tabA.wiki.allTitles().filter(t => t.startsWith('Shared (conflict ')).length, 1);
+
+			// BroadcastChannel must deliver Tab A's adopted hash/etag to Tab B so Tab B can edit cleanly without false conflict.
+			await sleep(25);
+			tabB.wiki.addTiddler({ title: 'Shared', text: 'follow-up B edit' });
+			await tabB.flushAndWait();
+
+			assert.equal(tabB.alerts().length, 0);
+			assert.equal(tabB.wiki.allTitles().filter(t => t.startsWith('Shared (conflict ')).length, 0);
+			assert.ok(world.content('folder/tiddlers/Shared.tid').includes('follow-up B edit'));
+		} finally {
+			tabA.close();
+			tabB.close();
+		}
+	});
+
+	test('Thread 5: pre-unlock drafts commit cleanly when disk unchanged, detect conflicts when changed, and ignore stale pending bases', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.dirs.add('folder/tiddlers');
+		world.nextPicks = ['folder'];
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		world.writeFile('folder/tiddlers/Doc.tid', 'title: Doc\n\nv1');
+		world.writeFile('folder/tiddlers/Doc2.tid', 'title: Doc2\n\nv1');
+
+		const tab = openAdaptorTab({
+			world,
+			url: 'file:///home/me/folder/wiki.html',
+			autoPick: false,
+			tiddlers: [
+				{ title: 'Doc', text: 'v1' },
+				{ title: 'Doc2', text: 'v1' }
+			]
+		});
+		try {
+			await tab.saver.ready;
+			// Open drafts before unlock (no <head> manifest yet -> baseHash initially null).
+			tab.wiki.addTiddler({ title: "Draft of 'Doc'", text: 'draft 1', 'draft.of': 'Doc', 'draft.title': 'Doc' });
+			tab.wiki.addTiddler({ title: "Draft of 'Doc2'", text: 'draft 2', 'draft.of': 'Doc2', 'draft.title': 'Doc2' });
+			await sleep(20);
+
+			world.activation = true;
+			assert.equal(await tab.folderMod.askForWikiFolder(), true);
+			await tab.flushAndWait();
+
+			// Doc is unchanged on disk -> commit succeeds cleanly; Doc2 changed on disk -> conflict copy preserved.
+			world.writeFile('folder/tiddlers/Doc2.tid', 'title: Doc2\n\nexternal v2');
+			tab.wiki.addTiddler({ title: 'Doc', text: 'committed clean' });
+			tab.wiki.deleteTiddler("Draft of 'Doc'");
+			tab.wiki.addTiddler({ title: 'Doc2', text: 'committed stale' });
+			tab.wiki.deleteTiddler("Draft of 'Doc2'");
+			await tab.flushAndWait();
+
+			assert.ok(world.content('folder/tiddlers/Doc.tid').includes('committed clean'));
+			assert.equal(tab.wiki.allTitles().filter(t => t.startsWith('Doc (conflict ')).length, 0);
+			assert.equal(tab.wiki.getTiddlerText('Doc2'), 'external v2');
+			assert.ok(tab.wiki.allTitles().some(t => t.startsWith('Doc2 (conflict ')));
+
+			// Stale pendingSaves/pendingDeletes must be cleared if immediately overwritten/deleted in subsequent wiki edits.
+			tab.wiki.addTiddler({ title: 'Old', text: 'v1' });
+			await tab.flushAndWait();
+			tab.wiki.addTiddler({ title: "Draft of 'Old'", text: 'renamed', 'draft.of': 'Old', 'draft.title': 'New' });
+			await tab.flushAndWait();
+			tab.wiki.addTiddler({ title: 'New', text: 'renamed' });
+			tab.wiki.deleteTiddler("Draft of 'Old'");
+			tab.wiki.deleteTiddler('Old');
+			tab.wiki.addTiddler({ title: 'Old', text: 'recreated before flush' });
+			await tab.flushAndWait();
+
+			tab.wiki.addTiddler({ title: 'Old', text: 'v2' });
+			await tab.flushAndWait();
+			tab.wiki.deleteTiddler('Old');
+			await tab.flushAndWait();
+			assert.equal(world.files.has('folder/tiddlers/Old.tid'), false, 'delete succeeds cleanly without stale pendingDeletes conflict');
+
+			tab.wiki.addTiddler({ title: "Draft of 'Doc'", text: 'temp draft', 'draft.of': 'Doc', 'draft.title': 'Doc' });
+			await tab.flushAndWait();
+			tab.wiki.addTiddler({ title: 'Doc', text: 'aborted commit' });
+			tab.wiki.deleteTiddler("Draft of 'Doc'");
+			tab.wiki.deleteTiddler('Doc');
+			await tab.flushAndWait();
+			tab.wiki.addTiddler({ title: 'Doc', text: 'reborn' });
+			await tab.flushAndWait();
+			tab.wiki.addTiddler({ title: 'Doc', text: 'reborn v2' });
+			await tab.flushAndWait();
+			assert.ok(world.content('folder/tiddlers/Doc.tid').includes('reborn v2'));
+		} finally {
+			tab.close();
+		}
+	});
+
+	test('Thread 6: fallback mode batches saves, tracks tc-dirty and beforeunload across drafts/AutoSave=no, and coalesces code snapshots', async () => {
+		// (a, b) Single-file PUT fallback batches 5 content saves into 1 render; drafts set tc-dirty & unload warning without saving.
+		{
+			const world = new World();
+			world.dirs.add('folder');
+			world.served = 'folder';
+			world.putServer = { tiddlers: false, etags: true, listing: true };
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			const tab = openAdaptorTab({ world, url: 'https://example.com/folder/wiki.html', autoPick: false });
+			try {
+				await tab.flushAndWait();
+				const rendersBefore = tab.getRenderCount();
+				for (let i = 1; i <= 5; i++) {
+					tab.wiki.addTiddler({ title: `BatchNote${i}`, text: `body ${i}` });
+				}
+				await tab.flushAndWait();
+				assert.equal(tab.getRenderCount() - rendersBefore, 1, '5 fallback content edits coalesce into 1 saveWiki render');
+				assert.equal(tab.body.classList.contains('tc-dirty'), false);
+				assert.equal(tab.runUnloadTasks().messages.length, 0);
+
+				const savesBeforeDraft = tab.saveWikiCalls.length;
+				tab.wiki.addTiddler({ title: "Draft of 'BatchNote1'", text: 'wip', 'draft.of': 'BatchNote1', 'draft.title': 'BatchNote1' });
+				await tab.flushAndWait();
+				assert.equal(tab.saveWikiCalls.length, savesBeforeDraft, 'draft edit does not trigger autosave');
+				assert.equal(tab.body.classList.contains('tc-dirty'), true, 'draft marks tc-dirty in fallback mode');
+				assert.equal(tab.runUnloadTasks().messages.length, 1, 'draft sets unload warning in fallback mode');
+
+				// Ephemeral changes afterward must not let Syncer strip tc-dirty.
+				tab.wiki.addTiddler({ title: '$:/state/sidebar', text: 'open' });
+				await tab.flushAndWait();
+				assert.equal(tab.body.classList.contains('tc-dirty'), true, 'ephemeral task preserves tc-dirty');
+			} finally {
+				tab.close();
+			}
+		}
+
+		// (c) AutoSave=no keeps tc-dirty and unload warning until manual save clears both.
+		{
+			const world = new World();
+			world.dirs.add('folder');
+			world.served = 'folder';
+			world.putServer = { tiddlers: false, etags: true, listing: true };
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			const tab = openAdaptorTab({
+				world,
+				url: 'https://example.com/folder/wiki.html',
+				autoPick: false,
+				tiddlers: [{ title: '$:/config/AutoSave', text: 'no' }]
+			});
+			try {
+				await tab.flushAndWait();
+				const rendersBefore = tab.getRenderCount();
+				tab.wiki.addTiddler({ title: 'ManualSaveNote', text: 'unsaved' });
+				await tab.flushAndWait();
+
+				assert.equal(tab.getRenderCount(), rendersBefore, 'AutoSave=no skips autosave');
+				assert.equal(tab.body.classList.contains('tc-dirty'), true);
+				assert.equal(tab.runUnloadTasks().messages.length, 1);
+
+				tab.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+				await tab.flushAndWait();
+				assert.equal(tab.getRenderCount() - rendersBefore, 1);
+				assert.equal(tab.body.classList.contains('tc-dirty'), false);
+				assert.equal(tab.runUnloadTasks().messages.length, 0);
+				assert.ok(world.content('folder/wiki.html').includes('ManualSaveNote'));
+			} finally {
+				tab.close();
+			}
+		}
+
+		// (d) Active tiddler-files mode coalesces multiple synchronous code edits into 1 autosave snapshot render.
+		{
+			const world = new World();
+			world.dirs.add('folder');
+			world.nextPicks = ['folder'];
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			const tab = openAdaptorTab({ world, url: 'file:///home/me/folder/wiki.html', autoPick: true });
+			try {
+				await tab.flushAndWait();
+				const autosavesBefore = tab.autosaves.length;
+				const rendersBefore = tab.getRenderCount();
+				tab.wiki.addTiddler({ title: '$:/plugins/demo/c1', 'module-type': 'macro', text: '1' });
+				tab.wiki.addTiddler({ title: '$:/plugins/demo/c2', 'module-type': 'macro', text: '2' });
+				tab.wiki.addTiddler({ title: 'RawTag', tags: '$:/tags/RawMarkup', text: '<meta name="k" content="3">' });
+				await tab.flushAndWait();
+
+				assert.equal(tab.autosaves.length - autosavesBefore, 1, '3 code edits coalesce into 1 snapshot save');
+				assert.equal(tab.getRenderCount() - rendersBefore, 1);
+			} finally {
+				tab.close();
+			}
+		}
+	});
+
+	test('Thread 7: conflict alert escapes HTML, widgets, transclusions, macros, and WikiWords under AlertTemplate', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.nextPicks = ['folder'];
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const title = '<svg onload=alert(1)> {{$:/SiteTitle}} <<now>> <$button class="evil">BOOM</$button> WikiWord';
+		const tab = openAdaptorTab({
+			world,
+			url: 'file:///home/me/folder/wiki.html',
+			autoPick: true,
+			tiddlers: [{ title: '$:/SiteTitle', text: 'SECRET_SITE_TITLE' }]
+		});
+		try {
+			await tab.flushAndWait();
+			tab.wiki.addTiddler({ title, text: 'v1' });
+			await tab.flushAndWait();
+
+			const file = tab.adaptor.getTiddlerInfo(tab.wiki.getTiddler(title)).file;
+			world.writeFile(`folder/tiddlers/${file}`, tab.formatMod.serializeTiddler({ title, text: 'external v2' }).text);
+			tab.wiki.addTiddler({ title, text: 'local v3' });
+			await tab.flushAndWait();
+
+			const alerts = tab.alerts();
+			assert.equal(alerts.length, 1);
+			const rendered = tab.wiki.renderTiddler('text/html', '$:/core/ui/AlertTemplate', {
+				variables: { currentTiddler: alerts[0].fields.title }
+			});
+			assert.equal(rendered.includes('<svg onload'), false);
+			assert.equal(rendered.includes('<button class="evil"'), false);
+			assert.equal(rendered.includes('SECRET_SITE_TITLE'), false);
+			assert.equal(rendered.includes('<a '), false);
+			assert.ok(rendered.includes('&lt;svg onload=alert(1)&gt;'));
+			assert.ok(rendered.includes('{{$:/SiteTitle}}'));
+			assert.ok(rendered.includes('&lt;&lt;now&gt;&gt;'));
+			assert.ok(rendered.includes('&lt;$button class="evil"&gt;BOOM&lt;/$button&gt;'));
+		} finally {
+			tab.close();
+		}
+	});
+
+	test('Thread 8: BroadcastChannel isolates distinct query strings and writeConflictCopy retries same-second disk collisions', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.served = 'folder';
+		world.putServer = { tiddlers: true, etags: true, listing: true };
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+
+		const tabA = openAdaptorTab({ world, url: 'https://me.github.io/loader/w/folder/wiki.html?wiki=a' });
+		const tabB = openAdaptorTab({ world, url: 'https://me.github.io/loader/w/folder/wiki.html?wiki=b' });
+		try {
+			await tabA.flushAndWait();
+			await tabB.flushAndWait();
+
+			tabA.wiki.addTiddler({ title: 'QueryIsolated', text: 'from A' });
+			await tabA.flushAndWait();
+			await sleep(25);
+			assert.equal(tabB.storeMod.getStore(tabB.wiki).get('tiddlers', 'QueryIsolated'), null, 'different query string does not share store BroadcastChannel');
+		} finally {
+			tabA.close();
+			tabB.close();
+		}
+
+		// Same-second conflict copy collision on disk retries with " (2)" without failing syncer.
+		const world2 = new World();
+		world2.dirs.add('folder');
+		world2.nextPicks = ['folder'];
+		world2.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const tab = openAdaptorTab({ world: world2, url: 'file:///home/me/folder/wiki.html', autoPick: true });
+		try {
+			await tab.flushAndWait();
+			tab.wiki.addTiddler({ title: 'CollideNote', text: 'v1' });
+			await tab.flushAndWait();
+
+			const now = Date.now();
+			for (const offset of [0, 1000, 2000]) {
+				const stamp = tab.conflictsMod.formatConflictStamp(new Date(now + offset));
+				world2.writeFile(`folder/tiddlers/CollideNote (conflict ${stamp}).tid`, 'title: UnrelatedDiskFile\n\ncollide');
+			}
+			world2.writeFile('folder/tiddlers/CollideNote.tid', 'title: CollideNote\n\nexternal disk v2');
+			tab.wiki.addTiddler({ title: 'CollideNote', text: 'local v3' });
+			await tab.flushAndWait();
+
+			const retryTitle = tab.wiki.allTitles().find(t => /^CollideNote \(conflict .+ \(2\)$/.test(t));
+			assert.ok(retryTitle, 'writeConflictCopy retried with (2) suffix');
+			assert.equal(tab.wiki.getTiddlerText(retryTitle), 'local v3');
+			assert.equal(tab.syncer.isDirty(), false);
+		} finally {
+			tab.close();
 		}
 	});
 });
