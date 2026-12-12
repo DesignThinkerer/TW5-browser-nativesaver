@@ -93,10 +93,17 @@ export const rigFor = $tw => function openAdaptorTab({
 	enabled = true,
 	browserFlag = true,
 	attachSyncer = true,
-	autoPick = false
+	autoPick = false,
+	pickers = true
 } = {}) {
 	const browser = createBrowser({ world, url, revision, indexedDB });
 	const win = browser.window;
+	if (!pickers) {
+		// As in Firefox: no file or folder picker.
+		delete win.showDirectoryPicker;
+		delete win.showSaveFilePicker;
+		delete win.showOpenFilePicker;
+	}
 	const bodyClasses = new Set();
 	const syncBodyClassAttr = () => [...bodyClasses].join(' ');
 	win.document.body = {

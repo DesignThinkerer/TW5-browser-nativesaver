@@ -530,6 +530,48 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 		}
 	});
 
+	test('pre-boot <head> script deletes no tiddler in a folder that has none of the wiki\'s files, and the files are written again', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.served = 'folder';
+		world.putServer = { tiddlers: true, etags: true, listing: true };
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const url = 'https://me.github.io/loader/w/folder/wiki.html';
+
+		const s1 = await openFromHtml({ world, url, tiddlers: [] });
+		let savedHtml;
+		try {
+			await s1.flushAndWait();
+			s1.wiki.addTiddler({ title: 'Alpha', text: 'first' });
+			s1.wiki.addTiddler({ title: 'Beta', text: 'second' });
+			await s1.flushAndWait();
+			savedHtml = s1.renderFullHtml();
+			world.writeFile('folder/wiki.html', savedHtml);
+		} finally {
+			s1.close();
+		}
+		assert.ok(extractHeadScript(savedHtml, 'nativesaver-tiddlers-manifest').includes('"snapshot"'), 'the wiki file and its files agree');
+
+		// The wiki file alone is copied to another folder of the server.
+		for (const path of world.filesUnder('folder/tiddlers/')) {
+			world.files.delete(path);
+		}
+		world.dirs.delete('folder/tiddlers');
+
+		const s2 = await openFromHtml({ world, url, html: savedHtml });
+		try {
+			assert.equal(s2.afterBootHook.texts.Alpha, 'first', 'no tiddler is deleted before boot');
+			assert.equal(s2.afterBootHook.texts.Beta, 'second');
+			await s2.flushAndWait();
+			assert.equal(s2.wiki.getTiddlerText('Alpha'), 'first', 'nor after it');
+			assert.equal(s2.wiki.getTiddlerText('Beta'), 'second');
+			assert.match(world.content('folder/tiddlers/Alpha.tid'), /first/);
+			assert.match(world.content('folder/tiddlers/Beta.tid'), /second/);
+		} finally {
+			s2.close();
+		}
+	});
+
 	test('pre-boot <head> script works through a remembered directory handle on local HTTP and file://, and falls back to post-unlock reconciliation when permission is prompt', async () => {
 		// (a) Local HTTP server (python3 -m http.server, no PUT) + granted remembered folder handle in IndexedDB.
 		{

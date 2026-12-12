@@ -6,7 +6,7 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { SETTINGS } from './harness.mjs';
-import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, rigFor } from './tiddler-files-rig.mjs';
+import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, rigFor, until } from './tiddler-files-rig.mjs';
 
 const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
 const DRAFT = { title: "Draft of 'Beta'", text: 'being edited', 'draft.of': 'Beta', 'draft.title': 'Beta' };
@@ -41,6 +41,7 @@ for (const core of CORES) describe('turning tiddler files on and off, on ' + cor
 		const enabled = storeOf(html).find(t => t.title === ENABLED_CONFIG);
 		return open({
 			world, url, manifestHtml: html, autoPick: url.startsWith('file:'),
+			revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html)[1],
 			enabled: !(enabled && enabled.text === 'no'),
 			tiddlers: storeOf(html).filter(t => !skip.has(t.title)),
 			...options
@@ -174,5 +175,177 @@ for (const core of CORES) describe('turning tiddler files on and off, on ' + cor
 				tab.close();
 			}
 		});
+
+		test('turned off, the edits not yet written go to their files, and the wiki is saved at once as one file with its manifest', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tab = open({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Alpha', text: 'first' }, { title: 'Beta', text: 'second' }] });
+			try {
+				await tab.flushAndWait();
+				const before = tab.formatMod.extractManifest(world.content('folder/wiki.html'));
+				assert.ok(before.snapshot);
+
+				tab.wiki.addTiddler({ title: 'Alpha', text: 'edited' });
+				tab.wiki.deleteTiddler('Beta');
+				tab.wiki.addTiddler({ title: 'New', text: 'just written' });
+				tab.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
+				await tab.flushAndWait();
+
+				assert.equal(tab.adaptor.isActive(), false);
+				assert.equal(tab.wiki.getTiddlerText(STATE), 'off');
+				// These last writes are the adaptor's own: the syncer does not wait for them.
+				await until(() => !world.files.has('folder/tiddlers/Beta.tid') && world.files.has('folder/tiddlers/New.tid')
+					&& tiddlerFile(tab, world, 'Alpha.tid').fields.text === 'edited', 'the last edits are in their files');
+				assert.equal(tiddlerFile(tab, world, 'Alpha.tid').fields.text, 'edited');
+				assert.equal(tiddlerFile(tab, world, 'New.tid').fields.text, 'just written');
+				assert.equal(world.files.has('folder/tiddlers/Beta.tid'), false);
+
+				const html = world.content('folder/wiki.html');
+				const saved = Object.fromEntries(storeOf(html).map(tiddler => [tiddler.title, tiddler.text]));
+				assert.equal(saved.Alpha, 'edited', 'the wiki file has every tiddler');
+				assert.equal(saved.New, 'just written');
+				assert.equal(saved[ENABLED_CONFIG], 'no');
+				assert.equal('Beta' in saved, false);
+				const manifest = tab.formatMod.extractManifest(html);
+				assert.deepEqual(Object.keys(manifest.tiddlers).sort(), Object.keys(before.tiddlers).sort(), 'the manifest is the one of the last time the files and the wiki agreed');
+				assert.equal(manifest.snapshot, undefined, 'and does not say they agree');
+				assert.equal(html.includes('id="nativesaver-tiddlers-open"'), false, 'no opening script');
+
+				// From then on, the wiki is saved as one file, and the files are left as they are.
+				tab.wiki.addTiddler({ title: 'Gamma', text: 'while off' });
+				tab.wiki.addTiddler({ title: 'Alpha', text: 'edited while off' });
+				await tab.flushAndWait();
+				assert.equal(world.files.has('folder/tiddlers/Gamma.tid'), false);
+				assert.equal(tiddlerFile(tab, world, 'Alpha.tid').fields.text, 'edited');
+				const later = Object.fromEntries(storeOf(world.content('folder/wiki.html')).map(tiddler => [tiddler.title, tiddler.text]));
+				assert.equal(later.Gamma, 'while off');
+				assert.equal(later.Alpha, 'edited while off');
+
+				// Turned on again in the same page: it waits for the wiki to be opened again.
+				tab.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+				tab.wiki.addTiddler({ title: 'Delta', text: 'after the box is checked again' });
+				await tab.flushAndWait();
+				assert.equal(tab.adaptor.isActive(), false);
+				assert.equal(tab.wiki.getTiddlerText(STATE), 'off');
+				assert.equal(world.files.has('folder/tiddlers/Delta.tid'), false);
+				const again = world.content('folder/wiki.html');
+				assert.equal(tab.formatMod.extractManifest(again).snapshot, undefined);
+				assert.ok(again.includes('id="nativesaver-tiddlers-open"'), 'the opening script is back for the next opening');
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('opened turned off, the wiki is a plain single file that keeps its manifest; turned on again, edits go to the files and files changed meanwhile come in', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const first = open({
+				world, url, autoPick: onDisk,
+				tiddlers: [{ title: 'Alpha', text: 'first' }, { title: 'Beta', text: 'second' }, { title: 'Both', text: 'base' }, { title: 'Gone', text: 'to delete' }]
+			});
+			await first.flushAndWait();
+			first.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
+			await first.flushAndWait();
+			first.close();
+
+			// Opened turned off: no sync adaptor, so TiddlyWiki saves the wiki as it does without the plugin.
+			const off = reopen(backend, world, url);
+			try {
+				assert.equal(off.adaptor, null);
+				assert.equal(off.wiki.getTiddlerText(STATE), undefined);
+				if (off.saver) {
+					await off.flushAndWait();
+				}
+				off.wiki.addTiddler({ title: 'Alpha', text: 'edited while off' });
+				off.wiki.addTiddler({ title: 'Both', text: 'edited in the wiki' });
+				off.wiki.addTiddler({ title: 'Added', text: 'new while off' });
+				off.wiki.deleteTiddler('Gone');
+				off.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+				const html = off.renderHtml();
+				const manifest = off.formatMod.extractManifest(html);
+				assert.deepEqual(Object.values(manifest.tiddlers).map(entry => entry[0]).sort(), ['Alpha', 'Beta', 'Both', 'Gone']);
+				assert.equal(manifest.snapshot, undefined);
+				world.writeFile('folder/wiki.html', html);
+			} finally {
+				off.close();
+			}
+			assert.equal(tiddlerFile(off, world, 'Alpha.tid').fields.text, 'first', 'the files were left as they were');
+			assert.ok(world.files.has('folder/tiddlers/Gone.tid'));
+
+			// Meanwhile, elsewhere: a file edited, one added, and one edited that the wiki edited too.
+			world.writeFile('folder/tiddlers/Beta.tid', 'title: Beta\n\nedited in its file');
+			world.writeFile('folder/tiddlers/Elsewhere.tid', 'title: Elsewhere\n\nadded in the folder');
+			world.writeFile('folder/tiddlers/Both.tid', 'title: Both\n\nedited in its file');
+
+			const on = reopen(backend, world, url);
+			try {
+				await on.flushAndWait();
+				assert.equal(on.adaptor.isActive(), true);
+				assert.equal(on.wiki.getTiddlerText(STATE), 'yes');
+				assert.equal(tiddlerFile(on, world, 'Alpha.tid').fields.text, 'edited while off');
+				assert.equal(tiddlerFile(on, world, 'Added.tid').fields.text, 'new while off');
+				assert.equal(world.files.has('folder/tiddlers/Gone.tid'), false, 'a tiddler deleted while off loses its file');
+				assert.equal(on.wiki.getTiddlerText('Beta'), 'edited in its file');
+				assert.equal(on.wiki.getTiddlerText('Elsewhere'), 'added in the folder');
+				assert.equal(on.wiki.getTiddlerText('Both'), 'edited in its file', 'changed on both sides: the file is loaded');
+				const copy = on.wiki.allTitles().find(title => title.startsWith('Both (conflict '));
+				assert.equal(on.wiki.getTiddlerText(copy), 'edited in the wiki', 'and the wiki\'s version is kept as a copy');
+
+				// The next save of the wiki says that it and the files agree again.
+				on.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+				await on.flushAndWait();
+				assert.ok(on.formatMod.extractManifest(world.content('folder/wiki.html')).snapshot, 'the files and the wiki file agree again');
+			} finally {
+				on.close();
+			}
+		});
+	});
+
+	test('the first time, "Save to" is set to the folder, so that the dialog asks for it', async () => {
+		const tab = open({ url: 'file:///home/me/folder/wiki.html', settings: { 'save-style': 'single-file', 'allow-indexedDB?': 'yes' } });
+		try {
+			await tab.saver.ready;
+			assert.equal(tab.wiki.getTiddler(SETTINGS).fields['save-style'], 'single-file-folder');
+			assert.equal(tab.wiki.getTiddler(SETTINGS).fields['allow-indexedDB?'], 'yes', 'the other settings are kept');
+			assert.equal(tab.wiki.getTiddler(tab.conflictsMod.SAVER_STATUS).fields.state, 'choose');
+			assert.equal(tab.adaptor.isActive(), true);
+			assert.equal(tab.adaptor.isReady(), false);
+			await until(() => tab.wiki.getTiddlerText(STATE) === 'wait', 'the settings say that the folder is not reached yet');
+		} finally {
+			tab.close();
+		}
+
+		// Not where the browser has no folder picker, nor with the saver disabled.
+		for (const options of [{ pickers: false }, { settings: { 'save-style': 'single-file', 'enable-saver?': 'no' } }]) {
+			const other = open({ url: 'https://example.com/wiki.html', settings: { 'save-style': 'single-file' }, ...options });
+			try {
+				assert.equal(other.wiki.getTiddler(SETTINGS).fields['save-style'], 'single-file');
+			} finally {
+				other.close();
+			}
+		}
+	});
+
+	test('edits made while the wiki has a password go to their files once the password is cleared', async () => {
+		const { world, url } = BACKENDS[0].makeWorld();
+		const tab = open({ world, url, autoPick: true, tiddlers: [{ title: 'Alpha', text: 'first' }] });
+		try {
+			await tab.flushAndWait();
+			tab.tw.crypto.setPassword('secret');
+			await tab.flushAndWait();
+			assert.equal(tab.wiki.getTiddlerText(STATE), 'password');
+			tab.wiki.addTiddler({ title: 'Alpha', text: 'edited with a password' });
+			tab.wiki.addTiddler({ title: 'Secret', text: 'written with a password' });
+			await tab.flushAndWait();
+			assert.equal(tiddlerFile(tab, world, 'Alpha.tid').fields.text, 'first', 'nothing is written with a password');
+			assert.equal(world.files.has('folder/tiddlers/Secret.tid'), false);
+
+			tab.tw.crypto.clearPassword();
+			await tab.flushAndWait();
+			assert.equal(tab.wiki.getTiddlerText(STATE), 'yes');
+			assert.equal(tiddlerFile(tab, world, 'Alpha.tid').fields.text, 'edited with a password');
+			assert.equal(tiddlerFile(tab, world, 'Secret.tid').fields.text, 'written with a password');
+			assert.deepEqual(tab.alerts(), []);
+		} finally {
+			tab.close();
+		}
 	});
 });
