@@ -169,10 +169,16 @@ export class TiddlerFilesAdaptor {
                 if (changes[title] && changes[title].deleted) {
                     this.peerDeletes.add(title);
                     this.peerChanges.delete(title);
+                    if (this.store.get("tiddlers", title)) {
+                        this.store.peers.delivered(title, null);
+                    }
                 } else {
                     const count = typeof this.wiki.getChangeCount === "function" ? this.wiki.getChangeCount(title) : 0;
                     this.peerChanges.set(title, count);
                     this.peerDeletes.delete(title);
+                    if (this.knownGroups.get(title) === "content") {
+                        this.store.peers.delivered(title, this.wiki.getTiddler(title));
+                    }
                 }
             } else {
                 this.peerChanges.delete(title);
@@ -428,6 +434,7 @@ export class TiddlerFilesAdaptor {
         let resultRev = "";
 
         withWikiSaveLock(async () => {
+            await this.store.peers.settled();
             if (group === "draft") {
                 const saved = await this.store.saveDraft(storage, tiddler);
                 resultInfo = { file: saved.file };
@@ -503,6 +510,7 @@ export class TiddlerFilesAdaptor {
     private runDelete(storage: WikiStorage, group: "draft" | "content", title: string, draftDelete: PendingBase | null, callback: (err: any) => void) {
         let restoreAfterCallback: (() => void) | null = null;
         withWikiSaveLock(async () => {
+            await this.store.peers.settled();
             if (group === "draft") {
                 await this.store.deleteDraft(storage, title);
                 return;

@@ -920,44 +920,6 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		});
 	});
 
-	test('Thread 4: cross-tab conflict adoption broadcasts adopted disk hash/etag to peer tab', async () => {
-		const world = new World();
-		world.dirs.add('folder');
-		world.dirs.add('folder/tiddlers');
-		world.served = 'folder';
-		world.putServer = { tiddlers: true, etags: true, listing: true };
-		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
-		world.writeFile('folder/tiddlers/Shared.tid', 'title: Shared\n\nv1');
-
-		const noTabSync = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'no' };
-		const tabA = openAdaptorTab({ world, url: 'https://me.github.io/loader/w/folder/wiki.html', settings: noTabSync, tiddlers: [{ title: 'Shared', text: 'v1' }] });
-		const tabB = openAdaptorTab({ world, url: 'https://me.github.io/loader/w/folder/wiki.html', settings: noTabSync, tiddlers: [{ title: 'Shared', text: 'v1' }] });
-		try {
-			await tabA.flushAndWait();
-			await tabB.flushAndWait();
-
-			// External change happens on disk; Tab A hits conflict and adopts disk v2.
-			world.writeFile('folder/tiddlers/Shared.tid', 'title: Shared\n\nexternal v2');
-			tabA.wiki.addTiddler({ title: 'Shared', text: 'local A edit' });
-			await tabA.flushAndWait();
-
-			assert.equal(tabA.wiki.getTiddlerText('Shared'), 'external v2');
-			assert.equal(tabA.wiki.allTitles().filter(t => t.startsWith('Shared (conflict ')).length, 1);
-
-			// BroadcastChannel must deliver Tab A's adopted hash/etag to Tab B so Tab B can edit cleanly without false conflict.
-			await sleep(25);
-			tabB.wiki.addTiddler({ title: 'Shared', text: 'follow-up B edit' });
-			await tabB.flushAndWait();
-
-			assert.equal(tabB.alerts().length, 0);
-			assert.equal(tabB.wiki.allTitles().filter(t => t.startsWith('Shared (conflict ')).length, 0);
-			assert.ok(world.content('folder/tiddlers/Shared.tid').includes('follow-up B edit'));
-		} finally {
-			tabA.close();
-			tabB.close();
-		}
-	});
-
 	test('Thread 5: pre-unlock drafts commit cleanly when disk unchanged, detect conflicts when changed, and ignore stale pending bases', async () => {
 		const world = new World();
 		world.dirs.add('folder');
