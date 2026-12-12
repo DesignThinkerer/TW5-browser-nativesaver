@@ -475,21 +475,41 @@ for (const core of CORES) describe('tiddler-files format module, on ' + core.lab
 });
 
 describe('tiddler-files module source conventions', () => {
-	test('has a TiddlyWiki library header, compiles without comments, stays under 600 lines, and loads inside TiddlyWiki alongside Native Saver', async () => {
+	test('every module has a TiddlyWiki header, LF endings, <= 600 lines, no comments in compiled JS, and loads alongside Native Saver', async () => {
 		const { SAVER, pluginFileText } = await import('../scripts/plugin-files.mjs');
-		const source = readFileSync(new URL('../tiddler-files/format.ts', import.meta.url), 'utf8');
-		assert.ok(source.split('\n').length <= 600);
-		assert.doesNotMatch(source, /\r\n/, 'LF line endings like companion/');
-		const header = /^\/\*\\\n([\s\S]*?)\n\n[\s\S]*?\n\\\*\/\n/.exec(source);
-		assert.ok(header, 'has /*\\ ... \\*/ header');
-		assert.match(header[1], /^title: \$:\/plugins\/theophile\.dev\/nativesaver-tiddlers\/format\.js$/m);
-		assert.match(header[1], /^module-type: library$/m);
+		const folderUrl = new URL('../tiddler-files/', import.meta.url);
+		const entries = readdirSync(folderUrl).sort();
+		const tsModules = entries.filter(name => name.endsWith('.ts') && name !== 'globals.d.ts');
+		const tidFiles = entries.filter(name => name.endsWith('.tid'));
 
-		const compiled = readFileSync(new URL('../build/tiddler-files/format.js', import.meta.url), 'utf8');
-		const comments = compiled.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));
-		assert.deepEqual(comments, [], 'no comments in compiled JS');
-		const requires = [...compiled.matchAll(/\brequire\("([^"]*)"\)/g)].map(([, id]) => id);
-		assert.deepEqual(requires, [SAVER_MERGE]);
+		for (const file of tidFiles) {
+			const content = readFileSync(new URL(file, folderUrl), 'utf8');
+			assert.doesNotMatch(content, /\r\n/, file + ' uses LF endings like companion/');
+		}
+
+		const loadedSources = [];
+		for (const file of tsModules) {
+			const modName = file.replace(/\.ts$/, '.js');
+			const source = readFileSync(new URL(file, folderUrl), 'utf8');
+			assert.ok(source.split('\n').length <= 600, file + ' stays <= 600 lines');
+			assert.doesNotMatch(source, /\r\n/, file + ' uses LF line endings like companion/');
+			const header = /^\/\*\\\n([\s\S]*?)\n\n[\s\S]*?\n\\\*\/\n/.exec(source);
+			assert.ok(header, file + ' has /*\\ ... \\*/ header');
+			assert.match(header[1], new RegExp('^title: \\$:\\/plugins\\/theophile\\.dev\\/nativesaver-tiddlers\\/' + modName.replace('.', '\\.') + '$', 'm'));
+			assert.match(header[1], /^module-type: (library|syncadaptor|macro)$/m);
+
+			const compiled = readFileSync(new URL('../build/tiddler-files/' + modName, import.meta.url), 'utf8');
+			const comments = compiled.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));
+			assert.deepEqual(comments, [], modName + ' has no comments in compiled JS');
+			const requires = [...compiled.matchAll(/\brequire\("([^"]*)"\)/g)].map(([, id]) => id);
+			for (const id of requires) {
+				assert.ok(
+					/^\.\/[\w-]+$/.test(id) || id.startsWith('$:/plugins/slaymaker1907/browser-nativesaver/'),
+					modName + ' unexpected require: ' + id
+				);
+			}
+			loadedSources.push({ modName, text: header[0] + compiled });
+		}
 
 		for (const core of CORES) {
 			const dir = mkdtempSync(join(tmpdir(), 'nativesaver-sandbox-'));
@@ -497,11 +517,15 @@ describe('tiddler-files module source conventions', () => {
 				mkdirSync(join(dir, 'tiddlers'));
 				writeFileSync(join(dir, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: [] }));
 				writeFileSync(join(dir, 'tiddlers', 'saver.json'), pluginFileText(SAVER));
-				writeFileSync(join(dir, 'tiddlers', 'format.js'), header[0] + compiled);
+				for (const mod of loadedSources) {
+					writeFileSync(join(dir, 'tiddlers', mod.modName), mod.text);
+				}
 				const { $tw } = await bootWiki(core.pkg, dir);
-				const executed = $tw.modules.execute('$:/plugins/theophile.dev/nativesaver-tiddlers/format.js');
-				assert.equal(executed.tiddlerGroup({ title: 'HelloThere', text: 'hi' }), 'content', core.label);
-				assert.equal(executed.tiddlerFileName('$:/SiteTitle', '.tid'), '$__SiteTitle.tid', core.label);
+				const format = $tw.modules.execute('$:/plugins/theophile.dev/nativesaver-tiddlers/format.js');
+				assert.equal(format.tiddlerGroup({ title: 'HelloThere', text: 'hi' }), 'content', core.label);
+				assert.equal(format.tiddlerFileName('$:/SiteTitle', '.tid'), '$__SiteTitle.tid', core.label);
+				const adaptorMod = $tw.modules.execute('$:/plugins/theophile.dev/nativesaver-tiddlers/adaptor.js');
+				assert.equal(adaptorMod.adaptorClass, undefined, 'adaptorClass is omitted under Node.js: ' + core.label);
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}
