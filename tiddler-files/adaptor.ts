@@ -12,6 +12,8 @@ import { canReadFromFolder, deserializeTiddlerFile, hash128, isSnapshotOnlyTiddl
 import { canAwaitFolderStorage, DraftRevisions, FallbackCoordinator, matchesDiskBase, PendingBase, sameContent, SAVER_SETTINGS, SAVER_STATUS, showConflictAlert } from "./conflicts";
 import { consumePrebootHandoff, PrebootHandoff } from "./open";
 import { prebootDraftBaseLookup, reconcileOpening } from "./reconcile";
+import { deleteContentFile } from "./remove";
+import { ENABLED_CONFIG, FilesState, isPluginEnabled, pendingChanges, saveToFolder, writeState } from "./switch";
 import { clearSyncerEntry, expectedFromFile, getStore, getSyncer, readBytesAndText, readHeadManifest, readOrNull, setStore, storeIntoWiki, TiddlerFilesStore, WikiStorage } from "./store";
 
 const folderApi = (() => {
@@ -22,12 +24,7 @@ const { isPeerChange, markSnapshotDirty, registerTiddlerFiles, saveSnapshot, wik
     saveSnapshot: async () => false, wikiStorage: async () => null, withWikiSaveLock: <T>(run: () => Promise<T>) => run()
 };
 
-const ENABLED_CONFIG = "$:/config/nativesaver-tiddlers/enabled";
 const PROBE_PATH = "tiddlers/probe.tid";
-
-export function isPluginEnabled(wiki: any): boolean {
-    return !wiki || wiki.getTiddlerText(ENABLED_CONFIG, "yes").trim() !== "no";
-}
 
 export class TiddlerFilesAdaptor {
     public readonly name = "nativesaver-tiddlers";
@@ -40,6 +37,7 @@ export class TiddlerFilesAdaptor {
     private readonly initialDrafts = new Map<string, any>();
     private readonly peerChanges = new Map<string, number>();
     private readonly peerDeletes = new Set<string>();
+    private readonly missed = new Set<string>();
     private readonly writableCache = new WeakMap<object, boolean>();
     private readonly fallback: FallbackCoordinator;
     private preboot: PrebootHandoff | null = null;
@@ -55,17 +53,23 @@ export class TiddlerFilesAdaptor {
     private unregisterFolder: (() => void) | null = null;
     private changeListener: ((changes: Record<string, any>) => void) | null = null;
     private destroyed = false;
+    private first = false;
+    private off = false;
 
     constructor(options: { wiki: any }) {
         this.wiki = options.wiki;
         this.store = getStore(this.wiki) || new TiddlerFilesStore(this.wiki);
         setStore(this.wiki, this.store);
         this.store.setActiveCheck(() => this.isActive());
-        this.modeApplicable = canAwaitFolderStorage(this.wiki);
         this.fallback = new FallbackCoordinator(this.wiki, () => this.isActive(), () => this.destroyed);
 
         this.preboot = consumePrebootHandoff();
         this.bootManifest = this.preboot ? this.preboot.manifest : readHeadManifest();
+        this.first = !this.bootManifest;
+        if (this.first) {
+            saveToFolder(this.wiki);
+        }
+        this.modeApplicable = canAwaitFolderStorage(this.wiki);
         if (this.preboot && this.preboot.appliedInBoot) {
             this.store.resetTracked("tiddlers", this.preboot.trackedTiddlers || [], this.preboot.scan.tiddlers.map(e => e.name));
             this.store.resetTracked("drafts", this.preboot.trackedDrafts || [], this.preboot.scan.drafts.map(e => e.name));
@@ -160,16 +164,41 @@ export class TiddlerFilesAdaptor {
         if (changes[SAVER_STATUS]) {
             this.fallback.onStatusChange();
         }
+        if (changes[ENABLED_CONFIG] && !this.off && !isPluginEnabled(this.wiki)) {
+            this.turnOff();
+        }
         if (changes[SAVER_STATUS] || changes[SAVER_SETTINGS] || changes[ENABLED_CONFIG] || changes["$:/isEncrypted"]) {
             void this.refreshStorage();
         }
     }
 
     isActive(): boolean {
-        if (this.destroyed || !isPluginEnabled(this.wiki) || isWikiEncrypted(this.wiki)) {
+        if (this.destroyed || this.off || !isPluginEnabled(this.wiki) || isWikiEncrypted(this.wiki)) {
             return false;
         }
         return this.modeApplicable;
+    }
+
+    // Turned off in the settings: the edits the syncer still holds go to their files, and the
+    // wiki is one file from then on, until it is opened again with tiddler files turned on.
+    private turnOff() {
+        const storage = this.storageReady ? this.storage : null;
+        this.off = true;
+        if (storage) {
+            const { saves, deletes } = pendingChanges(this.wiki);
+            for (const tiddler of saves) {
+                const title: string = tiddler.fields.title;
+                const draft = tiddler.fields["draft.of"] !== undefined;
+                this.runSave(storage, draft ? "draft" : "content", tiddler, draft ? null : this.draftRevisions.consumeForSave(title), () => {});
+            }
+            for (const title of deletes) {
+                if (this.store.get("drafts", title)) {
+                    this.runDelete(storage, "draft", title, null, () => {});
+                } else if (this.store.get("tiddlers", title)) {
+                    this.runDelete(storage, "content", title, this.draftRevisions.consumeForDelete(title), () => {});
+                }
+            }
+        }
     }
 
     isReady(): boolean {
@@ -238,33 +267,41 @@ export class TiddlerFilesAdaptor {
         });
     }
 
-    private leaveStorage(applicable: boolean) {
+    private leaveStorage(applicable: boolean, state: FilesState) {
         this.storage = null;
         this.storageReady = false;
         this.reconciledStorage = null;
         this.modeApplicable = applicable;
+        writeState(this.wiki, state);
         if (!applicable) {
             this.flushSyncer();
         }
     }
 
     private async probeStorage() {
-        if (!isPluginEnabled(this.wiki) || isWikiEncrypted(this.wiki)) {
-            this.leaveStorage(false);
+        if (this.off || !isPluginEnabled(this.wiki)) {
+            this.leaveStorage(false, "off");
+            return;
+        }
+        if (isWikiEncrypted(this.wiki)) {
+            this.leaveStorage(false, "password");
             return;
         }
         const nextStorage: WikiStorage | null = await wikiStorage().catch(() => null);
         if (!nextStorage) {
-            this.leaveStorage(canAwaitFolderStorage(this.wiki));
+            this.leaveStorage(canAwaitFolderStorage(this.wiki), "wait");
             return;
         }
         const canWrite = await this.checkCanWrite(nextStorage);
         if (!canWrite) {
-            this.leaveStorage(false);
+            this.leaveStorage(false, "server");
             return;
         }
         this.modeApplicable = true;
+        let firstFiles = false;
         if (this.reconciledStorage !== nextStorage) {
+            this.missed.forEach(title => clearSyncerEntry(this.wiki, title));
+            this.missed.clear();
             let reconciled;
             try {
                 reconciled = await withWikiSaveLock(() => reconcileOpening({
@@ -272,15 +309,17 @@ export class TiddlerFilesAdaptor {
                     snapshotTiddlers: new Map(this.initialTiddlers), snapshotDrafts: new Map(this.initialDrafts),
                     preboot: this.preboot, storeInWiki: fields => storeIntoWiki(this.wiki, fields),
                     deleteFromWiki: title => this.wiki.deleteTiddler(title),
-                    hasOpenDraft: title => this.draftRevisions.hasActiveDraftFor(title)
+                    hasOpenDraft: title => this.draftRevisions.hasActiveDraftFor(title), first: this.first
                 }));
             } catch (_err) {
                 this.writableCache.set(nextStorage, false);
-                this.leaveStorage(false);
+                this.leaveStorage(false, "server");
                 return;
             }
             this.preboot = null;
             this.bootManifest = null;
+            firstFiles = this.first && reconciled.needsSnapshot;
+            this.first = false;
             this.draftRevisions.refreshBaseHashes(title => this.store.getHash("tiddlers", title));
             if (reconciled.changedTitles.length > 0 || reconciled.needsSnapshot) {
                 this.reconciledConflicts = true;
@@ -290,7 +329,11 @@ export class TiddlerFilesAdaptor {
         }
         this.storage = nextStorage;
         this.storageReady = true;
+        writeState(this.wiki, "yes");
         this.fallback.clearDirty();
+        if (firstFiles) {
+            void saveSnapshot();
+        }
         this.flushSyncer();
     }
 
@@ -327,6 +370,7 @@ export class TiddlerFilesAdaptor {
             return;
         }
         if (!this.isActive()) {
+            this.missed.add(title);
             this.draftRevisions.consumeForSave(title);
             this.fallback.queueSave(group !== "draft");
             callback(null);
@@ -531,61 +575,18 @@ export class TiddlerFilesAdaptor {
     }
 
     private runDelete(storage: WikiStorage, group: "draft" | "content", title: string, draftDelete: PendingBase | null, callback: (err: any) => void) {
-        let restoreAfterCallback: (() => void) | null = null;
         withWikiSaveLock(async () => {
             if (group === "draft") {
                 await this.store.deleteDraft(storage, title);
-                return;
+                return null;
             }
-
-            const tracked = this.store.get("tiddlers", title);
             const baseTiddler = draftDelete ? draftDelete.baseTiddler : (this.initialTiddlers.get(title) || null);
             this.initialTiddlers.delete(title);
-            if (!tracked) {
-                this.store.recordDeleted("tiddlers", title);
-                return;
-            }
-            const expectedHash = draftDelete ? draftDelete.baseHash : tracked.hash;
-            for (let attempt = 0; attempt < 2; attempt++) {
-                const diskFile = await readOrNull(storage, `tiddlers/${tracked.file}`);
-                if (!diskFile) {
-                    this.store.recordDeleted("tiddlers", title);
-                    return;
-                }
-                const { bytes, text: diskText } = await readBytesAndText(diskFile);
-                const diskHash = await hash128(bytes);
-                const diskTiddler = deserializeTiddlerFile(tracked.file, diskText);
-                const parsedValid = diskTiddler && canReadFromFolder(diskTiddler, "tiddlers") ? diskTiddler : null;
-                if (!parsedValid || parsedValid.fields.title !== title) {
-                    this.store.rememberDiskFile("tiddlers", tracked.file);
-                    this.store.recordDeleted("tiddlers", title);
-                    return;
-                }
-                if (matchesDiskBase(tracked, expectedHash, baseTiddler, diskHash, diskFile.size, diskFile.lastModified, parsedValid, !draftDelete)) {
-                    try {
-                        await storage.delete(`tiddlers/${tracked.file}`, expectedFromFile(diskFile, diskHash));
-                        this.store.recordDeleted("tiddlers", title);
-                        return;
-                    } catch (err: any) {
-                        if (err && err.name === "NotFoundError") {
-                            this.store.recordDeleted("tiddlers", title);
-                            return;
-                        }
-                        if (err && err.name === "ConflictError" && attempt === 0) {
-                            continue;
-                        }
-                        throw err;
-                    }
-                }
-                this.store.recordWritten("tiddlers", { file: tracked.file, title, size: diskFile.size, mtime: diskFile.lastModified, hash: diskHash, etag: diskFile.etag });
-                showConflictAlert(this.wiki, `"${title}" was modified elsewhere before deletion; restored disk version.`);
-                restoreAfterCallback = () => storeIntoWiki(this.wiki, parsedValid.getFieldStrings());
-                return;
-            }
-        }).then(() => {
+            return deleteContentFile(this.wiki, this.store, storage, title, draftDelete, baseTiddler);
+        }).then((restore: (() => void) | null) => {
             callback(null);
-            if (restoreAfterCallback) {
-                restoreAfterCallback();
+            if (restore) {
+                restore();
             }
         }, (err: any) => callback(err));
     }

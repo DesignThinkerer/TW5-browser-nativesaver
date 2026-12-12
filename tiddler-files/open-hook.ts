@@ -302,7 +302,11 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         } as PrebootHandoff;
     };
 
-    if (!manifest.snapshot || manifest.snapshot !== currentStamp || scan.tiddlers.some(e => isSyncConflict(e.name))) {
+    // None of the manifest's files is in the folder: the wiki file came here without them, and
+    // its tiddlers are not to be deleted.
+    const ownFiles = new Set(Object.keys(manifest.tiddlers).map(nameKey));
+    const withoutFiles = ownFiles.size > 0 && !scan.tiddlers.some(e => ownFiles.has(nameKey(e.name)));
+    if (withoutFiles || !manifest.snapshot || manifest.snapshot !== currentStamp || scan.tiddlers.some(e => isSyncConflict(e.name))) {
         deferToAdaptor();
         return;
     }

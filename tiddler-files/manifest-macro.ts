@@ -9,7 +9,7 @@ another browser or saver such as Firefox or Timimi) and unencrypted.
 
 \*/
 
-import { isPluginEnabled } from "./adaptor";
+import { isPluginEnabled } from "./switch";
 import { isWikiEncrypted, renderManifestScript, snapshotFingerprint, TiddlerFilesManifest } from "./format";
 import { renderOpenScript } from "./open";
 import { getStore, readHeadManifest } from "./store";
@@ -19,12 +19,13 @@ export const params: any[] = [];
 
 export function run(this: any): string {
     const wiki = (this && this.wiki) || (typeof $tw !== "undefined" && $tw.wiki);
-    if (!wiki || !isPluginEnabled(wiki) || isWikiEncrypted(wiki)) {
+    if (!wiki || isWikiEncrypted(wiki)) {
         return "";
     }
+    const enabled = isPluginEnabled(wiki);
     const store = getStore(wiki);
     let manifest: TiddlerFilesManifest | null = null;
-    if (store && store.isManifestActive()) {
+    if (enabled && store && store.isManifestActive()) {
         const base = store.manifest();
         manifest = store.isWikiSynced() ? { ...base, snapshot: snapshotFingerprint(wiki) } : base;
     } else if (store && store.hasPreservedManifest()) {
@@ -36,5 +37,5 @@ export function run(this: any): string {
     if (!manifest) {
         return "";
     }
-    return `${renderManifestScript(manifest, wiki)}\n${renderOpenScript(wiki)}`;
+    return enabled ? `${renderManifestScript(manifest, wiki)}\n${renderOpenScript(wiki)}` : renderManifestScript(manifest, wiki);
 }

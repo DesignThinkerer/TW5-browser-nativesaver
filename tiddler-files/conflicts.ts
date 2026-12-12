@@ -127,6 +127,12 @@ export function showConflictAlert(wiki: any, message: string): string {
     return title;
 }
 
+// What the alert says when tiddler files are turned on in a folder whose files differ.
+export function differedMessage(count: number): string {
+    const some = count === 1 ? "1 tiddler differed from its file" : `${count} tiddlers differed from their files`;
+    return `${some}. The newer version is kept. The other one is beside it, as a tiddler whose title ends with "(conflict …)".`;
+}
+
 // Detects conflicted copies created by desktop sync tools (Dropbox, Nextcloud, Syncthing, Seafile).
 export function isSyncToolConflictFile(filename: string): boolean {
     if (!/\.(tid|json)$/i.test(filename)) {
@@ -321,7 +327,7 @@ export const SAVER_PLUGIN = "$:/plugins/slaymaker1907/browser-nativesaver";
 export const SAVER_SETTINGS = `${SAVER_PLUGIN}/settings-data`;
 export const SAVER_STATUS = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
 
-function saverSetting(wiki: any, field: string, fallback: string): string {
+export function saverSetting(wiki: any, field: string, fallback: string): string {
     const own = wiki.getTiddler(SAVER_SETTINGS);
     if (own && own.fields && Object.prototype.hasOwnProperty.call(own.fields, field)) {
         return String(own.fields[field] ?? "");
