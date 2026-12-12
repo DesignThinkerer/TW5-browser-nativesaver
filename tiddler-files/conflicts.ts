@@ -130,7 +130,7 @@ export function showConflictAlert(wiki: any, message: string): string {
 // What the alert says when tiddler files are turned on in a folder whose files differ.
 export function differedMessage(count: number): string {
     const some = count === 1 ? "1 tiddler differed from its file" : `${count} tiddlers differed from their files`;
-    return `${some}. The newer version is kept. The other one is beside it, as a tiddler whose title ends with "(conflict …)".`;
+    return `${some}. The newer version is kept. The other one is a tiddler with "(conflict" and the date after its title.`;
 }
 
 // Detects conflicted copies created by desktop sync tools (Dropbox, Nextcloud, Syncthing, Seafile).

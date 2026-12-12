@@ -8,7 +8,7 @@ the HTML snapshot, keeping code/settings in the snapshot and guarding against pe
 
 \*/
 
-import { canReadFromFolder, deserializeTiddlerFile, hash128, isSnapshotOnlyTiddler, isWikiEncrypted, serializeTiddler, TiddlerFilesManifest, tiddlerGroup, TiddlerGroup } from "./format";
+import { canReadFromFolder, deserializeTiddlerFile, hash128, hasSaver, isSnapshotOnlyTiddler, isWikiEncrypted, serializeTiddler, TiddlerFilesManifest, tiddlerGroup, TiddlerGroup } from "./format";
 import { canAwaitFolderStorage, DraftRevisions, FallbackCoordinator, matchesDiskBase, PendingBase, sameContent, SAVER_SETTINGS, SAVER_STATUS, showConflictAlert } from "./conflicts";
 import { consumePrebootHandoff, PrebootHandoff } from "./open";
 import { prebootDraftBaseLookup, reconcileOpening } from "./reconcile";
@@ -17,7 +17,7 @@ import { ENABLED_CONFIG, FilesState, isPluginEnabled, pendingChanges, saveToFold
 import { clearSyncerEntry, expectedFromFile, getStore, getSyncer, readBytesAndText, readHeadManifest, readOrNull, setStore, storeIntoWiki, TiddlerFilesStore, WikiStorage } from "./store";
 
 const folderApi = (() => {
-    try { return require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js"); } catch { return null; }
+    try { return hasSaver ? require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js") : null; } catch { return null; }
 })();
 const { isPeerChange, markSnapshotDirty, registerTiddlerFiles, saveSnapshot, wikiStorage, withWikiSaveLock } = folderApi || {
     isPeerChange: () => false, markSnapshotDirty: () => {}, registerTiddlerFiles: () => () => {},
@@ -294,7 +294,7 @@ export class TiddlerFilesAdaptor {
         }
         const canWrite = await this.checkCanWrite(nextStorage);
         if (!canWrite) {
-            this.leaveStorage(false, "server");
+            this.leaveStorage(false, "refused");
             return;
         }
         this.modeApplicable = true;
@@ -313,7 +313,7 @@ export class TiddlerFilesAdaptor {
                 }));
             } catch (_err) {
                 this.writableCache.set(nextStorage, false);
-                this.leaveStorage(false, "server");
+                this.leaveStorage(false, "refused");
                 return;
             }
             this.preboot = null;
@@ -592,6 +592,6 @@ export class TiddlerFilesAdaptor {
     }
 }
 
-export const adaptorClass = typeof $tw !== "undefined" && $tw.browser && folderApi && isPluginEnabled($tw.wiki)
-    ? TiddlerFilesAdaptor
-    : undefined;
+// For a browser, with a Native Saver that knows tiddler files, and the setting selected as the wiki opens.
+const canRun = typeof $tw !== "undefined" && $tw.browser && folderApi && typeof folderApi.registerTiddlerFiles === "function";
+export const adaptorClass = canRun && isPluginEnabled($tw.wiki) ? TiddlerFilesAdaptor : undefined;

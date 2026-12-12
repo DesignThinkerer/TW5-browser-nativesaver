@@ -141,7 +141,7 @@ for (const core of CORES) describe('turning tiddler files on and off, on ' + cor
 
 				assert.equal(tab.alerts().length, 1, 'one alert for them all');
 				assert.equal(tab.alerts()[0].fields.message,
-					'3 tiddlers differed from their files. The newer version is kept. The other one is beside it, as a tiddler whose title ends with "(conflict …)".');
+					'3 tiddlers differed from their files. The newer version is kept. The other one is a tiddler with "(conflict" and the date after its title.');
 			} finally {
 				tab.close();
 			}

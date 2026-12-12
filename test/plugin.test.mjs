@@ -4,10 +4,11 @@ import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLUGIN } from './harness.mjs';
-import { readTid, buildPlugin, pluginFileText, writePluginFile, SAVER, FILES, PLUGINS } from '../scripts/plugin-files.mjs';
+import { readTid, buildPlugin, pluginFileText, writePluginFile, SAVER, FILES, TIDDLERS, PLUGINS } from '../scripts/plugin-files.mjs';
 
 const src = name => new URL('../src/' + name, import.meta.url);
 const COMPANION = '$:/plugins/theophile.dev/nativesaver-files';
+const TIDDLER_FILES = '$:/plugins/theophile.dev/nativesaver-tiddlers';
 // The settings page, with the tiddlers it shows (it is split to render without stray paragraphs).
 const settingsText = () => ['settings.tid', 'ui-state.tid', 'ui-settings.tid', 'ui-status.tid'].map(name => readTid(src(name)).text).join('\n');
 
@@ -46,11 +47,12 @@ describe('plugin sources', () => {
 	});
 });
 
-// The two plugins, with the modules that are not libraries, and the modules of other plugins
+// The three plugins, with the modules that are not libraries, and the modules of other plugins
 // that theirs may ask for, by title.
 const SHIPPED = [
 	{ plugin: SAVER, title: PLUGIN, types: { saver: 'saver' }, others: [] },
-	{ plugin: FILES, title: COMPANION, types: { uploader: 'uploader', startup: 'startup' }, others: [PLUGIN + '/folder.js'] }
+	{ plugin: FILES, title: COMPANION, types: { uploader: 'uploader', startup: 'startup' }, others: [PLUGIN + '/folder.js'] },
+	{ plugin: TIDDLERS, title: TIDDLER_FILES, types: { adaptor: 'syncadaptor', 'manifest-macro': 'macro' }, others: [PLUGIN + '/folder.js', PLUGIN + '/merge.js'] }
 ];
 
 for (const { plugin, title: pluginTitle, types, others } of SHIPPED) {
@@ -125,10 +127,11 @@ describe('the saver module', () => {
 });
 
 // TiddlyWiki shows a plugin as "name: description". Their titles stay: wikis and plugins know them.
-describe('the names of the two plugins', () => {
-	test('say which one saves, and which one goes with it', () => {
+describe('the names of the three plugins', () => {
+	test('say which one saves, and which ones go with it', () => {
 		assert.equal(buildPlugin(SAVER).fields.name, 'Native Saver');
 		assert.equal(buildPlugin(FILES).fields.name, 'Native Saver Companion');
+		assert.equal(buildPlugin(TIDDLERS).fields.name, 'Native Saver Tiddlers');
 	});
 
 	test('the saver\'s settings, in the control panel, and its plugin library, in "Get more plugins", have its name', () => {
@@ -140,7 +143,7 @@ describe('the names of the two plugins', () => {
 	test('the old names are gone from the plugins, the site, the loader and the demo', () => {
 		const file = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 		const texts = {
-			'the plugins': [SAVER, FILES].map(plugin => JSON.stringify(buildPlugin(plugin))).join('\n'),
+			'the plugins': PLUGINS.map(plugin => JSON.stringify(buildPlugin(plugin))).join('\n'),
 			'the site': file('docs/index.html'),
 			'the loader': file('loader/index.html'),
 			'the demo': readdirSync(new URL('../demo/tiddlers', import.meta.url)).filter(name => name.endsWith('.tid')).map(name => file('demo/tiddlers/' + name)).join('\n')
@@ -254,7 +257,7 @@ describe('the tests', () => {
 			assert.equal(readFileSync(file, 'utf8'), pluginFileText(plugin));
 			assert.equal(JSON.parse(readFileSync(file, 'utf8')).length, 1, 'one tiddler: the plugin');
 		}
-		assert.notEqual(pluginFileText(SAVER), pluginFileText(FILES));
+		assert.equal(new Set(PLUGINS.map(plugin => pluginFileText(plugin))).size, 3);
 	});
 });
 

@@ -1,0 +1,17 @@
+title: $:/plugins/theophile.dev/nativesaver-tiddlers/settings
+
+<$checkbox tiddler="$:/config/nativesaver-tiddlers/enabled" field="text" checked="yes" unchecked="no" default="yes"> Save each tiddler to a file of its own</$checkbox>
+
+<$list filter="[[$:/config/nativesaver-tiddlers/enabled]get[text]else[yes]match[yes]]" variable="ignore" emptyMessage="<p>The wiki is saved as one file. The files in <code>tiddlers</code> and <code>drafts</code> stay as they are.</p>">
+<$vars state={{{ [[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state]get[text]else[off]] }}}>
+<$list filter="[<state>match[yes]]" variable="ignore"><p>Tiddlers go into <code>tiddlers</code> beside the wiki file, and drafts into <code>drafts</code></p></$list>
+<$list filter="[<state>match[wait]]" variable="ignore"><p>Nothing is written yet: the wiki has to be saved to its folder, or by a server, and opened from there</p></$list>
+<$list filter="[<state>match[password]]" variable="ignore"><p>The wiki has a password: it is saved as one file</p></$list>
+<$list filter="[<state>match[refused]]" variable="ignore"><p>The tiddler files cannot be written here: the wiki is saved as one file</p></$list>
+<$list filter="[<state>match[off]]" variable="ignore"><p>Save and reload the wiki to start</p></$list>
+</$vars>
+</$list>
+
+<$list filter="[[$:/plugins/slaymaker1907/browser-nativesaver/ui/folder]is[shadow]]" variable="ignore" emptyMessage="<p>Needs the Native Saver plugin</p>">
+{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}
+</$list>
