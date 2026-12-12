@@ -27,7 +27,8 @@ export interface ReconcileOptions {
     hasOpenDraft: (title: string) => boolean;
 }
 
-export interface ReconcileResult { changedTitles: string[]; needsSnapshot: boolean; }
+// `withoutFiles`: none of the manifest's files is in the folder, and nothing was done.
+export interface ReconcileResult { changedTitles: string[]; needsSnapshot: boolean; withoutFiles?: boolean; }
 
 export function prebootDraftBaseLookup(
     preboot: PrebootHandoff | null
@@ -179,6 +180,11 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
 
     const lookup = (name: string) => wiki.getTiddler(name);
     const scan = preboot ? preboot.scan : await scanStorageAgainstManifest(storage, manifest);
+    // The wiki file came to this folder without its tiddler files: its tiddlers are not deleted.
+    const ownFiles = manifestIndex(manifest.tiddlers);
+    if (ownFiles.size > 0 && !scan.tiddlers.some(e => ownFiles.has(fileNameKey(e.name)))) {
+        return { changedTitles: [], needsSnapshot: false, withoutFiles: true };
+    }
     const snapshotClean = Boolean(manifest.snapshot && manifest.snapshot === snapshotFingerprintFromTiddlers([...snapshotTiddlers.values(), ...snapshotDrafts.values()]));
 
     const mTidByKey = manifestIndex(manifest.tiddlers);
