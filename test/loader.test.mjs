@@ -14,13 +14,13 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createRequire } from 'node:module';
 import zlib from 'node:zlib';
 import { serveLoader } from '../scripts/serve-loader.mjs';
-import { FILES, pluginFileText, SITE } from '../scripts/plugin-files.mjs';
+import { FILES, pluginFileText, readTid, SITE } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
 const require = createRequire(import.meta.url);
@@ -81,6 +81,35 @@ function emptyWiki(tiddlywiki, { plugin = false, companion = false, favicon = nu
 		'--render', '$:/core/save/all', '[[wiki.html]]', 'text/plain'
 	], { stdio: 'pipe' });
 	return readFileSync(join(folder, 'output', 'wiki.html'), 'utf8');
+}
+
+function tiddlerFilesPlugin() {
+	const srcDir = new URL('../tiddler-files/', import.meta.url);
+	const buildDir = new URL('../build/tiddler-files/', import.meta.url);
+	const tiddlers = {};
+	for (const file of readdirSync(srcDir).filter(f => f.endsWith('.tid'))) {
+		const { fields, text } = readTid(new URL(file, srcDir));
+		tiddlers[fields.title] = text === '' ? fields : { ...fields, text };
+	}
+	for (const file of readdirSync(buildDir).filter(f => f.endsWith('.js'))) {
+		const name = file.replace(/\.js$/, '');
+		const source = readFileSync(new URL(name + '.ts', srcDir), 'utf8').replace(/\r\n/g, '\n');
+		const header = source.match(/^\/\*\\\n([\s\S]*?)\n\n[\s\S]*?\n\\\*\/\n/);
+		const fields = {};
+		for (const line of header[1].split('\n')) {
+			const colon = line.indexOf(':');
+			if (colon > 0) {
+				fields[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
+			}
+		}
+		tiddlers[fields.title] = { ...fields, text: header[0] + readFileSync(new URL(file, buildDir), 'utf8').replace(/\r\n/g, '\n') };
+	}
+	return [{
+		title: '$:/plugins/theophile.dev/nativesaver-tiddlers',
+		'plugin-type': 'plugin',
+		type: 'application/json',
+		text: JSON.stringify({ tiddlers })
+	}];
 }
 
 // A 1×1 PNG, as a file beside the wiki.
@@ -2144,6 +2173,89 @@ describe('the loader, in Chrome', { skip }, () => {
 		try {
 			await page.click('#wikis li:has(a[href="w/tidfiles/tidfiles.html"]) button:has-text("Remove")');
 			await page.waitForSelector('#wikis a[href="w/tidfiles/tidfiles.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		browserDialogs.pop();
+	});
+
+	test('tiddler-files <head> opening script and external snapshot reconciliation work end-to-end in Chrome', async () => {
+		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
+		const initialHtml = emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: tiddlerFilesPlugin() });
+		await page.goto(loader);
+		await writeFile('tidopen/tidopen.html', initialHtml);
+		await addWiki('tidopen', 'tidopen.html', 'tidopen');
+		await openWiki(loader + 'w/tidopen/tidopen.html');
+		await page.waitForFunction(STATUS =>
+			($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === 'ready' &&
+			$tw.syncer && $tw.syncer.syncadaptor && $tw.syncer.syncadaptor.isReady(),
+		STATUS);
+
+		await page.evaluate(() => {
+			$tw.wiki.addTiddler({ title: 'Alpha', text: 'v1' });
+			$tw.wiki.addTiddler({ title: 'ToDelete', text: 'gone soon' });
+			$tw.wiki.addTiddler({ title: 'FirefoxEdit', text: 'unique-firefox-v1' });
+			$tw.wiki.addTiddler({ title: "Draft of 'Beta'", text: 'draft v1', 'draft.of': 'Beta', 'draft.title': 'Beta' });
+		});
+		await page.waitForFunction(() => $tw.syncer && !$tw.syncer.isDirty());
+		assert.match(await readFile('tidopen/tiddlers/Alpha.tid'), /v1/);
+		assert.match(await readFile('tidopen/tiddlers/ToDelete.tid'), /gone soon/);
+		assert.match(await readFile('tidopen/tiddlers/FirefoxEdit.tid'), /unique-firefox-v1/);
+		assert.match(await readFile("tidopen/drafts/Draft of 'Beta'.tid"), /draft v1/);
+
+		await page.evaluate(() => { $tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' }); });
+		const savedSnap = await fileContains('tidopen/tidopen.html', 'id="nativesaver-tiddlers-open"');
+		assert.match(savedSnap, /id="nativesaver-tiddlers-manifest"/);
+		assert.match(savedSnap, /"snapshot":"[0-9a-f]{16}"/);
+
+		// 1. Mutate tiddlers/ in OPFS while closed (update, create, delete) -> <head> applies all three before boot.
+		await page.goto(loader);
+		await writeFile('tidopen/tiddlers/Alpha.tid', 'title: Alpha\n\nfrom git v2');
+		await writeFile('tidopen/tiddlers/FromGit.tid', 'title: FromGit\n\nbrand new from git');
+		await page.evaluate(async () => {
+			let dir = await navigator.storage.getDirectory();
+			dir = await dir.getDirectoryHandle('tidopen');
+			dir = await dir.getDirectoryHandle('tiddlers');
+			await dir.removeEntry('ToDelete.tid');
+		});
+
+		await openWiki(loader + 'w/tidopen/tidopen.html');
+		const openedState = await page.evaluate(() => ({
+			alpha: $tw.wiki.getTiddlerText('Alpha'),
+			fromGit: $tw.wiki.getTiddlerText('FromGit'),
+			toDeleteExists: $tw.wiki.tiddlerExists('ToDelete'),
+			draftBeta: $tw.wiki.getTiddlerText("Draft of 'Beta'")
+		}));
+		assert.deepEqual(openedState, {
+			alpha: 'from git v2',
+			fromGit: 'brand new from git',
+			toDeleteExists: false,
+			draftBeta: 'draft v1'
+		});
+		await page.waitForFunction(STATUS =>
+			($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === 'ready' &&
+			$tw.syncer && $tw.syncer.syncadaptor && $tw.syncer.syncadaptor.isReady() &&
+			!$tw.syncer.isDirty(),
+		STATUS);
+		await page.evaluate(() => { $tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' }); });
+		const syncedSnap = await fileContains('tidopen/tidopen.html', 'from git v2');
+
+		// 2. Simulate an external saver (e.g. Firefox or Timimi) editing FirefoxEdit inside the HTML store
+		// without updating tiddlers/FirefoxEdit.tid -> next opening reconciles and updates tiddlers/FirefoxEdit.tid.
+		await page.goto(loader);
+		assert.ok(syncedSnap.includes('unique-firefox-v1'));
+		await writeFile('tidopen/tidopen.html', syncedSnap.replace('unique-firefox-v1', 'edited-by-external-saver'));
+
+		await openWiki(loader + 'w/tidopen/tidopen.html');
+		await waitFor(() => readFile('tidopen/tiddlers/FirefoxEdit.tid').then(s => s.includes('edited-by-external-saver')).catch(() => false), 'FirefoxEdit.tid updated');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('FirefoxEdit')), 'edited-by-external-saver');
+		assert.deepEqual(browserDialogs, []);
+
+		await page.goto(loader);
+		acceptDialogs = true;
+		try {
+			await page.click('#wikis li:has(a[href="w/tidopen/tidopen.html"]) button:has-text("Remove")');
+			await page.waitForSelector('#wikis a[href="w/tidopen/tidopen.html"]', { state: 'detached' });
 		} finally {
 			acceptDialogs = false;
 		}

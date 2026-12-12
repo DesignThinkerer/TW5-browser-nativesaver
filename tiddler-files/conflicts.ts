@@ -161,10 +161,15 @@ export class DraftRevisions {
     private pendingSaves = new Map<string, PendingBase>();
     private pendingDeletes = new Map<string, PendingBase>();
 
-    seedExisting(wiki: any, getBaseHash: (title: string) => string | null, isTracked: (title: string) => boolean = () => false) {
+    seedExisting(
+        wiki: any,
+        getBaseHash: (title: string) => string | null,
+        isTracked: (title: string) => boolean = () => false,
+        draftBaseOverride?: (draftTitle: string, target: string) => { hash: string | null, tiddler: any | null, existed: boolean } | null
+    ) {
         wiki.each((tiddler: any, title: string) => {
             if (tiddler.fields["draft.of"] !== undefined) {
-                this.recordDraft(title, tiddler, wiki, getBaseHash, isTracked);
+                this.recordDraft(title, tiddler, wiki, getBaseHash, isTracked, draftBaseOverride);
             }
         });
     }
@@ -174,19 +179,22 @@ export class DraftRevisions {
         draft: any,
         wiki: any,
         getBaseHash: (title: string) => string | null,
-        isTracked: (title: string) => boolean
+        isTracked: (title: string) => boolean,
+        draftBaseOverride?: (draftTitle: string, target: string) => { hash: string | null, tiddler: any | null, existed: boolean } | null
     ) {
         const draftOf = String(draft.fields["draft.of"] || "").trim();
         const draftTarget = String(draft.fields["draft.title"] || "").trim() || draftOf;
         const existing = this.active.get(draftTitle);
         if (!existing) {
-            const origTiddler = draftOf && wiki.tiddlerExists(draftOf) ? wiki.getTiddler(draftOf) : null;
-            const origHash = draftOf ? getBaseHash(draftOf) : null;
-            const origExisted = Boolean(origTiddler || origHash !== null || (draftOf && isTracked(draftOf)));
+            const origOverride = draftOf && draftBaseOverride ? draftBaseOverride(draftTitle, draftOf) : null;
+            const origTiddler = origOverride ? origOverride.tiddler : (draftOf && wiki.tiddlerExists(draftOf) ? wiki.getTiddler(draftOf) : null);
+            const origHash = origOverride ? origOverride.hash : (draftOf ? getBaseHash(draftOf) : null);
+            const origExisted = origOverride ? origOverride.existed : Boolean(origTiddler || origHash !== null || (draftOf && isTracked(draftOf)));
             const sameTarget = draftTarget === draftOf;
-            const targetTiddler = sameTarget ? origTiddler : (draftTarget && wiki.tiddlerExists(draftTarget) ? wiki.getTiddler(draftTarget) : null);
-            const targetHash = sameTarget ? origHash : (draftTarget ? getBaseHash(draftTarget) : null);
-            const targetExisted = sameTarget ? origExisted : Boolean(targetTiddler || targetHash !== null || (draftTarget && isTracked(draftTarget)));
+            const targetOverride = !sameTarget && draftTarget && draftBaseOverride ? draftBaseOverride(draftTitle, draftTarget) : null;
+            const targetTiddler = sameTarget ? origTiddler : (targetOverride ? targetOverride.tiddler : (draftTarget && wiki.tiddlerExists(draftTarget) ? wiki.getTiddler(draftTarget) : null));
+            const targetHash = sameTarget ? origHash : (targetOverride ? targetOverride.hash : (draftTarget ? getBaseHash(draftTarget) : null));
+            const targetExisted = sameTarget ? origExisted : (targetOverride ? targetOverride.existed : Boolean(targetTiddler || targetHash !== null || (draftTarget && isTracked(draftTarget))));
             this.active.set(draftTitle, {
                 originalTarget: draftOf,
                 originalBaseHash: origHash,
@@ -335,13 +343,17 @@ export function canAwaitFolderStorage(wiki: any): boolean {
     if (protocol !== "file:" && protocol !== "http:" && protocol !== "https:") {
         return false;
     }
+    const hasDirPicker = typeof window !== "undefined" && typeof (window as any).showDirectoryPicker === "function";
+    if (protocol === "file:" && !hasDirPicker) {
+        return false;
+    }
     const style = saverSetting(wiki, "save-style", "single-file");
     const usesFolder = style === "single-file-folder" || style === "single-file-version-backup";
     const status = wiki.getTiddler(SAVER_STATUS);
     const fields = status && status.fields ? status.fields : null;
     const state = fields ? String(fields.state || "") : "";
     if (!state) {
-        return usesFolder || protocol === "http:" || protocol === "https:";
+        return (usesFolder && hasDirPicker) || protocol === "http:" || protocol === "https:";
     }
     if (fields && fields.server) {
         return false;
