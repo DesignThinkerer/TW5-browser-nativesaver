@@ -8,7 +8,14 @@ tiddlers as separate files beside the wiki snapshot.
 
 \*/
 
-const { isCode, isContent } = require("$:/plugins/slaymaker1907/browser-nativesaver/merge.js");
+// Native Saver's own rules for what is code. Without Native Saver in the wiki, or with a version
+// from before these, this plugin does nothing: it must still load, since TiddlyWiki runs its
+// modules as it starts.
+const saverMerge = (() => {
+    try { return require("$:/plugins/slaymaker1907/browser-nativesaver/merge.js"); } catch { return null; }
+})();
+export const hasSaver = Boolean(saverMerge && typeof saverMerge.isCode === "function" && typeof saverMerge.isContent === "function");
+const { isCode, isContent } = hasSaver ? saverMerge : { isCode: () => false, isContent: () => true };
 
 export const MANIFEST_ID = "nativesaver-tiddlers-manifest";
 

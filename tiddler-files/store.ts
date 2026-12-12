@@ -231,6 +231,15 @@ export class TiddlerFilesStore {
         }
     }
 
+    // For a wiki file that came to a folder without its tiddler files.
+    forgetManifest() {
+        this.seededManifestPresent = false;
+        for (const folder of ["tiddlers", "drafts"] as const) {
+            this.mapOf(folder).clear();
+            this.knownDiskFiles[folder].clear();
+        }
+    }
+
     hasPreservedManifest(): boolean {
         return this.seededManifestPresent || this.tiddlers.size > 0 || this.drafts.size > 0;
     }

@@ -321,7 +321,7 @@ export const SAVER_PLUGIN = "$:/plugins/slaymaker1907/browser-nativesaver";
 export const SAVER_SETTINGS = `${SAVER_PLUGIN}/settings-data`;
 export const SAVER_STATUS = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
 
-function saverSetting(wiki: any, field: string, fallback: string): string {
+export function saverSetting(wiki: any, field: string, fallback: string): string {
     const own = wiki.getTiddler(SAVER_SETTINGS);
     if (own && own.fields && Object.prototype.hasOwnProperty.call(own.fields, field)) {
         return String(own.fields[field] ?? "");

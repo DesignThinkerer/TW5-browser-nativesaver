@@ -6,12 +6,13 @@ module-type: macro
 Renders <script id="nativesaver-tiddlers-manifest"> and <script id="nativesaver-tiddlers-open"> into
 <head> when tiddler-files is active (or preserving the last disk manifest across saves made by
 another browser or saver such as Firefox or Timimi) and unencrypted. Turned off, only the last
-manifest stays, so that turning on again checks the wiki's edits against the files.
+manifest stays, so that turning on again checks the wiki's edits against the files. Without
+Native Saver, nothing.
 
 \*/
 
-import { isPluginEnabled } from "./adaptor";
-import { isWikiEncrypted, renderManifestScript, snapshotFingerprint, TiddlerFilesManifest } from "./format";
+import { isPluginEnabled } from "./switch";
+import { hasSaver, isWikiEncrypted, renderManifestScript, snapshotFingerprint, TiddlerFilesManifest } from "./format";
 import { renderOpenScript } from "./open";
 import { getStore, readHeadManifest } from "./store";
 
@@ -20,7 +21,7 @@ export const params: any[] = [];
 
 export function run(this: any): string {
     const wiki = (this && this.wiki) || (typeof $tw !== "undefined" && $tw.wiki);
-    if (!wiki || isWikiEncrypted(wiki)) {
+    if (!hasSaver || !wiki || isWikiEncrypted(wiki)) {
         return "";
     }
     const enabled = isPluginEnabled(wiki);

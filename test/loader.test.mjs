@@ -14,13 +14,13 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createRequire } from 'node:module';
 import zlib from 'node:zlib';
 import { serveLoader } from '../scripts/serve-loader.mjs';
-import { FILES, pluginFileText, readTid, SITE } from '../scripts/plugin-files.mjs';
+import { FILES, pluginFileText, SITE, TIDDLERS } from '../scripts/plugin-files.mjs';
 import { skipWithoutChrome, launchChrome, canRestoreHandles } from './chrome.mjs';
 
 const require = createRequire(import.meta.url);
@@ -83,34 +83,8 @@ function emptyWiki(tiddlywiki, { plugin = false, companion = false, favicon = nu
 	return readFileSync(join(folder, 'output', 'wiki.html'), 'utf8');
 }
 
-function tiddlerFilesPlugin() {
-	const srcDir = new URL('../tiddler-files/', import.meta.url);
-	const buildDir = new URL('../build/tiddler-files/', import.meta.url);
-	const tiddlers = {};
-	for (const file of readdirSync(srcDir).filter(f => f.endsWith('.tid'))) {
-		const { fields, text } = readTid(new URL(file, srcDir));
-		tiddlers[fields.title] = text === '' ? fields : { ...fields, text };
-	}
-	for (const file of readdirSync(buildDir).filter(f => f.endsWith('.js'))) {
-		const name = file.replace(/\.js$/, '');
-		const source = readFileSync(new URL(name + '.ts', srcDir), 'utf8').replace(/\r\n/g, '\n');
-		const header = source.match(/^\/\*\\\n([\s\S]*?)\n\n[\s\S]*?\n\\\*\/\n/);
-		const fields = {};
-		for (const line of header[1].split('\n')) {
-			const colon = line.indexOf(':');
-			if (colon > 0) {
-				fields[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
-			}
-		}
-		tiddlers[fields.title] = { ...fields, text: header[0] + readFileSync(new URL(file, buildDir), 'utf8').replace(/\r\n/g, '\n') };
-	}
-	return [{
-		title: '$:/plugins/theophile.dev/nativesaver-tiddlers',
-		'plugin-type': 'plugin',
-		type: 'application/json',
-		text: JSON.stringify({ tiddlers })
-	}];
-}
+// The tiddler files plugin, as the build writes it.
+const tiddlerFilesPlugin = () => JSON.parse(pluginFileText(TIDDLERS));
 
 // A 1×1 PNG, as a file beside the wiki.
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -312,10 +286,11 @@ describe('the loader, in Chrome', { skip }, () => {
 		$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 	}, text);
 
-	// A read while a save replaces the file can fail (NotReadableError): it is read again.
+	// A read while a save replaces the file can fail (NotReadableError, or NotFoundError when
+	// Chrome is busy): it is read again.
 	const fileContains = (path, text) => waitFor(async () => {
 		const saved = await readFile(path).catch(error => {
-			if (!/NotReadableError/.test(error.message)) {
+			if (!/NotReadableError|NotFoundError/.test(error.message)) {
 				throw error;
 			}
 			return '';
@@ -2256,6 +2231,138 @@ describe('the loader, in Chrome', { skip }, () => {
 		try {
 			await page.click('#wikis li:has(a[href="w/tidopen/tidopen.html"]) button:has-text("Remove")');
 			await page.waitForSelector('#wikis a[href="w/tidopen/tidopen.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		browserDialogs.pop();
+	});
+
+	test('tiddler files: the first opening writes every tiddler, clearing the setting saves the wiki as one file, and selecting it again brings both sides together', async () => {
+		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
+		const SETTINGS = '$:/plugins/theophile.dev/nativesaver-tiddlers/settings';
+		const LABEL = 'Save each tiddler to a file of its own';
+		const own = [
+			{ title: 'Kept', text: 'in the wiki before the plugin' },
+			{ title: 'Other', text: 'another one', tags: 'x' },
+			{ title: "Draft of 'Kept'", text: 'a draft', 'draft.of': 'Kept', 'draft.title': 'Kept' }
+		];
+		// A wiki that just got the plugin: no tiddler files yet, and no manifest.
+		const html = emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: [...tiddlerFilesPlugin(), ...own] });
+		assert.doesNotMatch(html, /id="nativesaver-tiddlers-manifest"/);
+		await page.goto(loader);
+		await writeFile('tidswitch/tidswitch.html', html);
+		await addWiki('tidswitch', 'tidswitch.html', 'tidswitch');
+		const state = () => page.evaluate(STATE => $tw.wiki.getTiddlerText(STATE), STATE);
+		// The plugin's settings, shown in the story, as the user reads them.
+		const settings = async () => {
+			await page.evaluate(SETTINGS => $tw.wiki.addTiddler({ title: '$:/StoryList', list: SETTINGS }), SETTINGS);
+			return page.locator(`.tc-tiddler-frame[data-tiddler-title="${SETTINGS}"] .tc-tiddler-body`);
+		};
+		// TiddlyWiki refreshes the page a moment after a change.
+		const settingsSay = async sentence => {
+			const body = await settings();
+			await waitFor(async () => sentence.test(await body.innerText()), 'the settings to say: ' + sentence);
+		};
+		const wikiFile = (found, what) => waitFor(async () => {
+			const text = await readFile('tidswitch/tidswitch.html').catch(() => '');
+			return found(text) ? text : null;
+		}, what);
+
+		// 1. The first opening: every tiddler and draft to its file, then the wiki file, with no save asked.
+		await openWiki(loader + 'w/tidswitch/tidswitch.html');
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start');
+		assert.match(await fileContains('tidswitch/tiddlers/Kept.tid', 'in the wiki before the plugin'), /^title: Kept$/m);
+		assert.match(await fileContains('tidswitch/tiddlers/Other.tid', 'another one'), /^tags: x$/m);
+		await fileContains("tidswitch/drafts/Draft of 'Kept'.tid", 'a draft');
+		const first = await wikiFile(text => /"snapshot":"[0-9a-f]{16}"/.test(text), 'the wiki file with its manifest');
+		assert.match(first, /id="nativesaver-tiddlers-open"/);
+		assert.match(first, /"Kept\.tid":\["Kept",/);
+		await settingsSay(/Tiddlers go into tiddlers beside the wiki file, and drafts into drafts/);
+
+		// 2. The setting cleared, right after an edit: the wiki is one file, with the edit.
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'Kept', text: 'edited just before' }));
+		await (await settings()).getByLabel(LABEL).uncheck();
+		const one = await wikiFile(text => text.includes('edited just before') && !text.includes('id="nativesaver-tiddlers-open"'), 'the wiki saved as one file');
+		assert.match(one, /id="nativesaver-tiddlers-manifest"/, 'the manifest stays, for the day the setting is selected again');
+		assert.doesNotMatch(one, /"snapshot":"/);
+		await settingsSay(/The wiki is saved as one file\. The files in tiddlers and drafts stay as they are\./);
+		// From then on an edit saves the wiki file, and leaves the tiddler's file.
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'Kept', text: 'edited as one file' }));
+		await fileContains('tidswitch/tidswitch.html', 'edited as one file');
+		assert.doesNotMatch(await readFile('tidswitch/tiddlers/Kept.tid'), /edited as one file/);
+		// Meanwhile, a file changes elsewhere.
+		await writeFile('tidswitch/tiddlers/Other.tid', 'tags: x\ntitle: Other\n\nchanged by Git');
+
+		// 3. Selected again, in the same page: both sides come together.
+		await (await settings()).getByLabel(LABEL).check();
+		await fileContains('tidswitch/tiddlers/Kept.tid', 'edited as one file');
+		await waitFor(() => page.evaluate(() => $tw.wiki.getTiddlerText('Other') === 'changed by Git'), 'the file changed meanwhile to come in');
+		await settingsSay(/Tiddlers go into tiddlers beside the wiki file, and drafts into drafts/);
+		assert.equal(await page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[Kept (conflict]] [prefix[Other (conflict]]').length), 0, 'each tiddler changed on one side only');
+		// The wiki file is saved with its files again, and opens from them.
+		await page.evaluate(() => { $tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' }); });
+		await wikiFile(text => text.includes('id="nativesaver-tiddlers-open"') && /"snapshot":"[0-9a-f]{16}"/.test(text), 'the wiki saved with its files');
+		await page.waitForFunction(() => !$tw.syncer.isDirty() && !document.body.classList.contains('tc-dirty'));
+		await openWiki(loader + 'w/tidswitch/tidswitch.html');
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start again');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Kept')), 'edited as one file');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Other')), 'changed by Git');
+		assert.deepEqual(browserDialogs, []);
+
+		await page.goto(loader);
+		acceptDialogs = true;
+		try {
+			await page.click('#wikis li:has(a[href="w/tidswitch/tidswitch.html"]) button:has-text("Remove")');
+			await page.waitForSelector('#wikis a[href="w/tidswitch/tidswitch.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		browserDialogs.pop();
+	});
+
+	test('tiddler files: in a folder with other tiddler files, an alert sends to the settings, which ask before the files are loaded', async () => {
+		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
+		const SETTINGS = '$:/plugins/theophile.dev/nativesaver-tiddlers/settings';
+		const html = emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: [...tiddlerFilesPlugin(), { title: 'Note', text: 'wiki note' }, { title: 'Local', text: 'only in the wiki' }] });
+		await page.goto(loader);
+		await writeFile('tidask/tidask.html', html);
+		// As a folder of TiddlyWiki on Node.js would have them.
+		await writeFile('tidask/tiddlers/Note.tid', 'title: Note\n\ndisk note');
+		await writeFile('tidask/tiddlers/FromNode.tid', 'title: FromNode\n\nfrom node');
+		await addWiki('tidask', 'tidask.html', 'tidask');
+		const state = () => page.evaluate(STATE => $tw.wiki.getTiddlerText(STATE), STATE);
+
+		await openWiki(loader + 'w/tidask/tidask.html');
+		await waitFor(async () => (await state()) === 'ask', 'the question');
+		const alert = page.locator('.tc-alert', { hasText: 'tiddler files that would change the wiki' });
+		await alert.waitFor();
+		assert.match(await alert.innerText(), /The wiki's folder has 2 tiddler files that would change the wiki\. See the settings of Native Saver Tiddlers\./);
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Note')), 'wiki note', 'nothing changes before the answer');
+		await assert.rejects(readFile('tidask/tiddlers/Local.tid'), /NotFoundError/, 'and nothing is written');
+
+		await page.evaluate(SETTINGS => $tw.wiki.addTiddler({ title: '$:/StoryList', list: SETTINGS }), SETTINGS);
+		const body = page.locator(`.tc-tiddler-frame[data-tiddler-title="${SETTINGS}"] .tc-tiddler-body`);
+		await waitFor(async () => /The folder has 2 tiddler files that would change the wiki/.test(await body.innerText()), 'the settings to ask');
+		assert.equal(await body.getByRole('button', { name: 'Keep the wiki\'s' }).count(), 1);
+		await body.getByRole('button', { name: 'Load 2 tiddler files' }).click();
+
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Note')), 'disk note');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('FromNode')), 'from node');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText($tw.wiki.filterTiddlers('[prefix[Note (conflict]]')[0])), 'wiki note', 'the wiki\'s version is kept as a copy');
+		await fileContains('tidask/tiddlers/Local.tid', 'only in the wiki');
+		assert.equal(await readFile('tidask/tiddlers/Note.tid'), 'title: Note\n\ndisk note', 'the file is left as it was');
+		await alert.waitFor({ state: 'detached' });
+		await waitFor(async () => /Tiddlers go into tiddlers beside the wiki file/.test(await body.innerText()), 'the settings to say where the tiddlers go');
+		await fileContains('tidask/tidask.html', 'id="nativesaver-tiddlers-open"');
+		assert.deepEqual(browserDialogs, []);
+
+		await page.waitForFunction(() => !$tw.syncer.isDirty() && !document.body.classList.contains('tc-dirty'));
+		await page.goto(loader);
+		acceptDialogs = true;
+		try {
+			await page.click('#wikis li:has(a[href="w/tidask/tidask.html"]) button:has-text("Remove")');
+			await page.waitForSelector('#wikis a[href="w/tidask/tidask.html"]', { state: 'detached' });
 		} finally {
 			acceptDialogs = false;
 		}

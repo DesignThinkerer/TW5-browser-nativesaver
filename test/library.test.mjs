@@ -181,7 +181,7 @@ describe('the demo wiki, which is the plugin library', () => {
 	test('the site that is deployed has the pages of docs/ and the demo, which is built, not committed', () => {
 		const site = tempFolder();
 		buildSite(site);
-		for (const name of ['index.html', 'demo.html', 'browser-nativesaver.json', 'nativesaver-files.json', '.nojekyll']) {
+		for (const name of ['index.html', 'demo.html', 'browser-nativesaver.json', 'nativesaver-files.json', 'nativesaver-tiddlers.json', '.nojekyll']) {
 			assert.ok(existsSync(join(site, name)), name + ' is missing');
 		}
 		assert.deepEqual(readIndex(readFileSync(join(site, 'demo.html'))).map(plugin => plugin.title).sort(), Object.keys(OFFERED).sort());

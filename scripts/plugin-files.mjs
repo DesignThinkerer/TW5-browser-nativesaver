@@ -1,4 +1,4 @@
-// Assemble the two plugins from their sources and compiled modules, update the plugin files on
+// Assemble the three plugins from their sources and compiled modules, update the plugin files on
 // the GitHub Pages site in docs/, and build that site with its demo wiki. Compile first (the npm
 // scripts do).
 //
@@ -18,13 +18,15 @@ const ROOT = new URL('../', import.meta.url);
 
 const lf = text => text.replace(/\r\n/g, '\n');
 
-// The plugins of this repository: the saver, and its optional companion that moves files out of
-// the wiki. `source` has plugin.info, the .tid files and the TypeScript; `build` the compiled
-// modules; `file` names the plugin's files on the site and in a release. The two have one
-// version, written in the saver's plugin.info.
+// The plugins of this repository: the saver, its optional companion that moves files out of the
+// wiki, and the optional, experimental plugin that saves each tiddler to a file of its own.
+// `source` has plugin.info, the .tid files and the TypeScript; `build` the compiled modules;
+// `file` names the plugin's files on the site and in a release. The three have one version,
+// written in the saver's plugin.info.
 export const SAVER = { source: 'src/', build: 'build/', file: 'browser-nativesaver', dist: '$__plugins_slaymaker1907_browser-nativesaver.json' };
 export const FILES = { source: 'companion/', build: 'build/companion/', file: 'nativesaver-files', dist: '$__plugins_theophile.dev_nativesaver-files.json' };
-export const PLUGINS = [SAVER, FILES];
+export const TIDDLERS = { source: 'tiddler-files/', build: 'build/tiddler-files/', file: 'nativesaver-tiddlers', dist: '$__plugins_theophile.dev_nativesaver-tiddlers.json' };
+export const PLUGINS = [SAVER, FILES, TIDDLERS];
 
 // Parse a .tid file: "name: value" header lines, a blank line, then the text.
 export function readTid(url) {
@@ -124,7 +126,8 @@ function withSaverSettings(folder) {
 // writes at the top of the file where each plugin is, and a wiki that asks for one then fetches
 // only that part. That plugin is left out of the file, so that a copy saved from the demo is a
 // plain wiki. `pluginText` and `filesText` are the plugin files to put in: the saver, and its
-// companion, which does nothing in the demo. The file is not the same twice: the saver's
+// companion, which does nothing in the demo. The tiddler files plugin is not in the demo, and so
+// not in the library, while it is experimental. The file is not the same twice: the saver's
 // revision mark has the time.
 export function buildDemo(file, pluginText = pluginFileText(SAVER), filesText = pluginFileText(FILES)) {
 	const wiki = mkdtempSync(join(tmpdir(), 'nativesaver-demo-'));
@@ -204,6 +207,8 @@ export function releaseNotes(version, changelog) {
 Download \`${file}\` below and drag it into your wiki, then save and reload. It replaces earlier versions and keeps your settings.
 
 \`${FILES.file}-${version}.json\` is the optional companion that moves files out of the wiki: see the README.
+
+\`${TIDDLERS.file}-${version}.json\` is the optional plugin that saves each tiddler to a file of its own. It is experimental: see the README.
 
 \`loader-${version}.zip\` is the loader, which opens wikis from folders with lasting access: see the README.
 

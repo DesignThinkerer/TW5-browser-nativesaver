@@ -14,6 +14,10 @@ Access API. Three parts, each of use on its own:
   it, so that the wiki file stays small: see
   "[Moving images out of the wiki](#moving-images-out-of-the-wiki)".
 
+An experimental plugin, Native Saver Tiddlers, also saves each tiddler to a file of its own
+beside the wiki, for quick saves, Git and sync tools: see
+"[Saving each tiddler to a file](#saving-each-tiddler-to-a-file)".
+
 Project site, with a live demo: https://designthinkerer.github.io/TW5-browser-nativesaver/
 
 The plugins need TiddlyWiki 5.2.2 or later, and are tested in Chrome on a computer (86+). Edge
@@ -274,6 +278,104 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 - Backups do not hold the files. A backup opened from the `backups` folder does not show them,
   but one opened in the loader shows those in `files`.
 
+# Saving each tiddler to a file
+
+An optional plugin, Native Saver Tiddlers (`$:/plugins/theophile.dev/nativesaver-tiddlers`),
+saves each tiddler to a file of its own, in a folder beside the wiki. It is experimental: keep
+backups. It comes from the project site or a release, as `nativesaver-tiddlers-X.json`, and is
+not in "Get more plugins" yet.
+
+- A save writes only the tiddlers that changed, a few seconds after an edit. TiddlyWiki no
+  longer builds the whole page after each one.
+- Git and sync tools see which tiddlers changed.
+- The wiki file stays a complete wiki, which opens anywhere. It is saved less often: every 10
+  minutes and each time the tab is hidden, when a tiddler changed, and at once when a plugin
+  did.
+
+```text
+notes/
+├── notes.html        the wiki file, with the list of the files it is up to date with
+├── tiddlers/         one file per tiddler: HelloThere.tid, $__SiteSubtitle.tid...
+├── drafts/           the tiddlers being edited
+├── backups/notes/    Native Saver's dated copies of notes.html
+└── files/            the companion's images
+```
+
+It needs Native Saver, saving to the wiki's folder, or by PUT to a server that takes files
+beside the wiki, such as the loader.
+
+1. Drag the plugin's file into the wiki, then save and reload.
+2. The dialog now asks for the wiki's folder: the plugin has set "Save to" to the folder. Click
+   "Choose the wiki folder", then allow access. In the loader, there is nothing to choose.
+3. Every tiddler and every draft is written to its file, then the wiki file is saved. In a
+   folder that already has other tiddler files, the plugin asks first: see below.
+
+The plugin's settings say where the tiddlers go, or why the wiki stays one file.
+
+Tiddlers go to `tiddlers` and drafts to `drafts`, as `.tid` files, or `.json` for what a `.tid`
+cannot hold, under the names TiddlyWiki on Node.js gives them. Plugins and modules stay in the
+wiki file only, with raw markup, startup actions, and the settings of the three plugins: no
+file holds code, and code is never read from a file.
+
+## Changes made elsewhere
+
+As the wiki opens, it takes in the files changed since it was saved: edited, added or deleted,
+e.g. by Git or on another device. In the loader, it does so before it shows. From disk, it
+opens from the wiki file, and takes them in once you allow access. A change made to a file
+while the wiki is open comes in the next time it opens.
+
+A file changed elsewhere is never replaced by an edit of this page. The file's version comes
+into the wiki, this page's version is kept as a tiddler named after it, e.g.
+"HelloThere (conflict 2026-12-01 10-30-00)", and an alert says so. Compare the two, then delete
+one.
+
+The first time, in a folder that already has other tiddler files, e.g. one from TiddlyWiki on
+Node.js, the plugin asks before it loads them: an alert sends to its settings, which have two
+buttons. With the first, each file replaces its tiddler in the wiki, the wiki's version is
+kept as such a copy, and the tiddlers that only the wiki has are written. With "Keep the
+wiki's", nothing is written: the wiki stays one file, and asks again the next time it is
+opened. Files that hold the wiki's tiddlers as they are need no question. A wiki file that was
+saved with its tiddler files, as in a clone of the whole folder, just takes in what changed.
+
+A wiki file opened in a folder without its tiddler files, e.g. a copy sent to someone, keeps
+its tiddlers and writes them there.
+
+## Git and sync tools
+
+- Add `drafts/` to `.gitignore`.
+- Commit `tiddlers/` as often as you like, and the wiki file rarely, e.g. after installing a
+  plugin: it is large, and changes at each save. An older wiki file takes in the newer tiddler
+  files as it opens.
+- A sync tool, such as Syncthing, Dropbox or Nextcloud, syncs the folder as it is. Close the
+  wiki on one device before editing on another, or expect conflict copies. The conflicted copy
+  a sync tool leaves beside a file comes in as a copy of its tiddler too.
+- Not tried yet in a folder that OneDrive or iCloud keeps online only.
+
+## TiddlyWiki on Node.js
+
+`tiddlers/` is a folder TiddlyWiki on Node.js can read, with a `tiddlywiki.info` beside it.
+The plugins of the wiki file are not there: TiddlyWiki on Node.js needs its own. Use one at a
+time, the wiki file or TiddlyWiki on Node.js, and close the other first. Its `.meta` files and
+subfolders are not read yet.
+
+## Disabling it
+
+Clear "Save each tiddler to a file of its own" in the plugin's settings. The wiki is saved as
+one file, as before. No file is deleted. To enable it again, select it: the edits made
+meanwhile go to their files, and the files changed meanwhile come in. A wiki opened while it
+was disabled needs a save and a reload first.
+
+## Limits
+
+- The wiki has to be opened from disk on a computer, served from its folder by a web server,
+  or opened in the loader. Elsewhere it stays one file, and the settings say so: on Android, on
+  [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), which takes PUT at the wiki's
+  address only, and on a WebDAV server, which does not list a folder as the loader does.
+- A wiki with a password stays one file.
+- The `tiddlers` and `drafts` folders have to move with the wiki file.
+- Backups are copies of the wiki file: they do not hold the edits made since it was last saved.
+- Opening reads the size and the time of each file: about 2 s for 5,000 files from disk.
+
 # Roadmap
 
 - Nothing planned. Ideas and bugs go to the
@@ -285,10 +387,11 @@ Needs Node.js 22 or later. Run `npm install` first.
 
 ## Building
 
-Run `npm run build`. It compiles the TypeScript in `src/` and `companion/`, without its
-comments, and writes the two plugins to `dist/`:
-`$__plugins_slaymaker1907_browser-nativesaver.json` and
-`$__plugins_theophile.dev_nativesaver-files.json`, which you can drag into a wiki.
+Run `npm run build`. It compiles the TypeScript in `src/`, `companion/` and `tiddler-files/`,
+without its comments, and writes the three plugins to `dist/`:
+`$__plugins_slaymaker1907_browser-nativesaver.json`,
+`$__plugins_theophile.dev_nativesaver-files.json` and
+`$__plugins_theophile.dev_nativesaver-tiddlers.json`, which you can drag into a wiki.
 
 Each file in `src/` is one TiddlyWiki module: `saver.ts` is the saver, and the others are the
 libraries it requires. The header of each says what it holds.
@@ -298,6 +401,13 @@ for the File Uploads plugin, through the storage `wikiStorage()` gives, and `sta
 its uploads when the files beside the wiki can be written. Two `config-*.tid` set File Uploads
 up, as shadows: its uploader, and its automatic uploads off. `library.tid` adds the plugin
 library that has File Uploads. Its version is this plugin's, from `src/plugin.info`.
+
+`tiddler-files/` is the tiddler files plugin, Native Saver Tiddlers: `adaptor.ts` is the sync
+adaptor, which TiddlyWiki's syncer calls for each tiddler that changed, `reconcile.ts` brings
+the wiki and the files together as the wiki opens, `adopt.ts` does so the first time, in a
+folder that may have other tiddler files, `open.ts` and `open-hook.ts` are the script
+in `<head>` that reads the changed files before TiddlyWiki starts, and `manifest-macro.ts`
+writes that script and the list of files at each save. Its version is this plugin's too.
 
 ## Testing
 
@@ -320,12 +430,20 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   instead. It uses the Chrome at `CHROME_PATH` or a usual install location, and is skipped
   without one. It also runs the saver, the companion and File Uploads together: in the demo,
   saved with backups and then served from its folder, an image is moved beside the wiki.
-- `plugin.test.mjs` checks the tiddlers and the modules of the two plugins, and
+- `plugin.test.mjs` checks the tiddlers and the modules of the three plugins, and
   `package.json`.
 - `companion.test.mjs` loads the companion into TiddlyWiki, current and oldest
   (`companion-oldest.test.mjs`), with File Uploads for its settings. They call the uploader as
   File Uploads does, on the saver's storage over the fake folders and the fake server of
   `test/harness.mjs`, and read the messages the companion sends to it.
+- The `tiddler-files` tests run the tiddler files plugin on the current TiddlyWiki and the
+  oldest: its files and their names, against TiddlyWiki on Node.js (`tiddler-files.test.mjs`);
+  the sync adaptor, with TiddlyWiki's own syncer, over the fake folder and the fake server
+  (`-adaptor`), with enabling and disabling it, and a folder that already has tiddler files;
+  the script in `<head>` and the check as the wiki opens (`-open`); what its settings are told,
+  and a wiki file that came without its tiddler files (`-switch`); the plugin as it
+  is built, with its settings and its readme (`-plugin`); and in Chrome, through the handle
+  of a folder the wiki is served from (`-browser`). `loader.test.mjs` runs it in the loader.
 - `release.test.mjs` checks the release notes made from `CHANGELOG.md` and the Release workflow.
 - `loader.test.mjs` runs the loader (`loader/`) in Chrome, served as GitHub Pages serves it:
   adding a wiki, its address and the files beside it, saving a wiki without the plugin and
@@ -436,7 +554,8 @@ and [TESTING.md](TESTING.md).
 ## The project site
 
 `docs/` is the project site: `index.html` is the landing page, `browser-nativesaver.json` the
-plugin file it offers for download, and `nativesaver-files.json` the companion's.
+plugin file it offers for download, `nativesaver-files.json` the companion's, and
+`nativesaver-tiddlers.json` the tiddler files plugin's.
 `settings.webp` and `conflict.webp` are its screenshots of the settings and of the dialog on a
 conflict: when they change their look or their words, `npm run screenshot` retakes both in
 Chrome.
@@ -462,8 +581,9 @@ so TiddlyWiki lists the companion under it, and installs it with the companion. 
 Uploads has a new version, update the copy: TiddlyWiki lists as an update any version that
 differs from the installed one, an older one included.
 
-After changing a plugin, run `npm run update-docs`. It rewrites the two plugin files in
-`docs/`. A test fails if one is out of date.
+After changing a plugin, run `npm run update-docs`. It rewrites the three plugin files in
+`docs/`. A test fails if one is out of date. The tiddler files plugin is not in the demo, and so
+not in the plugin library, while it is experimental.
 
 ## Releasing
 
@@ -473,8 +593,9 @@ that they match), describe the changes under a `## VERSION` heading at the top o
 wikis are offered the new version by the plugin library from then on. The merge also publishes
 the release: when the version on `main` has no release yet, the Release workflow runs the tests
 and publishes a GitHub release named after the version and tagged, for example, `v0.10.0`,
-with the plugin file attached as `browser-nativesaver-VERSION.json` and the companion as
-`nativesaver-files-VERSION.json`, and the loader as `loader-VERSION.zip`. Pushing that tag by
+with the plugin file attached as `browser-nativesaver-VERSION.json`, the companion as
+`nativesaver-files-VERSION.json`, the tiddler files plugin as
+`nativesaver-tiddlers-VERSION.json`, and the loader as `loader-VERSION.zip`. Pushing that tag by
 hand does the same. The notes are made from that section of `CHANGELOG.md`;
 `node scripts/plugin-files.mjs release-notes VERSION` shows them.
 

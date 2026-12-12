@@ -1,0 +1,12 @@
+{
+	"title": "$:/plugins/theophile.dev/nativesaver-tiddlers",
+	"name": "Native Saver Tiddlers",
+	"description": "Saves each tiddler to a file of its own. Experimental. Made with Claude Fable 5.2 & Opus 5.5",
+	"author": "theophile.dev",
+	"dependents": ["$:/plugins/slaymaker1907/browser-nativesaver"],
+	"list": "readme settings",
+	"plugin-type": "plugin",
+	"stability": "STABILITY_1_EXPERIMENTAL",
+	"source": "https://github.com/DesignThinkerer/TW5-browser-nativesaver",
+	"core-version": ">=5.2.2"
+}

@@ -19,6 +19,24 @@ export const LOAD_FILES_STATE = "$:/temp/plugins/theophile.dev/nativesaver-tiddl
 
 export type FolderChoice = "ask" | "load" | "keep";
 
+// Asks once: the state the settings read, with their two buttons, and an alert that sends there.
+function ask(wiki: any, count: number) {
+    stopAsking(wiki);
+    const files = count === 1 ? "1 tiddler file" : `${count} tiddler files`;
+    const alert = showConflictAlert(wiki, `The wiki's folder has ${files} that would change the wiki. See the settings of Native Saver Tiddlers.`);
+    wiki.addTiddler({ title: LOAD_FILES_STATE, count: String(count), text: "ask", alert });
+}
+
+export function stopAsking(wiki: any) {
+    const asked = wiki.getTiddler(LOAD_FILES_STATE);
+    if (asked) {
+        if (asked.fields.alert) {
+            wiki.deleteTiddler(asked.fields.alert);
+        }
+        wiki.deleteTiddler(LOAD_FILES_STATE);
+    }
+}
+
 export interface FolderFile { file: string; tiddler: any; hash: string; size: number; mtime: number; etag?: string; }
 export interface FolderScan { same: FolderFile[]; differ: FolderFile[]; }
 
@@ -174,12 +192,10 @@ export async function openWithoutManifest(options: ReconcileOptions, choice: Fol
     }
     const scan = await scanFolder(wiki, storage);
     if (scan.differ.length > 0 && choice !== "load") {
-        wiki.addTiddler({ title: LOAD_FILES_STATE, count: String(scan.differ.length), text: "ask" });
+        ask(wiki, scan.differ.length);
         return null;
     }
-    if (wiki.tiddlerExists(LOAD_FILES_STATE)) {
-        wiki.deleteTiddler(LOAD_FILES_STATE);
-    }
+    stopAsking(wiki);
     const loaded = await loadFolder(wiki, store, storage, scan, storeInWiki);
     const rest = await reconcileOpening({ ...options, manifest: null, preboot: null });
     await exportWiki(wiki, store, storage);
