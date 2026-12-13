@@ -35,6 +35,11 @@ export interface TiddlerFilesBridge {
     onFolderReady?(info: { picked: boolean }): Promise<boolean | void>;
     // Optional: milliseconds between periodic background snapshots while dirty (default 10 min).
     snapshotIntervalMs?(): number;
+    // Optional: whether the tiddler's file had this page's version of it before `time`. For a
+    // tiddler deleted in this page, `tiddler` is the version last saved, and the question is
+    // whether its file was deleted by then. Tab sync does not send those to a tab opened at
+    // `time` (`Date.now()`): it has read the files itself.
+    writtenBefore?(title: string, tiddler: any, time: number): boolean;
 }
 
 // What the saver tells this module about itself.
@@ -224,6 +229,16 @@ export function registerTiddlerFiles(bridge: TiddlerFilesBridge | null): () => v
 
 export function tiddlerFilesActive(): boolean {
     return Boolean(tiddlerFiles && tiddlerFiles.isActive());
+}
+
+export function inFilesBefore(title: string, tiddler: any, time: unknown): boolean {
+    try {
+        return Boolean(typeof time === "number" && tiddlerFilesActive() && tiddlerFiles && tiddlerFiles.writtenBefore
+            && tiddlerFiles.writtenBefore(title, tiddler, time));
+    } catch (err) {
+        logDebug("Could not ask whether %o is in its file: %o", title, err);
+        return false;
+    }
 }
 
 export function hasFolderReadyHook(): boolean {

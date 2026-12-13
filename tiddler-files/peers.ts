@@ -17,6 +17,8 @@ export interface PeerTarget {
     revision(folder: FolderSection, title: string): string | null;
     take(folder: FolderSection, entry: TrackedFile): void;
     drop(folder: FolderSection, title: string): void;
+    // `tiddler`, as this page has it, is what a file with that revision holds.
+    note(tiddler: any, revision: string): void;
 }
 
 const VERSIONS_KEPT = 4;
@@ -108,6 +110,7 @@ export class Peers {
             if (!revision) {
                 return;
             }
+            this.target.note(tiddler, revision);
             if (waiting && waiting.hash === revision) {
                 this.forget(title);
                 this.target.take("tiddlers", waiting);
@@ -171,7 +174,11 @@ export class Peers {
             return true;
         }
         const tiddler = this.wiki.getTiddler(title);
-        return Boolean(tiddler) && await revisionOf(tiddler) === hash;
+        if (!tiddler || await revisionOf(tiddler) !== hash) {
+            return false;
+        }
+        this.target.note(tiddler, hash);
+        return true;
     }
 
     destroy() {

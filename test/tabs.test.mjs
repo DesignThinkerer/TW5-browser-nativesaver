@@ -68,7 +68,7 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			browser.window.$tw.utils.stringifyList = coreTw.utils.stringifyList;
 			browser.window.$tw.utils.parseStringArray = coreTw.utils.parseStringArray;
 
-			const { saver } = startSaver(browser, wiki);
+			const { saver, load } = startSaver(browser, wiki);
 
 			// TiddlyWiki registers SaverHandler's change listener right after initSavers().
 			wiki.addEventListener('change', changes => {
@@ -91,7 +91,7 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			});
 
 			const shown = () => wiki.getTiddler(STATUS)?.fields || {};
-			return { world, browser, wiki, saver, saverHandler, shown, get dirtyUpdates() { return dirtyUpdates; } };
+			return { world, browser, wiki, saver, folderMod: load('folder.js'), saverHandler, shown, get dirtyUpdates() { return dirtyUpdates; } };
 		};
 
 		test('syncs creations, edits and deletions across tabs while keeping StoryList, state/temp and follower dirty state local', async () => {
@@ -270,6 +270,82 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(tabC.wiki.getTiddlerText('UnsavedNew'), 'fresh');
 			assert.equal(tabC.wiki.getTiddler('ToDelete'), undefined);
 			assert.deepEqual(Array.from(tabC.wiki.getTiddler(EDITING)?.fields.list || []), ['Kept']);
+		});
+
+		test('with tiddler files, a tab that opens is not sent what the files had before it opened: it has read them itself', async () => {
+			const world = openServerWorld();
+			const asSaved = [{ title: 'Kept', text: 'k' }, { title: 'InFile', text: 'as saved' }, { title: 'Gone', text: 'as saved' }, { title: 'ToDelete', text: 'bye' }];
+			const tabA = openTab({ world, initialTiddlers: asSaved });
+			await tabA.saver.ready;
+			await settle();
+			// Tab A's tiddler files plugin: the files have its version of these two, the second one deleted.
+			const written = new Set(['InFile', 'Gone']);
+			const asked = [];
+			const stop = tabA.folderMod.registerTiddlerFiles({
+				isActive: () => true,
+				snapshotIntervalMs: () => 0,
+				writtenBefore: (title, tiddler, time) => {
+					asked.push([title, tiddler.fields.text, time]);
+					return written.has(title);
+				}
+			});
+
+			tabA.wiki.addTiddler({ title: 'InFile', text: 'written by Tab A' });
+			tabA.wiki.deleteTiddler('Gone');
+			tabA.wiki.addTiddler({ title: 'Pending', text: 'not written yet' });
+			tabA.wiki.deleteTiddler('ToDelete');
+			await settle();
+
+			// Tab C opens from the wiki file and the tiddler files, where another program has since
+			// changed the first file and written the second one again.
+			const earliest = Date.now();
+			const tabC = openTab({ world, initialTiddlers: [
+				{ title: 'Kept', text: 'k' }, { title: 'InFile', text: 'changed elsewhere' },
+				{ title: 'Gone', text: 'written again elsewhere' }, { title: 'ToDelete', text: 'bye' }
+			] });
+			// Its page started to load a quarter of a second before it joins the others.
+			tabC.browser.window.performance.now = () => 250;
+			await tabC.saver.ready;
+			await settle();
+
+			assert.equal(tabC.wiki.getTiddlerText('InFile'), 'changed elsewhere');
+			assert.equal(tabC.wiki.getTiddlerText('Gone'), 'written again elsewhere');
+			// What Tab A has not written yet still comes.
+			assert.equal(tabC.wiki.getTiddlerText('Pending'), 'not written yet');
+			assert.equal(tabC.wiki.getTiddler('ToDelete'), undefined);
+			// The plugin is asked about a tiddler as the page has it, and about a deleted one as it
+			// was saved, with the time Tab C's page started to load.
+			const about = asked.filter(([title]) => title === 'InFile' || title === 'Gone').sort();
+			assert.deepEqual(about.map(([title, text]) => [title, text]), [['Gone', 'as saved'], ['InFile', 'written by Tab A']]);
+			for (const [, , time] of asked) {
+				assert.ok(time >= earliest - 250 && time <= Date.now() - 250, `${time} is when Tab C opened`);
+			}
+
+			// Without the plugin, or while its files cannot be written, everything not saved comes, as before.
+			stop();
+			const tabD = openTab({ world, initialTiddlers: asSaved });
+			await tabD.saver.ready;
+			await settle();
+			assert.equal(tabD.wiki.getTiddlerText('InFile'), 'written by Tab A');
+			assert.equal(tabD.wiki.getTiddler('Gone'), undefined);
+		});
+
+		test('with tiddler files, a tab where "Keep open tabs in sync" is enabled later sends the others all it has not saved, in its files or not', async () => {
+			const world = openServerWorld();
+			const asSaved = [{ title: 'Kept', text: 'k' }, { title: 'InFile', text: 'as saved' }];
+			const tabA = openTab({ world, initialTiddlers: asSaved, settings: { 'sync-tabs?': 'no' } });
+			const tabB = openTab({ world, initialTiddlers: asSaved });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+			tabA.folderMod.registerTiddlerFiles({ isActive: () => true, snapshotIntervalMs: () => 0, writtenBefore: () => true });
+			tabA.wiki.addTiddler({ title: 'InFile', text: 'written by Tab A' });
+			await settle();
+			assert.equal(tabB.wiki.getTiddlerText('InFile'), 'as saved');
+
+			// Tab B has been open all along: it did not read the file Tab A wrote.
+			tabA.wiki.addTiddler({ title: SETTINGS, ...tabA.wiki.getTiddler(SETTINGS).fields, 'sync-tabs?': 'yes' });
+			await settle();
+			assert.equal(tabB.wiki.getTiddlerText('InFile'), 'written by Tab A');
 		});
 
 		test('a saved plugin or code change notifies peer tabs to reload instead of hot-patching code in memory', async () => {

@@ -26,9 +26,9 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 		}
 	});
 
-	// Two tabs on a wiki whose tiddler "Shared" is in its file, as both pages have it. The second
-	// opens once the first has saved the wiki file with its manifest, from that file.
-	async function twoTabs(settings) {
+	// A tab on a wiki whose tiddler "Shared" is in its file, as the page has it, once the tab has
+	// saved the wiki file with its manifest. `open()` opens another tab from that file.
+	async function oneTab(settings) {
 		const world = new World();
 		world.dirs.add('folder');
 		world.dirs.add('folder/tiddlers');
@@ -38,20 +38,29 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 		world.writeFile('folder/tiddlers/Shared.tid', 'title: Shared\n\nv1');
 		const options = { world, url: ADDRESS, settings, tiddlers: [{ title: 'Shared', text: 'v1' }] };
 		const tabA = rigFor($tw)(options);
+		const tabs = [tabA];
 		await tabA.flushAndWait();
 		await until(() => /id="nativesaver-tiddlers-manifest"/.test(world.content('folder/wiki.html')), 'the first tab saves the wiki file with its manifest');
 		await tabA.flushAndWait();
 		const html = world.content('folder/wiki.html');
-		const tabB = rigFor($tw)({ ...options, manifestHtml: html, revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html)[1] });
-		await tabB.flushAndWait();
 		return {
-			world, tabA, tabB,
+			world, tabA,
+			open: () => {
+				const tab = rigFor($tw)({ ...options, manifestHtml: html, revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html)[1] });
+				tabs.push(tab);
+				return tab;
+			},
 			file: () => world.content('folder/tiddlers/Shared.tid'),
-			close: () => {
-				tabA.close();
-				tabB.close();
-			}
+			close: () => tabs.forEach(tab => tab.close())
 		};
+	}
+
+	// Two tabs of that wiki: the second opens from the wiki file the first one saved.
+	async function twoTabs(settings) {
+		const first = await oneTab(settings);
+		const tabB = first.open();
+		await tabB.flushAndWait();
+		return { ...first, tabB };
 	}
 
 	const copiesOf = (tab, title) => tab.wiki.allTitles().filter(t => t.startsWith(title + ' (conflict '));
@@ -281,6 +290,168 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 			assert.ok(file().endsWith('\n\nfrom B'), file());
 			assert.equal(tabB.alerts().length, 0);
 			assert.equal(copiesOf(tabB, 'Shared').length, 0);
+		} finally {
+			close();
+		}
+	});
+
+	// A tab that opens is told by the others what they have not saved. With tiddler files, that is
+	// what is not in its file yet: the tab reads the files itself.
+	test('in sync: a tab that opens keeps the version of a file changed elsewhere, not the one the other tab wrote before', async () => {
+		const { world, tabA, open, file, close } = await oneTab(SYNCED);
+		try {
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'from A' });
+			await tabA.flushAndWait();
+			assert.ok(file().endsWith('\n\nfrom A'), file());
+			world.writeFile('folder/tiddlers/Shared.tid', 'title: Shared\n\nchanged by Git');
+
+			const tabC = open();
+			await tabC.flushAndWait();
+			// Tab sync is at work between the two: an edit made now arrives.
+			tabA.wiki.addTiddler({ title: 'Ping', text: 'pong' });
+			await until(() => tabC.wiki.getTiddlerText('Ping') === 'pong', 'the new tab gets an edit of the first tab');
+			await tabC.flushAndWait();
+
+			assert.equal(tabC.wiki.getTiddlerText('Shared'), 'changed by Git');
+			assert.deepEqual(copiesOf(tabC, 'Shared'), [], 'and the first tab\'s older version is not a conflict');
+			assert.equal(tabC.alerts().length, 0);
+			assert.equal(file(), 'title: Shared\n\nchanged by Git');
+
+			// Its edit of that tiddler is on top of the file's version, and is saved.
+			tabC.wiki.addTiddler({ title: 'Shared', text: 'C on top of Git' });
+			await tabC.flushAndWait();
+			assert.ok(file().endsWith('\n\nC on top of Git'), file());
+			assert.equal(tabC.alerts().length, 0);
+		} finally {
+			close();
+		}
+	});
+
+	test('in sync: a tab that opens is not sent that older version by a third tab either, which had it from the one that wrote it', async () => {
+		const { world, tabA, open, file, close } = await oneTab(SYNCED);
+		try {
+			const tabB = open();
+			await tabB.flushAndWait();
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'from A' });
+			await tabA.flushAndWait();
+			await until(() => tabB.wiki.getTiddlerText('Shared') === 'from A' && revision(tabB, 'Shared') === revision(tabA, 'Shared'), 'the second tab has the edit and the revision of its file');
+			world.writeFile('folder/tiddlers/Shared.tid', 'title: Shared\n\nchanged by Git');
+
+			const tabC = open();
+			await tabC.flushAndWait();
+			tabB.wiki.addTiddler({ title: 'Ping', text: 'pong' });
+			await until(() => tabC.wiki.getTiddlerText('Ping') === 'pong', 'the new tab gets an edit of the second tab');
+			await tabC.flushAndWait();
+
+			assert.equal(tabC.wiki.getTiddlerText('Shared'), 'changed by Git');
+			assert.equal(tabC.alerts().length, 0);
+			assert.equal(file(), 'title: Shared\n\nchanged by Git');
+		} finally {
+			close();
+		}
+	});
+
+	test('in sync: a tab that opens is sent an edit by the tab that had it from another, which closed before writing it', async () => {
+		const { tabA, open, file, close } = await oneTab(SYNCED);
+		try {
+			const tabB = open();
+			await tabB.flushAndWait();
+			tabA.adaptor.isReady = () => false;
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'only in the pages' });
+			await until(() => tabB.wiki.getTiddlerText('Shared') === 'only in the pages', 'the second tab gets the edit');
+			await tabB.flushAndWait();
+			// The first tab is closed: its page is gone, and nothing of it runs any more.
+			tabA.browser.closePage();
+			tabA.adaptor.destroy();
+			delete tabA.adaptor.isReady;
+			tabA.syncer.processTaskQueue();
+			await tabA.flushAndWait();
+			assert.ok(file().endsWith('\n\nv1'), file());
+
+			const tabC = open();
+			await tabC.flushAndWait();
+			await until(() => tabC.wiki.getTiddlerText('Shared') === 'only in the pages', 'the new tab gets the edit from the second tab');
+		} finally {
+			close();
+		}
+	});
+
+	test('in sync: a tab that opens keeps a file written again elsewhere, which the other tab had deleted', async () => {
+		const { world, tabA, open, file, close } = await oneTab(SYNCED);
+		try {
+			tabA.wiki.deleteTiddler('Shared');
+			await tabA.flushAndWait();
+			assert.equal(file(), undefined);
+			world.writeFile('folder/tiddlers/Shared.tid', 'title: Shared\n\nwritten again by Git');
+
+			const tabC = open();
+			await tabC.flushAndWait();
+			tabA.wiki.addTiddler({ title: 'Ping', text: 'pong' });
+			await until(() => tabC.wiki.getTiddlerText('Ping') === 'pong', 'the new tab gets an edit of the first tab');
+			await tabC.flushAndWait();
+
+			assert.equal(tabC.wiki.getTiddlerText('Shared'), 'written again by Git');
+			assert.equal(tabC.alerts().length, 0);
+			assert.equal(file(), 'title: Shared\n\nwritten again by Git');
+		} finally {
+			close();
+		}
+	});
+
+	// A tab reads the files as it opens. What is written after that, it is sent like any edit.
+	test('in sync: what a tab wrote to a file, or deleted, counts as read by the tabs opened after that, not by those opened before', async () => {
+		const { tabA, file, close } = await oneTab(SYNCED);
+		try {
+			const inFilesBefore = (tiddler, time) => tabA.folderMod.inFilesBefore('Shared', tiddler, time);
+			const asOpened = tabA.wiki.getTiddler('Shared');
+			assert.equal(inFilesBefore(asOpened, Date.now()), false, 'nothing is asked of a version that is not the page\'s');
+
+			const beforeTheWrite = Date.now();
+			await sleep(5);
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'from A' });
+			await tabA.flushAndWait();
+			assert.ok(file().endsWith('\n\nfrom A'), file());
+			await sleep(5);
+			const written = tabA.wiki.getTiddler('Shared');
+			assert.equal(inFilesBefore(written, beforeTheWrite), false);
+			assert.equal(inFilesBefore(written, Date.now()), true);
+			assert.equal(inFilesBefore(written, undefined), false, 'a tab that does not say when it opened is sent everything');
+
+			const beforeTheDeletion = Date.now();
+			await sleep(5);
+			tabA.wiki.deleteTiddler('Shared');
+			await tabA.flushAndWait();
+			assert.equal(file(), undefined);
+			await sleep(5);
+			assert.equal(inFilesBefore(written, beforeTheDeletion), false);
+			assert.equal(inFilesBefore(written, Date.now()), true);
+		} finally {
+			close();
+		}
+	});
+
+	test('in sync: a tab that opens gets what the other tab has not written to its file yet', async () => {
+		const { tabA, open, file, close } = await oneTab(SYNCED);
+		try {
+			// Tab A's write waits, as TiddlyWiki's syncer does for a second after an edit.
+			tabA.adaptor.isReady = () => false;
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'not written yet' });
+			tabA.wiki.addTiddler({ title: 'New', text: 'not written either' });
+			await sleep(25);
+
+			const tabC = open();
+			await tabC.flushAndWait();
+			await until(() => tabC.wiki.getTiddlerText('Shared') === 'not written yet', 'the new tab gets the edit');
+			assert.equal(tabC.wiki.getTiddlerText('New'), 'not written either');
+
+			delete tabA.adaptor.isReady;
+			tabA.syncer.processTaskQueue();
+			await tabA.flushAndWait();
+			await tabC.flushAndWait();
+			assert.ok(file().endsWith('\n\nnot written yet'), file());
+			await until(() => revision(tabC, 'Shared') === revision(tabA, 'Shared'), 'the new tab takes the revision the first tab wrote');
+			assert.equal(tabA.alerts().length + tabC.alerts().length, 0);
+			assert.equal(copiesOf(tabA, 'Shared').length + copiesOf(tabC, 'Shared').length, 0);
 		} finally {
 			close();
 		}

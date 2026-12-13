@@ -88,7 +88,8 @@ export class TiddlerFilesAdaptor {
             isActive: () => this.isActive(),
             isSnapshotOnly: (tiddler: any, lookup?: (title: string) => any) =>
                 isSnapshotOnlyTiddler(tiddler, lookup || ((name: string) => this.wiki.getTiddler(name))),
-            onFolderReady: () => this.onStorageGranted()
+            onFolderReady: () => this.onStorageGranted(),
+            writtenBefore: (title: string, tiddler: any, time: number) => this.writtenBefore(title, tiddler, time)
         });
         this.changeListener = changes => this.onWikiChange(changes);
         this.wiki.addEventListener("change", this.changeListener);
@@ -208,6 +209,20 @@ export class TiddlerFilesAdaptor {
             void this.refreshStorage();
         }
         return this.storageReady;
+    }
+
+    // For tab sync, which then does not send the tiddler to a tab opened at `time`: whether its
+    // file had this page's version by then, or was deleted by then when `tiddler` is the saved
+    // version of one deleted here.
+    private writtenBefore(title: string, tiddler: any, time: number): boolean {
+        if (!this.isActive() || !this.storageReady) {
+            return false;
+        }
+        if (this.wiki.getTiddler(title) === tiddler) {
+            return this.store.fileHadBefore(tiddler, time);
+        }
+        return !this.wiki.tiddlerExists(title) && this.store.fileDeletedBefore(title, time)
+            && tiddlerGroup(tiddler, name => this.wiki.getTiddler(name)) === "content";
     }
 
     getTiddlerInfo(tiddler: any): Record<string, any> {
@@ -446,6 +461,9 @@ export class TiddlerFilesAdaptor {
             resultInfo = outcome.info;
             resultRev = outcome.revision;
             finishAfterCallback = outcome.finish;
+            if (!outcome.finish && outcome.revision) {
+                this.store.noteRevision(tiddler, outcome.revision);
+            }
         }).then(() => {
             callback(null, resultInfo, resultRev);
             if (finishAfterCallback) {

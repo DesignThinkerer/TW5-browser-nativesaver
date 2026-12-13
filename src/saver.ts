@@ -13,7 +13,7 @@ import { ALLOW_INDEXED_DB_FIELD, getSaverStyle, isEnabled, logDebug, onMessages,
 import { SaveError } from "./errors";
 import { promptReadWrite, queryReadWrite } from "./files";
 import { canUseIndexedDB, forgetRememberedHandle } from "./remembered";
-import { finishFolderOrSave, FolderSource, isContentOnlySnapshot, onSaverPeerSaved, onSaverSaveDone, onSaverSaveStart, provideWikiFolder, tiddlerFilesActive } from "./folder";
+import { finishFolderOrSave, FolderSource, inFilesBefore, isContentOnlySnapshot, onSaverPeerSaved, onSaverSaveDone, onSaverSaveStart, provideWikiFolder, tiddlerFilesActive } from "./folder";
 import { fileOfOtherStyle, fileToStartIn, findLocation, locationName, permissionHandleFor, pickerId, SaveLocation } from "./location";
 import { ServerWiki, serverWiki } from "./put";
 import { allowRefusedStatus, canSaveHere, clearSaverDirty, EMPTY_STATUS, failureOutcome, hasFilePickers, LeftLocation, pageStatus, readyStatus, savedStatus, SaverState, SaverStatus, shouldShowWelcome, statusAfterReset, statusOnStyleSwitch, tabSaverState, triggerSave, writeStatus } from "./status";
@@ -90,7 +90,7 @@ class FileSystemSaver implements TWSaver {
         this.changes.opened();
         this.tabs = new TabSync(wiki, this.changes.baseline, () =>
             tabSaverState(this.conflicts.currentRevision(), this.status, !!this.serverKnown, this.location),
-            (info, allLocalSaved) => this.onPeerSaved(info, allLocalSaved)
+            (info, allLocalSaved) => this.onPeerSaved(info, allLocalSaved), inFilesBefore
         );
         provideWikiFolder(this.folderSource());
         setupLogging(wiki);
