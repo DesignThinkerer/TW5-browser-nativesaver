@@ -304,4 +304,49 @@ for (const core of CORES) describe('the state of tiddler files, on ' + core.labe
 			tab.close();
 		}
 	});
+
+	test('a wiki that just got the plugin stays one file until the setting is selected: nothing starts, and "Save to" is left as it is', async () => {
+		const tab = open({ enabled: null, attachSyncer: false, url: 'file:///home/me/folder/wiki.html', settings: { 'save-style': 'single-file' }, tiddlers: [{ title: 'Alpha', text: 'first' }] });
+		try {
+			await tab.saver.ready;
+			assert.equal(tab.adaptorMod.adaptorClass, undefined);
+			assert.equal(tab.wiki.tiddlerExists(STATE), false);
+			assert.equal(tab.wiki.tiddlerExists(ENABLED_CONFIG), false, 'the setting is the user\'s to select');
+			assert.equal(tab.wiki.getTiddler(SETTINGS).fields['save-style'], 'single-file');
+			assert.doesNotMatch(tab.renderHtml(), /id="nativesaver-tiddlers-(manifest|open)"/, 'no manifest and no opening script in the saved wiki');
+		} finally {
+			tab.close();
+		}
+	});
+
+	// Up to 0.49.2 the plugin started once installed, with no tiddler for its setting.
+	test('a wiki that already saves its tiddlers to files, with no setting of its own, goes on, and its setting is written as selected', async () => {
+		const { world, url } = BACKENDS[0].makeWorld();
+		const first = open({ world, url, autoPick: true, tiddlers: [{ title: 'Alpha', text: 'first' }] });
+		try {
+			await first.flushAndWait();
+			await until(() => savedManifest(first, world) && savedManifest(first, world).snapshot, 'the wiki file saved with its files');
+		} finally {
+			first.close();
+		}
+		const tab = reopen(world, url, { enabled: null });
+		try {
+			assert.equal(typeof tab.adaptorMod.adaptorClass, 'function');
+			assert.equal(tab.wiki.tiddlerExists(ENABLED_CONFIG), true);
+			assert.equal(tab.wiki.getTiddlerText(ENABLED_CONFIG), 'yes');
+			await says(tab, 'yes');
+			tab.wiki.addTiddler({ title: 'Alpha', text: 'second' });
+			await tab.flushAndWait();
+			assert.equal(tiddlerFile(tab, world, 'Alpha.tid').fields.text, 'second');
+		} finally {
+			tab.close();
+		}
+		// Cleared by the user, the wiki is one file, with its manifest or not.
+		const cleared = reopen(world, url, { enabled: false, attachSyncer: false });
+		try {
+			assert.equal(cleared.adaptorMod.adaptorClass, undefined);
+		} finally {
+			cleared.close();
+		}
+	});
 });

@@ -32,13 +32,22 @@ describe('docs/ files', () => {
 		assert.equal(readFileSync(docs('nativesaver-tiddlers.json'), 'utf8'), pluginFileText(TIDDLERS));
 	});
 
-	test('index.html offers the tiddler files plugin as experimental, in a line under the companion, not at the top', () => {
+	test('index.html gives the tiddler files plugin a section of its own, after the companion\'s, and names it at the top', () => {
 		const html = indexHtml();
+		// In the plugin's choice, at the top, after the companion, with a link to its section.
+		const plugin = html.slice(html.indexOf('<h2 id="plugin">'), html.indexOf('href="browser-nativesaver.json"'));
+		assert.match(plugin, /moves images out of the wiki file\. <a href="#tiddlers">Native Saver Tiddlers<\/a> saves each tiddler to a file\./);
 		const at = section => html.indexOf(`<section aria-labelledby="${section}">`);
-		const section = html.slice(at('files'), at('browsers'));
-		assert.ok(section.includes('<p>Experimental: <a href="nativesaver-tiddlers.json" download>Native Saver Tiddlers</a> saves tiddlers as files.</p>'));
-		assert.ok(section.indexOf('nativesaver-files.json') < section.indexOf('nativesaver-tiddlers.json'), 'after the companion');
-		assert.equal(html.split('nativesaver-tiddlers').length - 1, 1, 'once');
+		assert.ok(at('files') < at('tiddlers') && at('tiddlers') < at('browsers'), 'after the companion\'s section');
+		assert.doesNotMatch(html.slice(at('files'), at('tiddlers')), /nativesaver-tiddlers/, 'no longer a line of the companion\'s section');
+		const section = html.slice(at('tiddlers'), at('browsers'));
+		assert.match(section, /<h2 id="tiddlers">A file for each tiddler<\/h2>/);
+		assert.match(section, /An optional plugin, <a href="nativesaver-tiddlers\.json" download>Native Saver Tiddlers<\/a>, saves each tiddler to a file of its own beside the wiki\./);
+		assert.match(section, /Git or a sync tool/);
+		// What a user must know before installing it: experimental, and off until selected.
+		assert.match(section, /It is experimental, and off until you select it in its settings\./);
+		assert.match(section, /"Get more plugins" offers it; the <a href="demo\.html">demo<\/a> has it\./);
+		assert.equal(html.split('nativesaver-tiddlers.json').length - 1, 1, 'one download link');
 	});
 
 	test('index.html offers the companion, with no version of its own to set', () => {
@@ -119,8 +128,9 @@ describe('docs/ files', () => {
 	test('index.html stays short, since people read about a fifth of a page: under 60% of its 948 words of 0.39.0', () => {
 		const text = indexHtml().replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ');
 		const words = text.split(/\s+/).filter(Boolean).length;
-		// 560 words, and the 8 of the line that offers the tiddler files plugin.
-		assert.ok(words <= 568, `${words} words`);
+		// 560 words, and for the tiddler files plugin the 9 that name it at the top and the 59 of
+		// its section.
+		assert.ok(words <= 628, `${words} words`);
 	});
 
 	test('Jekyll is turned off, so GitHub Pages serves every file as is', () => {
@@ -264,7 +274,9 @@ describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 
 	test('the link of the tiddler files plugin gets its plugin file, of the same version', async () => {
 		const { page } = await open(1280);
-		const section = page.locator('section', { has: page.getByRole('heading', { name: 'Images outside the wiki' }) });
+		// The link at the top goes to the section, whose link is the plugin file.
+		assert.equal(await page.locator('.hero').getByRole('link', { name: 'Native Saver Tiddlers' }).getAttribute('href'), '#tiddlers');
+		const section = page.locator('section', { has: page.getByRole('heading', { name: 'A file for each tiddler' }) });
 		const href = await section.getByRole('link', { name: 'Native Saver Tiddlers' }).getAttribute('href');
 		const plugin = await page.evaluate(async href => (await fetch(href)).json(), href);
 		assert.equal(plugin[0].title, '$:/plugins/theophile.dev/nativesaver-tiddlers');
@@ -273,12 +285,12 @@ describe('the site in Chrome', { skip: skipWithoutChrome }, () => {
 		await page.close();
 	});
 
-	test('the first screen shows "Open the loader", "Download the plugin" and the companion, on a laptop and on a phone', async () => {
+	test('the first screen shows "Open the loader", "Download the plugin", the companion and the tiddler files plugin, on a laptop and on a phone', async () => {
 		for (const [width, height] of [[1366, 768], [390, 844]]) {
 			const page = await browser.newPage({ viewport: { width, height } });
 			await page.goto(siteAddress);
 			await page.evaluate(() => document.fonts.ready);
-			for (const name of ['Open the loader', 'Download the plugin', 'Native Saver Companion']) {
+			for (const name of ['Open the loader', 'Download the plugin', 'Native Saver Companion', 'Native Saver Tiddlers']) {
 				const bottom = await page.locator('.hero').getByRole('link', { name }).evaluate(link => link.getBoundingClientRect().bottom);
 				assert.ok(bottom <= height, `"${name}" ends at ${Math.round(bottom)} px, below the first screen of ${width}×${height}`);
 			}

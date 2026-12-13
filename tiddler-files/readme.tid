@@ -9,6 +9,7 @@ It needs ''Native Saver'', saving to the wiki's folder, or by PUT to a server th
 !! Setting up
 
 # Install this plugin, then save and reload the wiki.
+# In the ''settings'' tab, select "Save each tiddler to a file of its own", then save and reload the wiki again.
 # Click "Choose the wiki folder", in the dialog or in the ''settings'' tab, then allow access. In the loader, there is nothing to choose.
 
 Every tiddler and every draft is then written to its file, and the wiki file is saved.

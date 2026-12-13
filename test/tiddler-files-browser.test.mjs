@@ -28,14 +28,15 @@ const OWN = [
 	{ title: "Draft of 'Kept'", text: 'a draft', 'draft.of': 'Kept', 'draft.title': 'Kept' }
 ];
 
-// A single-file wiki with the saver, the tiddler files plugin, and tiddlers of its own.
+// A single-file wiki with the saver, the tiddler files plugin with its setting selected, and
+// tiddlers of its own.
 function buildWiki() {
 	const folder = mkdtempSync(join(tmpdir(), 'nativesaver-tiddlers-browser-'));
 	mkdirSync(join(folder, 'tiddlers'));
 	writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: ['tiddlywiki/vanilla'] }));
 	writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText());
 	writeFileSync(join(folder, 'tiddlers', 'tiddler-files.json'), pluginFileText(TIDDLERS));
-	writeFileSync(join(folder, 'tiddlers', 'own.json'), JSON.stringify(OWN));
+	writeFileSync(join(folder, 'tiddlers', 'own.json'), JSON.stringify([...OWN, { title: ENABLED, text: 'yes' }]));
 	execFileSync(process.execPath, [
 		require.resolve('tiddlywiki/tiddlywiki.js'), folder,
 		'--output', join(folder, 'output'),
@@ -132,7 +133,7 @@ describe('tiddler files in Chrome, through the handle of the wiki\'s folder', { 
 
 	const text = title => page.evaluate(title => $tw.wiki.getTiddlerText(title), title);
 
-	test('a wiki that just got the plugin asks for its folder as it opens, not for its file', async () => {
+	test('a wiki whose setting was just selected asks for its folder as it opens, not for its file', async () => {
 		await page.goto(url);
 		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
 		assert.ok(await page.evaluate(() => $tw.syncadaptor && $tw.syncadaptor.name === 'nativesaver-tiddlers'), 'the sync adaptor is this plugin\'s');

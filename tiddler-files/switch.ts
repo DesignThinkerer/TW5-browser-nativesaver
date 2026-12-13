@@ -3,13 +3,14 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/switch.js
 type: application/javascript
 module-type: library
 
-The setting that turns tiddler files on and off, the state the settings show, and "Save to" set
-to the folder the first time.
+The setting that turns tiddler files on and off, which the user selects, the state the settings
+show, and "Save to" set to the folder the first time.
 
 \*/
 
 import { isWikiEncrypted } from "./format";
 import { SAVER_SETTINGS, saverSetting } from "./conflicts";
+import { readHeadManifest } from "./store";
 
 export const ENABLED_CONFIG = "$:/config/nativesaver-tiddlers/enabled";
 export const STATE = "$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state";
@@ -18,11 +19,23 @@ export const STATE = "$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state";
 // folder has files to load or not ("ask"), the user kept the wiki's version for this visit
 // ("keep"), or the wiki stays one file, for its password ("password") or where tiddler files
 // cannot be written or listed ("refused"). Without the tiddler, the wiki was opened with the
-// setting cleared, or the plugin is installed and the wiki not reloaded.
+// setting cleared, as the plugin ships it, or the plugin is installed and the wiki not reloaded.
 export type FilesState = "yes" | "wait" | "ask" | "keep" | "password" | "refused";
 
+// The plugin ships the setting cleared: the user selects it. Up to 0.49.2 the plugin started once
+// installed, with no tiddler for its setting: such a wiki has its manifest in the page, and goes on.
 export function isPluginEnabled(wiki: any): boolean {
-    return !wiki || wiki.getTiddlerText(ENABLED_CONFIG, "yes").trim() !== "no";
+    if (!wiki) {
+        return false;
+    }
+    return wiki.tiddlerExists(ENABLED_CONFIG) ? wiki.getTiddlerText(ENABLED_CONFIG, "").trim() === "yes" : Boolean(readHeadManifest());
+}
+
+// Writes the setting of such a wiki, so that its settings show it selected.
+export function keepSelected(wiki: any) {
+    if (!wiki.tiddlerExists(ENABLED_CONFIG)) {
+        wiki.addTiddler({ title: ENABLED_CONFIG, text: "yes" });
+    }
 }
 
 export function writeState(wiki: any, state: FilesState) {

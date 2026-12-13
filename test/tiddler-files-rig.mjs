@@ -161,8 +161,9 @@ export const rigFor = $tw => function openAdaptorTab({
 	wiki.addTiddler(rawSettings ? { title: SETTINGS, ...rawSettings } : { title: SETTINGS, ...createWiki(settings).settings });
 	wiki.addTiddler(readManifestTid());
 	wiki.addTiddler({ title: '$:/plugins/slaymaker1907/browser-nativesaver/revision-mark', tags: '$:/tags/RawMarkupWikified/TopHead', 'list-before': '', text: '\\rules only macrocallinline\n<meta name="tw-nativesaver-revision" content="r-test">' });
-	if (!enabled) {
-		wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
+	// `enabled`: the setting as the user left it, or null for a wiki without a setting of its own.
+	if (enabled !== null) {
+		wiki.addTiddler({ title: ENABLED_CONFIG, text: enabled ? 'yes' : 'no' });
 	}
 	if (encrypted) {
 		$tw.crypto.setPassword('init-secret');

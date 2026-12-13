@@ -1,0 +1,19 @@
+title: Native Saver Tiddlers
+
+This plugin is optional and experimental. It saves each tiddler to a file of its own, in a folder beside the wiki. A save writes only the tiddlers that changed, and Git or a sync tool sees which ones. It needs [[Native Saver]].
+
+<$tiddler tiddler="$:/plugins/theophile.dev/nativesaver-tiddlers">
+<$set name="plugin-type" value="plugin">
+<$set name="qualified-state" value=<<qualify "$:/state/plugin-info">>>
+{{||$:/core/ui/Components/plugin-info}}
+</$set>
+</$set>
+</$tiddler>
+
+To try in this wiki:
+
+# Open the plugin above. In its ''settings'' tab, select "Save each tiddler to a file of its own".
+# In the settings of [[Native Saver]], select "The folder that holds it", then "Choose the wiki folder". The wiki is saved there as `demo.html`.
+# Open `demo.html` from that folder. In the settings of [[Native Saver]], click "Choose the wiki folder", then allow access. Each tiddler is now a file in `tiddlers` in that folder.
+
+Details in the [[readme|$:/plugins/theophile.dev/nativesaver-tiddlers]]
