@@ -14,7 +14,7 @@ import { FolderChoice, openWithoutManifest, stopAsking } from "./adopt";
 import { consumePrebootHandoff, PrebootHandoff } from "./open";
 import { prebootDraftBaseLookup, reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
 import { deleteContentFile, FileContext, saveContentFile } from "./save";
-import { ENABLED_CONFIG, FilesState, isPluginEnabled, keepSelected, saveToFolder, writeState } from "./switch";
+import { ENABLED_CONFIG, FilesState, hasOtherSyncAdaptor, isPluginEnabled, keepSelected, saveToFolder, writeState } from "./switch";
 import { getStore, getSyncer, readHeadManifest, setStore, storeIntoWiki, TiddlerFilesStore, WikiStorage } from "./store";
 
 const folderApi = (() => {
@@ -547,4 +547,9 @@ export class TiddlerFilesAdaptor {
 
 // For a browser, with a Native Saver that knows tiddler files, and the setting selected as the wiki opens.
 const canRun = typeof $tw !== "undefined" && $tw.browser && folderApi && typeof folderApi.registerTiddlerFiles === "function";
-export const adaptorClass = canRun && isPluginEnabled($tw.wiki) ? TiddlerFilesAdaptor : undefined;
+// A wiki that syncs with a server keeps its own sync adaptor, and the settings say so.
+const synced = canRun && hasOtherSyncAdaptor();
+if (synced) {
+    writeState($tw.wiki, "server");
+}
+export const adaptorClass = canRun && !synced && isPluginEnabled($tw.wiki) ? TiddlerFilesAdaptor : undefined;

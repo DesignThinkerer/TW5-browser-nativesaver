@@ -367,6 +367,10 @@ The plugins of the wiki file are not there: TiddlyWiki on Node.js needs its own.
 time, the wiki file or TiddlyWiki on Node.js, and close the other first. Its `.meta` files and
 subfolders are not read yet.
 
+In a wiki that TiddlyWiki on Node.js serves, the plugin does nothing: the server saves each
+tiddler, and the plugin's settings say so. The same goes for a wiki that syncs its tiddlers
+with another server.
+
 ## Disabling it
 
 Clear "Save each tiddler to a file of its own" in the plugin's settings. The wiki is saved as
@@ -456,7 +460,8 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   and a wiki file that came without its tiddler files (`-switch`); two tabs of one wiki, in
   sync and not (`-tabs`); the plugin as it
   is built, with its settings and its readme (`-plugin`); and in Chrome, through the handle
-  of a folder the wiki is served from (`-browser`). `loader.test.mjs` runs it in the loader.
+  of a folder the wiki is served from, and in a wiki that TiddlyWiki on Node.js serves
+  (`-browser`). `loader.test.mjs` runs it in the loader.
 - `release.test.mjs` checks the release notes made from `CHANGELOG.md` and the Release workflow.
 - `loader.test.mjs` runs the loader (`loader/`) in Chrome, served as GitHub Pages serves it:
   adding a wiki, its address and the files beside it, saving a wiki without the plugin and

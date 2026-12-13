@@ -76,6 +76,7 @@ describe('the tiddler files plugin', () => {
 		assert.match(readme, /No file is deleted/);
 		assert.match(readme, /password/);
 		assert.match(readme, /TiddlyStow v2/);
+		assert.match(readme, /A wiki that ~TiddlyWiki on Node\.js serves, or that syncs its tiddlers with another server, keeps doing so: this plugin does nothing there\./);
 	});
 
 	test('README.md says how to use it with Git, sync tools and TiddlyWiki on Node.js, and where the wiki stays one file', () => {
@@ -94,6 +95,7 @@ describe('the tiddler files plugin', () => {
 		assert.match(text, /Syncthing, Dropbox or Nextcloud/);
 		assert.match(text, /The plugins of the wiki file are not there/);
 		assert.match(text, /Use one at a time/);
+		assert.match(text, /In a wiki that TiddlyWiki on Node\.js serves, the plugin does nothing: the server saves each tiddler, and the plugin's settings say so\./);
 		assert.match(text, /TiddlyStow v2\]\([^)]*\), which takes PUT at the wiki's address only/);
 		assert.match(text, /asks before it loads them/, 'a folder that already has tiddler files');
 		assert.match(text, /"Keep the wiki's"/);
@@ -175,7 +177,8 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			none: /Save and reload the wiki to start(?! ?\.)/
 		};
 		const DISABLED = /The wiki is saved as one file\. The files in tiddlers and drafts stay as they are\./;
-		const all = Object.values(SENTENCES).concat(DISABLED);
+		const SERVER = /The wiki syncs its tiddlers with a server, e\.g\. TiddlyWiki on Node\.js: this plugin does nothing here(?! ?\.)/;
+		const all = Object.values(SENTENCES).concat(DISABLED, SERVER);
 		const only = (shown, what) => {
 			const text = settings();
 			assert.match(text, shown, what);
@@ -204,6 +207,11 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			}
 			$tw.wiki.deleteTiddler(STATE);
 			only(DISABLED, 'disabled, no state');
+			// Where another sync adaptor has the wiki, that is all there is to say, selected or not.
+			$tw.wiki.addTiddler({ title: STATE, text: 'server' });
+			only(SERVER, 'synced with a server, not selected');
+			$tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+			only(SERVER, 'synced with a server, selected');
 		} finally {
 			$tw.wiki.deleteTiddler(STATE);
 			$tw.wiki.deleteTiddler(LOAD_FILES_STATE);

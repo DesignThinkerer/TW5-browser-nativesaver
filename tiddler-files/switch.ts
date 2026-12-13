@@ -4,7 +4,7 @@ type: application/javascript
 module-type: library
 
 The setting that turns tiddler files on and off, which the user selects, the state the settings
-show, and "Save to" set to the folder the first time.
+show, "Save to" set to the folder the first time, and whether another sync adaptor has the wiki.
 
 \*/
 
@@ -18,9 +18,30 @@ export const STATE = "$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state";
 // What the settings say: files are written ("yes"), the folder is not reached yet ("wait"), the
 // folder has files to load or not ("ask"), the user kept the wiki's version for this visit
 // ("keep"), or the wiki stays one file, for its password ("password") or where tiddler files
-// cannot be written or listed ("refused"). Without the tiddler, the wiki was opened with the
-// setting cleared, as the plugin ships it, or the plugin is installed and the wiki not reloaded.
-export type FilesState = "yes" | "wait" | "ask" | "keep" | "password" | "refused";
+// cannot be written or listed ("refused"), or another sync adaptor has the wiki ("server").
+// Without the tiddler, the wiki was opened with the setting cleared, as the plugin ships it, or
+// the plugin is installed and the wiki not reloaded.
+export type FilesState = "yes" | "wait" | "ask" | "keep" | "password" | "refused" | "server";
+
+const OWN_ADAPTOR = "$:/plugins/theophile.dev/nativesaver-tiddlers/adaptor.js";
+
+// Whether the wiki has another sync adaptor to offer TiddlyWiki, which uses the first one it
+// finds, whatever the plugin: e.g. TiddlyWeb's, in a wiki that TiddlyWiki on Node.js serves. That
+// wiki syncs each tiddler with its server, and this plugin does nothing there.
+export function hasOtherSyncAdaptor(): boolean {
+    let found = false;
+    try {
+        const modules = typeof $tw !== "undefined" && $tw.modules;
+        if (modules && typeof modules.forEachModuleOfType === "function") {
+            modules.forEachModuleOfType("syncadaptor", (title: string, module: any) => {
+                found = found || (title !== OWN_ADAPTOR && Boolean(module && module.adaptorClass));
+            });
+        }
+    } catch {
+        // A module that does not load offers no sync adaptor.
+    }
+    return found;
+}
 
 // The plugin ships the setting cleared: the user selects it. Up to 0.49.2 the plugin started once
 // installed, with no tiddler for its setting: such a wiki has its manifest in the page, and goes on.
