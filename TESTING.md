@@ -229,4 +229,6 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
     Saver", lists Native Saver Tiddlers.
 47. Put the wiki file, without its own `tiddlers`, beside the `tiddlers` folder of a wiki of
     TiddlyWiki on Node.js that has an image, and open it from disk: the plugin's settings name
-    a `.meta` file, and that folder does not change.
+    a `.meta` file, and that folder does not change. Serve the plugin's own `tiddlers` with
+    TiddlyWiki on Node.js, edit an image there, stop it, and open the wiki file again: the
+    image is still in the wiki, and the settings name its `.meta` file.

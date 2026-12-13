@@ -574,6 +574,59 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 		}
 	});
 
+	for (const through of ['a PUT server', 'a remembered folder handle']) {
+		test('pre-boot <head> script takes nothing in once TiddlyWiki on Node.js has written in tiddlers, through ' + through + ', and the plugin stops', async () => {
+			const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
+			const world = new World();
+			world.dirs.add('folder');
+			world.served = 'folder';
+			const idb = new IDBFactory();
+			const byServer = through === 'a PUT server';
+			const url = byServer ? 'https://me.github.io/loader/w/folder/wiki.html' : 'http://127.0.0.1:8000/wiki.html';
+			world.putServer = byServer ? { tiddlers: true, etags: true, listing: true } : null;
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			if (!byServer) {
+				await seedRememberedHandle(idb, url, new FakeDirectoryHandle(world, 'folder'));
+			}
+
+			const s1 = await openFromHtml({ world, url, indexedDB: idb });
+			let savedHtml;
+			try {
+				await s1.flushAndWait();
+				s1.wiki.addTiddler({ title: 'Note', text: 'a note' });
+				s1.wiki.addTiddler({ title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo=' });
+				await s1.flushAndWait();
+				savedHtml = s1.renderFullHtml();
+				world.writeFile('folder/wiki.html', savedHtml);
+			} finally {
+				s1.close();
+			}
+			assert.ok(world.files.has('folder/tiddlers/photo.png.json'));
+
+			// As its server does for an image edited there: its own two files, in place of the plugin's.
+			world.files.delete('folder/tiddlers/photo.png.json');
+			world.writeFile('folder/tiddlers/photo.png', 'PNG');
+			world.writeFile('folder/tiddlers/photo.png.meta', 'caption: edited on the server\ntitle: photo.png\ntype: image/png');
+			world.writeFile('folder/tiddlers/Note.tid', 'title: Note\n\nedited on the server');
+			const there = world.filesUnder('folder/tiddlers/').sort();
+
+			const s2 = await openFromHtml({ world, url, html: savedHtml, indexedDB: idb });
+			try {
+				assert.equal(s2.afterBootHook.texts['photo.png'], 'iVBORw0KGgo=', 'the image is not deleted before boot');
+				assert.equal(s2.afterBootHook.texts.Note, 'a note', 'and no file is taken in');
+				await s2.flushAndWait();
+				await until(() => s2.wiki.getTiddlerText(STATE) === 'node', 'the state "node", not "' + s2.wiki.getTiddlerText(STATE) + '"');
+				assert.equal(s2.wiki.getTiddler(STATE).fields.file, 'photo.png.meta');
+				assert.equal(s2.wiki.getTiddlerText('photo.png'), 'iVBORw0KGgo=', 'nor after boot');
+				assert.equal(s2.wiki.getTiddlerText('Note'), 'a note');
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), there, 'the folder stays as the server left it');
+				assert.equal(s2.alerts().length, 0);
+			} finally {
+				s2.close();
+			}
+		});
+	}
+
 	test('pre-boot <head> script works through a remembered directory handle on local HTTP and file://, and falls back to post-unlock reconciliation when permission is prompt', async () => {
 		// (a) Local HTTP server (python3 -m http.server, no PUT) + granted remembered folder handle in IndexedDB.
 		{

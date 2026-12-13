@@ -5,13 +5,13 @@ module-type: library
 
 Turning tiddler files on for a wiki whose page has no manifest: writes every content tiddler and
 draft into tiddlers/ and drafts/, resuming an export cut short, and asks once before loading a
-folder that already has other tiddler files (e.g. from TiddlyWiki on Node.js): the files then win,
+folder that already has other tiddler files (e.g. those of another wiki): the files then win,
 and the wiki's differing versions are kept as conflict copies. A folder with what only TiddlyWiki
-on Node.js reads is left as it is.
+on Node.js reads is left as it is (refuseNodeFolder).
 
 \*/
 
-import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, serializeTiddler, tiddlerFileName, tiddlerGroup } from "./format";
+import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, refuseNodeFolder, serializeTiddler, tiddlerFileName, tiddlerGroup } from "./format";
 import { isSyncToolConflictFile, sameContent, showConflictAlert } from "./conflicts";
 import { reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
 import { readBytesAndText, readOrNull, StorageEntry, TiddlerFilesStore, WikiStorage } from "./store";
@@ -37,20 +37,6 @@ export function stopAsking(wiki: any) {
         wiki.deleteTiddler(LOAD_FILES_STATE);
     }
 }
-
-// TiddlyWiki on Node.js also keeps tiddlers in ways this plugin does not read: a file with its
-// fields in a .meta file beside it, e.g. an image, a subfolder, tiddlywiki.files. The plugin would
-// write a second file for each of those tiddlers that the wiki holds, so it writes nothing there.
-export class NodeFolderError extends Error {
-    constructor(readonly file: string) {
-        super(`The tiddlers folder has "${file}", which only TiddlyWiki on Node.js reads.`);
-        this.name = "NodeFolderError";
-    }
-}
-
-// Sync tools keep hidden folders of their own, e.g. Syncthing's .stfolder.
-const onlyForNode = (entry: StorageEntry) =>
-    entry.kind === "directory" ? !entry.name.startsWith(".") : /\.meta$/i.test(entry.name) || entry.name === "tiddlywiki.files";
 
 export interface FolderFile { file: string; tiddler: any; hash: string; size: number; mtime: number; etag?: string; }
 export interface FolderScan { same: FolderFile[]; differ: FolderFile[]; }
@@ -85,10 +71,7 @@ export async function scanFolder(wiki: any, storage: WikiStorage): Promise<Folde
         }
         throw err;
     }
-    const forNode = entries.find(onlyForNode);
-    if (forNode) {
-        throw new NodeFolderError(forNode.name);
-    }
+    refuseNodeFolder(entries);
     const lookup = (name: string) => wiki.getTiddler(name);
     const files = entries.filter(e => e.kind === "file" && /\.(tid|json)$/i.test(e.name) && !isSyncToolConflictFile(e.name));
     const byTitle = new Map<string, FolderFile>();

@@ -5,12 +5,17 @@ notes of a version are made from its section: see "Releasing" in the README.
 
 ## 0.50.2
 
-- **Native Saver Tiddlers writes nothing in a `tiddlers` folder with what only TiddlyWiki on
-  Node.js reads**: a `.meta` file, a subfolder or `tiddlywiki.files`. The wiki stays one file,
-  and the plugin's settings name one of them. Before, the plugin wrote a second file for each
-  tiddler kept that way, e.g. `photo.png.json` beside `photo.png` and `photo.png.meta`.
-- The check is made when the plugin starts in a folder, not in a wiki that already saves its
-  tiddlers to files.
+- **Native Saver Tiddlers is not compatible with TiddlyWiki on Node.js**, and stops where it
+  meets its files: a `tiddlers` folder with a `.meta` file, a subfolder or `tiddlywiki.files`.
+  It reads and writes nothing there, the wiki stays one file, and the plugin's settings name
+  one of them.
+- Before, a wiki lost from its page each image, stylesheet or JSON tiddler that TiddlyWiki on
+  Node.js had saved in its folder: Node.js keeps them its own way, e.g. as `photo.png` and
+  `photo.png.meta` in place of `photo.png.json`. A wiki file put beside such a folder wrote a
+  second file for each of them.
+- The README and the plugin's readme no longer present `tiddlers` as a folder for TiddlyWiki
+  on Node.js. Compatibility with other tools that save each tiddler to a file is on the
+  Roadmap, for later.
 - Native Saver and its companion are unchanged.
 
 ## 0.50.1

@@ -388,7 +388,7 @@ describe('tiddler files in Chrome, beside the tiddlers of a wiki of TiddlyWiki o
 		await page.waitForSelector('.tc-modal-wrapper', { state: 'detached' });
 		await page.evaluate(SETTINGS => $tw.wiki.addTiddler({ title: '$:/StoryList', list: [SETTINGS] }), SETTINGS);
 		const body = page.locator(`.tc-tiddler-frame[data-tiddler-title="${SETTINGS}"] .tc-tiddler-body`);
-		await waitFor(async () => /The folder tiddlers has files of TiddlyWiki on Node\.js that this plugin cannot read, e\.g\. photo\.png\.meta\. Nothing is written there: the wiki is saved as one file\./.test(await body.innerText()), 'the settings to say why');
+		await waitFor(async () => /The folder tiddlers has files of TiddlyWiki on Node\.js, e\.g\. photo\.png\.meta\. This plugin is not compatible with it: nothing is read or written there, and the wiki is saved as one file\./.test(await body.innerText()), 'the settings to say why');
 		const expected = Object.fromEntries(Object.entries(written).map(([name, base64]) => ['tiddlers/' + name, base64]));
 		assert.deepEqual(await folderFiles(), expected, 'the folder is as the server left it');
 	});

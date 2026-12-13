@@ -14,11 +14,11 @@ It needs ''Native Saver'', saving to the wiki's folder, or by PUT to a server th
 
 Every tiddler and every draft is then written to its file, and the wiki file is saved.
 
-In a folder that already has other tiddler files, e.g. from ~TiddlyWiki on Node.js, the plugin asks before it loads them: an alert sends to the ''settings'' tab.
+In a folder that already has other tiddler files, e.g. those of another wiki, the plugin asks before it loads them: an alert sends to the ''settings'' tab.
 
 !! How it works
 
-* A tiddler goes to `tiddlers` beside the wiki file a few seconds after it changes, e.g. `tiddlers/HelloThere.tid`. A draft goes to `drafts`. The filenames follow the rules of ~TiddlyWiki on Node.js.
+* A tiddler goes to `tiddlers` beside the wiki file a few seconds after it changes, e.g. `tiddlers/HelloThere.tid`. A draft goes to `drafts`.
 * Plugins and modules stay in the wiki file, with the settings of Native Saver and of this plugin: no file holds code. A change to one saves the wiki file at once.
 * The wiki file is also saved every 10 minutes, and each time the tab is hidden, when a tiddler changed.
 * As the wiki opens, it takes in the files changed elsewhere since it was saved, e.g. by Git: edited, added or deleted. Opened from disk, it does so once you allow access.
@@ -35,7 +35,6 @@ To enable it again, select it. The edits made meanwhile go to their files, and t
 
 * The wiki has to be opened from disk on a computer, or saved by a server that takes PUT in `tiddlers` and `drafts`, such as the loader. Elsewhere it stays one file: on Android, and on ~TiddlyStow v2, which takes PUT at the wiki's address only.
 * A wiki with a password stays one file.
-* A wiki that ~TiddlyWiki on Node.js serves, or that syncs its tiddlers with another server, keeps doing so: this plugin does nothing there.
-* A `tiddlers` folder with files that only ~TiddlyWiki on Node.js reads is left as it is, and the wiki stays one file: a `.meta` file, a subfolder, `tiddlywiki.files`. To use the plugin, move the wiki file to a folder of its own.
+* It is not compatible with ~TiddlyWiki on Node.js. In a wiki that ~TiddlyWiki on Node.js serves, or that syncs its tiddlers with another server, this plugin does nothing. Where `tiddlers` has files of ~TiddlyWiki on Node.js, e.g. a `.meta` file or a subfolder, it reads and writes nothing there, and the wiki stays one file. To go on, move the wiki file to a folder of its own.
 * The `tiddlers` and `drafts` folders have to move with the wiki file. A wiki file opened without them writes them again.
 * Backups are copies of the wiki file. They do not hold the edits made since it was last saved.

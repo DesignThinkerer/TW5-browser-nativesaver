@@ -8,9 +8,9 @@ the HTML snapshot, keeping code/settings in the snapshot and guarding against pe
 
 \*/
 
-import { hasSaver, isSnapshotOnlyTiddler, isWikiEncrypted, TiddlerFilesManifest, tiddlerGroup, TiddlerGroup } from "./format";
+import { hasSaver, isSnapshotOnlyTiddler, isWikiEncrypted, NodeFolderError, TiddlerFilesManifest, tiddlerGroup, TiddlerGroup } from "./format";
 import { canAwaitFolderStorage, DraftRevisions, FallbackCoordinator, PendingBase, SAVER_SETTINGS, SAVER_STATUS } from "./conflicts";
-import { FolderChoice, NodeFolderError, openWithoutManifest, stopAsking } from "./adopt";
+import { FolderChoice, openWithoutManifest, stopAsking } from "./adopt";
 import { consumePrebootHandoff, PrebootHandoff } from "./open";
 import { prebootDraftBaseLookup, reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
 import { deleteContentFile, FileContext, saveContentFile } from "./save";
@@ -329,6 +329,10 @@ export class TiddlerFilesAdaptor {
                 reconciled = await withWikiSaveLock(() => this.openFolder(nextStorage));
             } catch (err) {
                 if (err instanceof NodeFolderError) {
+                    // No longer this wiki's folder alone: as a wiki that never had tiddler files.
+                    this.store.forgetManifest();
+                    this.bootManifest = null;
+                    this.preboot = null;
                     this.nodeFolder = { storage: nextStorage, file: err.file };
                     this.leaveStorage(false, "node", err.file);
                     return;

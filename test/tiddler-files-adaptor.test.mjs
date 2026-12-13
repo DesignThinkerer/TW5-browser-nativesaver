@@ -599,28 +599,67 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			}
 		});
 
-		test('a wiki that already has its files goes on when a .meta file appears in tiddlers', async () => {
+		test('a wiki that already has its files stops once TiddlyWiki on Node.js has written there: no tiddler leaves the wiki, and nothing is written', async () => {
 			const { world, url, onDisk } = backend.makeWorld();
-			const tiddlers = [{ title: 'A', text: 'alpha' }];
+			const tiddlers = [{ title: 'Note', text: 'a note' }, { title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo=' }];
 			const first = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers });
 			let html;
 			try {
 				await first.flushAndWait();
 				await savedWithManifest(first);
 				html = lastSnapshot(first);
+				assert.ok(world.files.has('folder/tiddlers/photo.png.json'));
 			} finally {
 				first.close();
 			}
-			NODE_FOLDERS[0].seed(world);
-			const next = openAdaptorTab({ world, url, autoPick: onDisk, manifestHtml: html, tiddlers });
+			// As its server does for an image edited there: its own two files, in place of the plugin's.
+			world.files.delete('folder/tiddlers/photo.png.json');
+			world.writeFile('folder/tiddlers/photo.png', 'PNG');
+			world.writeFile('folder/tiddlers/photo.png.meta', 'caption: edited on the server\ntitle: photo.png\ntype: image/png');
+			world.writeFile('folder/tiddlers/Note.tid', 'title: Note\n\nedited on the server');
+			const there = world.filesUnder('folder/tiddlers/').sort();
+			// The page of the wiki file as last saved: its revision mark, and its manifest if it has one.
+			const reopen = (saved, own) => openAdaptorTab({
+				world, url, autoPick: onDisk, manifestHtml: saved, tiddlers: own,
+				revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(saved)[1]
+			});
+			const next = reopen(html, tiddlers);
 			try {
-				await until(() => next.adaptor.isActive() && next.adaptor.isReady(), 'opened on its files');
-				next.wiki.addTiddler({ title: 'A', text: 'alpha 2' });
 				await next.flushAndWait();
-				await until(() => world.content('folder/tiddlers/A.tid').includes('alpha 2'), 'edit written to its file');
-				assert.deepEqual(stateOf(next), ['yes', undefined]);
+				await until(() => stateOf(next)[0] !== 'wait', 'the folder reached');
+				await next.flushAndWait();
+				assert.equal(next.wiki.getTiddlerText('photo.png'), 'iVBORw0KGgo=', 'the image stays in the wiki');
+				assert.deepEqual(stateOf(next), ['node', 'photo.png.meta']);
+				assert.equal(next.adaptor.isActive(), false);
+				assert.equal(next.wiki.getTiddlerText('Note'), 'a note', 'nothing is taken in');
+				assert.equal(next.alerts().length, 0);
+
+				next.wiki.addTiddler({ title: 'Later', text: 'after the check' });
+				await next.flushAndWait();
+				await until(() => lastSnapshot(next).includes('after the check'), 'edits saved in the HTML');
+				assert.ok(lastSnapshot(next).includes('iVBORw0KGgo='), 'the wiki file still has the image');
+				assert.equal(next.formatMod.extractManifest(lastSnapshot(next)), null, 'one file, as a wiki that never had tiddler files');
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), there, 'the folder stays as the server left it');
+				html = lastSnapshot(next);
 			} finally {
 				next.close();
+			}
+
+			// With those two files gone, the wiki starts as the first time: it asks, and deletes nothing.
+			world.files.delete('folder/tiddlers/photo.png');
+			world.files.delete('folder/tiddlers/photo.png.meta');
+			const again = reopen(html, [...tiddlers, { title: 'Later', text: 'after the check' }]);
+			try {
+				await again.flushAndWait();
+				await until(() => again.wiki.tiddlerExists(LOAD_FILES_STATE), 'the question about the file that differs');
+				assert.equal(again.wiki.getTiddler(LOAD_FILES_STATE).fields.count, '1', 'Note.tid, as the server left it');
+				await loadFolderFiles(again);
+				await until(() => world.files.has('folder/tiddlers/photo.png.json'), 'the image written again');
+				assert.equal(again.wiki.getTiddlerText('photo.png'), 'iVBORw0KGgo=');
+				assert.equal(again.wiki.getTiddlerText('Note'), 'edited on the server');
+				assert.deepEqual(stateOf(again), ['yes', undefined]);
+			} finally {
+				again.close();
 			}
 		});
 
