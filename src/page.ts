@@ -79,6 +79,12 @@ export async function getWikiFileName(wiki: TWWiki): Promise<string> {
     return fileNameFromTitle(siteTitle ? siteTitle.getFieldString("text") : "");
 }
 
+// When this page started to load, by this computer's clock as it is now.
+export function pageOpened(): number {
+    const clock = window.performance;
+    return Date.now() - (clock && typeof clock.now === "function" ? clock.now() : 0);
+}
+
 // Whether reloading this page opens the file `name`, in the folder named `folder` if it is in
 // a folder: the page was opened from disk, from a file with that name, in a folder with that
 // name. Chrome gives names, not paths, so two folders with the same name cannot be told apart.

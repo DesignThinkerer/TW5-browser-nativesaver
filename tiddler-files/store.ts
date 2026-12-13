@@ -127,22 +127,64 @@ export class TiddlerFilesStore {
     private readonly knownDiskFiles: Record<FolderSection, Set<string>> = { tiddlers: new Set(), drafts: new Set() };
     private activeCheck: () => boolean = () => false;
     private seededManifestPresent = false;
+    // The revision of a version of a tiddler this page has: one written here, or come from another tab.
+    private readonly revisions = new WeakMap<object, string>();
+    // Since when this page knows each tiddler's file as it is: since it opened, or since a later
+    // write or deletion, its own or another tab's.
+    private readonly opened = Date.now();
+    private readonly changedAt = new Map<string, number>();
     readonly peers: Peers;
 
     constructor(private wiki: any) {
         this.peers = new Peers(wiki, {
             revision: (folder, title) => this.getHash(folder, title),
             take: (folder, entry) => {
-                this.mapOf(folder).set(entry.title, { ...entry });
+                this.track(folder, entry);
                 const syncer = getSyncer(this.wiki);
                 if (syncer && syncer.tiddlerInfo && syncer.tiddlerInfo[entry.title] && entry.hash) {
                     syncer.tiddlerInfo[entry.title].revision = entry.hash;
                 }
             },
             drop: (folder, title) => {
-                this.mapOf(folder).delete(title);
-            }
+                this.untrack(folder, title);
+            },
+            note: (tiddler, revision) => this.noteRevision(tiddler, revision)
         });
+    }
+
+    noteRevision(tiddler: any, revision: string) {
+        this.revisions.set(tiddler, revision);
+    }
+
+    private track(folder: FolderSection, entry: TrackedFile) {
+        const known = this.mapOf(folder).get(entry.title);
+        if (folder === "tiddlers" && (!known || known.hash !== entry.hash)) {
+            this.changedAt.set(entry.title, Date.now());
+        }
+        this.mapOf(folder).set(entry.title, { ...entry });
+    }
+
+    private untrack(folder: FolderSection, title: string): TrackedFile | undefined {
+        const known = this.mapOf(folder).get(title);
+        if (known && folder === "tiddlers") {
+            this.changedAt.set(title, Date.now());
+        }
+        this.mapOf(folder).delete(title);
+        return known;
+    }
+
+    // Whether the tiddler's file had this version of it before `time`, as far as this page knows.
+    fileHadBefore(tiddler: any, time: number): boolean {
+        const title: string = tiddler.fields.title;
+        const hash = this.getHash("tiddlers", title);
+        const since = this.changedAt.get(title);
+        return hash !== null && this.revisions.get(tiddler) === hash && (since === undefined ? this.opened : since) <= time;
+    }
+
+    // Whether the tiddler's file was deleted before `time`, by this page or by another tab.
+    fileDeletedBefore(title: string, time: number): boolean {
+        const since = this.changedAt.get(title);
+        return !this.tiddlers.has(title) && since !== undefined && since <= time;
     }
 
     setActiveCheck(fn: () => boolean) {
@@ -191,6 +233,7 @@ export class TiddlerFilesStore {
             this.mapOf(folder).clear();
             this.knownDiskFiles[folder].clear();
         }
+        this.changedAt.clear();
     }
 
     hasPreservedManifest(): boolean {
@@ -228,6 +271,9 @@ export class TiddlerFilesStore {
         this.seededManifestPresent = true;
         const map = this.mapOf(folder);
         map.clear();
+        if (folder === "tiddlers") {
+            this.changedAt.clear();
+        }
         for (const entry of entries) {
             map.set(entry.title, { ...entry });
         }
@@ -279,7 +325,7 @@ export class TiddlerFilesStore {
     }
 
     recordWritten(folder: FolderSection, entry: TrackedFile, broadcast = true) {
-        this.mapOf(folder).set(entry.title, { ...entry });
+        this.track(folder, entry);
         this.knownDiskFiles[folder].delete(entry.file);
         if (broadcast) {
             this.peers.post("written", folder, entry.title, entry);
@@ -287,10 +333,9 @@ export class TiddlerFilesStore {
     }
 
     recordDeleted(folder: FolderSection, title: string, broadcast = true) {
-        const existing = this.mapOf(folder).get(title);
+        const existing = this.untrack(folder, title);
         if (existing) {
             this.knownDiskFiles[folder].delete(existing.file);
-            this.mapOf(folder).delete(title);
         }
         if (broadcast) {
             this.peers.post("deleted", folder, title);

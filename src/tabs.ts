@@ -10,7 +10,7 @@ open drafts, and the file baseline after a save.
 import { isBackupCopy } from "./backups";
 import { ENABLE_SAVER_FIELD, isEnabled, onSettingChange, PLUGIN_SETTINGS_DATA, setting, SYNC_TABS_FIELD, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
 import { Baseline, isCode, isContent, same } from "./merge";
-import { isServedFromWeb, pageAddress } from "./page";
+import { isServedFromWeb, pageAddress, pageOpened } from "./page";
 
 declare const $tw: any;
 
@@ -47,7 +47,7 @@ export interface PreparedTabSave {
 }
 
 type TabMessage =
-    | { type: "hello", sender: string }
+    | { type: "hello", sender: string, opened?: number }
     | { type: "bye", sender: string }
     | { type: "drafts", sender: string, titles: string[] }
     | { type: "changes", sender: string, prevSeq: number, seq: number, upserts: Record<string, string>[], deletes: string[] }
@@ -122,7 +122,8 @@ export class TabSync {
         private readonly wiki: TWWiki,
         private readonly baseline: Baseline,
         private readonly state: () => TabSaverState,
-        private readonly onPeerSaved: (info: PeerSaveInfo, allLocalSaved: boolean) => void
+        private readonly onPeerSaved: (info: PeerSaveInfo, allLocalSaved: boolean) => void,
+        private readonly inFilesBefore: (title: string, tiddler: any, time: unknown) => boolean = () => false
     ) {
         this.scanWiki();
         // Registered during saver construction, before TiddlyWiki attaches SaverHandler's change
@@ -189,7 +190,7 @@ export class TabSync {
         this.lastSentDrafts = drafts.join("\n");
         this.channel = new window.BroadcastChannel(CHANNEL_PREFIX + pageAddress());
         this.channel.onmessage = event => this.onMessage(event.data);
-        this.post({ type: "hello", sender: this.tabId });
+        this.post({ type: "hello", sender: this.tabId, opened: pageOpened() });
         this.post({
             type: "sync",
             sender: this.tabId,
@@ -427,7 +428,7 @@ export class TabSync {
         if (touchedSyncer && typeof syncer.updateDirtyStatus === "function") syncer.updateDirtyStatus();
     }
 
-    private unsavedDelta(): { upserts: Record<string, string>[], deletes: string[] } {
+    private unsavedDelta(opened?: unknown): { upserts: Record<string, string>[], deletes: string[] } {
         const base = this.baseline.tiddlers || new Map<string, any>();
         const now = this.baseline.snapshot(this.wiki) || new Map<string, any>();
         const upserts: Record<string, string>[] = [];
@@ -436,7 +437,7 @@ export class TabSync {
             if (title === PLUGIN_SETTINGS_DATA || tiddler.fields["draft.of"] || isCode(tiddler) || isCode(base.get(title))) {
                 continue;
             }
-            if (!same(base.get(title), tiddler)) {
+            if (!same(base.get(title), tiddler) && !this.inFilesBefore(title, tiddler, opened)) {
                 upserts.push(tiddler.getFieldStrings());
             }
         }
@@ -444,7 +445,7 @@ export class TabSync {
             if (title === PLUGIN_SETTINGS_DATA || was.fields["draft.of"] || isCode(was)) {
                 continue;
             }
-            if (!now.has(title)) {
+            if (!now.has(title) && !this.inFilesBefore(title, was, opened)) {
                 deletes.push(title);
             }
         }
@@ -461,7 +462,7 @@ export class TabSync {
         }
         if (msg.type === "hello") {
             this.flushQueuedChanges();
-            const delta = this.unsavedDelta();
+            const delta = this.unsavedDelta(msg.opened);
             this.post({
                 type: "sync",
                 sender: this.tabId,

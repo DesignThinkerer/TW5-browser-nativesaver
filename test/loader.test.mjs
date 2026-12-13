@@ -2370,7 +2370,7 @@ describe('the loader, in Chrome', { skip }, () => {
 	});
 
 	// Last: it stops the server.
-	test('tiddler files in two tabs: in sync, each saves on top of the other without a copy; apart, an edit of a tiddler the other tab saved is kept as a conflict copy', async () => {
+	test('tiddler files in two tabs: in sync, each saves on top of the other without a copy, and a tab that opens keeps a file changed elsewhere; apart, an edit of a tiddler the other tab saved is kept as a conflict copy', async () => {
 		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
 		const SAVER_SETTINGS = '$:/plugins/slaymaker1907/browser-nativesaver/settings-data';
 		const other = await newPage();
@@ -2419,6 +2419,22 @@ describe('the loader, in Chrome', { skip }, () => {
 		await settled(other);
 		assert.deepEqual([await copies(page), await copies(other)], [[], []]);
 		assert.equal(await page.locator('.tc-alert').count() + await other.locator('.tc-alert').count(), 0);
+
+		// A tab that opens reads the files itself: the first tab does not send it the version it
+		// wrote of a tiddler whose file was changed elsewhere since.
+		await other.goto('about:blank');
+		await edit(page, 'A, once more');
+		await fileContains('tidtabs/tiddlers/Shared.tid', 'A, once more');
+		await settled(page);
+		await writeFile('tidtabs/tiddlers/Shared.tid', 'title: Shared\n\nchanged by Git');
+		await other.goto(loader + 'w/tidtabs/tidtabs.html');
+		await other.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		await started(other);
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'Ping', text: 'pong' }));
+		await waitFor(async () => (await text(other, 'Ping')) === 'pong', 'the tab that opened to get an edit of the first tab');
+		assert.equal(await text(other, 'Shared'), 'changed by Git');
+		assert.equal(await other.locator('.tc-alert').count(), 0);
+		await settled(page);
 		await other.goto('about:blank');
 		await remove('tidtabs');
 

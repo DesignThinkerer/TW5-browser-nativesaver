@@ -330,6 +330,9 @@ into the wiki, this page's version is kept as a tiddler named after it, e.g.
 one. Another tab of the wiki counts as elsewhere when this page does not have its edits: from
 disk, or with "Keep open tabs in sync" disabled.
 
+A tab that opens beside another one reads the files itself. The tabs already open send it only
+what the files did not have before it opened.
+
 The first time, in a folder that already has other tiddler files, e.g. one from TiddlyWiki on
 Node.js, the plugin asks before it loads them: an alert sends to its settings, which have two
 buttons. With the first, each file replaces its tiddler in the wiki, the wiki's version is
@@ -662,13 +665,16 @@ folder is chosen (leaving "Save to" and the current file untouched if the picker
 prompts for permission on a remembered folder or opens the folder picker when none is remembered
 (or when the current folder does not hold this page), and returns whether `wikiStorage()` is
 ready. A plugin that stores content tiddlers in files beside the HTML snapshot registers with
-`registerTiddlerFiles({ isActive, isSnapshotOnly?, hasSnapshotConflict?, onFolderReady?, snapshotIntervalMs? })`
+`registerTiddlerFiles({ isActive, isSnapshotOnly?, hasSnapshotConflict?, onFolderReady?, snapshotIntervalMs?, writtenBefore? })`
 (returning an unregister function), marks external file changes with `markSnapshotDirty()`, and
 writes silent background snapshots with `saveSnapshot()` (`$tw.saverHandler.saveWiki({ method: "autosave" })`,
 every 10 minutes by default and whenever the tab is hidden, respecting `$:/config/AutoSave` so
 turning automatic saving off pauses background snapshots until a manual save, and never opening a
 picker, prompt, dialog or alert; snapshot conflicts then count only when code or snapshot-only
-tiddlers differ).
+tiddlers differ). `writtenBefore(title, tiddler, time)` says whether the tiddler's file had this
+page's version of it before `time` (as `Date.now()`), or was deleted by then when `tiddler` is
+the last saved version of a tiddler deleted in this page: "Keep open tabs in sync" does not send
+those to a tab that opened at `time`, which has read the files itself.
 `$:/plugins/slaymaker1907/browser-nativesaver/merge.js` exports `Baseline`, `changesSince`,
 `isCode`, `isContent`, `isSavedTiddler`, `isSnapshotOnly`, `readSnapshotFile`, `same` and
 `snapshotCodeDiffers`.

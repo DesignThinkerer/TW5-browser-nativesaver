@@ -3,6 +3,16 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.49.2
+
+- **Native Saver Tiddlers: a tab that opens beside another one keeps the version of a tiddler
+  file changed elsewhere**, e.g. by Git. Before, the tab already open sent it its own older
+  version of that tiddler, which took the place of the file's version in the new tab's page.
+  The file itself was not replaced. Now the tabs already open send a tab that opens only what
+  the files did not have before it opened. Both plugins need this version for it.
+- For other plugins: `registerTiddlerFiles()` takes an optional `writtenBefore(title, tiddler, time)`.
+- The companion is unchanged.
+
 ## 0.49.1
 
 - **Native Saver Tiddlers: an edit no longer replaces a tiddler file that another tab of the

@@ -93,7 +93,9 @@ plugins have one version and are released together.
     that version, which tab sync gives it (`delivered`, called by the adaptor). Otherwise it
     keeps its own, and its next write finds the file changed.
   - `adaptor.ts`: the sync adaptor. TiddlyWiki picks it as the wiki opens, when the setting is
-    selected and Native Saver is there. `save.ts`: writing and deleting one tiddler's file.
+    selected and Native Saver is there. It tells the saver's tab sync what the files had before
+    a tab opened (`writtenBefore`): that tab has read the files, and is not sent those.
+    `save.ts`: writing and deleting one tiddler's file.
   - `manifest-macro.ts`, `manifest.tid`: the manifest in `<head>` at each save (each file's
     title, size, time and hash, and `snapshot` when the files and the wiki file agree), and
     the opening script. `open.ts`, `open-hook.ts`: that script, which reads the changed files
@@ -243,8 +245,8 @@ plugins have one version and are released together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 582 of its 600 lines, and `tiddler-files/reconcile.ts` near 590: a new
-  feature there starts by moving code out.
+- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 597, and `tiddler-files/reconcile.ts`
+  near 590: a new feature there starts by moving code out.
 - The tiddler files plugin is not in `demo/`, and so not in "Get more plugins", while it is
   experimental. TiddlyWiki runs its adaptor and its macro as it starts: they must load, and do
   nothing, in a wiki without Native Saver.
