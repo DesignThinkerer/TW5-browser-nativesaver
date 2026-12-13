@@ -31,10 +31,14 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		await tab.flushAndWait();
 	}
 
-	test('adaptor.js sets adaptorClass only when $tw.browser is true and enabled is not no', () => {
+	test('adaptor.js sets adaptorClass only when $tw.browser is true and the setting is selected', () => {
 		const off = openAdaptorTab({ enabled: false, attachSyncer: false });
 		assert.equal(off.adaptorMod.adaptorClass, undefined);
 		off.close();
+
+		const installed = openAdaptorTab({ enabled: null, attachSyncer: false });
+		assert.equal(installed.adaptorMod.adaptorClass, undefined, 'installed, and not selected yet');
+		installed.close();
 
 		const node = openAdaptorTab({ browserFlag: false, attachSyncer: false });
 		assert.equal(node.adaptorMod.adaptorClass, undefined);
@@ -468,7 +472,7 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				assert.deepEqual(titlesIn(kept.tiddlers), ['A', 'B'], 'the last manifest stays');
 				assert.equal(kept.snapshot, undefined, 'no snapshot stamp while off');
 
-				tab.wiki.deleteTiddler(ENABLED_CONFIG);
+				tab.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
 				await until(() => tab.adaptor.isActive() && tab.adaptor.isReady(), 'on again');
 				await tab.flushAndWait();
 				await until(() => world.files.has('folder/tiddlers/New.tid'), 'edits made while off written');

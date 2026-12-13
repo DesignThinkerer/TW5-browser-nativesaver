@@ -1,8 +1,8 @@
 title: $:/plugins/theophile.dev/nativesaver-tiddlers/settings
 
-<$checkbox tiddler="$:/config/nativesaver-tiddlers/enabled" field="text" checked="yes" unchecked="no" default="yes"> Save each tiddler to a file of its own</$checkbox>
+<$checkbox tiddler="$:/config/nativesaver-tiddlers/enabled" field="text" checked="yes" unchecked="no" default="no"> Save each tiddler to a file of its own</$checkbox>
 
-<$list filter="[[$:/config/nativesaver-tiddlers/enabled]get[text]else[yes]match[yes]]" variable="ignore" emptyMessage="<p>The wiki is saved as one file. The files in <code>tiddlers</code> and <code>drafts</code> stay as they are.</p>">
+<$list filter="[[$:/config/nativesaver-tiddlers/enabled]get[text]else[no]match[yes]]" variable="ignore" emptyMessage="<p>The wiki is saved as one file. The files in <code>tiddlers</code> and <code>drafts</code> stay as they are.</p>">
 <$vars state={{{ [[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state]get[text]else[none]] }}} count={{{ [[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files]get[count]else[0]] }}}>
 <$list filter="[<state>match[yes]]" variable="ignore"><p>Tiddlers go into <code>tiddlers</code> beside the wiki file, and drafts into <code>drafts</code></p></$list>
 <$list filter="[<state>match[wait]]" variable="ignore"><p>Nothing is written yet: the wiki has to be saved to its folder, or by a server, and opened from there</p></$list>

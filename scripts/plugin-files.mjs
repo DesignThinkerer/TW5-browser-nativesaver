@@ -125,17 +125,17 @@ function withSaverSettings(folder) {
 // plugin library: the single-file-library plugin, loaded while TiddlyWiki renders the wiki,
 // writes at the top of the file where each plugin is, and a wiki that asks for one then fetches
 // only that part. That plugin is left out of the file, so that a copy saved from the demo is a
-// plain wiki. `pluginText` and `filesText` are the plugin files to put in: the saver, and its
-// companion, which does nothing in the demo. The tiddler files plugin is not in the demo, and so
-// not in the library, while it is experimental. The file is not the same twice: the saver's
-// revision mark has the time.
-export function buildDemo(file, pluginText = pluginFileText(SAVER), filesText = pluginFileText(FILES)) {
+// plain wiki. `pluginText`, `filesText` and `tiddlersText` are the plugin files to put in: the
+// saver, its companion, which does nothing in the demo, and the tiddler files plugin, which is
+// not selected there. The file is not the same twice: the saver's revision mark has the time.
+export function buildDemo(file, pluginText = pluginFileText(SAVER), filesText = pluginFileText(FILES), tiddlersText = pluginFileText(TIDDLERS)) {
 	const wiki = mkdtempSync(join(tmpdir(), 'nativesaver-demo-'));
 	try {
 		cpSync(new URL('demo/', ROOT), wiki, { recursive: true });
 		withSaverSettings(join(wiki, 'tiddlers'));
 		writeFileSync(join(wiki, 'tiddlers', 'plugin.json'), pluginText);
 		writeFileSync(join(wiki, 'tiddlers', 'companion.json'), filesText);
+		writeFileSync(join(wiki, 'tiddlers', 'tiddler-files.json'), tiddlersText);
 		// single-file-library hooks into --rendertiddler, not --render.
 		execFileSync(process.execPath, [
 			createRequire(import.meta.url).resolve('tiddlywiki-oldest/tiddlywiki.js'), wiki,

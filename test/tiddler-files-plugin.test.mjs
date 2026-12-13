@@ -39,14 +39,14 @@ describe('the tiddler files plugin', () => {
 		assert.equal(fields.stability, 'STABILITY_1_EXPERIMENTAL');
 	});
 
-	test('has readme and settings tabs, and ships its setting, enabled, and the tiddler that writes the manifest', () => {
+	test('has readme and settings tabs, and ships its setting, not selected, and the tiddler that writes the manifest', () => {
 		const { fields, tiddlers } = plugin();
 		assert.equal(fields.list, 'readme settings');
 		assert.ok(tiddlers[P + '/readme'].text.length > 500, 'readme short');
 		assert.ok(tiddlers[P + '/settings']);
 		assert.equal(tiddlers[P + '/manifest'].tags, '$:/tags/RawMarkupWikified');
 		assert.deepEqual(Object.keys(tiddlers).filter(title => !title.startsWith(P + '/')), [ENABLED_CONFIG]);
-		assert.equal(tiddlers[ENABLED_CONFIG].text, 'yes');
+		assert.equal(tiddlers[ENABLED_CONFIG].text, 'no');
 	});
 
 	test('is one of the plugins the build writes, with a file for the site and one for a release', () => {
@@ -69,6 +69,7 @@ describe('the tiddler files plugin', () => {
 		assert.match(readme, /`drafts`/);
 		assert.match(readme, /the loader/);
 		assert.match(readme, /"Save each tiddler to a file of its own"/, 'the setting, by its label');
+		assert.match(readme, /# Install this plugin, then save and reload the wiki\.\n# In the ''settings'' tab, select "Save each tiddler to a file of its own", then save and reload the wiki again\.\n/, 'it starts once selected');
 		assert.match(readme, /"\(conflict" and the date after its title/, 'how a conflict copy is named');
 		assert.match(readme, /asks before it loads them/, 'a folder that already has tiddler files');
 		assert.match(readme, /"Keep the wiki's"/);
@@ -84,7 +85,10 @@ describe('the tiddler files plugin', () => {
 		assert.deepEqual(subsections, ['Changes made elsewhere', 'Git and sync tools', 'TiddlyWiki on Node.js', 'Disabling it', 'Limits']);
 		const text = section.replace(/\n\s*/g, ' ');
 		assert.match(text, /It is experimental: keep backups\./);
-		assert.match(text, /not in "Get more plugins" yet/);
+		assert.match(text, /It comes from "Get more plugins", then "Native Saver", from the project site, or from a release/);
+		assert.match(text, /It does nothing until you select it in its settings\./);
+		assert.match(text, /select "Save each tiddler to a file of its own", then save and reload again\./);
+		assert.match(text, /A wiki that saved its tiddlers to files with 0\.49 goes on: its setting is selected\./);
 		assert.match(text, /Add `drafts\/` to `\.gitignore`\./);
 		assert.match(text, /the wiki file rarely/);
 		assert.match(text, /Syncthing, Dropbox or Nextcloud/);
@@ -146,7 +150,7 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 		assert.ok(Object.keys($tw.modules.types.syncadaptor).includes(P + '/adaptor.js'));
 		assert.equal($tw.modules.execute(P + '/adaptor.js').adaptorClass, undefined, 'TiddlyWiki on Node.js keeps its own way of saving');
 		assert.ok(Object.keys($tw.modules.types.macro).includes(P + '/manifest-macro.js'));
-		assert.equal($tw.wiki.getTiddlerText(ENABLED_CONFIG), 'yes');
+		assert.equal($tw.wiki.getTiddlerText(ENABLED_CONFIG), 'no');
 		assert.ok($tw.wiki.isShadowTiddler(ENABLED_CONFIG));
 	});
 
@@ -180,7 +184,12 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			}
 		};
 		try {
-			// Installed, and not opened again yet, or opened disabled: the adaptor has not said anything.
+			// Installed: nothing is selected, and the wiki is one file.
+			only(DISABLED, 'just installed');
+			assert.doesNotMatch(render($tw, P + '/settings'), /<input[^>]*type="checkbox"[^>]*checked/);
+			// Selected, and not opened again yet: the adaptor has not said anything.
+			$tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+			assert.match(render($tw, P + '/settings'), /<input[^>]*type="checkbox"[^>]*checked|<input[^>]*checked[^>]*type="checkbox"/);
 			only(SENTENCES.none, 'no state');
 			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '2' });
 			for (const [state, sentence] of Object.entries(SENTENCES).filter(([state]) => state !== 'none')) {
@@ -219,6 +228,7 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 		};
 		try {
 			assert.deepEqual(buttons(), [], 'nothing to ask');
+			$tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
 			$tw.wiki.addTiddler({ title: STATE, text: 'ask' });
 			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '2' });
 			assert.deepEqual(buttons(), [

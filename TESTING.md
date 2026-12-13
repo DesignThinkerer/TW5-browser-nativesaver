@@ -198,8 +198,10 @@ folder the wiki is served from. It cannot open a wiki from disk with Chrome's pi
 access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin, with
 `nativesaver-tiddlers-X.json` from `npm run build`:
 
-38. Drag the file into the wiki opened from disk, save and reload: the dialog asks for the
-    folder, not the file. Choose it and allow access: `tiddlers` has a file for each tiddler,
+38. Drag the file into the wiki opened from disk, save and reload: the wiki is saved as one
+    file, as the plugin's settings say. Select "Save each tiddler to a file of its own", save
+    and reload: the dialog asks for the folder, not the file. Choose it and allow access:
+    `tiddlers` has a file for each tiddler,
     `drafts` one for each draft, and the plugin's settings say where they go. The wiki file
     has `nativesaver-tiddlers-manifest` in its `<head>`.
 39. Edit a tiddler: its file changes within a few seconds, and the wiki file does not. Hide
@@ -222,3 +224,6 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
     before. With a password set: "The wiki has a password: it is saved as one file".
 45. In a folder that OneDrive or iCloud keeps online only: note in the issue how long the wiki
     takes to open, and whether the files are downloaded.
+46. In the demo, follow the three steps of its last note: `tiddlers` in the folder then has a
+    file for each tiddler. In a wiki with Native Saver, "Get more plugins", then "Native
+    Saver", lists Native Saver Tiddlers.

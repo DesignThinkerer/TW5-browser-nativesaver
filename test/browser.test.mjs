@@ -586,6 +586,80 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		}
 	});
 
+	test('the demo, with "Save each tiddler to a file of its own" selected, saved to its folder and then opened from it, writes each tiddler to its file', async () => {
+		await newPage();
+		let html = demoHtml();
+		const serveDemo = () => page.route(demoUrl(), route => route.request().method() === 'HEAD'
+			? route.continue()
+			: route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+		await serveDemo();
+		await page.goto(demoUrl());
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		assert.equal(await page.evaluate(() => Boolean($tw.syncadaptor)), false, 'not selected in the demo');
+		// A file of the chosen folder, or null while there is none.
+		const inFolder = path => page.evaluate(async path => {
+			try {
+				let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+				const parts = path.split('/');
+				for (const part of parts.slice(0, -1)) {
+					dir = await dir.getDirectoryHandle(part);
+				}
+				return await (await (await dir.getFileHandle(parts.at(-1))).getFile()).text();
+			} catch {
+				return null;
+			}
+		}, path);
+		const chooseFolder = '.tc-tiddler-frame .tc-nativesaver-status button:has-text("Choose the wiki folder")';
+		// As the demo's last note says: the setting, in the plugin's settings...
+		const note = page.locator('.tc-tiddler-frame').nth(2);
+		await note.locator('.tc-plugin-info .tc-btn-dropdown').click();
+		await note.locator('.tc-plugin-info-dropdown .tc-tab-buttons button:has-text("settings")').click();
+		await note.getByLabel('Save each tiddler to a file of its own').check();
+		// ...then "The folder that holds it" in the settings the first note shows, and a folder.
+		await page.getByLabel('The folder that holds it').first().check();
+		servedFolder = { path: '/demo.html', live: true };
+		try {
+			await page.click(chooseFolder);
+			const saved = await waitFor(async () => await saverState() === 'ready' && await inFolder('demo.html'), 'the demo to be saved in the folder');
+			assert.doesNotMatch(saved, /id="nativesaver-tiddlers-(manifest|open)"/);
+			assert.equal(await inFolder('tiddlers/Native Saver.tid'), null, 'one file, until the copy is opened');
+			// The copy, opened from its folder where Chrome kept no access, as for a wiki opened from
+			// disk: another browser, with the same file in the folder.
+			await page.context().close();
+			await newPage();
+			html = saved;
+			await serveDemo();
+			await page.goto(url.replace('wiki.html', 'probe'));
+			await page.evaluate(async saved => {
+				const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes', { create: true });
+				const writable = await (await folder.getFileHandle('demo.html', { create: true })).createWritable();
+				await writable.write(saved);
+				await writable.close();
+			}, saved);
+			await page.goto(demoUrl());
+			await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler && $tw.syncadaptor);
+			const filesState = () => page.evaluate(() => $tw.wiki.getTiddlerText('$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state'));
+			await waitFor(async () => await filesState() === 'wait', 'tiddler files to wait for the folder');
+			assert.equal(await page.locator('.tc-modal-wrapper').count(), 0, 'no dialog on opening');
+			// The note's last step.
+			await page.click(chooseFolder);
+			await waitFor(async () => await filesState() === 'yes', 'tiddler files to start');
+			const titles = await page.evaluate(() => $tw.wiki.filterTiddlers('[[$:/DefaultTiddlers]get[text]enlist-input[]]'));
+			assert.equal(titles.length, 3);
+			for (const title of titles) {
+				assert.match(await waitFor(() => inFolder('tiddlers/' + title + '.tid'), 'the file of ' + title), new RegExp('^title: ' + title + '$', 'm'));
+			}
+			const wiki = await waitFor(async () => {
+				const text = await inFolder('demo.html');
+				return text && /"snapshot":"[0-9a-f]{16}"/.test(text) ? text : null;
+			}, 'the wiki file with its manifest');
+			assert.match(wiki, /id="nativesaver-tiddlers-open"/);
+			assert.deepEqual(browserDialogs, []);
+		} finally {
+			servedFolder = null;
+		}
+	});
+
 	test('the saver\'s "Choose the wiki folder", shown by another plugin, turns to the folder and asks for it in the same click', async () => {
 		await newPage();
 		await openWiki();

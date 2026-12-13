@@ -3,6 +3,16 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.50.0
+
+- **Native Saver Tiddlers is in "Get more plugins"**, under "Native Saver", and in the demo.
+  The project site has a section on it.
+- **It does nothing until you select it.** After installing it, save and reload, select "Save
+  each tiddler to a file of its own" in its settings, then save and reload again. Before, it
+  started as soon as it was installed.
+- A wiki that already saves its tiddlers to files goes on: its setting is selected.
+- Native Saver and its companion are unchanged.
+
 ## 0.49.2
 
 - **Native Saver Tiddlers: a tab that opens beside another one keeps the version of a tiddler

@@ -282,8 +282,9 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 
 An optional plugin, Native Saver Tiddlers (`$:/plugins/theophile.dev/nativesaver-tiddlers`),
 saves each tiddler to a file of its own, in a folder beside the wiki. It is experimental: keep
-backups. It comes from the project site or a release, as `nativesaver-tiddlers-X.json`, and is
-not in "Get more plugins" yet.
+backups. It comes from "Get more plugins", then "Native Saver", from the project site, or from
+a release, as `nativesaver-tiddlers-X.json`. It does nothing until you select it in its
+settings.
 
 - A save writes only the tiddlers that changed, a few seconds after an edit. TiddlyWiki no
   longer builds the whole page after each one.
@@ -304,11 +305,15 @@ notes/
 It needs Native Saver, saving to the wiki's folder, or by PUT to a server that takes files
 beside the wiki, such as the loader.
 
-1. Drag the plugin's file into the wiki, then save and reload.
-2. The dialog now asks for the wiki's folder: the plugin has set "Save to" to the folder. Click
+1. Install the plugin, then save and reload.
+2. In the plugin's settings, select "Save each tiddler to a file of its own", then save and
+   reload again.
+3. The dialog now asks for the wiki's folder: the plugin has set "Save to" to the folder. Click
    "Choose the wiki folder", then allow access. In the loader, there is nothing to choose.
-3. Every tiddler and every draft is written to its file, then the wiki file is saved. In a
+4. Every tiddler and every draft is written to its file, then the wiki file is saved. In a
    folder that already has other tiddler files, the plugin asks first: see below.
+
+A wiki that saved its tiddlers to files with 0.49 goes on: its setting is selected.
 
 The plugin's settings say where the tiddlers go, or why the wiki stays one file.
 
@@ -434,7 +439,9 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   picker cannot be automated, so it returns a file from the browser's private storage
   instead. It uses the Chrome at `CHROME_PATH` or a usual install location, and is skipped
   without one. It also runs the saver, the companion and File Uploads together: in the demo,
-  saved with backups and then served from its folder, an image is moved beside the wiki.
+  saved with backups and then served from its folder, an image is moved beside the wiki. And
+  it follows the demo's note on the tiddler files plugin: selected, then saved to a folder and
+  opened from it, each tiddler gets its file.
 - `plugin.test.mjs` checks the tiddlers and the modules of the three plugins, and
   `package.json`.
 - `companion.test.mjs` loads the companion into TiddlyWiki, current and oldest
@@ -462,10 +469,11 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   GitHub Pages serves it, the loader at `loader/` opens a wiki, which comes back after a hard
   reload, and its service worker stays out of the rest of the site.
 - `library.test.mjs` checks the demo wiki, which is the plugin library: it is on the oldest
-  TiddlyWiki, the bytes its index names are the two plugins and File Uploads, and in Chrome a
+  TiddlyWiki, the bytes its index names are the three plugins and File Uploads, and in Chrome a
   wiki finds a later version of each plugin in it and installs it. The demo has File Uploads,
   which the companion sets up, and opened from the website it moves nothing. In a wiki without
-  the plugins, installing the companion from the library installs the three.
+  the plugins, installing the companion from the library installs the three, and installing
+  the tiddler files plugin installs the saver. In the demo that plugin starts nothing.
 
 The test files run side by side on what `npm test` compiled, so none of them compiles again.
 
@@ -567,7 +575,7 @@ conflict: when they change their look or their words, `npm run screenshot` retak
 Chrome.
 
 The Pages workflow publishes it on every push to `main`, with the loader in `loader/`, its
-`404.html` at the root, and `demo.html`: a demo wiki with the two plugins, on the oldest
+`404.html` at the root, and `demo.html`: a demo wiki with the three plugins, on the oldest
 TiddlyWiki they support. `npm run build-site` writes the same site to `dist/site`, and
 `npm run site` builds it and serves it at http://localhost:8080/TW5-browser-nativesaver/, as
 GitHub Pages does (`scripts/serve-site.mjs`). The demo is built from `demo/`, and is also the
@@ -588,8 +596,10 @@ Uploads has a new version, update the copy: TiddlyWiki lists as an update any ve
 differs from the installed one, an older one included.
 
 After changing a plugin, run `npm run update-docs`. It rewrites the three plugin files in
-`docs/`. A test fails if one is out of date. The tiddler files plugin is not in the demo, and so
-not in the plugin library, while it is experimental.
+`docs/`. A test fails if one is out of date.
+
+The demo has the tiddler files plugin with its setting cleared, as it ships: the demo is one
+file. The library lists it at the top, and installing it installs the saver, its dependent.
 
 ## Releasing
 

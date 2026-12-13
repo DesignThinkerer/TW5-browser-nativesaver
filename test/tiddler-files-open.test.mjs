@@ -243,6 +243,8 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 			}
 		} else {
 			wiki.addTiddler({ title: SETTINGS, ...createWiki(settings).settings });
+			// The plugin is off until its setting is selected: the user of a new wiki selected it.
+			wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
 			for (const item of tiddlers) {
 				wiki.addTiddler(item);
 			}

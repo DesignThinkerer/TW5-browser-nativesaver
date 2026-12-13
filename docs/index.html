@@ -427,12 +427,12 @@ th, td {
 				</div>
 				<div class="choice">
 					<h2 id="plugin">Plugin <small>Inside your wiki</small></h2>
-					<p>Saves a wiki opened from disk, too, and keeps dated backups. <a href="#files">Native Saver Companion</a> moves images out of the wiki file.</p>
+					<p>Saves a wiki opened from disk, too, and keeps dated backups. <a href="#files">Native Saver Companion</a> moves images out of the wiki file. <a href="#tiddlers">Native Saver Tiddlers</a> saves each tiddler to a file.</p>
 					<p class="actions">
-						<a class="button primary" href="browser-nativesaver.json" download="browser-nativesaver-0.49.2.json">Download the plugin</a>
+						<a class="button primary" href="browser-nativesaver.json" download="browser-nativesaver-0.50.0.json">Download the plugin</a>
 						<a class="button" href="demo.html">Try it in a demo wiki</a>
 					</p>
-					<p class="reassure">Version 0.49.2, for TiddlyWiki 5.2.2 and later. The demo saves to a file you choose; nothing is uploaded.</p>
+					<p class="reassure">Version 0.50.0, for TiddlyWiki 5.2.2 and later. The demo saves to a file you choose; nothing is uploaded.</p>
 				</div>
 			</div>
 
@@ -526,7 +526,13 @@ th, td {
 			<div class="prose">
 				<h2 id="files">Images outside the wiki</h2>
 				<p>An optional plugin, <a href="nativesaver-files.json" download>Native Saver Companion</a>, moves large images into a folder beside the wiki, so the file stays small. It needs the plugin, saving to its folder or in the loader, and Saq Imtiaz's <a href="https://saqimtiaz.github.io/SQPL/">File Uploads</a> plugin, which "Get more plugins" installs with it. The <a href="demo.html">demo</a> has both.</p>
-				<p>Experimental: <a href="nativesaver-tiddlers.json" download>Native Saver Tiddlers</a> saves tiddlers as files.</p>
+			</div>
+		</section>
+
+		<section aria-labelledby="tiddlers">
+			<div class="prose">
+				<h2 id="tiddlers">A file for each tiddler</h2>
+				<p>An optional plugin, <a href="nativesaver-tiddlers.json" download>Native Saver Tiddlers</a>, saves each tiddler to a file of its own beside the wiki. A save writes only what changed, and Git or a sync tool sees it. It is experimental, and off until you select it in its settings. "Get more plugins" offers it; the <a href="demo.html">demo</a> has it.</p>
 			</div>
 		</section>
 
@@ -554,7 +560,7 @@ th, td {
 	</main>
 
 	<footer class="site-footer">
-		<p>Version 0.49.2.</p>
+		<p>Version 0.50.0.</p>
 		<p>Set in Atkinson Hyperlegible Next and Mono, under the SIL Open Font License (<a href="fonts/OFL-atkinson-hyperlegible-next.txt">Next</a>, <a href="fonts/OFL-atkinson-hyperlegible-mono.txt">Mono</a>).</p>
 	</footer>
 </div>

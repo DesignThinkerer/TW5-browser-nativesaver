@@ -106,8 +106,10 @@ plugins have one version and are released together.
     one whose files are not in the folder: every tiddler is written, and other tiddler files
     are loaded once the user says so (`nst-load-files`, `nst-keep-wiki`, heard by the adaptor;
     the tiddler `load-files` and an alert ask).
-  - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `yes`), the
-    state tiddler the settings read, and "Save to" set to the folder the first time. Cleared,
+  - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `no`: the
+    user selects it), the state tiddler the settings read, and "Save to" set to the folder the
+    first time. A wiki with a manifest in its page and no setting of its own, as 0.49 left it,
+    counts as selected, and the adaptor writes its setting (`keepSelected`). Cleared,
     the wiki is one file again: the manifest stays, without `snapshot` and without the opening
     script, and the page checks the wiki against the files when the setting is selected again.
   - `settings.tid`, `readme.tid`, `plugin.info` (no version: the build takes the saver's).
@@ -155,19 +157,20 @@ plugins have one version and are released together.
   `nativesaver-tiddlers.json` the tiddler files plugin's,
   `settings.webp` and `conflict.webp` the screenshots of the settings and of the conflict dialog.
 - `demo/`: the wiki behind `demo.html` on the site, on the oldest supported TiddlyWiki, with
-  the two plugins. It also has File Uploads (`demo/tiddlers/file-uploads.json`, 0.1.8,
+  the three plugins. It also has File Uploads (`demo/tiddlers/file-uploads.json`, 0.1.8,
   unchanged: a test has its hash), set up by the companion's shadows: its uploader selected,
-  its automatic uploads disabled. It opens on two notes, found by the tests from
-  `$:/DefaultTiddlers`, not by their titles: one shows the saver and its settings, the other
+  its automatic uploads disabled. It opens on three notes, found by the tests from
+  `$:/DefaultTiddlers`, not by their titles: one shows the saver and its settings, one
   the companion and how to try it (a copy opened from its folder moves files out, the demo on
-  the website does not).
+  the website does not), the last the tiddler files plugin, which is not selected there, and
+  how to try it in such a copy.
   It opens without the dialog: `demo/tiddlers/BrowserNativesaverSettingsData.tid` holds only
   the settings the demo changes, and `buildDemo` completes it with the plugin's, since a
   tiddler replaces the plugin's own whole. Every file in `demo/tiddlers` is `.tid` or `.json`:
   any other becomes a tiddler named after its path. The demo is also the plugin library, and
   is not committed: the Pages workflow builds it (`npm run build-site`, into `dist/site`).
   `demo/tiddlers/single-file-library.json` is the maintainer's plugin, version 1.1.5 with two
-  changes (`core-version`, and an `assetList` of the two plugins and File Uploads); it
+  changes (`core-version`, and an `assetList` of the three plugins and File Uploads); it
   writes the library's index while the wiki is rendered, and is left out of the file.
   `src/library.tid` gives wikis the library's address: changing it cuts off the wikis that
   have the old one.
@@ -247,9 +250,12 @@ plugins have one version and are released together.
   browsers.
 - `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 597, and `tiddler-files/reconcile.ts`
   near 590: a new feature there starts by moving code out.
-- The tiddler files plugin is not in `demo/`, and so not in "Get more plugins", while it is
-  experimental. TiddlyWiki runs its adaptor and its macro as it starts: they must load, and do
-  nothing, in a wiki without Native Saver.
+- The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
+  until the user selects its setting. That takes a save and a reload after installing it, and
+  again after selecting it: TiddlyWiki unpacks a plugin with modules, its settings included,
+  only as the wiki opens, and picks the sync adaptor then. TiddlyWiki runs its adaptor and
+  its macro as it starts: they must load, and do nothing, in a wiki without Native Saver, or
+  with the setting cleared.
 - Tiddler files need `wikiStorage()`: a server that takes PUT beside the wiki, or the folder's
   handle when the page is in that folder, i.e. opened from disk or served from it. A Chrome
   test over http has to answer HEAD with the size and time of the file in the folder.

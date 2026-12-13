@@ -85,6 +85,9 @@ function emptyWiki(tiddlywiki, { plugin = false, companion = false, favicon = nu
 
 // The tiddler files plugin, as the build writes it.
 const tiddlerFilesPlugin = () => JSON.parse(pluginFileText(TIDDLERS));
+// ...with its setting selected: the plugin is off until then.
+const TIDDLER_FILES_ENABLED = '$:/config/nativesaver-tiddlers/enabled';
+const tiddlerFilesSelected = () => [...tiddlerFilesPlugin(), { title: TIDDLER_FILES_ENABLED, text: 'yes' }];
 
 // A 1×1 PNG, as a file beside the wiki.
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -2156,7 +2159,7 @@ describe('the loader, in Chrome', { skip }, () => {
 
 	test('tiddler-files <head> opening script and external snapshot reconciliation work end-to-end in Chrome', async () => {
 		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
-		const initialHtml = emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: tiddlerFilesPlugin() });
+		const initialHtml = emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: tiddlerFilesSelected() });
 		await page.goto(loader);
 		await writeFile('tidopen/tidopen.html', initialHtml);
 		await addWiki('tidopen', 'tidopen.html', 'tidopen');
@@ -2237,7 +2240,8 @@ describe('the loader, in Chrome', { skip }, () => {
 		browserDialogs.pop();
 	});
 
-	test('tiddler files: the first opening writes every tiddler, clearing the setting saves the wiki as one file, and selecting it again brings both sides together', async () => {
+	test('tiddler files: a wiki that just got the plugin stays one file; with the setting selected, a save and a reload write every tiddler; clearing the setting saves the wiki as one file, and selecting it again brings both sides together', async () => {
+		const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
 		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
 		const SETTINGS = '$:/plugins/theophile.dev/nativesaver-tiddlers/settings';
 		const LABEL = 'Save each tiddler to a file of its own';
@@ -2268,10 +2272,32 @@ describe('the loader, in Chrome', { skip }, () => {
 			return found(text) ? text : null;
 		}, what);
 
-		// 1. The first opening: every tiddler and draft to its file, then the wiki file, with no save asked.
+		// 0. Just installed: the wiki is saved as one file, and nothing is written beside it.
+		await openWiki(loader + 'w/tidswitch/tidswitch.html');
+		await page.waitForFunction(STATUS => ($tw.wiki.getTiddler(STATUS) || { fields: {} }).fields.state === 'ready', STATUS);
+		assert.equal(await page.evaluate(() => Boolean($tw.syncadaptor)), false, 'no sync adaptor before the setting is selected');
+		await settingsSay(/The wiki is saved as one file\./);
+		assert.equal(await (await settings()).getByLabel(LABEL).isChecked(), false);
+		await page.evaluate(() => {
+			$tw.wiki.addTiddler({ title: 'Kept', text: 'edited as one file, at first' });
+			$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+		});
+		const alone = await wikiFile(text => text.includes('edited as one file, at first'), 'the wiki saved as one file');
+		assert.doesNotMatch(alone, /id="nativesaver-tiddlers-(manifest|open)"/);
+		await assert.rejects(readFile('tidswitch/tiddlers/Kept.tid'), /NotFoundError/, 'no tiddler file is written');
+		assert.equal(await state(), undefined, 'the plugin has no state');
+
+		// The setting selected: it starts once the wiki is saved and opened again.
+		await (await settings()).getByLabel(LABEL).check();
+		await settingsSay(/Save and reload the wiki to start/);
+		await page.evaluate(() => { $tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' }); });
+		await page.waitForFunction(() => !$tw.saverHandler.isDirty() && !document.body.classList.contains('tc-dirty'));
+		await assert.rejects(readFile('tidswitch/tiddlers/Kept.tid'), /NotFoundError/, 'still no tiddler file: the page opened as one file');
+
+		// 1. The first opening with the setting: every tiddler and draft to its file, then the wiki file, with no save asked.
 		await openWiki(loader + 'w/tidswitch/tidswitch.html');
 		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start');
-		assert.match(await fileContains('tidswitch/tiddlers/Kept.tid', 'in the wiki before the plugin'), /^title: Kept$/m);
+		assert.match(await fileContains('tidswitch/tiddlers/Kept.tid', 'edited as one file, at first'), /^title: Kept$/m);
 		assert.match(await fileContains('tidswitch/tiddlers/Other.tid', 'another one'), /^tags: x$/m);
 		await fileContains("tidswitch/drafts/Draft of 'Kept'.tid", 'a draft');
 		const first = await wikiFile(text => /"snapshot":"[0-9a-f]{16}"/.test(text), 'the wiki file with its manifest');
@@ -2323,7 +2349,7 @@ describe('the loader, in Chrome', { skip }, () => {
 	test('tiddler files: in a folder with other tiddler files, an alert sends to the settings, which ask before the files are loaded', async () => {
 		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
 		const SETTINGS = '$:/plugins/theophile.dev/nativesaver-tiddlers/settings';
-		const html = emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: [...tiddlerFilesPlugin(), { title: 'Note', text: 'wiki note' }, { title: 'Local', text: 'only in the wiki' }] });
+		const html = emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: [...tiddlerFilesSelected(), { title: 'Note', text: 'wiki note' }, { title: 'Local', text: 'only in the wiki' }] });
 		await page.goto(loader);
 		await writeFile('tidask/tidask.html', html);
 		// As a folder of TiddlyWiki on Node.js would have them.
@@ -2382,7 +2408,7 @@ describe('the loader, in Chrome', { skip }, () => {
 		// The wiki `name`, with the tiddler "Shared" in its file, open in `page` and in `other`.
 		const twoTabs = async (name, own) => {
 			await page.goto(loader);
-			await writeFile(`${name}/${name}.html`, emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: [...tiddlerFilesPlugin(), { title: 'Shared', text: 'v1' }, ...own] }));
+			await writeFile(`${name}/${name}.html`, emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: [...tiddlerFilesSelected(), { title: 'Shared', text: 'v1' }, ...own] }));
 			await addWiki(name, `${name}.html`, name);
 			await openWiki(loader + `w/${name}/${name}.html`);
 			await started(page);

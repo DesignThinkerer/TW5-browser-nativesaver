@@ -55,7 +55,9 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         || textOf("$:/isEncrypted") === "yes") {
         return;
     }
-    if ((textOf("$:/config/nativesaver-tiddlers/enabled") || "yes").trim() === "no") {
+    // No tiddler for the setting: a page that has this script was saved with tiddler files.
+    const selected = textOf("$:/config/nativesaver-tiddlers/enabled");
+    if (selected !== undefined && selected.trim() !== "yes") {
         return;
     }
 
