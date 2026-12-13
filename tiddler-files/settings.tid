@@ -18,6 +18,7 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/settings
 <$list filter="[<state>match[keep]]" variable="ignore"><p>The wiki is saved as one file until it is opened again</p></$list>
 <$list filter="[<state>match[password]]" variable="ignore"><p>The wiki has a password: it is saved as one file</p></$list>
 <$list filter="[<state>match[refused]]" variable="ignore"><p>Tiddler files cannot be kept here: the wiki is saved as one file</p></$list>
+<$list filter="[<state>match[node]]" variable="ignore"><p>The folder <code>tiddlers</code> has files of ~TiddlyWiki on Node.js, e.g. <code><$text text={{$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state!!file}}/></code>. This plugin is not compatible with it: nothing is read or written there, and the wiki is saved as one file.</p></$list>
 <$list filter="[<state>match[none]]" variable="ignore"><p>Save and reload the wiki to start</p></$list>
 </$vars>
 </$list>

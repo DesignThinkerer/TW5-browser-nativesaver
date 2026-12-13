@@ -17,11 +17,13 @@ export const STATE = "$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state";
 
 // What the settings say: files are written ("yes"), the folder is not reached yet ("wait"), the
 // folder has files to load or not ("ask"), the user kept the wiki's version for this visit
-// ("keep"), or the wiki stays one file, for its password ("password") or where tiddler files
-// cannot be written or listed ("refused"), or another sync adaptor has the wiki ("server").
+// ("keep"), or the wiki stays one file, for its password ("password"), where tiddler files
+// cannot be written or listed ("refused"), or beside a tiddlers folder with what only TiddlyWiki
+// on Node.js reads ("node", with one such name in the field `file`), or another sync adaptor has
+// the wiki ("server").
 // Without the tiddler, the wiki was opened with the setting cleared, as the plugin ships it, or
 // the plugin is installed and the wiki not reloaded.
-export type FilesState = "yes" | "wait" | "ask" | "keep" | "password" | "refused" | "server";
+export type FilesState = "yes" | "wait" | "ask" | "keep" | "password" | "refused" | "node" | "server";
 
 const OWN_ADAPTOR = "$:/plugins/theophile.dev/nativesaver-tiddlers/adaptor.js";
 
@@ -59,9 +61,10 @@ export function keepSelected(wiki: any) {
     }
 }
 
-export function writeState(wiki: any, state: FilesState) {
-    if (wiki.getTiddlerText(STATE) !== state) {
-        wiki.addTiddler({ title: STATE, text: state });
+export function writeState(wiki: any, state: FilesState, file?: string) {
+    const said = wiki.getTiddler(STATE);
+    if (!said || said.fields.text !== state || said.fields.file !== file) {
+        wiki.addTiddler({ title: STATE, text: state, ...(file ? { file } : {}) });
     }
 }
 

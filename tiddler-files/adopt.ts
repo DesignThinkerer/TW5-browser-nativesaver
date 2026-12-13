@@ -5,12 +5,13 @@ module-type: library
 
 Turning tiddler files on for a wiki whose page has no manifest: writes every content tiddler and
 draft into tiddlers/ and drafts/, resuming an export cut short, and asks once before loading a
-folder that already has other tiddler files (e.g. from TiddlyWiki on Node.js): the files then win,
-and the wiki's differing versions are kept as conflict copies.
+folder that already has other tiddler files (e.g. those of another wiki): the files then win,
+and the wiki's differing versions are kept as conflict copies. A folder with what only TiddlyWiki
+on Node.js reads is left as it is (refuseNodeFolder).
 
 \*/
 
-import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, serializeTiddler, tiddlerFileName, tiddlerGroup } from "./format";
+import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, refuseNodeFolder, serializeTiddler, tiddlerFileName, tiddlerGroup } from "./format";
 import { isSyncToolConflictFile, sameContent, showConflictAlert } from "./conflicts";
 import { reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
 import { readBytesAndText, readOrNull, StorageEntry, TiddlerFilesStore, WikiStorage } from "./store";
@@ -58,7 +59,8 @@ function preferredFile(title: string, a: string, b: string): boolean {
 }
 
 // Reads every tiddler file a page may take in: `same` holds the wiki's content already, `differ`
-// would change or add a tiddler. Sync tools' conflicted copies are left to the store.
+// would change or add a tiddler. Sync tools' conflicted copies are left to the store. Fails with
+// NodeFolderError, before it reads a file, in a folder with what only TiddlyWiki on Node.js reads.
 export async function scanFolder(wiki: any, storage: WikiStorage): Promise<FolderScan> {
     let entries: StorageEntry[];
     try {
@@ -69,6 +71,7 @@ export async function scanFolder(wiki: any, storage: WikiStorage): Promise<Folde
         }
         throw err;
     }
+    refuseNodeFolder(entries);
     const lookup = (name: string) => wiki.getTiddler(name);
     const files = entries.filter(e => e.kind === "file" && /\.(tid|json)$/i.test(e.name) && !isSyncToolConflictFile(e.name));
     const byTitle = new Map<string, FolderFile>();
@@ -184,7 +187,8 @@ export async function exportWiki(wiki: any, store: TiddlerFilesStore, storage: W
 }
 
 // Opening without a manifest. Resolves to null while the user has not chosen to load the files
-// that would change the wiki, or chose to keep the wiki's version for this visit.
+// that would change the wiki, or chose to keep the wiki's version for this visit. Fails as
+// scanFolder does, with nothing written.
 export async function openWithoutManifest(options: ReconcileOptions, choice: FolderChoice): Promise<ReconcileResult | null> {
     const { wiki, store, storage, storeInWiki } = options;
     if (choice === "keep") {

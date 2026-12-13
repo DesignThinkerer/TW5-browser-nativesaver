@@ -318,9 +318,8 @@ A wiki that saved its tiddlers to files with 0.49 goes on: its setting is select
 The plugin's settings say where the tiddlers go, or why the wiki stays one file.
 
 Tiddlers go to `tiddlers` and drafts to `drafts`, as `.tid` files, or `.json` for what a `.tid`
-cannot hold, under the names TiddlyWiki on Node.js gives them. Plugins and modules stay in the
-wiki file only, with raw markup, startup actions, and the settings of the three plugins: no
-file holds code, and code is never read from a file.
+cannot hold. Plugins and modules stay in the wiki file only, with raw markup, startup actions,
+and the settings of the three plugins: no file holds code, and code is never read from a file.
 
 ## Changes made elsewhere
 
@@ -338,8 +337,8 @@ disk, or with "Keep open tabs in sync" disabled.
 A tab that opens beside another one reads the files itself. The tabs already open send it only
 what the files did not have before it opened.
 
-The first time, in a folder that already has other tiddler files, e.g. one from TiddlyWiki on
-Node.js, the plugin asks before it loads them: an alert sends to its settings, which have two
+The first time, in a folder that already has other tiddler files, e.g. those of another wiki,
+the plugin asks before it loads them: an alert sends to its settings, which have two
 buttons. With the first, each file replaces its tiddler in the wiki, the wiki's version is
 kept as such a copy, and the tiddlers that only the wiki has are written. With "Keep the
 wiki's", nothing is written: the wiki stays one file, and asks again the next time it is
@@ -362,14 +361,19 @@ its tiddlers and writes them there.
 
 ## TiddlyWiki on Node.js
 
-`tiddlers/` is a folder TiddlyWiki on Node.js can read, with a `tiddlywiki.info` beside it.
-The plugins of the wiki file are not there: TiddlyWiki on Node.js needs its own. Use one at a
-time, the wiki file or TiddlyWiki on Node.js, and close the other first. Its `.meta` files and
-subfolders are not read yet.
+The plugin is not compatible with TiddlyWiki on Node.js.
 
-In a wiki that TiddlyWiki on Node.js serves, the plugin does nothing: the server saves each
-tiddler, and the plugin's settings say so. The same goes for a wiki that syncs its tiddlers
-with another server.
+- In a wiki that TiddlyWiki on Node.js serves, the plugin does nothing: the server saves each
+  tiddler, and the plugin's settings say so. The same goes for a wiki that syncs its tiddlers
+  with another server.
+- Do not serve `tiddlers` with TiddlyWiki on Node.js. It saves some tiddlers its own way, e.g.
+  an image as `photo.png` and `photo.png.meta` in place of `photo.png.json`, and the plugin
+  cannot read those.
+- Where `tiddlers` has such a file, a subfolder or `tiddlywiki.files`, the plugin stops: it
+  reads and writes nothing there, the wiki stays one file, and the plugin's settings say so.
+  What TiddlyWiki on Node.js changed stays in its files.
+- To go on with the plugin, move the wiki file to a folder of its own: the plugin writes every
+  tiddler there.
 
 ## Disabling it
 
@@ -391,7 +395,11 @@ was disabled needs a save and a reload first.
 
 # Roadmap
 
-- Nothing planned. Ideas and bugs go to the
+- Compatibility of Native Saver Tiddlers with other tools that save each tiddler to a file,
+  e.g. TiddlyWiki on Node.js
+  ([#320](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/320)). Not
+  started: the plugin itself comes first.
+- Ideas and bugs go to the
   [issues](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues).
 
 # Development
@@ -455,13 +463,14 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
 - The `tiddler-files` tests run the tiddler files plugin on the current TiddlyWiki and the
   oldest: its files and their names, against TiddlyWiki on Node.js (`tiddler-files.test.mjs`);
   the sync adaptor, with TiddlyWiki's own syncer, over the fake folder and the fake server
-  (`-adaptor`), with enabling and disabling it, and a folder that already has tiddler files;
+  (`-adaptor`), with enabling and disabling it, a folder that already has tiddler files, and
+  one with what only TiddlyWiki on Node.js reads;
   the script in `<head>` and the check as the wiki opens (`-open`); what its settings are told,
   and a wiki file that came without its tiddler files (`-switch`); two tabs of one wiki, in
   sync and not (`-tabs`); the plugin as it
   is built, with its settings and its readme (`-plugin`); and in Chrome, through the handle
-  of a folder the wiki is served from, and in a wiki that TiddlyWiki on Node.js serves
-  (`-browser`). `loader.test.mjs` runs it in the loader.
+  of a folder the wiki is served from, in a wiki that TiddlyWiki on Node.js serves, and beside
+  the tiddlers that server wrote (`-browser`). `loader.test.mjs` runs it in the loader.
 - `release.test.mjs` checks the release notes made from `CHANGELOG.md` and the Release workflow.
 - `loader.test.mjs` runs the loader (`loader/`) in Chrome, served as GitHub Pages serves it:
   adding a wiki, its address and the files beside it, saving a wiki without the plugin and

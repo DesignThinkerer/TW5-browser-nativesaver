@@ -477,6 +477,192 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			}
 		});
 
+		// A folder as TiddlyWiki on Node.js writes it: an image beside its .meta file, a tiddler
+		// filed in a subfolder, or tiddlywiki.files. The plugin reads none of them, and would
+		// write a second file for each tiddler of the wiki that such a file holds.
+		const FILES_STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
+		const stateOf = tab => {
+			const tiddler = tab.wiki.getTiddler(FILES_STATE);
+			return tiddler ? [tiddler.fields.text, tiddler.fields.file] : [];
+		};
+		const NODE_FOLDERS = [
+			{
+				name: 'a file with a .meta file beside it', unreadable: 'photo.png.meta',
+				seed: w => {
+					w.writeFile('folder/tiddlers/photo.png', 'PNG');
+					w.writeFile('folder/tiddlers/photo.png.meta', 'title: photo.png\ntype: image/png\n');
+				},
+				tiddler: { title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo=' }
+			},
+			{
+				name: 'a subfolder', unreadable: 'journal',
+				seed: w => {
+					w.dirs.add('folder/tiddlers/journal');
+					w.writeFile('folder/tiddlers/journal/Today.tid', 'title: Today\n\ntoday');
+				},
+				tiddler: { title: 'Today', text: 'today' }
+			},
+			{
+				name: 'tiddlywiki.files', unreadable: 'tiddlywiki.files',
+				seed: w => {
+					w.writeFile('folder/tiddlers/tiddlywiki.files', '{"tiddlers":[{"file":"today.txt","fields":{"title":"Today"}}]}');
+					w.writeFile('folder/tiddlers/today.txt', 'today');
+				},
+				tiddler: { title: 'Today', text: 'today' }
+			}
+		];
+		const seedNodeWiki = extra => w => {
+			w.dirs.add('folder/tiddlers');
+			w.writeFile('folder/tiddlers/Note.tid', 'title: Note\n\na note');
+			extra(w);
+		};
+
+		for (const nodeFolder of NODE_FOLDERS) {
+			test(`a folder of TiddlyWiki on Node.js, with ${nodeFolder.name}, is left as it is, and the settings are told`, async () => {
+				const { world, url, onDisk } = backend.makeWorld(seedNodeWiki(nodeFolder.seed));
+				const before = world.filesUnder('folder/').sort();
+				const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Note', text: 'a note' }, nodeFolder.tiddler] });
+				try {
+					await tab.flushAndWait();
+					await until(() => stateOf(tab)[0] !== 'wait', 'the folder reached');
+					await tab.flushAndWait();
+					assert.deepEqual(world.filesUnder('folder/').filter(file => file !== 'folder/wiki.html').sort(), before.filter(file => file !== 'folder/wiki.html'), 'no second file for a tiddler that Node.js keeps its own way');
+					assert.deepEqual(stateOf(tab), ['node', nodeFolder.unreadable]);
+					assert.equal(tab.adaptor.isActive(), false);
+					assert.equal(tab.wiki.tiddlerExists(LOAD_FILES_STATE), false, 'no question about files to load');
+					assert.equal(tab.alerts().length, 0);
+
+					tab.wiki.addTiddler({ title: 'Later', text: 'after the check' });
+					await tab.flushAndWait();
+					await until(() => lastSnapshot(tab).includes('after the check'), 'edits saved in the HTML');
+					assert.equal(tab.formatMod.extractManifest(lastSnapshot(tab)), null, 'no manifest');
+					assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), before.filter(file => file.startsWith('folder/tiddlers/')), 'the folder stays as it was');
+					assert.deepEqual(stateOf(tab), ['node', nodeFolder.unreadable]);
+				} finally {
+					tab.close();
+				}
+			});
+		}
+
+		test('the hidden folder of a sync tool in tiddlers does not stop the plugin', async () => {
+			const { world, url, onDisk } = backend.makeWorld(seedNodeWiki(w => {
+				w.dirs.add('folder/tiddlers/.stfolder');
+				w.writeFile('folder/tiddlers/.stfolder/marker', '');
+			}));
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Note', text: 'a note' }, { title: 'B', text: 'beta' }] });
+			try {
+				await tab.flushAndWait();
+				await savedWithManifest(tab);
+				assert.deepEqual(stateOf(tab), ['yes', undefined]);
+				assert.ok(world.content('folder/tiddlers/B.tid').includes('beta'));
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('once the files of Node.js are gone, clearing the setting and selecting it again starts the plugin', async () => {
+			const { world, url, onDisk } = backend.makeWorld(seedNodeWiki(w => {
+				NODE_FOLDERS[0].seed(w);
+				NODE_FOLDERS[1].seed(w);
+			}));
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Note', text: 'a note' }, { title: 'B', text: 'beta' }] });
+			const selectAgain = async () => {
+				tab.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
+				await tab.flushAndWait();
+				tab.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+				await tab.flushAndWait();
+			};
+			try {
+				await tab.flushAndWait();
+				await until(() => stateOf(tab)[0] === 'node', 'left as it is');
+				assert.deepEqual(stateOf(tab), ['node', 'journal'], 'a folder is listed before a file');
+				world.files.delete('folder/tiddlers/journal/Today.tid');
+				world.dirs.delete('folder/tiddlers/journal');
+
+				tab.wiki.addTiddler({ title: 'Edit', text: 'the check is not made again at each change' });
+				await tab.flushAndWait();
+				assert.deepEqual(stateOf(tab), ['node', 'journal']);
+
+				await selectAgain();
+				await until(() => stateOf(tab)[1] === 'photo.png.meta', 'the settings to name what is still there, not "' + stateOf(tab)[1] + '"');
+				assert.equal(tab.adaptor.isActive(), false);
+				world.files.delete('folder/tiddlers/photo.png');
+				world.files.delete('folder/tiddlers/photo.png.meta');
+
+				await selectAgain();
+				await until(() => tab.adaptor.isActive() && tab.adaptor.isReady(), 'started');
+				await tab.flushAndWait();
+				await until(() => world.files.has('folder/tiddlers/B.tid'), 'export');
+				assert.deepEqual(stateOf(tab), ['yes', undefined]);
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('a wiki that already has its files stops once TiddlyWiki on Node.js has written there: no tiddler leaves the wiki, and nothing is written', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tiddlers = [{ title: 'Note', text: 'a note' }, { title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo=' }];
+			const first = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers });
+			let html;
+			try {
+				await first.flushAndWait();
+				await savedWithManifest(first);
+				html = lastSnapshot(first);
+				assert.ok(world.files.has('folder/tiddlers/photo.png.json'));
+			} finally {
+				first.close();
+			}
+			// As its server does for an image edited there: its own two files, in place of the plugin's.
+			world.files.delete('folder/tiddlers/photo.png.json');
+			world.writeFile('folder/tiddlers/photo.png', 'PNG');
+			world.writeFile('folder/tiddlers/photo.png.meta', 'caption: edited on the server\ntitle: photo.png\ntype: image/png');
+			world.writeFile('folder/tiddlers/Note.tid', 'title: Note\n\nedited on the server');
+			const there = world.filesUnder('folder/tiddlers/').sort();
+			// The page of the wiki file as last saved: its revision mark, and its manifest if it has one.
+			const reopen = (saved, own) => openAdaptorTab({
+				world, url, autoPick: onDisk, manifestHtml: saved, tiddlers: own,
+				revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(saved)[1]
+			});
+			const next = reopen(html, tiddlers);
+			try {
+				await next.flushAndWait();
+				await until(() => stateOf(next)[0] !== 'wait', 'the folder reached');
+				await next.flushAndWait();
+				assert.equal(next.wiki.getTiddlerText('photo.png'), 'iVBORw0KGgo=', 'the image stays in the wiki');
+				assert.deepEqual(stateOf(next), ['node', 'photo.png.meta']);
+				assert.equal(next.adaptor.isActive(), false);
+				assert.equal(next.wiki.getTiddlerText('Note'), 'a note', 'nothing is taken in');
+				assert.equal(next.alerts().length, 0);
+
+				next.wiki.addTiddler({ title: 'Later', text: 'after the check' });
+				await next.flushAndWait();
+				await until(() => lastSnapshot(next).includes('after the check'), 'edits saved in the HTML');
+				assert.ok(lastSnapshot(next).includes('iVBORw0KGgo='), 'the wiki file still has the image');
+				assert.equal(next.formatMod.extractManifest(lastSnapshot(next)), null, 'one file, as a wiki that never had tiddler files');
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), there, 'the folder stays as the server left it');
+				html = lastSnapshot(next);
+			} finally {
+				next.close();
+			}
+
+			// With those two files gone, the wiki starts as the first time: it asks, and deletes nothing.
+			world.files.delete('folder/tiddlers/photo.png');
+			world.files.delete('folder/tiddlers/photo.png.meta');
+			const again = reopen(html, [...tiddlers, { title: 'Later', text: 'after the check' }]);
+			try {
+				await again.flushAndWait();
+				await until(() => again.wiki.tiddlerExists(LOAD_FILES_STATE), 'the question about the file that differs');
+				assert.equal(again.wiki.getTiddler(LOAD_FILES_STATE).fields.count, '1', 'Note.tid, as the server left it');
+				await loadFolderFiles(again);
+				await until(() => world.files.has('folder/tiddlers/photo.png.json'), 'the image written again');
+				assert.equal(again.wiki.getTiddlerText('photo.png'), 'iVBORw0KGgo=');
+				assert.equal(again.wiki.getTiddlerText('Note'), 'edited on the server');
+				assert.deepEqual(stateOf(again), ['yes', undefined]);
+			} finally {
+				again.close();
+			}
+		});
+
 		test('turning off stops writing files and deletes none, keeps the last manifest; turning on again writes the edits made meanwhile', async () => {
 			const { world, url, onDisk } = backend.makeWorld();
 			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: 'A', text: 'alpha' }, { title: 'B', text: 'beta' }] });

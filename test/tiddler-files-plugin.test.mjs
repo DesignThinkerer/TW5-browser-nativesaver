@@ -76,10 +76,12 @@ describe('the tiddler files plugin', () => {
 		assert.match(readme, /No file is deleted/);
 		assert.match(readme, /password/);
 		assert.match(readme, /TiddlyStow v2/);
-		assert.match(readme, /A wiki that ~TiddlyWiki on Node\.js serves, or that syncs its tiddlers with another server, keeps doing so: this plugin does nothing there\./);
+		// Not compatible with TiddlyWiki on Node.js: said once, with what the plugin does then.
+		assert.match(readme, /\* It is not compatible with ~TiddlyWiki on Node\.js\. In a wiki that ~TiddlyWiki on Node\.js serves, or that syncs its tiddlers with another server, this plugin does nothing\. Where `tiddlers` has files of ~TiddlyWiki on Node\.js, e\.g\. a `\.meta` file or a subfolder, it reads and writes nothing there, and the wiki stays one file\. To go on, move the wiki file to a folder of its own\.\n/);
+		assert.equal(readme.match(/Node\.js/g).length, 3, 'nothing else presents the folder as one for TiddlyWiki on Node.js');
 	});
 
-	test('README.md says how to use it with Git, sync tools and TiddlyWiki on Node.js, and where the wiki stays one file', () => {
+	test('README.md says how to use it with Git and sync tools, that it is not compatible with TiddlyWiki on Node.js, and where the wiki stays one file', () => {
 		const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 		const section = readme.split('\n# Saving each tiddler to a file\n')[1].split('\n# ')[0];
 		const subsections = [...section.matchAll(/^## (.*)$/gm)].map(match => match[1]);
@@ -93,9 +95,13 @@ describe('the tiddler files plugin', () => {
 		assert.match(text, /Add `drafts\/` to `\.gitignore`\./);
 		assert.match(text, /the wiki file rarely/);
 		assert.match(text, /Syncthing, Dropbox or Nextcloud/);
-		assert.match(text, /The plugins of the wiki file are not there/);
-		assert.match(text, /Use one at a time/);
-		assert.match(text, /In a wiki that TiddlyWiki on Node\.js serves, the plugin does nothing: the server saves each tiddler, and the plugin's settings say so\./);
+		const node = section.split('\n## TiddlyWiki on Node.js\n')[1].split('\n## ')[0].replace(/\n\s*/g, ' ');
+		assert.match(node, /^ The plugin is not compatible with TiddlyWiki on Node\.js\. /);
+		assert.match(node, /- In a wiki that TiddlyWiki on Node\.js serves, the plugin does nothing: the server saves each tiddler, and the plugin's settings say so\. The same goes for a wiki that syncs its tiddlers with another server\./);
+		assert.match(node, /- Do not serve `tiddlers` with TiddlyWiki on Node\.js\. It saves some tiddlers its own way, e\.g\. an image as `photo\.png` and `photo\.png\.meta` in place of `photo\.png\.json`, and the plugin cannot read those\./);
+		assert.match(node, /- Where `tiddlers` has such a file, a subfolder or `tiddlywiki\.files`, the plugin stops: it reads and writes nothing there, the wiki stays one file, and the plugin's settings say so\. What TiddlyWiki on Node\.js changed stays in its files\./);
+		assert.match(node, /- To go on with the plugin, move the wiki file to a folder of its own: the plugin writes every tiddler there\./);
+		assert.doesNotMatch(text, /TiddlyWiki on Node\.js can read|Use one at a time|names TiddlyWiki on Node\.js gives|from TiddlyWiki on Node\.js/, 'nothing presents the folder as one for TiddlyWiki on Node.js');
 		assert.match(text, /TiddlyStow v2\]\([^)]*\), which takes PUT at the wiki's address only/);
 		assert.match(text, /asks before it loads them/, 'a folder that already has tiddler files');
 		assert.match(text, /"Keep the wiki's"/);
@@ -103,6 +109,14 @@ describe('the tiddler files plugin', () => {
 		// The settings' label and the dialog's button, as the plugin writes them.
 		assert.ok(text.includes('"' + /> ([^<]*)<\/\$checkbox>/.exec(plugin().tiddlers[P + '/settings'].text)[1] + '"'), 'the setting, by its label');
 		assert.match(text, /"Choose the wiki folder"/);
+	});
+
+	test('README.md has the compatibility with other tools that save each tiddler to a file on its Roadmap, for later', () => {
+		const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+		const roadmap = readme.split('\n# Roadmap\n')[1].split('\n# ')[0].replace(/\n\s*/g, ' ');
+		assert.match(roadmap, /- Compatibility of Native Saver Tiddlers with other tools that save each tiddler to a file, e\.g\. TiddlyWiki on Node\.js \(\[#320\]\(https:\/\/github\.com\/DesignThinkerer\/TW5-browser-nativesaver\/issues\/320\)\)\. Not started: the plugin itself comes first\./);
+		assert.match(roadmap, /- Ideas and bugs go to the \[issues\]\(/);
+		assert.doesNotMatch(roadmap, /Nothing planned/);
 	});
 
 	test('writes its readme and its settings as TiddlyWiki writes its own interface', () => {
@@ -174,6 +188,7 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			keep: /The wiki is saved as one file until it is opened again(?! ?\.)/,
 			password: /The wiki has a password: it is saved as one file(?! ?\.)/,
 			refused: /Tiddler files cannot be kept here: the wiki is saved as one file(?! ?\.)/,
+			node: /The folder tiddlers has files of TiddlyWiki on Node\.js, e\.g\. photo\.png\.meta \. This plugin is not compatible with it: nothing is read or written there, and the wiki is saved as one file\./,
 			none: /Save and reload the wiki to start(?! ?\.)/
 		};
 		const DISABLED = /The wiki is saved as one file\. The files in tiddlers and drafts stay as they are\./;
@@ -196,7 +211,7 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			only(SENTENCES.none, 'no state');
 			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '2' });
 			for (const [state, sentence] of Object.entries(SENTENCES).filter(([state]) => state !== 'none')) {
-				$tw.wiki.addTiddler({ title: STATE, text: state });
+				$tw.wiki.addTiddler({ title: STATE, text: state, ...(state === 'node' ? { file: 'photo.png.meta' } : {}) });
 				only(sentence, state);
 			}
 			// Disabled: whatever the page was doing, it is one file from now on.

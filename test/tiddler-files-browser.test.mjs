@@ -7,8 +7,9 @@
 // file system, which the page's showDirectoryPicker() gives: the server answers HEAD with the
 // size and time of the file there, as one run in that folder. The rest is real.
 //
-// The last tests run TiddlyWiki on Node.js as a server, which syncs each tiddler itself: the
-// plugin leaves the wiki to it.
+// Then TiddlyWiki on Node.js runs as a server, which syncs each tiddler itself: the plugin
+// leaves the wiki to it. Last, that wiki as one file, opened beside the tiddlers its server
+// wrote: the plugin writes nothing there.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -32,16 +33,17 @@ const OWN = [
 ];
 
 // A single-file wiki with the saver, the tiddler files plugin with its setting selected, and
-// tiddlers of its own.
-function buildWiki() {
+// tiddlers of its own, or those of a folder of tiddler files.
+function buildWiki(own = OWN, loadFrom = null) {
 	const folder = mkdtempSync(join(tmpdir(), 'nativesaver-tiddlers-browser-'));
 	mkdirSync(join(folder, 'tiddlers'));
 	writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: [], themes: ['tiddlywiki/vanilla'] }));
 	writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText());
 	writeFileSync(join(folder, 'tiddlers', 'tiddler-files.json'), pluginFileText(TIDDLERS));
-	writeFileSync(join(folder, 'tiddlers', 'own.json'), JSON.stringify([...OWN, { title: ENABLED, text: 'yes' }]));
+	writeFileSync(join(folder, 'tiddlers', 'own.json'), JSON.stringify([...own, { title: ENABLED, text: 'yes' }]));
 	execFileSync(process.execPath, [
 		require.resolve('tiddlywiki/tiddlywiki.js'), folder,
+		...(loadFrom ? ['--load', loadFrom] : []),
 		'--output', join(folder, 'output'),
 		'--render', '$:/core/save/all', '[[wiki.html]]', 'text/plain'
 	], { stdio: 'pipe' });
@@ -56,27 +58,47 @@ const PICKER_STUB = `
 	};
 `;
 
+// The web server of the wiki, as one run in its folder: see above. `page` gives the wiki's page.
+async function serveWiki(html, page) {
+	const server = createServer(async (req, res) => {
+		if (req.method === 'HEAD' && req.url === '/wiki.html') {
+			const stats = await page().evaluate(async () => {
+				const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+				const file = await (await folder.getFileHandle('wiki.html')).getFile();
+				return { size: file.size, modified: file.lastModified };
+			});
+			res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': stats.size, 'last-modified': new Date(stats.modified).toUTCString() });
+			res.end();
+			return;
+		}
+		res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+		res.end(req.url === '/probe' ? '<!doctype html><title>probe</title>' : html);
+	});
+	await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+	return server;
+}
+
+const waitFor = async (check, what, timeout = 20000) => {
+	const deadline = Date.now() + timeout;
+	for (;;) {
+		const result = await check();
+		if (result) {
+			return result;
+		}
+		if (Date.now() > deadline) {
+			throw new Error('Timed out waiting for ' + what);
+		}
+		await new Promise(resolve => setTimeout(resolve, 100));
+	}
+};
+
 describe('tiddler files in Chrome, through the handle of the wiki\'s folder', { skip: skipWithoutChrome }, () => {
 	let server, url, browser, page;
 	const browserDialogs = [];
 
 	before(async () => {
 		const html = buildWiki();
-		server = createServer(async (req, res) => {
-			if (req.method === 'HEAD' && req.url === '/wiki.html') {
-				const stats = await page.evaluate(async () => {
-					const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
-					const file = await (await folder.getFileHandle('wiki.html')).getFile();
-					return { size: file.size, modified: file.lastModified };
-				});
-				res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': stats.size, 'last-modified': new Date(stats.modified).toUTCString() });
-				res.end();
-				return;
-			}
-			res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-			res.end(req.url === '/probe' ? '<!doctype html><title>probe</title>' : html);
-		});
-		await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+		server = await serveWiki(html, () => page);
 		const origin = `http://127.0.0.1:${server.address().port}`;
 		url = origin + '/wiki.html';
 		browser = await launchChrome();
@@ -114,20 +136,6 @@ describe('tiddler files in Chrome, through the handle of the wiki\'s folder', { 
 			return null;
 		}
 	}, path);
-
-	const waitFor = async (check, what, timeout = 15000) => {
-		const deadline = Date.now() + timeout;
-		for (;;) {
-			const result = await check();
-			if (result) {
-				return result;
-			}
-			if (Date.now() > deadline) {
-				throw new Error('Timed out waiting for ' + what);
-			}
-			await new Promise(resolve => setTimeout(resolve, 100));
-		}
-	};
 
 	const file = (path, found, what) => waitFor(async () => {
 		const text = await readFile(path);
@@ -222,19 +230,6 @@ describe('tiddler files in Chrome, in a wiki that TiddlyWiki on Node.js serves',
 			const port = await freePort();
 			const origin = `http://127.0.0.1:${port}`;
 			const server = spawn(process.execPath, [require.resolve(tiddlywiki + '/tiddlywiki.js'), folder, '--listen', 'port=' + port, 'host=127.0.0.1'], { stdio: 'ignore' });
-			const waitFor = async (check, what, timeout = 20000) => {
-				const deadline = Date.now() + timeout;
-				for (;;) {
-					const result = await check();
-					if (result) {
-						return result;
-					}
-					if (Date.now() > deadline) {
-						throw new Error('Timed out waiting for ' + what);
-					}
-					await new Promise(resolve => setTimeout(resolve, 100));
-				}
-			};
 			const page = await (await browser.newContext()).newPage();
 			const problems = [];
 			page.on('pageerror', error => problems.push(error.message));
@@ -267,4 +262,151 @@ describe('tiddler files in Chrome, in a wiki that TiddlyWiki on Node.js serves',
 			}
 		});
 	}
+});
+
+describe('tiddler files in Chrome, beside the tiddlers of a wiki of TiddlyWiki on Node.js', { skip: skipWithoutChrome }, () => {
+	const NODE_TIDDLERS = [
+		{ title: 'Note', text: 'written by the server' },
+		{ title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo=' }
+	];
+	const SETTINGS = '$:/plugins/theophile.dev/nativesaver-tiddlers/settings';
+	const folders = [];
+	const browserDialogs = [];
+	const problems = [];
+	let server, url, browser, page, written;
+
+	before(async () => {
+		// TiddlyWiki on Node.js serves a wiki, and writes the note and the image sent to it.
+		const nodeFolder = mkdtempSync(join(tmpdir(), 'nativesaver-tiddlers-nodefolder-'));
+		folders.push(nodeFolder);
+		const nodeTiddlers = join(nodeFolder, 'tiddlers');
+		mkdirSync(nodeTiddlers);
+		writeFileSync(join(nodeFolder, 'tiddlywiki.info'), JSON.stringify({ plugins: ['tiddlywiki/tiddlyweb', 'tiddlywiki/filesystem'], themes: ['tiddlywiki/vanilla'] }));
+		const port = await freePort();
+		const api = `http://127.0.0.1:${port}`;
+		const node = spawn(process.execPath, [require.resolve('tiddlywiki/tiddlywiki.js'), nodeFolder, '--listen', 'port=' + port, 'host=127.0.0.1'], { stdio: 'ignore' });
+		try {
+			await waitFor(() => fetch(api + '/status').then(response => response.ok, () => false), 'TiddlyWiki on Node.js to listen');
+			for (const tiddler of NODE_TIDDLERS) {
+				const sent = await fetch(api + '/recipes/default/tiddlers/' + encodeURIComponent(tiddler.title), {
+					method: 'PUT', headers: { 'content-type': 'application/json', 'x-requested-with': 'TiddlyWiki' }, body: JSON.stringify(tiddler)
+				});
+				assert.equal(sent.status, 204, tiddler.title);
+			}
+			// The .meta file is written last: with its content there, the three files are whole.
+			const holds = (name, text) => existsSync(join(nodeTiddlers, name)) && readFileSync(join(nodeTiddlers, name), 'utf8').includes(text);
+			await waitFor(() => holds('Note.tid', 'written by the server') && existsSync(join(nodeTiddlers, 'photo.png')) && holds('photo.png.meta', 'type: image/png'), 'the server to write the tiddlers');
+		} finally {
+			const exited = new Promise(resolve => node.once('exit', resolve));
+			node.kill();
+			await exited;
+		}
+		written = Object.fromEntries(readdirSync(nodeTiddlers).sort().map(name => [name, readFileSync(join(nodeTiddlers, name)).toString('base64')]));
+
+		// The same wiki as one file, with the two plugins, in a folder with a copy of those files.
+		const html = buildWiki([], nodeTiddlers);
+		server = await serveWiki(html, () => page);
+		const origin = `http://127.0.0.1:${server.address().port}`;
+		url = origin + '/wiki.html';
+		browser = await launchChrome();
+		page = await (await browser.newContext()).newPage();
+		page.on('dialog', dialog => {
+			browserDialogs.push(dialog.message());
+			dialog.dismiss().catch(() => {});
+		});
+		page.on('pageerror', error => problems.push(error.message));
+		await page.addInitScript(PICKER_STUB);
+		await page.goto(origin + '/probe');
+		await page.evaluate(async ({ html, written }) => {
+			const write = async (dir, name, data) => {
+				const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+				await writable.write(data);
+				await writable.close();
+			};
+			const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes', { create: true });
+			await write(folder, 'wiki.html', html);
+			const tiddlers = await folder.getDirectoryHandle('tiddlers', { create: true });
+			for (const [name, base64] of Object.entries(written)) {
+				await write(tiddlers, name, Uint8Array.from(atob(base64), char => char.charCodeAt(0)));
+			}
+		}, { html, written });
+	}, { timeout: 180000 });
+
+	after(async () => {
+		await browser?.close();
+		server?.close();
+		folders.forEach(folder => rmSync(folder, { recursive: true, force: true }));
+	});
+
+	// What the wiki's folder holds: each file's path, with its content in base64.
+	const folderFiles = () => page.evaluate(async () => {
+		const files = {};
+		const walk = async (dir, prefix) => {
+			for await (const [name, handle] of dir.entries()) {
+				if (handle.kind === 'directory') {
+					await walk(handle, prefix + name + '/');
+				} else {
+					const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+					files[prefix + name] = btoa(String.fromCharCode(...bytes));
+				}
+			}
+		};
+		const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+		await walk(await folder.getDirectoryHandle('tiddlers'), 'tiddlers/');
+		for await (const name of folder.keys()) {
+			if (name !== 'tiddlers' && name !== 'wiki.html') {
+				files[name] = '';
+			}
+		}
+		return files;
+	});
+	const wikiFile = () => page.evaluate(async () => {
+		const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+		return (await (await folder.getFileHandle('wiki.html')).getFile()).text();
+	});
+	const state = () => page.evaluate(STATE => {
+		const tiddler = $tw.wiki.getTiddler(STATE);
+		return tiddler ? [tiddler.fields.text, tiddler.fields.file] : [];
+	}, STATE);
+
+	test('the server wrote the image beside a .meta file, and the wiki file holds its tiddlers', async () => {
+		// The server writes a tiddler of its own too, $:/StoryList, as it starts.
+		assert.deepEqual(Object.keys(written).filter(name => !name.startsWith('$')), ['Note.tid', 'photo.png', 'photo.png.meta']);
+		await page.goto(url);
+		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+		assert.equal(await page.evaluate(() => $tw.syncadaptor && $tw.syncadaptor.name), 'nativesaver-tiddlers');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Note')), 'written by the server');
+		assert.equal(await page.evaluate(() => $tw.wiki.getTiddler('photo.png').fields.type), 'image/png');
+		assert.deepEqual(await state(), ['wait', undefined]);
+	});
+
+	test('once the folder is chosen, the plugin writes nothing in tiddlers, and its settings name a file it cannot read', async () => {
+		await page.waitForSelector('.tc-modal .tc-nativesaver-dialog', { state: 'visible' });
+		await page.click('.tc-modal button:has-text("Choose the wiki folder")');
+		await waitFor(async () => (await state())[0] !== 'wait', 'the folder to be reached');
+		assert.deepEqual(await state(), ['node', 'photo.png.meta']);
+		await page.waitForSelector('.tc-modal-wrapper', { state: 'detached' });
+		await page.evaluate(SETTINGS => $tw.wiki.addTiddler({ title: '$:/StoryList', list: [SETTINGS] }), SETTINGS);
+		const body = page.locator(`.tc-tiddler-frame[data-tiddler-title="${SETTINGS}"] .tc-tiddler-body`);
+		await waitFor(async () => /The folder tiddlers has files of TiddlyWiki on Node\.js, e\.g\. photo\.png\.meta\. This plugin is not compatible with it: nothing is read or written there, and the wiki is saved as one file\./.test(await body.innerText()), 'the settings to say why');
+		const expected = Object.fromEntries(Object.entries(written).map(([name, base64]) => ['tiddlers/' + name, base64]));
+		assert.deepEqual(await folderFiles(), expected, 'the folder is as the server left it');
+	});
+
+	test('an edit is then saved in the wiki file, and the folder stays as the server left it', async () => {
+		await page.evaluate(() => {
+			$tw.wiki.addTiddler({ title: 'Note', text: 'edited in the page' });
+			$tw.wiki.addTiddler({ title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgoAAAAN' });
+		});
+		const saved = await waitFor(async () => {
+			const text = await wikiFile();
+			return text.includes('edited in the page') && text.includes('iVBORw0KGgoAAAAN') ? text : null;
+		}, 'the edits in the wiki file');
+		assert.doesNotMatch(saved, /id="nativesaver-tiddlers-(manifest|open)"/);
+		const expected = Object.fromEntries(Object.entries(written).map(([name, base64]) => ['tiddlers/' + name, base64]));
+		assert.deepEqual(await folderFiles(), expected);
+		assert.deepEqual(await state(), ['node', 'photo.png.meta']);
+		assert.deepEqual(browserDialogs, []);
+		assert.deepEqual(problems, []);
+	});
 });

@@ -3,8 +3,8 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/format.js
 type: application/javascript
 module-type: library
 
-Tiddler groups, .tid and .json files, Node.js file names, and the manifest in <head>, for keeping
-tiddlers as separate files beside the wiki snapshot.
+Tiddler groups, .tid and .json files and their names, the manifest in <head>, and the test for a
+folder of TiddlyWiki on Node.js, for keeping tiddlers as separate files beside the wiki snapshot.
 
 \*/
 
@@ -22,6 +22,27 @@ export const MANIFEST_ID = "nativesaver-tiddlers-manifest";
 export type TiddlerGroup = "ephemeral" | "code" | "draft-of-code" | "draft" | "content";
 
 export type TiddlerExtension = ".tid" | ".json";
+
+// TiddlyWiki on Node.js also keeps tiddlers in ways this plugin does not read: a file with its
+// fields in a .meta file beside it, e.g. an image, a subfolder, tiddlywiki.files. It writes them
+// in place of this plugin's .json files, too. The plugin would then delete those tiddlers from
+// the wiki, or write a second file for each: it is not compatible, and stops in such a folder.
+export class NodeFolderError extends Error {
+    constructor(readonly file: string) {
+        super(`The tiddlers folder has "${file}", which only TiddlyWiki on Node.js reads.`);
+        this.name = "NodeFolderError";
+    }
+}
+
+// Fails with NodeFolderError when a listing of tiddlers/ has such an entry. Sync tools keep
+// hidden folders of their own, e.g. Syncthing's .stfolder. The opening script has the same test.
+export function refuseNodeFolder(entries: { kind: string; name: string }[]) {
+    const found = entries.find(entry =>
+        entry.kind === "directory" ? !entry.name.startsWith(".") : /\.meta$/i.test(entry.name) || entry.name === "tiddlywiki.files");
+    if (found) {
+        throw new NodeFolderError(found.name);
+    }
+}
 
 export type ManifestTuple = [title: string, size: number, mtime: number, hash: string | null];
 

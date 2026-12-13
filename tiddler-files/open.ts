@@ -170,6 +170,16 @@ function prebootMain(
         return AbortSig && typeof AbortSig.timeout === "function" ? AbortSig.timeout(3000) : undefined;
     };
 
+    // What only TiddlyWiki on Node.js reads, as refuseNodeFolder has it: the page then takes
+    // nothing in before it starts, and the adaptor finds the same once it has.
+    const refuseForNode = (folder: string, kind: unknown, name: unknown) => {
+        const forNode = typeof name === "string"
+            && (kind === "directory" ? name.charAt(0) !== "." : /\.meta$/i.test(name) || name === "tiddlywiki.files");
+        if (folder === "tiddlers" && forNode) {
+            throw new Error("A folder of TiddlyWiki on Node.js");
+        }
+    };
+
     interface Reader {
         backend: "server" | "handle";
         list(folder: "tiddlers" | "drafts"): Promise<StorageEntry[]>;
@@ -249,6 +259,7 @@ function prebootMain(
                         }
                         const out: StorageEntry[] = [];
                         for (const item of items) {
+                            refuseForNode(folder, item && item.kind, item && item.name);
                             if (item && item.kind === "file" && typeof item.name === "string" && /\.(tid|json)$/i.test(item.name)) {
                                 const etag = stripWeak(typeof item.etag === "string" ? item.etag : null);
                                 out.push({
@@ -347,6 +358,7 @@ function prebootMain(
                         break;
                     }
                     const [name, handle] = step.value;
+                    refuseForNode(folder, handle && handle.kind, name);
                     if (handle && handle.kind === "file" && /\.(tid|json)$/i.test(name)) {
                         handles.push([name, handle]);
                     }

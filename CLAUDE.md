@@ -85,9 +85,12 @@ plugins have one version and are released together.
   wiki, through `wikiStorage()`; code and the plugins' settings stay in the wiki file, which is
   then a snapshot, saved by the saver (`saveSnapshot`, `markSnapshotDirty` in `src/folder.ts`).
   - `format.ts`: the groups of tiddlers, `.tid` and `.json` files, filenames by the rules of
-    TiddlyWiki on Node.js, the manifest. `store.ts`: what is known of each file, and the
-    syncer's side. `conflicts.ts`: conflict copies, alerts, the revision a draft was opened from,
-    the saver's settings, and the whole-wiki saves while the adaptor is inactive.
+    TiddlyWiki on Node.js, the manifest, and `refuseNodeFolder`: the plugin stops
+    (`NodeFolderError`, the state `node`) where `tiddlers` has what only TiddlyWiki on Node.js
+    reads, i.e. a `.meta` file, a subfolder or `tiddlywiki.files`. `store.ts`: what is known
+    of each file, and the syncer's side. `conflicts.ts`: conflict copies, alerts, the revision
+    a draft was opened from, the saver's settings, and the whole-wiki saves while the adaptor
+    is inactive.
   - `peers.ts`: over http(s), what the tabs of one wiki tell each other of the files they wrote
     or deleted (BroadcastChannel). A tab takes another's revision only when its page has had
     that version, which tab sync gives it (`delivered`, called by the adaptor). Otherwise it
@@ -105,7 +108,10 @@ plugins have one version and are released together.
     tiddlers, the page and the files. `adopt.ts`: the first time, without a manifest, or with
     one whose files are not in the folder: every tiddler is written, and other tiddler files
     are loaded once the user says so (`nst-load-files`, `nst-keep-wiki`, heard by the adaptor;
-    the tiddler `load-files` and an alert ask).
+    the tiddler `load-files` and an alert ask). Each of the three listings of `tiddlers` at
+    opening goes through `refuseNodeFolder`: the first time, with a manifest, and in the
+    opening script, which has its own copy of the test. The adaptor then forgets the manifest:
+    the wiki is one file, as one that never had tiddler files.
   - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `no`: the
     user selects it), the state tiddler the settings read, and "Save to" set to the folder the
     first time. A wiki with a manifest in its page and no setting of its own, as 0.49 left it,
@@ -138,7 +144,8 @@ plugins have one version and are released together.
   (`-adaptor`), the opening script and check (`-open`), what the settings are told
   (`-switch`), two tabs of one wiki, in sync and not (`-tabs`), the plugin as built
   (`-plugin`), and
-  Chrome with a folder handle, and with TiddlyWiki on Node.js as the server (`-browser`);
+  Chrome with a folder handle, with TiddlyWiki on Node.js as the server, and beside the
+  tiddlers that server wrote (`-browser`);
   `loader.test.mjs` has it in the loader.
   `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
   serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
@@ -262,6 +269,12 @@ plugins have one version and are released together.
 - TiddlyWiki uses the first sync adaptor that offers a class, in an order that differs between
   its versions: in a wiki that TiddlyWiki on Node.js serves, 5.4.1 took the tiddler files
   plugin's, and 5.2.2 TiddlyWeb's. So the plugin offers none where another module does.
+- The tiddler files plugin is not compatible with TiddlyWiki on Node.js, and the docs say so:
+  nothing presents `tiddlers` as a folder for it (a test). Its server saves a tiddler that is
+  not wikitext as a file and a `.meta` file, and deletes the plugin's `.json`: a wiki that
+  took that in lost the tiddler from its page. Beside such a folder the first time, the plugin
+  wrote a second file for each such tiddler. Compatibility with other tools that save each
+  tiddler to a file is on the Roadmap in `README.md` (issue #320), not started.
 - Tiddler files need `wikiStorage()`: a server that takes PUT beside the wiki, or the folder's
   handle when the page is in that folder, i.e. opened from disk or served from it. A Chrome
   test over http has to answer HEAD with the size and time of the file in the folder.

@@ -9,7 +9,7 @@ local tab edits (L), and disk files in tiddlers/ and drafts/ (D).
 
 \*/
 
-import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, ManifestEntry, manifestIndex, serializeTiddler, snapshotFingerprintFromTiddlers, tiddlerFileName, TiddlerFilesManifest, tiddlerGroup } from "./format";
+import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, ManifestEntry, manifestIndex, refuseNodeFolder, serializeTiddler, snapshotFingerprintFromTiddlers, tiddlerFileName, TiddlerFilesManifest, tiddlerGroup } from "./format";
 import { isSyncToolConflictFile, sameContent, showConflictAlert } from "./conflicts";
 import { PrebootHandoff, PrebootReadFile, PrebootScan } from "./open";
 import { clearSyncerEntry, expectedFromEntry, expectedFromFile, hasUnsyncedLocalChange, readBytesAndText, readOrNull, StorageEntry, TiddlerFilesStore, WikiStorage } from "./store";
@@ -67,9 +67,14 @@ function sameExactFields(a: any, b: any): boolean {
     return keys.length === Object.keys(fb).length && keys.every(k => Object.prototype.hasOwnProperty.call(fb, k) && fa[k] === fb[k]);
 }
 
+// Fails with NodeFolderError where tiddlers/ has what only TiddlyWiki on Node.js reads.
 async function listFolderFiles(storage: WikiStorage, folder: "tiddlers" | "drafts"): Promise<StorageEntry[]> {
     try {
-        return (await storage.list(folder)).filter(e => e.kind === "file" && /\.(tid|json)$/i.test(e.name));
+        const entries = await storage.list(folder);
+        if (folder === "tiddlers") {
+            refuseNodeFolder(entries);
+        }
+        return entries.filter(e => e.kind === "file" && /\.(tid|json)$/i.test(e.name));
     } catch (err: any) {
         if (err && err.name === "NotFoundError") {
             return [];
