@@ -88,6 +88,10 @@ plugins have one version and are released together.
     TiddlyWiki on Node.js, the manifest. `store.ts`: what is known of each file, and the
     syncer's side. `conflicts.ts`: conflict copies, alerts, the revision a draft was opened from,
     the saver's settings, and the whole-wiki saves while the adaptor is inactive.
+  - `peers.ts`: over http(s), what the tabs of one wiki tell each other of the files they wrote
+    or deleted (BroadcastChannel). A tab takes another's revision only when its page has had
+    that version, which tab sync gives it (`delivered`, called by the adaptor). Otherwise it
+    keeps its own, and its next write finds the file changed.
   - `adaptor.ts`: the sync adaptor. TiddlyWiki picks it as the wiki opens, when the setting is
     selected and Native Saver is there. `save.ts`: writing and deleting one tiddler's file.
   - `manifest-macro.ts`, `manifest.tid`: the manifest in `<head>` at each save (each file's
@@ -126,7 +130,8 @@ plugins have one version and are released together.
   TiddlyWiki's own syncer in the fake page of `tiddler-files-rig.mjs`, over a folder handle and
   a PUT server: the formats (`tiddler-files`), the adaptor, with enabling and disabling it
   (`-adaptor`), the opening script and check (`-open`), what the settings are told
-  (`-switch`), the plugin as built (`-plugin`), and
+  (`-switch`), two tabs of one wiki, in sync and not (`-tabs`), the plugin as built
+  (`-plugin`), and
   Chrome with a folder handle (`-browser`); `loader.test.mjs` has it in the loader.
   `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
   serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
@@ -238,8 +243,8 @@ plugins have one version and are released together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 582 of its 600 lines, and `tiddler-files/reconcile.ts` and `store.ts` near
-  590: a new feature there starts by moving code out.
+- `saver.ts` is at 582 of its 600 lines, and `tiddler-files/reconcile.ts` near 590: a new
+  feature there starts by moving code out.
 - The tiddler files plugin is not in `demo/`, and so not in "Get more plugins", while it is
   experimental. TiddlyWiki runs its adaptor and its macro as it starts: they must load, and do
   nothing, in a wiki without Native Saver.

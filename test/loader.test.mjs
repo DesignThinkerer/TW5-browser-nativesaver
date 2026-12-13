@@ -2370,6 +2370,77 @@ describe('the loader, in Chrome', { skip }, () => {
 	});
 
 	// Last: it stops the server.
+	test('tiddler files in two tabs: in sync, each saves on top of the other without a copy; apart, an edit of a tiddler the other tab saved is kept as a conflict copy', async () => {
+		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
+		const SAVER_SETTINGS = '$:/plugins/slaymaker1907/browser-nativesaver/settings-data';
+		const other = await newPage();
+		const started = tab => waitFor(async () => (await tab.evaluate(STATE => $tw.wiki.getTiddlerText(STATE), STATE)) === 'yes', 'tiddler files to start');
+		const text = (tab, title) => tab.evaluate(title => $tw.wiki.getTiddlerText(title), title);
+		const edit = (tab, text) => tab.evaluate(text => $tw.wiki.addTiddler({ title: 'Shared', text }), text);
+		const copies = tab => tab.evaluate(() => $tw.wiki.filterTiddlers('[prefix[Shared (conflict]]'));
+		const settled = tab => tab.waitForFunction(() => !$tw.syncer.isDirty() && !document.body.classList.contains('tc-dirty'));
+		// The wiki `name`, with the tiddler "Shared" in its file, open in `page` and in `other`.
+		const twoTabs = async (name, own) => {
+			await page.goto(loader);
+			await writeFile(`${name}/${name}.html`, emptyWiki('tiddlywiki-oldest', { plugin: true, tiddlers: [...tiddlerFilesPlugin(), { title: 'Shared', text: 'v1' }, ...own] }));
+			await addWiki(name, `${name}.html`, name);
+			await openWiki(loader + `w/${name}/${name}.html`);
+			await started(page);
+			await fileContains(`${name}/tiddlers/Shared.tid`, 'v1');
+			await fileContains(`${name}/${name}.html`, 'id="nativesaver-tiddlers-open"');
+			await settled(page);
+			await other.goto(loader + `w/${name}/${name}.html`);
+			await other.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
+			await started(other);
+		};
+		const remove = async name => {
+			await page.goto(loader);
+			acceptDialogs = true;
+			try {
+				await page.click(`#wikis li:has(a[href="w/${name}/${name}.html"]) button:has-text("Remove")`);
+				await page.waitForSelector(`#wikis a[href="w/${name}/${name}.html"]`, { state: 'detached' });
+			} finally {
+				acceptDialogs = false;
+			}
+			browserDialogs.pop();
+		};
+
+		// 1. In sync, as wikis are by default: each tab has the other's edit, and saves on top of it.
+		await twoTabs('tidtabs', []);
+		await edit(page, 'from A');
+		await fileContains('tidtabs/tiddlers/Shared.tid', 'from A');
+		await waitFor(async () => (await text(other, 'Shared')) === 'from A', 'the other tab to get the edit');
+		await edit(other, 'from B');
+		await fileContains('tidtabs/tiddlers/Shared.tid', 'from B');
+		await waitFor(async () => (await text(page, 'Shared')) === 'from B', 'the first tab to get the edit');
+		await edit(page, 'A again');
+		await fileContains('tidtabs/tiddlers/Shared.tid', 'A again');
+		await settled(page);
+		await settled(other);
+		assert.deepEqual([await copies(page), await copies(other)], [[], []]);
+		assert.equal(await page.locator('.tc-alert').count() + await other.locator('.tc-alert').count(), 0);
+		await other.goto('about:blank');
+		await remove('tidtabs');
+
+		// 2. Apart, with "Keep open tabs in sync" cleared: the second tab does not have the first one's edit.
+		await twoTabs('tidapart', [{ title: SAVER_SETTINGS, 'sync-tabs?': 'no' }]);
+		await edit(page, 'from A');
+		await fileContains('tidapart/tiddlers/Shared.tid', 'from A');
+		await settled(page);
+		assert.equal(await text(other, 'Shared'), 'v1');
+		await edit(other, 'from B');
+		await waitFor(async () => (await text(other, 'Shared')) === 'from A', 'the file\'s version to come into the second tab');
+		const kept = await copies(other);
+		assert.equal(kept.length, 1);
+		assert.equal(await text(other, kept[0]), 'from B');
+		await other.locator('.tc-alert', { hasText: '"Shared" was modified elsewhere' }).waitFor();
+		await settled(other);
+		assert.match(await readFile('tidapart/tiddlers/Shared.tid'), /\n\nfrom A$/, 'the first tab\'s file is not replaced');
+		assert.deepEqual(browserDialogs, []);
+		await other.close();
+		await remove('tidapart');
+	});
+
 	test('a wiki\'s page is the bytes of its file, with only the manifest link added after <head>', async () => {
 		// Characters outside ASCII before <head>, and a byte that is not UTF-8: é in Latin-1.
 		const before = [...Buffer.from('<!doctype html>\n<!-- Été, 日本語 -->\n<html lang="fr">\n<head data-note="ü">')];

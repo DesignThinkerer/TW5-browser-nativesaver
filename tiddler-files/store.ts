@@ -3,13 +3,14 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/store.js
 type: application/javascript
 module-type: library
 
-In-memory file/hash/ETag index for tiddlers/ and drafts/, BroadcastChannel peer updates,
-<head> manifest snapshot assembly, and desktop sync-tool conflict reconciliation.
+In-memory file/hash/ETag index for tiddlers/ and drafts/, <head> manifest snapshot assembly,
+and desktop sync-tool conflict reconciliation.
 
 \*/
 
 import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, isWikiEncrypted, ManifestTuple, parseManifest, serializeTiddler, TiddlerExtension, tiddlerFileName, TiddlerFilesManifest, tiddlerGroup } from "./format";
 import { isSyncToolConflictFile, makeConflictCopy, sameContent, showConflictAlert } from "./conflicts";
+import { Peers } from "./peers";
 
 export interface StorageEntry { kind: "file" | "directory"; name: string; size: number; lastModified: number; etag?: string; }
 export interface StorageFile extends File { readonly etag?: string; }
@@ -118,27 +119,30 @@ export function expectedFromEntry(entry: StorageEntry): ExpectedVersion {
     };
 }
 
-interface StoreMessage {
-    tabId: string;
-    type: "written" | "deleted";
-    folder: FolderSection;
-    title: string;
-    entry?: TrackedFile;
-}
-
-// Holds tracked file metadata, coordinates file allocation and BroadcastChannel peer updates, and
-// reconciles desktop sync-tool conflicted copies inside tiddlers/.
+// Holds tracked file metadata, coordinates file allocation, and reconciles desktop sync-tool
+// conflicted copies inside tiddlers/. Its `peers` tell the other tabs what it records.
 export class TiddlerFilesStore {
-    private readonly tabId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     private readonly tiddlers = new Map<string, TrackedFile>();
     private readonly drafts = new Map<string, TrackedFile>();
     private readonly knownDiskFiles: Record<FolderSection, Set<string>> = { tiddlers: new Set(), drafts: new Set() };
-    private channel: BroadcastChannel | null = null;
     private activeCheck: () => boolean = () => false;
     private seededManifestPresent = false;
+    readonly peers: Peers;
 
     constructor(private wiki: any) {
-        this.connectChannel();
+        this.peers = new Peers(wiki, {
+            revision: (folder, title) => this.getHash(folder, title),
+            take: (folder, entry) => {
+                this.mapOf(folder).set(entry.title, { ...entry });
+                const syncer = getSyncer(this.wiki);
+                if (syncer && syncer.tiddlerInfo && syncer.tiddlerInfo[entry.title] && entry.hash) {
+                    syncer.tiddlerInfo[entry.title].revision = entry.hash;
+                }
+            },
+            drop: (folder, title) => {
+                this.mapOf(folder).delete(title);
+            }
+        });
     }
 
     setActiveCheck(fn: () => boolean) {
@@ -149,59 +153,8 @@ export class TiddlerFilesStore {
         return this.activeCheck() && !isWikiEncrypted(this.wiki);
     }
 
-    private connectChannel() {
-        if (typeof window === "undefined" || typeof window.BroadcastChannel !== "function" || !window.location) {
-            return;
-        }
-        const { protocol, href, origin, pathname, search } = window.location;
-        if (protocol !== "http:" && protocol !== "https:") {
-            return;
-        }
-        try {
-            const address = typeof href === "string" && href.length > 0
-                ? href.split("#")[0]
-                : `${origin}${pathname}${search || ""}`;
-            const name = `tw-nativesaver-tiddlers:${address}`;
-            this.channel = new window.BroadcastChannel(name);
-            this.channel.onmessage = (event: MessageEvent) => this.onChannelMessage(event.data);
-        } catch {
-            this.channel = null;
-        }
-    }
-
-    private onChannelMessage(msg: any) {
-        if (!msg || msg.tabId === this.tabId || (msg.folder !== "tiddlers" && msg.folder !== "drafts")) {
-            return;
-        }
-        const map = this.mapOf(msg.folder);
-        if (msg.type === "written" && msg.entry && typeof msg.entry.title === "string") {
-            map.set(msg.entry.title, { ...msg.entry });
-            const syncer = getSyncer(this.wiki);
-            if (syncer && syncer.tiddlerInfo && syncer.tiddlerInfo[msg.entry.title] && msg.entry.hash) {
-                syncer.tiddlerInfo[msg.entry.title].revision = msg.entry.hash;
-            }
-        } else if (msg.type === "deleted" && typeof msg.title === "string") {
-            map.delete(msg.title);
-        }
-    }
-
-    private postMessage(msg: StoreMessage) {
-        if (this.channel) {
-            try {
-                this.channel.postMessage(msg);
-            } catch {
-            }
-        }
-    }
-
     destroy() {
-        if (this.channel) {
-            try {
-                this.channel.close();
-            } catch {
-            }
-            this.channel = null;
-        }
+        this.peers.destroy();
     }
 
     private mapOf(folder: FolderSection): Map<string, TrackedFile> {
@@ -329,7 +282,7 @@ export class TiddlerFilesStore {
         this.mapOf(folder).set(entry.title, { ...entry });
         this.knownDiskFiles[folder].delete(entry.file);
         if (broadcast) {
-            this.postMessage({ tabId: this.tabId, type: "written", folder, title: entry.title, entry });
+            this.peers.post("written", folder, entry.title, entry);
         }
     }
 
@@ -340,7 +293,7 @@ export class TiddlerFilesStore {
             this.mapOf(folder).delete(title);
         }
         if (broadcast) {
-            this.postMessage({ tabId: this.tabId, type: "deleted", folder, title });
+            this.peers.post("deleted", folder, title);
         }
     }
 

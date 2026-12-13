@@ -327,7 +327,8 @@ while the wiki is open comes in the next time it opens.
 A file changed elsewhere is never replaced by an edit of this page. The file's version comes
 into the wiki, this page's version is kept as a tiddler named after it, e.g.
 "HelloThere (conflict 2026-12-01 10-30-00)", and an alert says so. Compare the two, then delete
-one.
+one. Another tab of the wiki counts as elsewhere when this page does not have its edits: from
+disk, or with "Keep open tabs in sync" disabled.
 
 The first time, in a folder that already has other tiddler files, e.g. one from TiddlyWiki on
 Node.js, the plugin asks before it loads them: an alert sends to its settings, which have two
@@ -405,7 +406,8 @@ library that has File Uploads. Its version is this plugin's, from `src/plugin.in
 `tiddler-files/` is the tiddler files plugin, Native Saver Tiddlers: `adaptor.ts` is the sync
 adaptor, which TiddlyWiki's syncer calls for each tiddler that changed, `reconcile.ts` brings
 the wiki and the files together as the wiki opens, `adopt.ts` does so the first time, in a
-folder that may have other tiddler files, `open.ts` and `open-hook.ts` are the script
+folder that may have other tiddler files, `peers.ts` is what the tabs of one wiki tell each
+other of the files they wrote, `open.ts` and `open-hook.ts` are the script
 in `<head>` that reads the changed files before TiddlyWiki starts, and `manifest-macro.ts`
 writes that script and the list of files at each save. Its version is this plugin's too.
 
@@ -441,7 +443,8 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
   the sync adaptor, with TiddlyWiki's own syncer, over the fake folder and the fake server
   (`-adaptor`), with enabling and disabling it, and a folder that already has tiddler files;
   the script in `<head>` and the check as the wiki opens (`-open`); what its settings are told,
-  and a wiki file that came without its tiddler files (`-switch`); the plugin as it
+  and a wiki file that came without its tiddler files (`-switch`); two tabs of one wiki, in
+  sync and not (`-tabs`); the plugin as it
   is built, with its settings and its readme (`-plugin`); and in Chrome, through the handle
   of a folder the wiki is served from (`-browser`). `loader.test.mjs` runs it in the loader.
 - `release.test.mjs` checks the release notes made from `CHANGELOG.md` and the Release workflow.
