@@ -227,3 +227,6 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
 46. In the demo, follow the three steps of its last note: `tiddlers` in the folder then has a
     file for each tiddler. In a wiki with Native Saver, "Get more plugins", then "Native
     Saver", lists Native Saver Tiddlers.
+47. Put the wiki file, without its own `tiddlers`, beside the `tiddlers` folder of a wiki of
+    TiddlyWiki on Node.js that has an image, and open it from disk: the plugin's settings name
+    a `.meta` file, and that folder does not change.

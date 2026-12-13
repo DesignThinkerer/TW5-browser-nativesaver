@@ -105,7 +105,11 @@ plugins have one version and are released together.
     tiddlers, the page and the files. `adopt.ts`: the first time, without a manifest, or with
     one whose files are not in the folder: every tiddler is written, and other tiddler files
     are loaded once the user says so (`nst-load-files`, `nst-keep-wiki`, heard by the adaptor;
-    the tiddler `load-files` and an alert ask).
+    the tiddler `load-files` and an alert ask). A `tiddlers` folder with what only TiddlyWiki
+    on Node.js reads (a `.meta` file, a subfolder, `tiddlywiki.files`) is left as it is there
+    (`NodeFolderError`, the state `node`): the plugin would write a second file for each such
+    tiddler. The check uses the listing that step makes anyway, so a wiki that already has
+    its files is not checked.
   - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `no`: the
     user selects it), the state tiddler the settings read, and "Save to" set to the folder the
     first time. A wiki with a manifest in its page and no setting of its own, as 0.49 left it,
@@ -138,7 +142,8 @@ plugins have one version and are released together.
   (`-adaptor`), the opening script and check (`-open`), what the settings are told
   (`-switch`), two tabs of one wiki, in sync and not (`-tabs`), the plugin as built
   (`-plugin`), and
-  Chrome with a folder handle, and with TiddlyWiki on Node.js as the server (`-browser`);
+  Chrome with a folder handle, with TiddlyWiki on Node.js as the server, and beside the
+  tiddlers that server wrote (`-browser`);
   `loader.test.mjs` has it in the loader.
   `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
   serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.

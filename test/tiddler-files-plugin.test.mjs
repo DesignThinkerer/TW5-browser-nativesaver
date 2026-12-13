@@ -77,6 +77,7 @@ describe('the tiddler files plugin', () => {
 		assert.match(readme, /password/);
 		assert.match(readme, /TiddlyStow v2/);
 		assert.match(readme, /A wiki that ~TiddlyWiki on Node\.js serves, or that syncs its tiddlers with another server, keeps doing so: this plugin does nothing there\./);
+		assert.match(readme, /\* A `tiddlers` folder with files that only ~TiddlyWiki on Node\.js reads is left as it is, and the wiki stays one file: a `\.meta` file, a subfolder, `tiddlywiki\.files`\. To use the plugin, move the wiki file to a folder of its own\.\n/);
 	});
 
 	test('README.md says how to use it with Git, sync tools and TiddlyWiki on Node.js, and where the wiki stays one file', () => {
@@ -96,6 +97,8 @@ describe('the tiddler files plugin', () => {
 		assert.match(text, /The plugins of the wiki file are not there/);
 		assert.match(text, /Use one at a time/);
 		assert.match(text, /In a wiki that TiddlyWiki on Node\.js serves, the plugin does nothing: the server saves each tiddler, and the plugin's settings say so\./);
+		assert.match(text, /The plugin does not read what only TiddlyWiki on Node\.js writes: a `\.meta` file beside an image, a subfolder, `tiddlywiki\.files`\. It would write a second file for each of those tiddlers\. So it writes nothing in a `tiddlers` folder that has one when it starts there: the wiki stays one file, and the plugin's settings say so\./);
+		assert.match(text, /To use the plugin on that wiki, move the wiki file to a folder of its own: the plugin writes every tiddler there, in files TiddlyWiki on Node\.js can read\./);
 		assert.match(text, /TiddlyStow v2\]\([^)]*\), which takes PUT at the wiki's address only/);
 		assert.match(text, /asks before it loads them/, 'a folder that already has tiddler files');
 		assert.match(text, /"Keep the wiki's"/);
@@ -174,6 +177,7 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			keep: /The wiki is saved as one file until it is opened again(?! ?\.)/,
 			password: /The wiki has a password: it is saved as one file(?! ?\.)/,
 			refused: /Tiddler files cannot be kept here: the wiki is saved as one file(?! ?\.)/,
+			node: /The folder tiddlers has files of TiddlyWiki on Node\.js that this plugin cannot read, e\.g\. photo\.png\.meta \. Nothing is written there: the wiki is saved as one file\./,
 			none: /Save and reload the wiki to start(?! ?\.)/
 		};
 		const DISABLED = /The wiki is saved as one file\. The files in tiddlers and drafts stay as they are\./;
@@ -196,7 +200,7 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			only(SENTENCES.none, 'no state');
 			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '2' });
 			for (const [state, sentence] of Object.entries(SENTENCES).filter(([state]) => state !== 'none')) {
-				$tw.wiki.addTiddler({ title: STATE, text: state });
+				$tw.wiki.addTiddler({ title: STATE, text: state, ...(state === 'node' ? { file: 'photo.png.meta' } : {}) });
 				only(sentence, state);
 			}
 			// Disabled: whatever the page was doing, it is one file from now on.

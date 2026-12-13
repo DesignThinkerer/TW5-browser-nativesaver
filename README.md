@@ -364,8 +364,14 @@ its tiddlers and writes them there.
 
 `tiddlers/` is a folder TiddlyWiki on Node.js can read, with a `tiddlywiki.info` beside it.
 The plugins of the wiki file are not there: TiddlyWiki on Node.js needs its own. Use one at a
-time, the wiki file or TiddlyWiki on Node.js, and close the other first. Its `.meta` files and
-subfolders are not read yet.
+time, the wiki file or TiddlyWiki on Node.js, and close the other first.
+
+The plugin does not read what only TiddlyWiki on Node.js writes: a `.meta` file beside an
+image, a subfolder, `tiddlywiki.files`. It would write a second file for each of those
+tiddlers. So it writes nothing in a `tiddlers` folder that has one when it starts there: the
+wiki stays one file, and the plugin's settings say so. To use the plugin on that wiki, move
+the wiki file to a folder of its own: the plugin writes every tiddler there, in files
+TiddlyWiki on Node.js can read.
 
 In a wiki that TiddlyWiki on Node.js serves, the plugin does nothing: the server saves each
 tiddler, and the plugin's settings say so. The same goes for a wiki that syncs its tiddlers
@@ -455,13 +461,14 @@ Run `npm test`. It compiles the TypeScript and runs the `node:test` suites in `t
 - The `tiddler-files` tests run the tiddler files plugin on the current TiddlyWiki and the
   oldest: its files and their names, against TiddlyWiki on Node.js (`tiddler-files.test.mjs`);
   the sync adaptor, with TiddlyWiki's own syncer, over the fake folder and the fake server
-  (`-adaptor`), with enabling and disabling it, and a folder that already has tiddler files;
+  (`-adaptor`), with enabling and disabling it, a folder that already has tiddler files, and
+  one with what only TiddlyWiki on Node.js reads;
   the script in `<head>` and the check as the wiki opens (`-open`); what its settings are told,
   and a wiki file that came without its tiddler files (`-switch`); two tabs of one wiki, in
   sync and not (`-tabs`); the plugin as it
   is built, with its settings and its readme (`-plugin`); and in Chrome, through the handle
-  of a folder the wiki is served from, and in a wiki that TiddlyWiki on Node.js serves
-  (`-browser`). `loader.test.mjs` runs it in the loader.
+  of a folder the wiki is served from, in a wiki that TiddlyWiki on Node.js serves, and beside
+  the tiddlers that server wrote (`-browser`). `loader.test.mjs` runs it in the loader.
 - `release.test.mjs` checks the release notes made from `CHANGELOG.md` and the Release workflow.
 - `loader.test.mjs` runs the loader (`loader/`) in Chrome, served as GitHub Pages serves it:
   adding a wiki, its address and the files beside it, saving a wiki without the plugin and

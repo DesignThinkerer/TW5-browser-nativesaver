@@ -10,7 +10,7 @@ the HTML snapshot, keeping code/settings in the snapshot and guarding against pe
 
 import { hasSaver, isSnapshotOnlyTiddler, isWikiEncrypted, TiddlerFilesManifest, tiddlerGroup, TiddlerGroup } from "./format";
 import { canAwaitFolderStorage, DraftRevisions, FallbackCoordinator, PendingBase, SAVER_SETTINGS, SAVER_STATUS } from "./conflicts";
-import { FolderChoice, openWithoutManifest, stopAsking } from "./adopt";
+import { FolderChoice, NodeFolderError, openWithoutManifest, stopAsking } from "./adopt";
 import { consumePrebootHandoff, PrebootHandoff } from "./open";
 import { prebootDraftBaseLookup, reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
 import { deleteContentFile, FileContext, saveContentFile } from "./save";
@@ -52,6 +52,7 @@ export class TiddlerFilesAdaptor {
     private refreshQueued = false;
     private folderChoice: FolderChoice = "ask";
     private askedStorage: WikiStorage | null = null;
+    private nodeFolder: { storage: WikiStorage; file: string } | null = null;
     private reopenFromWiki = false;
     private unregisterFolder: (() => void) | null = null;
     private changeListener: ((changes: Record<string, any>) => void) | null = null;
@@ -283,13 +284,13 @@ export class TiddlerFilesAdaptor {
     }
 
     // `state` is what the settings say from now on. Without one, they keep what they said.
-    private leaveStorage(applicable: boolean, state: FilesState | null) {
+    private leaveStorage(applicable: boolean, state: FilesState | null, file?: string) {
         this.storage = null;
         this.storageReady = false;
         this.reconciledStorage = null;
         this.modeApplicable = applicable;
         if (state) {
-            writeState(this.wiki, state);
+            writeState(this.wiki, state, file);
         }
         if (!applicable) {
             this.flushSyncer();
@@ -303,6 +304,7 @@ export class TiddlerFilesAdaptor {
                 this.reopenFromWiki = true;
             }
             this.askedStorage = null;
+            this.nodeFolder = null;
             stopAsking(this.wiki);
             this.leaveStorage(false, isPluginEnabled(this.wiki) ? "password" : null);
             return;
@@ -313,8 +315,10 @@ export class TiddlerFilesAdaptor {
             return;
         }
         const canWrite = await this.checkCanWrite(nextStorage);
-        if (!canWrite || this.askedStorage === nextStorage) {
-            this.leaveStorage(false, canWrite ? "ask" : "refused");
+        // A folder left to TiddlyWiki on Node.js is not listed again until the setting is cleared.
+        const forNode = this.nodeFolder && this.nodeFolder.storage === nextStorage ? this.nodeFolder.file : null;
+        if (!canWrite || forNode || this.askedStorage === nextStorage) {
+            this.leaveStorage(false, !canWrite ? "refused" : forNode ? "node" : "ask", forNode || undefined);
             return;
         }
         this.modeApplicable = true;
@@ -323,7 +327,12 @@ export class TiddlerFilesAdaptor {
             let reconciled: ReconcileResult | null;
             try {
                 reconciled = await withWikiSaveLock(() => this.openFolder(nextStorage));
-            } catch (_err) {
+            } catch (err) {
+                if (err instanceof NodeFolderError) {
+                    this.nodeFolder = { storage: nextStorage, file: err.file };
+                    this.leaveStorage(false, "node", err.file);
+                    return;
+                }
                 this.writableCache.set(nextStorage, false);
                 this.leaveStorage(false, "refused");
                 return;

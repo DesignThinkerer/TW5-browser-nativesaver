@@ -187,6 +187,42 @@ for (const core of CORES) describe('the state of tiddler files, on ' + core.labe
 			}
 		});
 
+		test('a wiki file opened beside the tiddlers of TiddlyWiki on Node.js, and none of its own, says "node" with a filename, and writes nothing there', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const first = open({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Note', text: 'wiki note' }, { title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo=' }] });
+			try {
+				await first.flushAndWait();
+				await until(() => savedManifest(first, world) && savedManifest(first, world).snapshot, 'the wiki file saved with its files');
+			} finally {
+				first.close();
+			}
+			for (const path of world.filesUnder('folder/tiddlers/')) {
+				world.files.delete(path);
+			}
+			// The folder of a wiki that TiddlyWiki on Node.js serves: an image has its fields in a .meta file.
+			world.writeFile('folder/tiddlers/a note from elsewhere.tid', 'title: Note\n\ndisk note');
+			world.writeFile('folder/tiddlers/photo.png', 'PNG');
+			world.writeFile('folder/tiddlers/photo.png.meta', 'title: photo.png\ntype: image/png\n');
+			const there = world.filesUnder('folder/tiddlers/').sort();
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'node');
+				assert.equal(tab.wiki.getTiddler(STATE).fields.file, 'photo.png.meta');
+				assert.equal(tab.adaptor.isActive(), false);
+				assert.deepEqual(tab.alerts(), [], 'no question, and no alert');
+				assert.equal(tab.wiki.getTiddlerText('Note'), 'wiki note', 'the wiki keeps its tiddlers');
+
+				tab.wiki.addTiddler({ title: 'Note', text: 'wiki note 2' });
+				await tab.flushAndWait();
+				await until(() => storeOf(world.content('folder/wiki.html')).some(fields => fields.text === 'wiki note 2'), 'the edit saved in the wiki file');
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), there);
+				assert.equal(savedManifest(tab, world), null, 'one file, as a wiki that never had tiddler files');
+			} finally {
+				tab.close();
+			}
+		});
+
 		test('disabled in the settings, then enabled again in the same page, says "yes" again', async () => {
 			const { world, url, onDisk } = backend.makeWorld();
 			const tab = open({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Alpha', text: 'first' }] });

@@ -6,7 +6,8 @@ module-type: library
 Turning tiddler files on for a wiki whose page has no manifest: writes every content tiddler and
 draft into tiddlers/ and drafts/, resuming an export cut short, and asks once before loading a
 folder that already has other tiddler files (e.g. from TiddlyWiki on Node.js): the files then win,
-and the wiki's differing versions are kept as conflict copies.
+and the wiki's differing versions are kept as conflict copies. A folder with what only TiddlyWiki
+on Node.js reads is left as it is.
 
 \*/
 
@@ -37,6 +38,20 @@ export function stopAsking(wiki: any) {
     }
 }
 
+// TiddlyWiki on Node.js also keeps tiddlers in ways this plugin does not read: a file with its
+// fields in a .meta file beside it, e.g. an image, a subfolder, tiddlywiki.files. The plugin would
+// write a second file for each of those tiddlers that the wiki holds, so it writes nothing there.
+export class NodeFolderError extends Error {
+    constructor(readonly file: string) {
+        super(`The tiddlers folder has "${file}", which only TiddlyWiki on Node.js reads.`);
+        this.name = "NodeFolderError";
+    }
+}
+
+// Sync tools keep hidden folders of their own, e.g. Syncthing's .stfolder.
+const onlyForNode = (entry: StorageEntry) =>
+    entry.kind === "directory" ? !entry.name.startsWith(".") : /\.meta$/i.test(entry.name) || entry.name === "tiddlywiki.files";
+
 export interface FolderFile { file: string; tiddler: any; hash: string; size: number; mtime: number; etag?: string; }
 export interface FolderScan { same: FolderFile[]; differ: FolderFile[]; }
 
@@ -58,7 +73,8 @@ function preferredFile(title: string, a: string, b: string): boolean {
 }
 
 // Reads every tiddler file a page may take in: `same` holds the wiki's content already, `differ`
-// would change or add a tiddler. Sync tools' conflicted copies are left to the store.
+// would change or add a tiddler. Sync tools' conflicted copies are left to the store. Fails with
+// NodeFolderError, before it reads a file, in a folder with what only TiddlyWiki on Node.js reads.
 export async function scanFolder(wiki: any, storage: WikiStorage): Promise<FolderScan> {
     let entries: StorageEntry[];
     try {
@@ -68,6 +84,10 @@ export async function scanFolder(wiki: any, storage: WikiStorage): Promise<Folde
             return { same: [], differ: [] };
         }
         throw err;
+    }
+    const forNode = entries.find(onlyForNode);
+    if (forNode) {
+        throw new NodeFolderError(forNode.name);
     }
     const lookup = (name: string) => wiki.getTiddler(name);
     const files = entries.filter(e => e.kind === "file" && /\.(tid|json)$/i.test(e.name) && !isSyncToolConflictFile(e.name));
@@ -184,7 +204,8 @@ export async function exportWiki(wiki: any, store: TiddlerFilesStore, storage: W
 }
 
 // Opening without a manifest. Resolves to null while the user has not chosen to load the files
-// that would change the wiki, or chose to keep the wiki's version for this visit.
+// that would change the wiki, or chose to keep the wiki's version for this visit. Fails as
+// scanFolder does, with nothing written.
 export async function openWithoutManifest(options: ReconcileOptions, choice: FolderChoice): Promise<ReconcileResult | null> {
     const { wiki, store, storage, storeInWiki } = options;
     if (choice === "keep") {
