@@ -6,11 +6,14 @@
 // system. So the wiki is served by a web server from its folder, "notes" in the origin private
 // file system, which the page's showDirectoryPicker() gives: the server answers HEAD with the
 // size and time of the file there, as one run in that folder. The rest is real.
+//
+// The last tests run TiddlyWiki on Node.js as a server, which syncs each tiddler itself: the
+// plugin leaves the wiki to it.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -187,4 +190,81 @@ describe('tiddler files in Chrome, through the handle of the wiki\'s folder', { 
 		assert.equal(await page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[Kept (conflict]]').length), 0);
 		assert.deepEqual(browserDialogs, []);
 	});
+});
+
+// A port nothing listens on, for a server that takes its port as an argument.
+const freePort = () => new Promise(resolve => {
+	const probe = createServer();
+	probe.listen(0, '127.0.0.1', () => {
+		const { port } = probe.address();
+		probe.close(() => resolve(port));
+	});
+});
+
+describe('tiddler files in Chrome, in a wiki that TiddlyWiki on Node.js serves', { skip: skipWithoutChrome }, () => {
+	let browser;
+	before(async () => {
+		browser = await launchChrome();
+	});
+	after(async () => {
+		await browser?.close();
+	});
+
+	for (const tiddlywiki of ['tiddlywiki', 'tiddlywiki-oldest']) {
+		test(`on ${tiddlywiki}, the server's sync adaptor keeps the wiki, with the plugin's setting selected, and its settings say so`, async () => {
+			// A wiki folder with the two plugins, and the setting selected.
+			const folder = mkdtempSync(join(tmpdir(), 'nativesaver-tiddlers-node-'));
+			mkdirSync(join(folder, 'tiddlers'));
+			writeFileSync(join(folder, 'tiddlywiki.info'), JSON.stringify({ plugins: ['tiddlywiki/tiddlyweb', 'tiddlywiki/filesystem'], themes: ['tiddlywiki/vanilla'] }));
+			writeFileSync(join(folder, 'tiddlers', 'plugin.json'), pluginFileText());
+			writeFileSync(join(folder, 'tiddlers', 'tiddler-files.json'), pluginFileText(TIDDLERS));
+			writeFileSync(join(folder, 'tiddlers', 'own.json'), JSON.stringify([{ title: ENABLED, text: 'yes' }, { title: 'Kept', text: 'on the server' }]));
+			const port = await freePort();
+			const origin = `http://127.0.0.1:${port}`;
+			const server = spawn(process.execPath, [require.resolve(tiddlywiki + '/tiddlywiki.js'), folder, '--listen', 'port=' + port, 'host=127.0.0.1'], { stdio: 'ignore' });
+			const waitFor = async (check, what, timeout = 20000) => {
+				const deadline = Date.now() + timeout;
+				for (;;) {
+					const result = await check();
+					if (result) {
+						return result;
+					}
+					if (Date.now() > deadline) {
+						throw new Error('Timed out waiting for ' + what);
+					}
+					await new Promise(resolve => setTimeout(resolve, 100));
+				}
+			};
+			const page = await (await browser.newContext()).newPage();
+			const problems = [];
+			page.on('pageerror', error => problems.push(error.message));
+			try {
+				await waitFor(() => fetch(origin + '/status').then(response => response.ok, () => false), 'TiddlyWiki on Node.js to listen');
+				await page.goto(origin + '/');
+				await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.syncer);
+				assert.equal(await page.evaluate(() => $tw.syncadaptor.name), 'tiddlyweb');
+				assert.equal(await page.evaluate(ENABLED => $tw.wiki.getTiddlerText(ENABLED), ENABLED), 'yes');
+				assert.equal(await page.evaluate(STATE => $tw.wiki.getTiddlerText(STATE), STATE), 'server');
+				// The plugin's settings, as the user reads them.
+				const SETTINGS = '$:/plugins/theophile.dev/nativesaver-tiddlers/settings';
+				await page.evaluate(SETTINGS => $tw.wiki.addTiddler({ title: '$:/StoryList', list: [SETTINGS] }), SETTINGS);
+				const body = page.locator(`.tc-tiddler-frame[data-tiddler-title="${SETTINGS}"] .tc-tiddler-body`);
+				await waitFor(async () => /The wiki syncs its tiddlers with a server, e\.g\. TiddlyWiki on Node\.js: this plugin does nothing here/.test(await body.innerText()), 'the settings to say why');
+				assert.doesNotMatch(await body.innerText(), /Save and reload the wiki to start|The wiki is saved as one file/);
+				// An edit goes to the server, which writes the tiddler's file itself.
+				await page.evaluate(() => $tw.wiki.addTiddler({ title: 'New note', text: 'from the browser' }));
+				const file = join(folder, 'tiddlers', 'New note.tid');
+				await waitFor(() => existsSync(file) && /from the browser/.test(readFileSync(file, 'utf8')), 'the server to write the tiddler');
+				// What the plugin tells its settings stays in the page.
+				assert.deepEqual(readdirSync(join(folder, 'tiddlers')).filter(name => /nativesaver-tiddlers_state/.test(name)), []);
+				assert.deepEqual(problems, []);
+			} finally {
+				await page.context().close();
+				const exited = new Promise(resolve => server.once('exit', resolve));
+				server.kill();
+				await exited;
+				rmSync(folder, { recursive: true, force: true });
+			}
+		});
+	}
 });

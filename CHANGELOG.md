@@ -3,6 +3,13 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.50.1
+
+- **Native Saver Tiddlers does nothing in a wiki that TiddlyWiki on Node.js serves**, or that
+  syncs its tiddlers with another server, and its settings say so. Before, with its setting
+  selected, it took the place of the server's sync on TiddlyWiki 5.4.
+- Native Saver and its companion are unchanged.
+
 ## 0.50.0
 
 - **Native Saver Tiddlers is in "Get more plugins"**, under "Native Saver", and in the demo.

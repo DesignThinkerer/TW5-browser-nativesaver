@@ -2,6 +2,8 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/settings
 
 <$checkbox tiddler="$:/config/nativesaver-tiddlers/enabled" field="text" checked="yes" unchecked="no" default="no"> Save each tiddler to a file of its own</$checkbox>
 
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state]get[text]match[server]]" variable="ignore"><p>The wiki syncs its tiddlers with a server, e.g. ~TiddlyWiki on Node.js: this plugin does nothing here</p></$list>
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state]get[text]else[none]!match[server]]" variable="ignore">
 <$list filter="[[$:/config/nativesaver-tiddlers/enabled]get[text]else[no]match[yes]]" variable="ignore" emptyMessage="<p>The wiki is saved as one file. The files in <code>tiddlers</code> and <code>drafts</code> stay as they are.</p>">
 <$vars state={{{ [[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state]get[text]else[none]] }}} count={{{ [[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files]get[count]else[0]] }}}>
 <$list filter="[<state>match[yes]]" variable="ignore"><p>Tiddlers go into <code>tiddlers</code> beside the wiki file, and drafts into <code>drafts</code></p></$list>
@@ -18,6 +20,7 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/settings
 <$list filter="[<state>match[refused]]" variable="ignore"><p>Tiddler files cannot be kept here: the wiki is saved as one file</p></$list>
 <$list filter="[<state>match[none]]" variable="ignore"><p>Save and reload the wiki to start</p></$list>
 </$vars>
+</$list>
 </$list>
 
 <$list filter="[[$:/plugins/slaymaker1907/browser-nativesaver/ui/folder]is[shadow]]" variable="ignore" emptyMessage="<p>Needs the Native Saver plugin</p>">

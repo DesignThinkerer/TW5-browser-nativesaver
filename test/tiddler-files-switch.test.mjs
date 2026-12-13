@@ -349,4 +349,27 @@ for (const core of CORES) describe('the state of tiddler files, on ' + core.labe
 			cleared.close();
 		}
 	});
+
+	test('where the wiki syncs with a server, a save keeps the manifest without the opening script, as with the setting cleared', async () => {
+		const { world, url } = BACKENDS[0].makeWorld();
+		const first = open({ world, url, autoPick: true, tiddlers: [{ title: 'Alpha', text: 'first' }] });
+		try {
+			await first.flushAndWait();
+			await until(() => savedManifest(first, world) && savedManifest(first, world).snapshot, 'the wiki file saved with its files');
+		} finally {
+			first.close();
+		}
+		// The same wiki, with the plugin of a server, e.g. TiddlyWeb's for TiddlyWiki on Node.js.
+		const tab = reopen(world, url, { attachSyncer: false, otherAdaptors: { '$:/plugins/tiddlywiki/tiddlyweb/tiddlywebadaptor.js': { adaptorClass: class {} } } });
+		try {
+			assert.equal(tab.adaptorMod.adaptorClass, undefined);
+			assert.equal(state(tab), 'server');
+			const html = tab.renderHtml();
+			assert.match(html, /id="nativesaver-tiddlers-manifest"/);
+			assert.doesNotMatch(html, /id="nativesaver-tiddlers-open"/, 'no file is read before TiddlyWiki starts');
+			assert.doesNotMatch(html, /"snapshot":"/);
+		} finally {
+			tab.close();
+		}
+	});
 });

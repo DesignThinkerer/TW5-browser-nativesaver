@@ -49,6 +49,35 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		on.close();
 	});
 
+	test('adaptor.js leaves the wiki to another sync adaptor, as in a wiki that TiddlyWiki on Node.js serves, and tells the settings', () => {
+		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
+		const TIDDLYWEB = '$:/plugins/tiddlywiki/tiddlyweb/tiddlywebadaptor.js';
+		// TiddlyWiki uses the first sync adaptor that offers a class: this one offers none then.
+		const served = openAdaptorTab({ attachSyncer: false, otherAdaptors: { [TIDDLYWEB]: { adaptorClass: class {} } } });
+		assert.equal(served.adaptorMod.adaptorClass, undefined);
+		assert.equal(served.wiki.getTiddlerText(STATE), 'server');
+		served.close();
+
+		// The settings say so with the setting cleared too.
+		const cleared = openAdaptorTab({ enabled: false, attachSyncer: false, otherAdaptors: { [TIDDLYWEB]: { adaptorClass: class {} } } });
+		assert.equal(cleared.adaptorMod.adaptorClass, undefined);
+		assert.equal(cleared.wiki.getTiddlerText(STATE), 'server');
+		cleared.close();
+
+		// TiddlyWeb's module offers no class in a page opened from disk: a copy of such a wiki
+		// saves its tiddlers to files.
+		const copy = openAdaptorTab({ attachSyncer: false, otherAdaptors: { [TIDDLYWEB]: {} } });
+		assert.equal(typeof copy.adaptorMod.adaptorClass, 'function');
+		assert.notEqual(copy.wiki.getTiddlerText(STATE), 'server');
+		copy.close();
+
+		// On Node.js nothing is told: the plugin does not run there.
+		const node = openAdaptorTab({ browserFlag: false, attachSyncer: false, otherAdaptors: { [TIDDLYWEB]: { adaptorClass: class {} } } });
+		assert.equal(node.adaptorMod.adaptorClass, undefined);
+		assert.equal(node.wiki.getTiddlerText(STATE), undefined);
+		node.close();
+	});
+
 	for (const backend of BACKENDS) describe('over ' + backend.name, () => {
 		test('routes content to tiddlers/, drafts to drafts/, code to snapshot, and ignores ephemeral tiddlers', async () => {
 			const { world, url, onDisk } = backend.makeWorld();

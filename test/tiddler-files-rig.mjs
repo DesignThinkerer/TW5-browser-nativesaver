@@ -95,7 +95,8 @@ export const rigFor = $tw => function openAdaptorTab({
 	browserFlag = true,
 	attachSyncer = true,
 	autoPick = false,
-	pickers = true
+	pickers = true,
+	otherAdaptors = null
 } = {}) {
 	const browser = createBrowser({ world, url, revision, indexedDB });
 	const win = browser.window;
@@ -220,6 +221,20 @@ export const rigFor = $tw => function openAdaptorTab({
 		...$tw.utils,
 		...win.$tw.utils
 	};
+	// `otherAdaptors`: the other modules of type syncadaptor in the wiki, by title, with what each
+	// exports, as TiddlyWiki gives them. This plugin's own is being loaded: it exports nothing yet.
+	if (otherAdaptors) {
+		fakeTw.modules = {
+			forEachModuleOfType(type, callback) {
+				if (type === 'syncadaptor') {
+					callback('$:/plugins/theophile.dev/nativesaver-tiddlers/adaptor.js', {});
+					for (const [title, exports] of Object.entries(otherAdaptors)) {
+						callback(title, exports);
+					}
+				}
+			}
+		};
+	}
 	win.$tw = fakeTw;
 
 	let renderCount = 0;

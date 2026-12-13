@@ -93,7 +93,7 @@ plugins have one version and are released together.
     that version, which tab sync gives it (`delivered`, called by the adaptor). Otherwise it
     keeps its own, and its next write finds the file changed.
   - `adaptor.ts`: the sync adaptor. TiddlyWiki picks it as the wiki opens, when the setting is
-    selected and Native Saver is there. It tells the saver's tab sync what the files had before
+    selected, Native Saver is there, and no other sync adaptor has the wiki. It tells the saver's tab sync what the files had before
     a tab opened (`writtenBefore`): that tab has read the files, and is not sent those.
     `save.ts`: writing and deleting one tiddler's file.
   - `manifest-macro.ts`, `manifest.tid`: the manifest in `<head>` at each save (each file's
@@ -109,7 +109,9 @@ plugins have one version and are released together.
   - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `no`: the
     user selects it), the state tiddler the settings read, and "Save to" set to the folder the
     first time. A wiki with a manifest in its page and no setting of its own, as 0.49 left it,
-    counts as selected, and the adaptor writes its setting (`keepSelected`). Cleared,
+    counts as selected, and the adaptor writes its setting (`keepSelected`).
+    `hasOtherSyncAdaptor` says whether the wiki syncs with a server: the plugin then does
+    nothing, and the state is `server`. Cleared,
     the wiki is one file again: the manifest stays, without `snapshot` and without the opening
     script, and the page checks the wiki against the files when the setting is selected again.
   - `settings.tid`, `readme.tid`, `plugin.info` (no version: the build takes the saver's).
@@ -136,7 +138,8 @@ plugins have one version and are released together.
   (`-adaptor`), the opening script and check (`-open`), what the settings are told
   (`-switch`), two tabs of one wiki, in sync and not (`-tabs`), the plugin as built
   (`-plugin`), and
-  Chrome with a folder handle (`-browser`); `loader.test.mjs` has it in the loader.
+  Chrome with a folder handle, and with TiddlyWiki on Node.js as the server (`-browser`);
+  `loader.test.mjs` has it in the loader.
   `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
   serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
   `sw.test.mjs` runs functions of the loader's service worker in Node, with fake handles.
@@ -256,6 +259,9 @@ plugins have one version and are released together.
   only as the wiki opens, and picks the sync adaptor then. TiddlyWiki runs its adaptor and
   its macro as it starts: they must load, and do nothing, in a wiki without Native Saver, or
   with the setting cleared.
+- TiddlyWiki uses the first sync adaptor that offers a class, in an order that differs between
+  its versions: in a wiki that TiddlyWiki on Node.js serves, 5.4.1 took the tiddler files
+  plugin's, and 5.2.2 TiddlyWeb's. So the plugin offers none where another module does.
 - Tiddler files need `wikiStorage()`: a server that takes PUT beside the wiki, or the folder's
   handle when the page is in that folder, i.e. opened from disk or served from it. A Chrome
   test over http has to answer HEAD with the size and time of the file in the folder.
