@@ -282,7 +282,7 @@ plugins have one version and are released together.
   not wikitext as a file and a `.meta` file, and deletes the plugin's `.json`: a wiki that
   took that in lost the tiddler from its page. Beside such a folder the first time, the plugin
   wrote a second file for each such tiddler. Compatibility with other tools that save each
-  tiddler to a file is on the Roadmap in `README.md` (issue #320), not started.
+  tiddler to a file is not planned (issue #320, closed).
 - A hash in the manifest is that of the file as it was written. Up to 0.50, text that was not
   wikitext went to a `.json` file, and such a file stays until its tiddler is edited. So the
   wiki file's copy of a tiddler is compared with that hash in the format of its file

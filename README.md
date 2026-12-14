@@ -402,10 +402,6 @@ was disabled needs a save and a reload first.
 
 # Roadmap
 
-- Compatibility of Native Saver Tiddlers with other tools that save each tiddler to a file,
-  e.g. TiddlyWiki on Node.js
-  ([#320](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues/320)). Not
-  started: the plugin itself comes first.
 - Ideas and bugs go to the
   [issues](https://github.com/DesignThinkerer/TW5-browser-nativesaver/issues).
 
