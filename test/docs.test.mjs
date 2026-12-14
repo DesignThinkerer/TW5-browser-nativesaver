@@ -100,6 +100,8 @@ describe('docs/ files', () => {
 		assert.match(hero, /<h2 id="plugin">Plugin <small>Inside your wiki<\/small><\/h2>/);
 		// The loader's warning, beside its button.
 		assert.match(hero.slice(loader, plugin), /Install only plugins you trust/);
+		// A visitor without a wiki starts there too: the loader creates one.
+		assert.match(hero, /<p>Select a folder, for your wiki or a new one: it opens at an address of its own, with lasting access\.<\/p>/);
 	});
 
 	test('index.html gives the loader its steps beside the plugin\'s, and says which of the two has each feature', () => {
@@ -111,7 +113,10 @@ describe('docs/ files', () => {
 		const features = html.slice(html.indexOf('<section aria-labelledby="features">'), html.indexOf('<section aria-labelledby="conflicts">'));
 		assert.match(features, /<h2 id="features">What they do<\/h2>/);
 		const who = [...features.matchAll(/<dt>[^<]+<small>([^<]+)<\/small><\/dt>/g)].map(match => match[1]);
-		assert.deepEqual(who, ['both', 'loader; plugin over http(s)', 'both', 'plugin', 'plugin']);
+		assert.deepEqual(who, ['both', 'loader; plugin over http(s)', 'both', 'plugin over http(s)', 'plugin', 'plugin']);
+		// What the plugin does by default, and the page did not say: tabs in sync, backups compressed.
+		assert.match(features, /<dt>Keep open tabs in sync <small>plugin over http\(s\)<\/small><\/dt>\s*<dd>An edit shows in the other tabs\.<\/dd>/);
+		assert.match(features, /<dd>If you want them, in the loader too: one every 10 minutes at most, 20 kept, compressed\.<\/dd>/);
 	});
 
 	test('index.html shows what the plugin does with changes made elsewhere, with its dialog', () => {
