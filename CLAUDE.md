@@ -76,7 +76,8 @@ plugins have one version and are released together.
   `startup.ts` sends File Uploads its tiddlers (`tm-upload-tiddlers`) when that storage can be
   written, and tells the settings whether it can. `files.ts` lists the files no tiddler points
   to, and puts the files back into their tiddlers once the user confirms, for the settings'
-  buttons (`nsf-list-unused`, `nsf-ask-put-back`, `nsf-put-back`, heard by `startup.ts`, which
+  buttons (`nsf-list-unused`, `nsf-ask-put-back`, `nsf-put-back`, `nsf-try-again`, heard by
+  `startup.ts`, which
   forgets what they found when the wiki file or the files' folder changes). Neither deletes a
   file. `config-uploader.tid` and
   `config-uploads-enabled.tid` are File Uploads' two settings as shadows: `nativesaver` as its
@@ -340,6 +341,14 @@ plugins have one version and are released together.
   any version that differs from the installed one. `companion.test.mjs` stands in for it;
   `browser.test.mjs` runs the three plugins together in the demo. Its alerts do not show an
   uploader's error: the companion logs the reason to the console.
+- File Uploads stops its task at the first error an uploader gives for a file, and leaves the
+  files after it in the wiki. So the companion's uploader gives none: without an address the
+  tiddler keeps its content, the reason goes to the tiddler the settings list (`not-moved`),
+  and one alert of the companion's own shows as the task ends. `startup.ts` sends such a
+  tiddler again only when it changes, when the wiki file or the files' folder does, when
+  files can be moved again, or on "Try again": not at each save. Where the user enabled File
+  Uploads' own uploads, a task that ends well starts again at once: there the uploader gives
+  the error as the task ends (`deinitialize`).
 - The settings of File Uploads are compared as they are: a `.tid` file for one must not end
   with a line break ("no", not "no" and a new line).
 - File Uploads sends files at every change of the wiki, and an uploader that cannot write

@@ -8,6 +8,12 @@ title: $:/plugins/theophile.dev/nativesaver-files/settings
 </$list>
 </$list>
 
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/not-moved]indexes[]limit[1]]" variable="ignore">
+<p>These files could not be moved out of the wiki:</p>
+<ul><$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/not-moved]indexes[]]" variable="title"><li><$text text=<<title>>/>: <$text text={{{ [[$:/temp/plugins/theophile.dev/nativesaver-files/not-moved]getindex<title>] }}}/></li></$list></ul>
+<p><$button message="nsf-try-again">Try again</$button></p>
+</$list>
+
 <$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[yes]] [[$:/temp/plugins/theophile.dev/nativesaver-files/can-move]get[text]match[folder]]" variable="ignore">
 <p><$button message="nsf-list-unused">List unused files</$button> <$button message="nsf-ask-put-back">Put the files back into the wiki</$button></p>
 <p>Putting them back disables moving files out, or File Uploads would move them out again. No file is deleted.</p>

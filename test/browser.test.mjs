@@ -581,6 +581,31 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			}, 'the wiki to be saved without the image');
 			assert.deepEqual(smaller.photo, { text: 0, uri: 'files/my%20photo.png' });
 			assert.deepEqual(browserDialogs, []);
+
+			// A file that cannot be written, here because a folder has its name, does not hold back the one after it.
+			await page.evaluate(async () => {
+				const notes = await (await navigator.storage.getDirectory()).getDirectoryHandle('notes');
+				await (await notes.getDirectoryHandle('files')).getDirectoryHandle('blocked.png', { create: true });
+				$tw.wiki.addTiddler({ title: 'blocked.png', type: 'image/png', text: 'iVBORw0KGgo' + 'B'.repeat(120000) });
+				$tw.wiki.addTiddler({ title: 'second.png', type: 'image/png', text: 'iVBORw0KGgo' + 'C'.repeat(120000) });
+			});
+			await page.waitForFunction(() => $tw.wiki.getTiddler('second.png').fields._canonical_uri === 'files/second.png');
+			const NOT_MOVED = '$:/temp/plugins/theophile.dev/nativesaver-files/not-moved';
+			await page.waitForFunction(title => $tw.wiki.getTiddler(title) && $tw.wiki.filterTiddlers('[prefix[$:/temp/alerts/]]').length === 1, NOT_MOVED);
+			assert.ok(await page.evaluate(() => $tw.wiki.getTiddlerText('blocked.png').length > 100000), 'the tiddler keeps its content');
+			assert.deepEqual(Object.keys(await page.evaluate(title => $tw.wiki.getTiddlerData(title), NOT_MOVED)), ['blocked.png']);
+			// The alert links to the companion, and its settings say which file, and why.
+			const alert = page.locator('.tc-alert').first();
+			assert.match(await alert.textContent(), /A file could not be moved out of the wiki: the settings of Native Saver Companion say why/);
+			assert.equal(await alert.locator('a.tc-tiddlylink').getAttribute('href'), '#' + encodeURIComponent('$:/plugins/theophile.dev/nativesaver-files'));
+			const settings = await page.evaluate(() => $tw.wiki.renderTiddler('text/plain', '$:/plugins/theophile.dev/nativesaver-files/settings'));
+			assert.match(settings, /These files could not be moved out of the wiki:\s*blocked\.png: \S[^\n]*\s*Try again/);
+			// Two saves later it was not tried again: still one alert, shown once.
+			await startSave('with a file that was not moved');
+			await waitFor(async () => await saverState() === 'ready', 'the save');
+			await page.waitForTimeout(600);
+			// TiddlyWiki counts an alert that is shown again.
+			assert.deepEqual(await page.evaluate(() => [$tw.wiki.filterTiddlers('[prefix[$:/temp/alerts/]]').length, $tw.wiki.filterTiddlers('[prefix[$:/temp/alerts/]has[count]]').length]), [1, 0]);
 		} finally {
 			servedFolder = null;
 		}

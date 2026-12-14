@@ -14,6 +14,37 @@ export const name = "nativesaver";
 const FOLDER_CONFIG = "$:/config/nativesaver-files/folder";
 const DEFAULT_FOLDER = "files";
 const NO_STORAGE = "The files beside the wiki cannot be written now.";
+const PLUGIN = "$:/plugins/theophile.dev/nativesaver-files";
+// File Uploads' own uploads: while enabled, it starts again after a task that ends well.
+const OWN_UPLOADS_CONFIG = "$:/config/fileUploads/uploadsEnabled";
+// The files that could not be moved, by tiddler, with the reason: the settings list them.
+const NOT_MOVED = "$:/temp/plugins/theophile.dev/nativesaver-files/not-moved";
+
+function changeNotMoved(change: (list: Record<string, string>) => void) {
+    const before: Record<string, string> = $tw.wiki.getTiddlerData(NOT_MOVED, {});
+    const list = { ...before };
+    change(list);
+    const titles = Object.keys(list);
+    if (titles.length === Object.keys(before).length && titles.every(title => list[title] === before[title])) {
+        return;
+    }
+    if (titles.length) {
+        $tw.wiki.setTiddlerData(NOT_MOVED, list);
+    } else {
+        $tw.wiki.deleteTiddler(NOT_MOVED);
+    }
+}
+
+// Takes off that list the tiddlers `which` names: all of them when it names none.
+export function forgetNotMoved(which: (title: string) => boolean = () => true) {
+    changeNotMoved(list => {
+        for (const title of Object.keys(list)) {
+            if (which(title)) {
+                delete list[title];
+            }
+        }
+    });
+}
 
 // The files beside the wiki, by path from the wiki's folder, as the saver plugin gives them (its
 // storage.js): through the folder's handle, or by PUT on a server. A write never replaces a
@@ -131,6 +162,7 @@ interface Logger {
 
 class Uploader {
     private storage: WikiStorage | null = null;
+    private notMoved = 0;
 
     // The alerts of File Uploads do not say why a file was not moved: the console does.
     constructor(private logger?: Logger) {}
@@ -147,16 +179,37 @@ class Uploader {
 
     uploadFile(item: UploadItem, callback: (error: unknown, info: UploadInfo) => void) {
         this.write(item).then(
-            address => callback(null, { title: item.title, canonical_uri: address, uploadComplete: true }),
+            address => {
+                forgetNotMoved(title => title === item.title);
+                callback(null, { title: item.title, canonical_uri: address, uploadComplete: true });
+            },
             error => {
                 if (this.logger) {
                     this.logger.log(`Could not move "${item.title}" out of the wiki:`, error);
                 }
-                callback(error || "error", { title: item.title });
+                // Without an address, the tiddler keeps its content. Given an error, File Uploads
+                // would stop its task here, before the files after this one.
+                this.notMoved++;
+                changeNotMoved(list => {
+                    list[item.title] = String((error && (error as Error).message) || error || "error");
+                });
+                callback(null, { title: item.title });
             });
     }
 
-    deinitialize(callback: () => void) {
+    // One alert for the task's files that were not moved. Where File Uploads' own uploads are
+    // enabled, it is given the error instead, and shows it: it would start again at once.
+    deinitialize(callback: (error?: unknown) => void) {
+        if (!this.notMoved) {
+            callback();
+            return;
+        }
+        const text = `${this.notMoved === 1 ? "A file" : `${this.notMoved} files`} could not be moved out of the wiki: the settings of [[Native Saver Companion|${PLUGIN}]] say why`;
+        if ($tw.wiki.getTiddlerText(OWN_UPLOADS_CONFIG, "yes").trim() === "yes") {
+            callback(text);
+            return;
+        }
+        new $tw.utils.Logger("nativesaver-files").alert(text);
         callback();
     }
 

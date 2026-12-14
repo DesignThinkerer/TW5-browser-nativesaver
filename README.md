@@ -276,6 +276,10 @@ hand. Wikitext, a backup, or another wiki in the folder, can still use them. "Pu
 back into the wiki" asks first, with the number of files and their size. It puts each file
 beside the wiki back into its tiddler, after disabling moving files out.
 
+A file that cannot be written, e.g. under a name the folder refuses, does not hold back the
+others. An alert says so once, and the companion's settings list it with the reason. It is
+tried again when its tiddler changes, when the folder does, or with "Try again".
+
 To try it, the
 [demo wiki](https://designthinkerer.github.io/TW5-browser-nativesaver/demo.html) has the three
 plugins, set up: save it into a folder with "Choose the wiki folder", then open that copy.

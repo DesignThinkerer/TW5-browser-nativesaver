@@ -26,6 +26,22 @@ const FOLDER_CONFIG = '$:/config/nativesaver-files/folder';
 // File Uploads' two settings, which the companion ships.
 const UPLOADER_CONFIG = '$:/config/fileUploader';
 const ENABLED_CONFIG = '$:/config/fileUploads/uploadsEnabled';
+// The files that could not be moved, by tiddler, with the reason: for the settings.
+const NOT_MOVED = '$:/temp/plugins/theophile.dev/nativesaver-files/not-moved';
+// Copied out of TiddlyWiki's sandbox, to compare with objects made here.
+const notMoved = () => JSON.parse(JSON.stringify($tw.wiki.getTiddlerData(NOT_MOVED, {})));
+// What TiddlyWiki shows as alerts while `run` runs: on Node.js they go to console.error.
+const alertsOf = async run => {
+	const alerts = [];
+	const real = console.error;
+	console.error = (...parts) => { alerts.push(parts.join(' ').replace(/\x1b\[[0-9;]*m/g, '')); };
+	try {
+		await run();
+	} finally {
+		console.error = real;
+	}
+	return alerts;
+};
 
 let $tw;
 
@@ -74,22 +90,28 @@ const notesStorage = world => STORAGES[0].make(world);
 for (const kind of STORAGES) describe('the uploader for File Uploads, on ' + core + ', through ' + kind.name, () => {
 	const item = (title, type, content) => ({ title, filename: title, type, getBlob: () => new Blob([content], { type }) });
 	// One upload task for `items`, run as File Uploads runs it.
-	const upload = async (items, { world = new World(), storage = kind.make(world), noLogger = false } = {}) => {
+	const upload = async (items, { world = new World(), storage = kind.make(world), noLogger = false, keepNotMoved = false } = {}) => {
 		$tw.testWikiStorage = storage;
+		if (!keepNotMoved) {
+			$tw.wiki.deleteTiddler(NOT_MOVED);
+		}
 		// File Uploads gives its logger, which writes to the console.
 		const logged = [];
 		const logger = { log: (...parts) => logged.push(parts.map(part => String(part && part.message || part)).join(' ')) };
 		const task = $tw.modules.execute(P + '/uploader.js').create(noLogger ? undefined : { logger });
 		const results = [];
+		let endError = null;
 		const initError = await new Promise(resolve => task.initialize(resolve));
-		if (!initError) {
-			for (const one of items) {
-				// What the module gives comes from TiddlyWiki's sandbox: copied, to compare it with objects made here.
-				results.push(await new Promise(resolve => task.uploadFile(one, (error, info) => resolve({ error: error ? String(error.message || error) : null, info: JSON.parse(JSON.stringify(info)) }))));
+		const alerts = await alertsOf(async () => {
+			if (!initError) {
+				for (const one of items) {
+					// What the module gives comes from TiddlyWiki's sandbox: copied, to compare it with objects made here.
+					results.push(await new Promise(resolve => task.uploadFile(one, (error, info) => resolve({ error: error ? String(error.message || error) : null, info: JSON.parse(JSON.stringify(info)) }))));
+				}
+				endError = await new Promise(resolve => task.deinitialize(error => resolve(error ? String(error.message || error) : null)));
 			}
-			await new Promise(resolve => task.deinitialize(resolve));
-		}
-		return { world, results, logged, initError: initError || null };
+		});
+		return { world, results, logged, alerts, endError, notMoved: notMoved(), initError: initError || null };
 	};
 	const uploaded = async (title, type, options) => {
 		const { world, results } = await upload([item(title, type, 'DATA')], options);
@@ -168,24 +190,56 @@ for (const kind of STORAGES) describe('the uploader for File Uploads, on ' + cor
 		assert.deepEqual(results, []);
 	});
 
-	test('a write that fails gives an error and no address, so that the tiddler keeps its content', async () => {
+	test('a write that fails gives no address, so that the tiddler keeps its content, and no error: File Uploads goes on with the next file', async () => {
 		const world = new World();
 		world.failNextWrite = true;
-		const { results } = await upload([item('photo.png', 'image/png', 'PNGDATA')], { world });
-		assert.ok(results[0].error);
+		const { results, notMoved } = await upload([item('photo.png', 'image/png', 'PNGDATA'), item('other.png', 'image/png', 'OTHER')], { world });
+		assert.equal(results[0].error, null, 'File Uploads stops its task at an error');
 		assert.deepEqual(results[0].info, { title: 'photo.png' });
+		assert.deepEqual(results[1], { error: null, info: { title: 'other.png', canonical_uri: 'files/other.png', uploadComplete: true } });
+		assert.deepEqual(Object.keys(notMoved), ['photo.png'], 'the settings say which file, and why');
+		assert.ok(notMoved['photo.png']);
 		// The writable is aborted: while one is open, Chrome keeps a swap file beside the file.
 		assert.equal(world.openWritables, 0);
 	});
 
-	test('a file that is not whole once written gives an error too', async () => {
+	test('a file that is not whole once written is not moved either', async () => {
 		const world = new World();
 		// A storage that keeps only the start of what is written.
 		const storage = kind.make(world);
 		const lossy = { ...storage, write: (path, blob) => storage.write(path, blob.slice(0, 3)) };
-		const { results } = await upload([item('photo.png', 'image/png', 'PNGDATA')], { world, storage: lossy });
-		assert.match(results[0].error, /not written whole/);
+		const { results, notMoved } = await upload([item('photo.png', 'image/png', 'PNGDATA')], { world, storage: lossy });
+		assert.match(notMoved['photo.png'], /not written whole/);
 		assert.deepEqual(results[0].info, { title: 'photo.png' });
+	});
+
+	test('tells once, as the task ends, that files were not moved, and forgets a file once it is moved', async () => {
+		const world = new World();
+		world.failWritesTo.add('notes/files/photo.png').add('notes/files/other.png');
+		const items = [item('photo.png', 'image/png', 'PNGDATA'), item('other.png', 'image/png', 'OTHER'), item('third.png', 'image/png', 'THIRD')];
+		const failed = await upload(items, { world });
+		assert.deepEqual(failed.alerts, ['2 files could not be moved out of the wiki: the settings of [[Native Saver Companion|' + P + ']] say why']);
+		assert.equal(failed.endError, null);
+		assert.deepEqual(Object.keys(failed.notMoved).sort(), ['other.png', 'photo.png']);
+		world.failWritesTo.delete('notes/files/other.png');
+		const again = await upload(items.slice(0, 2), { world, storage: $tw.testWikiStorage, keepNotMoved: true });
+		assert.deepEqual(again.alerts, ['A file could not be moved out of the wiki: the settings of [[Native Saver Companion|' + P + ']] say why']);
+		assert.deepEqual(Object.keys(again.notMoved), ['photo.png']);
+		assert.deepEqual((await upload(items)).alerts, [], 'nothing when all went well');
+	});
+
+	test('where File Uploads\' own uploads are enabled, gives it the error as the task ends: it would start again at once', async () => {
+		const world = new World();
+		world.failNextWrite = true;
+		$tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+		try {
+			const { results, alerts, endError } = await upload([item('photo.png', 'image/png', 'PNGDATA'), item('other.png', 'image/png', 'OTHER')], { world });
+			assert.equal(results[1].info.canonical_uri, 'files/other.png', 'the other file is moved all the same');
+			assert.match(endError, /^A file could not be moved out of the wiki/);
+			assert.deepEqual(alerts, [], 'File Uploads shows the error it is given');
+		} finally {
+			$tw.wiki.deleteTiddler(ENABLED_CONFIG);
+		}
 	});
 
 	test('says why in the console: the alert of File Uploads only names the tiddler', async () => {
@@ -194,14 +248,14 @@ for (const kind of STORAGES) describe('the uploader for File Uploads, on ' + cor
 		const failed = await upload([item('photo.png', 'image/png', 'PNGDATA')], { world });
 		assert.equal(failed.logged.length, 1);
 		assert.ok(failed.logged[0].startsWith('Could not move "photo.png" out of the wiki: '), failed.logged[0]);
-		assert.ok(failed.logged[0].endsWith(failed.results[0].error), 'with the reason: ' + failed.logged[0]);
+		assert.ok(failed.logged[0].endsWith(failed.notMoved['photo.png']), 'with the reason: ' + failed.logged[0]);
 		const noStorage = await upload([item('photo.png', 'image/png', 'PNGDATA')], { storage: null });
 		assert.deepEqual(noStorage.logged, [String(noStorage.initError)]);
 		assert.deepEqual((await upload([item('photo.png', 'image/png', 'PNGDATA')])).logged, [], 'nothing when all went well');
-		// Called without a logger, it still gives its errors.
+		// Called without a logger, it still says which file was not moved.
 		const silent = new World();
 		silent.failNextWrite = true;
-		assert.ok((await upload([item('photo.png', 'image/png', 'PNGDATA')], { world: silent, noLogger: true })).results[0].error);
+		assert.ok((await upload([item('photo.png', 'image/png', 'PNGDATA')], { world: silent, noLogger: true })).notMoved['photo.png']);
 	});
 
 	test('the folder has the name given in the settings, as one folder', async () => {
@@ -210,8 +264,8 @@ for (const kind of STORAGES) describe('the uploader for File Uploads, on ' + cor
 			$tw.wiki.addTiddler({ title: FOLDER, text: 'my attachments' });
 			if (kind === STORAGES[1]) {
 				// The loader writes under "files" and "backups" only, and says so: nothing is moved.
-				const { world, results } = await upload([item('photo.png', 'image/png', 'DATA')]);
-				assert.match(results[0].error, /^Could not write "my attachments\/photo.png": 405 Only the wiki, and files under "files\/"/);
+				const { world, results, notMoved } = await upload([item('photo.png', 'image/png', 'DATA')]);
+				assert.match(notMoved['photo.png'], /^Could not write "my attachments\/photo.png": 405 Only the wiki, and files under "files\/"/);
 				assert.deepEqual(results[0].info, { title: 'photo.png' });
 				assert.deepEqual(world.filesUnder('notes/my attachments/'), []);
 			} else {
@@ -229,6 +283,19 @@ for (const kind of STORAGES) describe('the uploader for File Uploads, on ' + cor
 	});
 });
 
+// The page's root widget, which hears the messages, and the companion's startup: once for the file.
+let started = false;
+const startCompanion = () => {
+	if (!started) {
+		started = true;
+		// A real widget, as filters need one.
+		$tw.rootWidget = $tw.wiki.makeWidget($tw.wiki.parseText('text/vnd.tiddlywiki', ''));
+		$tw.modules.execute(P + '/startup.js').startup();
+	}
+};
+// Sends a message to the root widget's own listeners, as a button of the settings does.
+const message = type => Object.getPrototypeOf($tw.rootWidget).dispatchEvent.call($tw.rootWidget, { type });
+
 describe('starting the uploads, on ' + core, () => {
 	// What the plugin sent to File Uploads, and whether File Uploads is in the middle of a task.
 	let sent = [];
@@ -240,12 +307,10 @@ describe('starting the uploads, on ' + core, () => {
 	const titles = event => Array.from($tw.wiki.filterTiddlers(event.param));
 
 	before(() => {
-		// The page's root widget, which hears the messages: a real widget, as filters need one.
-		$tw.rootWidget = $tw.wiki.makeWidget($tw.wiki.parseText('text/vnd.tiddlywiki', ''));
+		// File Uploads' settings are the plugins' own: its filter, and the uploader the companion selects.
+		startCompanion();
 		$tw.rootWidget.dispatchEvent = event => { sent.push(event); return true; };
 		$tw.uploadHandler = { isDirty: () => busy };
-		// File Uploads' settings are the plugins' own: its filter, and the uploader the companion selects.
-		$tw.modules.execute(P + '/startup.js').startup();
 	});
 
 	// Each test starts with no image in the wiki, a storage that can be written to, and nothing sent.
@@ -282,21 +347,47 @@ describe('starting the uploads, on ' + core, () => {
 		assert.deepEqual(titles(sent[0]), ['photo.png']);
 	});
 
-	test('does not send a tiddler again at every change of the wiki, only when it changes or the saver\'s status does', async () => {
+	test('does not send a tiddler again at every change of the wiki or at each save, only when it or the folder changes, files can be moved again, or "Try again" is clicked', async () => {
+		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready', file: 'notes/wiki.html' });
 		await start();
 		image('photo.png');
 		await settle();
 		assert.equal(sent.length, 1);
-		// File Uploads failed: the tiddler is as it was.
+		// The file was not moved: the tiddler is as it was.
 		$tw.wiki.addTiddler({ title: 'Note', text: 'typing' });
 		await settle();
 		assert.equal(sent.length, 1, 'not for another tiddler\'s change');
+		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready', file: 'notes/wiki.html', 'last-saved': 'now' });
+		await settle();
+		assert.equal(sent.length, 1, 'not at a save, which changes the saver\'s status');
 		image('photo.png', 'B'.repeat(120000));
 		await settle();
 		assert.equal(sent.length, 2, 'the tiddler changed');
-		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready', file: 'notes/wiki.html' });
+		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready', file: 'other/wiki.html' });
 		await settle();
-		assert.equal(sent.length, 3, 'the saver\'s status changed: another folder, or access allowed');
+		assert.equal(sent.length, 3, 'the wiki is saved to another folder');
+		try {
+			$tw.wiki.addTiddler({ title: FOLDER_CONFIG, text: 'photos' });
+			await settle();
+			assert.equal(sent.length, 4, 'another folder for the files');
+		} finally {
+			$tw.wiki.deleteTiddler(FOLDER_CONFIG);
+		}
+		await settle();
+		sent = [];
+		// Access is lost, then allowed again: the settings are told, and the tiddler is sent again.
+		$tw.testWikiStorage = null;
+		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'permission', file: 'other/wiki.html' });
+		await settle();
+		assert.deepEqual(sent, []);
+		$tw.testWikiStorage = notesStorage(new World());
+		$tw.wiki.addTiddler({ title: SAVER_STATUS, state: 'ready', file: 'other/wiki.html' });
+		await settle();
+		await settle();
+		assert.equal(sent.length, 1, 'files can be moved again');
+		message('nsf-try-again');
+		await settle();
+		assert.equal(sent.length, 2, '"Try again"');
 	});
 
 	test('tells the settings whether files can be moved, at each change of the saver\'s status', async () => {
@@ -657,7 +748,7 @@ describe('the files moved out, on ' + core, () => {
 			$tw.rootWidget = rootWidget;
 			delete $tw.wiki.addEventListener;
 		}
-		assert.deepEqual([...listeners.keys()].sort(), ['nsf-ask-put-back', 'nsf-list-unused', 'nsf-put-back']);
+		assert.deepEqual([...listeners.keys()].sort(), ['nsf-ask-put-back', 'nsf-list-unused', 'nsf-put-back', 'nsf-try-again']);
 	});
 
 	test('the startup button listeners catch unexpected storage rejections instead of leaking unhandled rejections', async () => {
@@ -762,8 +853,12 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 			assert.match(text(), /List unused files/, 'the files beside the wiki can still be read');
 			$tw.wiki.deleteTiddler(FOLDER_CONFIG);
 			assert.match(text(), /Needs the Native Saver plugin(?! ?\.)/, 'the saver is not in this wiki');
+			assert.doesNotMatch(text(), /could not be moved|Try again/);
+			$tw.wiki.addTiddler({ title: NOT_MOVED, type: 'application/json', text: JSON.stringify({ 'bad.png': 'The name is not allowed.', 'My Photo': 'No space left.' }) });
+			assert.match(text(), /These files could not be moved out of the wiki: My Photo: No space left\. bad\.png: The name is not allowed\. Try again/);
 		} finally {
 			before ? $tw.wiki.addTiddler(before) : $tw.wiki.deleteTiddler(CAN_MOVE);
+			$tw.wiki.deleteTiddler(NOT_MOVED);
 		}
 	});
 
@@ -785,6 +880,121 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 			assert.equal($tw.wiki.getTiddlerText('SQPL'), 'From the site');
 		} finally {
 			$tw.wiki.deleteTiddler('SQPL');
+		}
+	});
+});
+
+describe('with File Uploads\' own handler, on ' + core, () => {
+	const SAVED = { title: SAVER_STATUS, state: 'ready', file: 'notes/wiki.html' };
+	const settle = (ms = 900) => new Promise(resolve => setTimeout(resolve, ms));
+	const TITLES = ['a.png', 'bad.png', 'c.png', 'd.png'];
+	const out = () => TITLES.filter(title => $tw.wiki.getTiddler(title).fields._canonical_uri);
+	let world;
+	let handler;
+	let refused;
+
+	before(() => {
+		startCompanion();
+		// The root widget's own dispatch, which a test above replaced, and no image of the tests above.
+		delete $tw.rootWidget.dispatchEvent;
+		for (const title of $tw.wiki.filterTiddlers('[all[tiddlers]type[image/png]]')) {
+			$tw.wiki.deleteTiddler(title);
+		}
+		handler = $tw.uploadHandler;
+		// As in the browser: a notifier, and File Uploads' handler, which hears "tm-upload-tiddlers".
+		$tw.notifier = { display() {} };
+		$tw.addUnloadTask = () => {};
+		$tw.uploadHandler = new $tw.UploadHandler({ wiki: $tw.wiki });
+		// TiddlyWiki's sandbox on Node.js has no atob(): the item's content is made here.
+		const handlerClass = Object.getPrototypeOf($tw.uploadHandler);
+		const taskFor = handlerClass.getUploadTask;
+		handlerClass.getUploadTask = function(tiddlers) {
+			const task = taskFor.call(this, tiddlers);
+			if (task) {
+				task.getTiddlerUploadItem = tiddler => ({ title: tiddler.fields.title, filename: tiddler.fields.title, type: tiddler.fields.type, getBlob: () => new Blob(['DATA of ' + tiddler.fields.title], { type: tiddler.fields.type }) });
+			}
+			return task;
+		};
+	});
+	after(() => {
+		$tw.uploadHandler = handler;
+		for (const title of [...TITLES, 'bad too.png', NOT_MOVED, SAVER_STATUS, CAN_MOVE]) {
+			$tw.wiki.deleteTiddler(title);
+		}
+		$tw.testWikiStorage = null;
+	});
+
+	test('a file that cannot be written does not hold back the others, is not tried at each save, and shows one alert', async () => {
+		world = new World();
+		const storage = notesStorage(world);
+		// The folder refuses one name.
+		refused = [];
+		$tw.testWikiStorage = Object.assign(Object.create(storage), {
+			write(path, content) {
+				if (/bad/.test(path) && world.refuseBad) {
+					refused.push(path);
+					return Promise.reject(new Error('The name is not allowed.'));
+				}
+				return storage.write(path, content);
+			}
+		});
+		world.refuseBad = true;
+		const log = console.log;
+		console.log = () => {};
+		try {
+			const alerts = await alertsOf(async () => {
+				for (const title of TITLES) {
+					$tw.wiki.addTiddler({ title, type: 'image/png', text: 'A'.repeat(120000) });
+				}
+				$tw.wiki.addTiddler(SAVED);
+				await settle();
+				assert.deepEqual(out(), ['a.png', 'c.png', 'd.png']);
+				assert.deepEqual(world.filesUnder('notes/files/').sort(), ['notes/files/a.png', 'notes/files/c.png', 'notes/files/d.png']);
+				assert.deepEqual(notMoved(), { 'bad.png': 'The name is not allowed.' });
+				// Three saves: each changes the saver's status.
+				for (let save = 1; save <= 3; save++) {
+					$tw.wiki.addTiddler({ ...SAVED, 'last-saved': String(save) });
+					await settle();
+				}
+				assert.equal(refused.length, 1, 'tried once');
+			});
+			assert.deepEqual(alerts, ['A file could not be moved out of the wiki: the settings of [[Native Saver Companion|' + P + ']] say why']);
+
+			// "Try again" in the settings: tried, with a new alert while it still fails.
+			assert.equal((await alertsOf(async () => {
+				message('nsf-try-again');
+				await settle();
+			})).length, 1);
+			assert.equal(refused.length, 2);
+
+			// The folder takes the name now: the file is moved, and the settings no longer list it.
+			world.refuseBad = false;
+			assert.deepEqual(await alertsOf(async () => {
+				message('nsf-try-again');
+				await settle();
+			}), []);
+			assert.deepEqual(out(), TITLES);
+			assert.equal($tw.wiki.getTiddler(NOT_MOVED), undefined);
+		} finally {
+			console.log = log;
+		}
+	});
+
+	test('a file that was not moved is forgotten when its tiddler is deleted', async () => {
+		world.refuseBad = true;
+		const log = console.log;
+		console.log = () => {};
+		try {
+			await alertsOf(async () => {
+				$tw.wiki.addTiddler({ title: 'bad too.png', type: 'image/png', text: 'B'.repeat(120000) });
+				await settle();
+				assert.deepEqual(Object.keys(notMoved()), ['bad too.png']);
+				$tw.wiki.deleteTiddler('bad too.png');
+				await settle();
+				assert.equal($tw.wiki.getTiddler(NOT_MOVED), undefined);
+			});
+		} finally {
+			console.log = log;
 		}
 	});
 });
