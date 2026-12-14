@@ -249,3 +249,7 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
     out. One alert says that a file could not be moved, and the companion's settings list
     `blocked.png` with the reason. Save twice: no new alert. Delete the folder and click "Try
     again": the image is moved, and the list is gone.
+53. On a WebDAV server behind a login, e.g. of a reverse proxy, open a wiki and save. End the
+    session, e.g. delete its cookie, then edit and save: the save fails with the server's
+    reason, or says that the server did not save the file or sent the save to another address.
+    The save button stays red. Log in again in another tab, then save: the save is written.

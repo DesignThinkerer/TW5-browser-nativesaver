@@ -25,6 +25,8 @@ interface FileStart {
 
 // On such a server, reloading the page shows the file's version.
 const HELP: ConflictHelp = { reload: true, website: false };
+// The answers to a PUT that say the file was written. Not 202, which only accepts it.
+const WRITTEN = [200, 201, 204];
 
 function etagOf(response: Response): string | null {
     return stripWeakEtag(response.headers.get("etag"));
@@ -195,14 +197,32 @@ export class ServerWiki {
         if (!response.ok) {
             throw await this.refused(response);
         }
+        if (response.redirected) {
+            // E.g. to a login page, once the session ended.
+            throw new SaveError(`The server sent the save of "${this.name}" to another address: ${response.url}`, undefined, "ask");
+        }
+        if (WRITTEN.indexOf(response.status) < 0) {
+            throw new SaveError(`The server did not save "${this.name}" (${`${response.status} ${response.statusText}`.trim()})`);
+        }
+        const size = new TextEncoder().encode(text).length;
+        let etag = etagOf(response);
+        if (etag === null) {
+            // The answer has none: the file is asked for. An answer that was not the server's,
+            // e.g. a login page in front of it, wrote nothing: the file has the ETag it had, or
+            // none, and not the size of what was sent. A new ETag is a file that changed,
+            // whatever the size: Tiddlyhost gives none for HEAD.
+            const head = await window.fetch(this.address, { method: "HEAD", cache: "no-store" }).catch(() => null);
+            etag = head && head.ok ? etagOf(head) : null;
+            const length = head && head.ok && !head.headers.get("content-encoding") ? head.headers.get("content-length") : null;
+            if ((etag === null || etag === this.etag) && length && Number(length) !== size) {
+                logDebug("After the save, the wiki file has %o bytes, not the %o sent", length, size);
+                throw new SaveError(`The server did not save "${this.name}": the file there does not have the size of what was sent`, undefined, "ask");
+            }
+        }
         this.saved = true;
         this.verifiedEtag = null;
-        this.size = new TextEncoder().encode(text).length;
-        this.etag = etagOf(response);
-        if (this.etag === null && this.checks) {
-            // The answer has none: asked for.
-            this.etag = etagOf(await window.fetch(this.address, { method: "HEAD", cache: "no-store" }));
-        }
+        this.size = size;
+        this.etag = etag;
     }
 
     // Checks and writes `text` on the server, keeping backups beside the wiki when `keepBackups`.

@@ -312,8 +312,9 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
 		const [put] = requests(world, 'PUT');
 		assert.equal(put.headers['if-match'], undefined);
-		// Without an ETag to compare, the start of the file is read before each save.
-		assert.deepEqual(methods(world).slice(2), ['HEAD', 'GET', 'PUT']);
+		// Without an ETag to compare, the start of the file is read before each save, and its size
+		// is asked for after.
+		assert.deepEqual(methods(world).slice(2), ['HEAD', 'GET', 'PUT', 'HEAD']);
 		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
 		const result = await save(saver, wikiPage('saved again', 'r3'));
 		assert.equal(result.reported, false);
@@ -407,6 +408,104 @@ describe('on a server that takes PUT, such as the loader', () => {
 		world.answerWith = null;
 		assert.equal((await save(saver, wikiPage('v5', 'r5'))).error, null);
 		assert.equal(world.content('notes/notes.html'), wikiPage('v5', 'r5'));
+		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('an answer that does not say the file was written, such as 202 or 207, is not a save: an alert says so', async () => {
+		for (const [code, name] of [[202, 'Accepted'], [207, 'Multi-Status']]) {
+			const { saver, wiki, world } = open();
+			await saver.ready;
+			world.answerWith = method => method === 'PUT' ? { status: code, headers: {} } : null;
+			const result = await save(saver, wikiPage('v2', 'r2'));
+			assert.equal(result.error, `The server did not save "notes.html" (${code} ${name})`, 'reported');
+			assert.deepEqual([status(wiki).state, status(wiki).error], ['error', `The server did not save "notes.html" (${code} ${name})`]);
+			assert.equal(world.content('notes/notes.html'), wikiPage('as opened', 'r1'));
+			world.answerWith = null;
+			assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
+			assert.equal(world.content('notes/notes.html'), wikiPage('v3', 'r3'));
+			assert.equal(status(wiki).state, 'ready');
+		}
+	});
+
+	test('a save that the server sends to another address, e.g. its login page, is not a save: it stops without an alert, and the dialog shows once', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		world.answerWith = method => method === 'PUT' ? { status: 200, headers: { 'content-type': 'text/html' }, body: '<!doctype html><p>Log in</p>', redirected: 'https://me.github.io/login' } : null;
+		for (const text of ['v2', 'v3']) {
+			const result = await save(saver, wikiPage(text, 'r2'), 'autosave');
+			assert.equal(result.reported, false, 'no alert');
+			assert.deepEqual([status(wiki).state, status(wiki).error], ['error', 'The server sent the save of "notes.html" to another address: https://me.github.io/login']);
+		}
+		assert.deepEqual(world.modals, [DIALOG], 'once');
+		assert.equal(world.content('notes/notes.html'), wikiPage('as opened', 'r1'));
+		world.answerWith = null;
+		assert.equal((await save(saver, wikiPage('v4', 'r4'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('v4', 'r4'));
+		assert.equal(status(wiki).state, 'ready');
+	});
+
+	test('a save answered without an ETag, e.g. by a login page in front of the server: the file is asked for, and one with the ETag it had, or none, and another size than what was sent is not a save', async () => {
+		// The login page answers the PUT alone, or the HEAD after it too.
+		for (const [etags, both] of [[true, false], [false, false], [true, true]]) {
+			const { saver, wiki, world } = open({ server: { etags } });
+			await saver.ready;
+			// 200 with a page of its own, and nothing written.
+			let put = false;
+			world.answerWith = method => {
+				const page = method === 'PUT' || (both && put && method === 'HEAD');
+				put = put || method === 'PUT';
+				return page ? { status: 200, headers: { 'content-type': 'text/html', 'content-length': '29' }, body: method === 'HEAD' ? null : '<!doctype html><p>Log in</p>' } : null;
+			};
+			for (const text of ['a longer text than the one opened', 'a longer text than the one opened, again']) {
+				put = false;
+				const result = await save(saver, wikiPage(text, 'r2'), 'autosave');
+				assert.equal(result.reported, false, 'no alert');
+				assert.deepEqual([status(wiki).state, status(wiki).error], ['error', 'The server did not save "notes.html": the file there does not have the size of what was sent']);
+			}
+			assert.deepEqual(world.modals, [DIALOG], 'once');
+			assert.deepEqual(methods(world).slice(-2), ['PUT', 'HEAD']);
+			assert.equal(world.content('notes/notes.html'), wikiPage('as opened', 'r1'));
+			world.answerWith = null;
+			assert.equal((await save(saver, wikiPage('v4', 'r4'))).error, null);
+			assert.equal(world.content('notes/notes.html'), wikiPage('v4', 'r4'));
+			assert.equal(status(wiki).state, 'ready');
+		}
+	});
+
+	test('a server that answers a PUT without an ETag, and HEAD without the file\'s size, such as Tiddlyhost: a new ETag is a save, and the next one goes over it', async () => {
+		const { saver, wiki, world } = open({ server: { putEtags: false } });
+		await saver.ready;
+		world.answerWith = method => method === 'HEAD' ? { status: 200, headers: { etag: world.etagOf('notes/notes.html'), 'content-length': '0' } } : null;
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		const afterFirst = world.etagOf('notes/notes.html');
+		assert.equal((await save(saver, wikiPage('saved again', 'r3'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3'));
+		assert.equal(status(wiki).state, 'ready');
+		assert.deepEqual(methods(world).slice(2), ['HEAD', 'PUT', 'HEAD', 'HEAD', 'PUT', 'HEAD']);
+		assert.equal(requests(world, 'PUT')[1].headers['if-match'], afterFirst, 'over the version of the first save');
+	});
+
+	test('on a server without ETags, a save counts where the file\'s size cannot be asked for after it: no HEAD, or no answer', async () => {
+		const { saver, wiki, world } = open({ server: { etags: false } });
+		await saver.ready;
+		world.answerWith = method => method === 'HEAD' ? { status: 405, headers: { allow: 'GET, PUT, OPTIONS' } } : null;
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		world.answerWith = null;
+		// The network fails right after the PUT: the file is written all the same.
+		let put = false;
+		world.beforeRequest = method => {
+			if (method === 'HEAD' && put) {
+				world.beforeRequest = null;
+				throw new TypeError('Failed to fetch');
+			}
+			put = put || method === 'PUT';
+		};
+		assert.equal((await save(saver, wikiPage('saved again', 'r3'))).error, null);
+		assert.equal(world.beforeRequest, null, 'asked');
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved again', 'r3'));
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal((await save(saver, wikiPage('saved once more', 'r4'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved once more', 'r4'));
 		assert.equal(status(wiki).state, 'ready');
 	});
 
