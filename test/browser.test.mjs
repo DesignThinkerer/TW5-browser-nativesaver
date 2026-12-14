@@ -995,7 +995,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await frame.waitForSelector('.tc-nativesaver-status-ready', { state: 'visible' });
 	});
 
-	test('two open tabs over http(s) share tiddler edits, show open drafts, save from either tab without conflict, and prompt to reload on code saves and on a password change', async () => {
+	test('two open tabs over http(s) share tiddler edits, show open drafts, save from either tab without conflict, stay unsaved with a draft the other tab saved without, and prompt to reload on code saves and on a password change', async () => {
 		const context = await browser.newContext();
 		let currentHtml = wikiHtml;
 		let version = 1;
@@ -1083,12 +1083,35 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			assert.equal(await tabB.evaluate(() => $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.state), 'ready');
 			assert.ok(currentHtml.includes('committed in tab A') && currentHtml.includes('saved from tab B'));
 
+			// A draft is sent to no other tab. Tab B saves with one, then Tab A saves without it: Tab B is unsaved again, until its draft is gone.
+			await tabB.evaluate(() => {
+				$tw.wiki.addTiddler({ title: "Draft of 'Added in tab B'", text: 'typing in tab B', 'draft.of': 'Added in tab B', 'draft.title': 'Added in tab B' });
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			});
+			await waitFor(async () => version === 4, 'Tab B save with its draft');
+			await tabB.waitForFunction(() => !$tw.saverHandler.isDirty());
+			assert.ok(currentHtml.includes('typing in tab B'));
+			await tabA.evaluate(() => {
+				$tw.wiki.addTiddler({ title: 'Only open in A', text: 'saved while tab B has a draft' });
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			});
+			await waitFor(async () => version === 5, 'Tab A save without the draft of Tab B');
+			assert.ok(!currentHtml.includes('typing in tab B'));
+			await tabB.waitForFunction(() => $tw.saverHandler.isDirty() && document.body.classList.contains('tc-dirty'));
+			await tabB.evaluate(() => $tw.wiki.deleteTiddler("Draft of 'Added in tab B'"));
+			await tabA.evaluate(() => {
+				$tw.wiki.addTiddler({ title: 'Only open in A', text: 'saved once more' });
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			});
+			await waitFor(async () => version === 6, 'Tab A save after the draft of Tab B is gone');
+			await tabB.waitForFunction(() => !$tw.saverHandler.isDirty());
+
 			// Saving a script module in Tab A prompts Tab B to reload above the story.
 			await tabA.evaluate(() => {
 				$tw.wiki.addTiddler({ title: '$:/custom/macro.js', type: 'application/javascript', 'module-type': 'macro', text: 'exports.name = "demo";' });
 				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 			});
-			await waitFor(async () => version === 4, 'Tab A code save');
+			await waitFor(async () => version === 7, 'Tab A code save');
 			const banner = await tabB.waitForSelector('.story-backdrop .tc-nativesaver-tab-reload', { state: 'visible' });
 			assert.match(await banner.textContent(), /A plugin or script was saved in another tab\.\s*Reload/);
 
@@ -1097,7 +1120,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 				$tw.crypto.setPassword('the password');
 				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 			});
-			await waitFor(async () => version === 5, 'Tab A save with a password');
+			await waitFor(async () => version === 8, 'Tab A save with a password');
 			assert.ok(currentHtml.includes('encryptedStoreArea'), 'saved with the password');
 			await tabB.waitForFunction(() => /The password was changed in another tab\.\s*Reload/.test(document.querySelector('.story-backdrop .tc-nativesaver-tab-reload')?.textContent || ''));
 			assert.equal(await tabB.evaluate(() => $tw.wiki.getTiddlerText('$:/isEncrypted')), 'no', 'each tab keeps its own');
