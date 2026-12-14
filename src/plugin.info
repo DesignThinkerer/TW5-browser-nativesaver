@@ -7,6 +7,6 @@
 	"list": "readme settings license",
 	"plugin-type": "plugin",
 	"source": "https://github.com/DesignThinkerer/TW5-browser-nativesaver",
-	"version": "0.54.4",
+	"version": "0.54.5",
 	"core-version": ">=5.2.2"
 }

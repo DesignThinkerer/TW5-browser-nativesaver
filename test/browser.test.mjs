@@ -53,8 +53,13 @@ const PICKER_STUB = `
 		const root = await navigator.storage.getDirectory();
 		return root.getFileHandle(name, { create: true });
 	};
-	// The folder picker gives a folder of the private file system, "notes".
+	// The folder picker gives a folder of the private file system, "notes". With
+	// window.__cancelFolderPick set, the next one is cancelled.
 	window.showDirectoryPicker = async () => {
+		if (window.__cancelFolderPick) {
+			window.__cancelFolderPick = false;
+			throw new DOMException('The user aborted a request.', 'AbortError');
+		}
 		const root = await navigator.storage.getDirectory();
 		return root.getDirectoryHandle('notes', { create: true });
 	};
@@ -705,6 +710,34 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			shown: document.querySelector(`[data-tiddler-title="${title}"] .tc-nativesaver-headline`).textContent.trim()
 		}), SHOWN);
 		assert.deepEqual(after, { style: 'single-file-folder', file: 'notes/wiki.html', shown: 'Saving to notes/wiki.html' });
+		assert.deepEqual(browserDialogs, []);
+	});
+
+	test('the saver\'s "Choose the wiki folder", cancelled, leaves the wiki saving to its file', async () => {
+		await newPage();
+		await openWiki();
+		await pluginDialog();
+		await clickInDialog('Not now');
+		await dialogClosed();
+		await saveWith('saved to the file first');
+		const SHOWN = 'Browser test folder';
+		await page.evaluate(title => {
+			$tw.wiki.addTiddler({ title, text: '{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}' });
+			new $tw.Story().navigateTiddler(title);
+			window.__cancelFolderPick = true;
+		}, SHOWN);
+		const button = `[data-tiddler-title="${SHOWN}"] button:has-text("Choose the wiki folder")`;
+		await page.click(button);
+		await waitFor(() => page.evaluate(() => window.__cancelFolderPick === false), 'the folder picker to open');
+		await new Promise(resolve => setTimeout(resolve, 500));
+		const after = await page.evaluate(() => {
+			const settings = $tw.wiki.getTiddler('$:/plugins/slaymaker1907/browser-nativesaver/settings-data');
+			const status = $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields;
+			return { style: (settings && settings.fields['save-style']) || 'single-file', state: status.state, file: status.file, error: status.error };
+		});
+		assert.deepEqual(after, { style: 'single-file', state: 'ready', file: 'wiki.html', error: '' });
+		assert.equal(await page.locator(button).count(), 1, 'the button is still offered');
+		await saveWith('saved to the file after the cancelled picker');
 		assert.deepEqual(browserDialogs, []);
 	});
 

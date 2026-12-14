@@ -280,7 +280,7 @@ plugins have one version and are released together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 586, `storage.ts` at 597, and
+- `saver.ts` is at 592 of its 600 lines, `tabs.ts` at 586, `storage.ts` at 597, and
   `tiddler-files/reconcile.ts` near 590: a new feature there starts by moving code out.
 - The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
   until the user selects its setting. That takes a save and a reload after installing it, and

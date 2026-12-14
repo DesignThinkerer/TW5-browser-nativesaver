@@ -177,6 +177,8 @@ class FileSystemSaver implements TWSaver {
     private listenToButtons() {
         onMessages({
             "ns-choose-file": () => this.chooseFile(),
+            // "Save to" turns to the folder once one is chosen: a cancelled picker changes nothing.
+            "ns-choose-folder": () => this.chooseFile(usesFolder(getSaverStyle(this.wiki)) ? undefined : SaverStyle.SingleFileFolder),
             "ns-allow-access": () => this.allowAccess(),
             "ns-overwrite": () => this.overwrite(),
             "ns-combine": () => this.combine(),
