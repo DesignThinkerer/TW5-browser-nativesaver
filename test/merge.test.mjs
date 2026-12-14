@@ -25,6 +25,10 @@ const store = tiddlers => '<script class="tiddlywiki-tiddler-store" type="applic
 const file = (...stores) => `<!doctype html><html><head></head><body>${stores.join('\n')}</body></html>`;
 // The fields of a tiddler as a save writes them: strings.
 const saved = tiddler => tiddler.getFieldStrings();
+// The store of an encrypted wiki, as TiddlyWiki's encrypt widget writes it, with the password set.
+const encrypted = tiddlers => '<pre id="encryptedStoreArea" type="text/plain" style="display:none;">'
+	+ $tw.utils.htmlEncode($tw.crypto.encrypt(JSON.stringify(Object.fromEntries(tiddlers.map(fields => [fields.title, fields])))))
+	+ '</pre>';
 
 describe('the tiddlers of a wiki file', () => {
 	test('are read from its stores, a later one replacing an earlier one, as TiddlyWiki reads them', () => {
@@ -43,10 +47,6 @@ describe('the tiddlers of a wiki file', () => {
 	});
 
 	test('are read from an encrypted wiki with this page\'s password, and not with another one', () => {
-		// As TiddlyWiki's encrypt widget writes the store.
-		const encrypted = tiddlers => '<pre id="encryptedStoreArea" type="text/plain" style="display:none;">'
-			+ $tw.utils.htmlEncode($tw.crypto.encrypt(JSON.stringify(Object.fromEntries(tiddlers.map(fields => [fields.title, fields])))))
-			+ '</pre>';
 		try {
 			$tw.crypto.setPassword('the password');
 			const html = `<html><body>${encrypted([{ title: 'Secret', text: 's' }])}</body></html>`;
@@ -99,6 +99,28 @@ describe('what each side changed since the page last had the file\'s version', (
 			// How: new since the base, deleted in the file, deleted on this page.
 			added: ['F', 'G', 'H'], deletedInFile: ['D', 'J'], deletedOnPage: ['C', 'I']
 		});
+	});
+
+	test('$:/isEncrypted is no change on either side: TiddlyWiki keeps it in step with the password, and leaves it out of the tiddlers it decrypts', () => {
+		const wiki = new $tw.Wiki();
+		wiki.addTiddler({ title: 'A', text: 'a' });
+		wiki.addTiddler({ title: '$:/isEncrypted', text: 'yes' });
+		const baseline = new merge.Baseline();
+		baseline.take(wiki);
+		const none = { file: [], page: [], both: [], added: [], deletedInFile: [], deletedOnPage: [] };
+		try {
+			$tw.crypto.setPassword('the password');
+			// The file as another tab saved it, with the password.
+			const theirs = merge.fileTiddlers(file(encrypted([saved(wiki.getTiddler('A')), { title: '$:/isEncrypted', text: 'yes' }, { title: 'G', text: 'added in the file' }])));
+			assert.equal(theirs.has('$:/isEncrypted'), false, 'as TiddlyWiki decrypts a store');
+			assert.deepEqual(merge.changesSince(baseline, wiki, theirs), { ...none, file: ['G'], added: ['G'] });
+		} finally {
+			$tw.crypto.setPassword(null);
+		}
+		// The password cleared on this page, and a file saved without one that still says yes.
+		wiki.addTiddler({ title: '$:/isEncrypted', text: 'no' });
+		const plain = merge.fileTiddlers(file(store([saved(wiki.getTiddler('A')), { title: '$:/isEncrypted', text: 'yes' }])));
+		assert.deepEqual(merge.changesSince(baseline, wiki, plain), none);
 	});
 
 	test('a tiddler as the file saved it, with its dates and lists as text, is the same tiddler', () => {
@@ -309,6 +331,26 @@ describe('the lists in the status, for a conflict', () => {
 		await until(() => status['changed-on-both'] === 'There' && status['changed-on-page'].includes("Draft of 'There'"), 'an edit here to a tiddler the file changed');
 		assert.equal(status['draft-only'], '');
 		assert.equal(status['can-combine'], '');
+	});
+
+	test('"Combine and save" in an encrypted wiki leaves $:/isEncrypted on the page: the next save is encrypted', async () => {
+		const wiki = new $tw.Wiki();
+		wiki.addTiddler({ title: 'A', text: 'a' });
+		wiki.addTiddler({ title: '$:/isEncrypted', text: 'yes' });
+		try {
+			$tw.crypto.setPassword('the password');
+			const html = file(encrypted([{ title: 'A', text: 'a' }, { title: '$:/isEncrypted', text: 'yes' }, { title: 'G', text: 'added in the file' }]));
+			const { status, report, help } = inConflict(wiki, () => html);
+			report.describe(help);
+			await until(() => status['can-combine'] === 'yes', 'the lists');
+			assert.equal(status['changed-in-file'], 'G');
+			assert.equal(status['deleted-in-file'], '');
+			assert.ok(await report.combine(async () => {}));
+			assert.equal(wiki.getTiddlerText('G'), 'added in the file');
+			assert.equal(wiki.getTiddlerText('$:/isEncrypted'), 'yes');
+		} finally {
+			$tw.crypto.setPassword(null);
+		}
 	});
 
 	test('"Combine and save" reads the file again, keeps its version, then takes its changes into this page, keeping this page\'s', async () => {

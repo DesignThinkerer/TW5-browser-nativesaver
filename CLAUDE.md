@@ -304,6 +304,10 @@ plugins have one version and are released together.
 - A server that answers a listing with an error does not say whether it lists at all. Only one
   that has listed a folder fails a save by refusing (`listed` in `listing.ts`); any other
   "does not list its files", and no backups are kept for the visit.
+- TiddlyWiki keeps `$:/isEncrypted` in step with the password of each tab (`password.js`), and
+  drops it from a store it decrypts. It is not content (`NOT_CONTENT` in `merge.ts`): sent to
+  another tab or taken from a file, it made a save write an empty store, or an unencrypted one.
+  A tab still saves by its own password, whatever another tab saved with (issue #330).
 - Apache's ETag is weak for a second after a write, and `If-Match` then fails (412): a save
   within a second of the last one stops as a conflict. Not fixed.
 - `docs/index.html` is at its limit of words (a test): a new line there replaces another.

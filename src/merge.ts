@@ -14,10 +14,11 @@ import { SaverStatus } from "./status";
 
 declare const $tw: any;
 
-// Tiddlers that are not the wiki's content: those of one tab (what it shows, its state), a
-// pending import, and the code a save writes beside the tiddlers (the boot files, JavaScript
-// libraries), which TiddlyWiki's own save filter leaves out.
-const NOT_CONTENT = /^\$:\/(temp\/|state\/|StoryList$|HistoryList$|Import$|boot\/)/;
+// Tiddlers that are not the wiki's content: those of one tab (what it shows, its state, and
+// whether it has the password, which TiddlyWiki keeps in $:/isEncrypted), a pending import, and
+// the code a save writes beside the tiddlers (the boot files, JavaScript libraries), which
+// TiddlyWiki's own save filter leaves out.
+const NOT_CONTENT = /^\$:\/(temp\/|state\/|StoryList$|HistoryList$|Import$|isEncrypted$|boot\/)/;
 export const isContent = (title: string, tiddler: any) => !NOT_CONTENT.test(title)
     && !(tiddler && tiddler.fields.type === "application/javascript" && tiddler.fields.library === "yes");
 
@@ -244,7 +245,6 @@ export function isSnapshotOnly(tiddler: any, lookup?: (title: string) => any): b
 export const isSavedTiddler = (title: string, tiddler: any) => isContent(title, tiddler)
     && !title.startsWith("$:/HistoryList")
     && !title.startsWith("$:/status/")
-    && title !== "$:/isEncrypted"
     && !(tiddler && tiddler.fields && tiddler.fields.status === "pending" && tiddler.fields["plugin-type"] === "import");
 
 // Whether any code or snapshot-only tiddler differs between `base` (the last snapshot this page
