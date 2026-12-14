@@ -3,6 +3,15 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.52.2
+
+- **A wiki with a password, open in two tabs over http(s)**: "Keep open tabs in sync" sent
+  the other tabs whether a tab has the password, which TiddlyWiki keeps in `$:/isEncrypted`.
+  After a password was set or cleared in one tab, a save from the other could write a file
+  with no tiddlers. Each tab now keeps its own.
+- **"Combine and save" in a wiki with a password** deleted `$:/isEncrypted` from the page, and
+  the save that followed could write the wiki unencrypted. It is no longer among the changes.
+
 ## 0.52.1
 
 Fixes for backups on a WebDAV server, new in 0.52.0.

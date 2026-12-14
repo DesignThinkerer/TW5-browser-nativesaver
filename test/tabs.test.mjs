@@ -136,6 +136,35 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(tabA.saverHandler.numChanges, 1, 'Tab A retains its own unsaved dirty count');
 		});
 
+		test('$:/isEncrypted stays in its tab: TiddlyWiki keeps it in step with the password of each tab', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world, url: ADDRESS + '#TabA' });
+			const tabB = openTab({ world, url: ADDRESS + '#TabB' });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			tabB.wiki.addTiddler({ title: '$:/isEncrypted', text: 'no' });
+			await settle();
+			assert.equal(tabA.wiki.getTiddler('$:/isEncrypted'), undefined);
+			// A password is set in tab A.
+			tabA.wiki.addTiddler({ title: '$:/isEncrypted', text: 'yes' });
+			tabA.wiki.addTiddler({ title: 'NoteA', text: 'a' });
+			await settle();
+			assert.equal(tabB.wiki.getTiddlerText('NoteA'), 'a');
+			assert.equal(tabB.wiki.getTiddlerText('$:/isEncrypted'), 'no', 'tab B has no password');
+			tabA.wiki.deleteTiddler('$:/isEncrypted');
+			tabA.wiki.addTiddler({ title: 'NoteA', text: 'b' });
+			await settle();
+			assert.equal(tabB.wiki.getTiddlerText('NoteA'), 'b');
+			assert.equal(tabB.wiki.getTiddlerText('$:/isEncrypted'), 'no');
+			// A tab that opens is not sent it either.
+			tabA.wiki.addTiddler({ title: '$:/isEncrypted', text: 'yes' });
+			await settle();
+			const tabC = openTab({ world, url: ADDRESS + '#TabC' });
+			await tabC.saver.ready;
+			await settle();
+			assert.equal(tabC.wiki.getTiddlerText('NoteA'), 'b');
+			assert.equal(tabC.wiki.getTiddler('$:/isEncrypted'), undefined);
+		});
+
 		test('isolates different wikis on the same origin and stays inactive on file://', async () => {
 			const world = openServerWorld();
 			world.dirs.add('other');
