@@ -364,6 +364,12 @@ plugins have one version and are released together.
 - Chrome offers "Allow on every visit" to a page opened from disk, but does not keep it: access
   ends with the last tab of `file:///`. Over http(s) it keeps it. See "What Chrome keeps" in
   `README.md`.
+- Chrome drops the access to a folder once no page or worker has a handle of it, and on
+  Android a handle read from IndexedDB does not get it back without a click (Chromium's
+  source, not tried). So `sw.js` keeps the folder last read for each wiki (`folders`), and its
+  403 sends the user to the loader page, never to a reload, which loses the changes not saved.
+  The loader adds no script to a wiki's page to keep the handle there: the maintainer's
+  decision (issue #341).
 - Chrome answers `abort()` on a writable before it releases the file's lock: a `removeEntry()`
   right after can be refused with `NoModificationAllowedError` (about 1 in 200 locally). A file
   whose writable was aborted is removed with `removeFile` (`files.ts`) or `removeFromFolder`

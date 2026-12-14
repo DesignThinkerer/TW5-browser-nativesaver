@@ -249,6 +249,11 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
     out. One alert says that a file could not be moved, and the companion's settings list
     `blocked.png` with the reason. Save twice: no new alert. Delete the folder and click "Try
     again": the image is moved, and the list is gone.
+52. On an Android phone, in Chrome, add a wiki from a folder to the loader, and open it in
+    another tab. Edit and save. Switch to another app for a minute, come back, edit and save:
+    the save is written. Close the loader's tab and do the same. If the save is refused, its
+    text names the loader's address: open it in another tab, click "Allow access", go back and
+    save. The save is written, with the edit.
 53. On a WebDAV server behind a login, e.g. of a reverse proxy, open a wiki and save. End the
     session, e.g. delete its cookie, then edit and save: the save fails with the server's
     reason, or says that the server did not save the file or sent the save to another address.

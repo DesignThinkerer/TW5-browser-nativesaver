@@ -239,7 +239,30 @@ describe('respond() of the service worker', () => {
 		const { call } = serviceWorker({ notes: { ...wiki, folder } });
 		const got = await respond(call, new Request(address));
 		assert.equal(got.status, 403);
-		assert.match(await got.text(), /asks again for access to the folder "folder"/);
+		// How to allow it without a reload, which would lose the changes not saved yet.
+		const how = `Chrome asks again for access to the folder "folder". To allow it, open ${SCOPE} in another tab and click "Allow access".`;
+		assert.equal(await got.text(), how);
+		const refused = await respond(call, put('<html>saved</html>'));
+		assert.equal(refused.status, 403);
+		assert.equal(await refused.text(), how);
+	});
+
+	test('keeps the folder of each wiki it served while it runs, and not the one of a wiki that is gone: Chrome withdraws an access that no handle uses', async () => {
+		const granted = files => ({ ...fakeFolder(files), queryPermission: async () => 'granted' });
+		const folder = granted({ 'notes.html': fakeFile('<html>folder</html>') });
+		const other = granted({ 'notes.html': fakeFile('<html>other</html>') });
+		const wikis = { notes: { ...wiki, folder } };
+		const { call } = serviceWorker(wikis);
+		const keptFolder = () => call('(() => folders.get("notes"))');
+		assert.equal((await respond(call, new Request(address))).status, 200);
+		assert.equal(keptFolder(), folder);
+		// The folder of the record as it is now, e.g. once the wiki was added again.
+		wikis.notes = { ...wiki, folder: other };
+		assert.equal((await respond(call, new Request(address))).status, 200);
+		assert.equal(keptFolder(), other);
+		delete wikis.notes;
+		assert.equal((await respond(call, new Request(address))).status, 404);
+		assert.equal(keptFolder(), undefined);
 	});
 
 	test('serves the part of a file beside the wiki that a Range header asks for: a video seeks with it', async () => {

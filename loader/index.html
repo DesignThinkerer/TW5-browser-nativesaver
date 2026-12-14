@@ -932,6 +932,12 @@ if ('serviceWorker' in navigator && (hasPicker || hasStorage)) {
 		$('choose').disabled = $('keep').disabled = true;
 	});
 	showWikis().catch(error => say(error.message));
+	// Chrome may have withdrawn an access since the list was made: a wiki's refusal sends here.
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden) {
+			showWikis().catch(error => say(error.message));
+		}
+	});
 } else {
 	$('unsupported').hidden = false;
 }
