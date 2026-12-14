@@ -3,6 +3,18 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.52.1
+
+Fixes for backups on a WebDAV server, new in 0.52.0.
+
+- **A backup opened from the settings stays as it was saved.** On a WebDAV server, an edit in
+  that tab saved the copy over the backup, through TiddlyWiki's own saver for http(s). Now an
+  edit there saves nothing, and the save button downloads the copy.
+- A listing that the server refuses once, e.g. with 503, fails that save. Before, the settings
+  then said that no backups are kept, and none were until the next visit.
+- With "Keep backups" on a server that finds nothing at the address of the wiki's folder, a
+  save no longer fails: the settings say that no backups are kept.
+
 ## 0.52.0
 
 - **Backups on a WebDAV server**: the plugin lists a folder there with `PROPFIND`, where it

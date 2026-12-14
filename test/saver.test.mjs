@@ -1,7 +1,7 @@
 // The saver as TiddlyWiki calls it: saving, its status and dialog, autosaves, the buttons.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, DIALOG, createBrowser, createWiki, startSaver, save, wikiPage, status, savedOnce, reopen } from './harness.mjs';
+import { World, DIALOG, createBrowser, createWiki, moduleLoader, startSaver, save, wikiPage, status, savedOnce, reopen } from './harness.mjs';
 
 describe('recovering from a failed save', () => {
 	test('cancelling the file picker is not an error, and the next save asks again and works', async () => {
@@ -126,6 +126,48 @@ describe('browser support', () => {
 		assert.equal(status(wiki).state, 'copy');
 		assert.equal(status(wiki)['opened-from'], 'disk', 'not over http(s): files/ is not beside it');
 		assert.deepEqual(world.modals, []);
+	});
+
+	test('over http(s), a backup opened in a tab is not saved over by TiddlyWiki\'s other savers: the save button downloads the copy', () => {
+		const BACKUP = 'http://localhost:8000/notes/backups/wiki/wiki.2026-11-29T08-18-18-664Z.html';
+		const copySaver = url => moduleLoader(createBrowser({ url }).window)('backup-copy.js');
+		// Only where another saver could save to the backup's own address: over http(s). Not from
+		// disk, nor for a copy read from the folder, which TiddlyWiki downloads, nor in the wiki itself.
+		for (const [url, takes] of [
+			[BACKUP, true],
+			['https://dav.example.com/backups/my%20wiki/my%20wiki.2026-11-29T08-18-18-664Z.html#Some%20tiddler', true],
+			['file:///home/me/notes/backups/wiki/wiki.2026-11-29T08-18-18-664Z.html', false],
+			['blob:https://example.com/0b2d3c1e-7a51-4c62-9a3e-5d1f0c9b8a77', false],
+			['http://localhost:8000/notes/wiki.html', false]
+		]) {
+			assert.equal(copySaver(url).canSave({ wiki: createWiki(), savers: [] }), takes, url);
+		}
+		// TiddlyWiki's savers, as its handler holds them: its saver for http(s), which saves to the
+		// page's address where the server takes PUT, as every address of a WebDAV server does.
+		const downloaded = [];
+		const download = { info: { name: 'download', priority: 100, capabilities: ['save', 'download'] }, save: (text, method, callback, options) => { downloaded.push([text, options]); callback(null); return true; } };
+		const put = { info: { name: 'put', priority: 2000, capabilities: ['save', 'autosave'] }, save: () => assert.fail('the saver for http(s) is not asked') };
+		const handler = { wiki: createWiki(), savers: [] };
+		const module = copySaver(BACKUP);
+		assert.equal(module.canSave(handler), true);
+		const saver = module.create(handler.wiki);
+		handler.savers.push(download, put, saver);
+		assert.ok(saver.info.priority > put.info.priority, 'asked before the others');
+		assert.deepEqual(saver.info.capabilities, ['save', 'autosave']);
+		// After an edit: the save is taken, and nothing is saved. The wiki stays unsaved.
+		let reported = [];
+		assert.equal(saver.save('edited', 'autosave', err => reported.push(err)), true);
+		assert.deepEqual([reported, downloaded], [[], []]);
+		// The save button: TiddlyWiki's own download, as the status says.
+		const options = { variables: { filename: '' } };
+		assert.equal(saver.save('edited', 'save', err => reported.push(err), options), true);
+		assert.deepEqual(downloaded, [['edited', options]]);
+		assert.deepEqual(reported, [null]);
+		// Without TiddlyWiki's download saver, the save says so, and still goes to no other saver.
+		handler.savers.splice(0, 1);
+		reported = [];
+		assert.equal(saver.save('edited', 'save', err => reported.push(err), options), true);
+		assert.deepEqual(reported, ['This browser cannot download the copy.']);
 	});
 });
 

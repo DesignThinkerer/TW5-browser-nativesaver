@@ -582,7 +582,13 @@ plugins go beside the wiki through `src/storage.ts`, one interface over the fold
 over HTTP: a write is `PUT` with `If-None-Match: *` after a `HEAD`, a listing `GET` on the
 folder with `Accept: application/json`, else `PROPFIND` with `Depth: 1` (`src/listing.ts`), a
 delete `DELETE`. Where the server lists neither way, no backups are kept, and the settings say
-so.
+so. A server that has listed a folder and then refuses fails the save instead.
+
+A backup opened in a tab is a copy (`isBackupCopy`), and the saver is not created there. Over
+http(s), `src/backup-copy.ts` takes the saves in its place, ahead of TiddlyWiki's own savers:
+its saver for http(s) saves a page to its own address where the server takes PUT there, as a
+WebDAV server does at every address, and so the copy over the backup. The saves after edits do
+nothing, and the save button goes to TiddlyWiki's download saver.
 
 The tests cannot grant writing to a real folder, nor restart Chrome: see "What Chrome keeps"
 and [TESTING.md](TESTING.md).
@@ -666,8 +672,8 @@ wiki, with or without backups, Chrome already allows writing to the folder, and 
 address reaches it (`file://`, or a web server that serves the folder). A path is a list of
 names with `/` between them, from the wiki's folder; a failure is a `NotFoundError`, an
 `ExistsError`, a `ConflictError` (`put()` or `delete()` found another version than expected), a
-`NotSupportedError` (the server does not list its files) or a `TypeError` (not a path of names,
-or an empty `expected`). `put(path, content, expected?)` and `delete(path, expected?)` take
+`NotSupportedError` (the server does not list its files), a `TypeError` (not a path of names,
+or an empty `expected`) or, on a server that refuses, an `Error` with its answer. `put(path, content, expected?)` and `delete(path, expected?)` take
 `null` (create-only on `put`, sending `If-None-Match: *` after `HEAD`) or `{ etag, size, lastModified, sha256 }`:
 on a server, an `etag` (weak `W/` prefixes are stripped) is checked by `HEAD` first — for paths
 that send `ETag` without checking `If-Match`, such as `files/` in the loader — and sent as

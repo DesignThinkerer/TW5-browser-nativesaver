@@ -15,10 +15,11 @@ const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
 // A WebDAV server over the folder `root`, with the answers of Apache's mod_dav: a folder's
 // address is not found by GET, PROPFIND with Depth: 1 lists it, and a file goes only into a
 // folder that exists, which MKCOL creates.
-function davServer(root) {
+function davServer(root, asked) {
 	const etagOf = stat => `"${stat.size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}"`;
 	return createServer((req, res) => {
 		const address = new URL(req.url, 'http://localhost').pathname;
+		asked.push(req.method + ' ' + decodeURIComponent(address));
 		const target = join(root, decodeURIComponent(address));
 		const stat = statSync(target, { throwIfNoEntry: false });
 		const send = (status, headers = {}, body = '') => {
@@ -86,12 +87,14 @@ function davServer(root) {
 
 describe('in Chrome, on a WebDAV server', { skip: skipWithoutChrome }, () => {
 	let root, server, browser, page, url;
+	// What the server was asked, e.g. "PUT /notes/wiki.html".
+	const asked = [];
 
 	before(async () => {
 		root = mkdtempSync(join(tmpdir(), 'nativesaver-webdav-'));
 		mkdirSync(join(root, 'notes'));
 		buildDemo(join(root, 'notes', 'wiki.html'));
-		server = davServer(root);
+		server = davServer(root, asked);
 		await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 		url = `http://127.0.0.1:${server.address().port}/notes/wiki.html`;
 		browser = await launchChrome();
@@ -145,5 +148,45 @@ describe('in Chrome, on a WebDAV server', { skip: skipWithoutChrome }, () => {
 		// What other plugins get: the list of a folder is what the folder holds.
 		const entries = await page.evaluate(async title => (await (await $tw.modules.execute(title).wikiStorage()).list('backups/wiki')).map(entry => [entry.kind, entry.name, entry.size]), P + '/folder.js');
 		assert.deepEqual(entries, backups().map(name => ['file', name, statSync(join(root, 'notes', 'backups', 'wiki', name)).size]));
+	});
+
+	// Every address of a WebDAV server takes PUT, a backup's too: TiddlyWiki's own saver for http(s)
+	// would save the copy over the backup, at the first edit.
+	test('a backup opened at its address stays as it was saved: an edit there saves nothing, and the save button downloads the copy', async () => {
+		const name = backups()[0];
+		const address = '/notes/backups/wiki/' + name;
+		const file = join(root, 'notes', 'backups', 'wiki', name);
+		const kept = readFileSync(file);
+		// The plugin wrote the backup by PUT: what counts is what is sent from here on.
+		const before = asked.length;
+		const sentToBackup = () => asked.slice(before).filter(request => request === 'PUT ' + address);
+		const tab = await browser.newPage();
+		try {
+			await tab.goto(new URL(address, url).href);
+			await tab.waitForFunction(title => window.$tw && $tw.saverHandler && $tw.wiki.getTiddler(title)?.fields.state === 'copy', STATUS);
+			// TiddlyWiki's saver for http(s) has asked whether the server takes PUT there, and it does.
+			await tab.waitForFunction(() => $tw.saverHandler.savers.some(saver => saver.info.name === 'put' && saver.serverAcceptsPuts));
+			assert.equal(await tab.evaluate(() => $tw.wiki.getTiddlerText('$:/config/AutoSave', 'yes')), 'yes');
+			const taken = await tab.evaluate(() => {
+				$tw.wiki.addTiddler({ title: 'Edited in the backup', text: 'An edit in the tab of a backup' });
+				return $tw.saverHandler.saveWiki({ method: 'autosave', downloadType: 'text/plain' });
+			});
+			assert.equal(taken, true, 'the save after an edit is taken');
+			await new Promise(resolve => setTimeout(resolve, 1500));
+			assert.deepEqual(sentToBackup(), [], 'nothing is sent to the backup\'s address');
+			assert.ok(readFileSync(file).equals(kept), 'the backup is as it was saved');
+			assert.equal(await tab.evaluate(() => $tw.saverHandler.isDirty()), true, 'the copy stays unsaved');
+			// The save button: the copy is downloaded, under the backup's name.
+			const [download] = await Promise.all([
+				tab.waitForEvent('download'),
+				tab.evaluate(() => { $tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' }); })
+			]);
+			assert.equal(download.suggestedFilename(), name);
+			assert.match(readFileSync(await download.path(), 'utf8'), /An edit in the tab of a backup/);
+			assert.deepEqual(sentToBackup(), []);
+			assert.ok(readFileSync(file).equals(kept), 'the backup is as it was saved');
+		} finally {
+			await tab.close();
+		}
 	});
 });

@@ -181,6 +181,27 @@ describe('the list of a folder on a WebDAV server', () => {
 		world.answerWith = null;
 		assert.deepEqual((await storage.list('')).map(entry => entry.name), ['notes.html']);
 	});
+
+	test('a server that has listed a folder and then refuses fails the listing: it is not taken for one that does not list', async () => {
+		const world = served();
+		const storage = storageOf(world);
+		await storage.list('');
+		answers(world, 'Service Unavailable', 503);
+		await assert.rejects(storage.list(''), error => error.name === 'Error' && /^Could not list the wiki's folder: 503 Service Unavailable/.test(error.message));
+		await assert.rejects(storage.list('backups'), error => error.name === 'Error' && /^Could not list "backups": 503 /.test(error.message));
+		world.answerWith = null;
+		assert.deepEqual((await storage.list('')).map(entry => entry.name), ['notes.html']);
+	});
+
+	test('JSON at a folder\'s address that is no list is not the loader\'s list: the server is asked with PROPFIND', async () => {
+		for (const body of ['{"error":"not for you"}', '"a text"', 'null', 'not JSON at all']) {
+			const world = served();
+			world.answerWith = method => method === 'GET' ? { status: 200, headers: { 'content-type': 'application/json' }, body } : null;
+			const storage = storageOf(world);
+			assert.deepEqual((await storage.list('')).map(entry => entry.name), ['notes.html'], body);
+			assert.deepEqual(asked(world), ['GET ', 'PROPFIND '], body);
+		}
+	});
 });
 
 describe('the list of a folder on a server that is not a WebDAV server', () => {
@@ -231,6 +252,41 @@ describe('the list of a folder on a server that is not a WebDAV server', () => {
 		assert.deepEqual(asked(world), ['GET ', 'PROPFIND ']);
 		await assert.rejects(storage.list(''), { name: 'NotSupportedError' });
 		assert.deepEqual(asked(world), ['GET ']);
+	});
+
+	// Such a server takes PUT and knows no folder: it finds nothing at any folder's address, with
+	// any method. The wiki's own folder is there all the same: the page came from it.
+	const NOTHING_AT_FOLDERS = (method, path) => (method === 'GET' || method === 'PROPFIND') && (path === '' || path.endsWith('/')) ? { status: 404, headers: {}, body: 'Not Found' } : null;
+
+	test('a server that finds nothing at the address of the wiki\'s own folder, either way, does not list', async () => {
+		const world = served({ listing: false });
+		world.answerWith = NOTHING_AT_FOLDERS;
+		const storage = storageOf(world, LOADER);
+		await assert.rejects(storage.list(''), { name: 'NotSupportedError', message: 'The server does not list its files.' });
+		await assert.rejects(storage.list('backups'), { name: 'NotFoundError' }, 'another folder may well be missing');
+	});
+
+	test('on such a server, a save with "Keep backups" still saves the wiki, and the settings say that no backups are kept', async () => {
+		const world = served({ listing: false });
+		world.answerWith = NOTHING_AT_FOLDERS;
+		const wiki = createWiki(BACKUPS);
+		const { saver } = startSaver(createBrowser({ url: LOADER, world, revision: 'r1' }), wiki);
+		await saver.ready;
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('v2', 'r2'));
+		assert.equal(status(wiki).state, 'ready');
+		assert.equal(status(wiki)['no-backups'], 'yes');
+	});
+
+	test('the loader that has listed a folder and then refuses fails the listing too', async () => {
+		const world = served({ listing: true });
+		const storage = storageOf(world, LOADER);
+		await storage.list('');
+		world.answerWith = method => method === 'GET' ? { status: 500, headers: {}, body: 'Something went wrong' } : null;
+		await assert.rejects(storage.list(''), error => error.name === 'Error' && /^Could not list the wiki's folder: 500 Something went wrong/.test(error.message));
+		assert.deepEqual(asked(world), ['GET ', 'GET '], 'not asked for PROPFIND');
+		world.answerWith = null;
+		assert.deepEqual((await storage.list('')).map(entry => entry.name), ['notes.html']);
 	});
 });
 
@@ -357,6 +413,27 @@ describe('backups on a WebDAV server', () => {
 		const again = startSaver(createBrowser({ url: ADDRESS, world, revision: 'r2' }), wiki).saver;
 		await again.ready;
 		assert.deepEqual(listed(wiki).map(backup => backup.url), backups(world).map(backup => 'backups/notes/' + backup));
+	});
+
+	test('a listing the server refuses once fails that save: backups are not given up for the visit', async () => {
+		const { saver, wiki, world } = open();
+		await saver.ready;
+		const elsewhere = wikiPage('from another tab', 'r9');
+		world.writeFile('notes/notes.html', elsewhere);
+		await save(saver, wikiPage('saved', 'r2'));
+		assert.equal(status(wiki).state, 'conflict');
+		await saver.overwrite();
+		// "Replace" lists the backups again: the file was changed elsewhere.
+		answers(world, 'Service Unavailable', 503);
+		const failed = await save(saver, wikiPage('saved', 'r2'));
+		assert.match(failed.error, /Could not list "backups\/notes": 503/);
+		assert.equal(world.content('notes/notes.html'), elsewhere, 'nothing is replaced without its backup');
+		assert.notEqual(status(wiki)['no-backups'], 'yes', 'the settings do not say that no backups are kept');
+		world.answerWith = null;
+		await saver.overwrite();
+		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
+		assert.equal(backups(world).length, 2, 'the replaced version, and the save');
 	});
 
 	test('"Replace" keeps the file\'s version as a backup first, dated when it was changed', async () => {

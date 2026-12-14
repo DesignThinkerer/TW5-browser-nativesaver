@@ -175,11 +175,12 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		wiki = JSON.parse(output);
 	}, { timeout: 120000 });
 
-	test('the plugin loads in TiddlyWiki with its saver module and libraries, and adds no widget', () => {
+	test('the plugin loads in TiddlyWiki with its two saver modules and libraries, and adds no widget', () => {
 		assert.ok(wiki, 'no plugin file to load');
 		assert.equal(wiki.tiddlywikiVersion, coreVersion(core.name));
 		assert.equal(wiki.pluginVersion, info.version);
-		assert.deepEqual(wiki.savers, ['$:/plugins/slaymaker1907/browser-nativesaver/saver.js']);
+		// The saver, and the one that takes the saves in a backup opened in a tab.
+		assert.deepEqual([...wiki.savers].sort(), ['backup-copy', 'saver'].map(name => `$:/plugins/slaymaker1907/browser-nativesaver/${name}.js`));
 		assert.ok(wiki.libraries.length > 0, 'the saver is split into library modules');
 		assert.deepEqual(wiki.widgets, [], 'the buttons are heard at the root widget');
 		assert.deepEqual(wiki.syncadaptors, []);
