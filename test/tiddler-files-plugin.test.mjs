@@ -113,12 +113,12 @@ describe('the tiddler files plugin', () => {
 		assert.match(text, /"Choose the wiki folder"/);
 	});
 
-	test('README.md has the compatibility with other tools that save each tiddler to a file on its Roadmap, for later', () => {
+	test('README.md does not plan the compatibility with TiddlyWiki on Node.js: its Roadmap sends ideas and bugs to the issues', () => {
 		const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 		const roadmap = readme.split('\n# Roadmap\n')[1].split('\n# ')[0].replace(/\n\s*/g, ' ');
-		assert.match(roadmap, /- Compatibility of Native Saver Tiddlers with other tools that save each tiddler to a file, e\.g\. TiddlyWiki on Node\.js \(\[#320\]\(https:\/\/github\.com\/DesignThinkerer\/TW5-browser-nativesaver\/issues\/320\)\)\. Not started: the plugin itself comes first\./);
+		// Issue 320, closed as not planned: the plugin stops in such a folder, and the docs say so.
+		assert.doesNotMatch(roadmap, /320|Node\.js|Compatibility/);
 		assert.match(roadmap, /- Ideas and bugs go to the \[issues\]\(/);
-		assert.doesNotMatch(roadmap, /Nothing planned/);
 	});
 
 	test('writes its readme and its settings as TiddlyWiki writes its own interface', () => {
