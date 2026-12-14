@@ -735,7 +735,7 @@ async function serveRequest(world, location, address, options = {}) {
 	const folderName = world.served ? world.served.split('/').pop() : 'folder';
 	// As loader/sw.js, which asks Chrome for reading, or for writing, before any request.
 	if (world.permission !== 'granted') {
-		return answer(403, {}, `Chrome asks again for access to the folder "${folderName}". Reload the wiki to allow it.`);
+		return answer(403, {}, `Chrome asks again for access to the folder "${folderName}". To allow it, open https://example.com/loader/ in another tab and click "Allow access".`);
 	}
 	if (world.served && !world.dirs.has(world.served)) {
 		return answer(404, {}, `The folder "${folderName}" was moved or deleted. Add it again in the loader.`);

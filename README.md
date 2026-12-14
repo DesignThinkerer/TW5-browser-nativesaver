@@ -56,6 +56,11 @@ browser" or a wiki file dropped onto the page. It is inspired by
    again, select "Allow on every visit". The loader's page also shows "Allow access" beside
    each wiki that needs it: you can allow them all from there. When a wiki's file is renamed or
    gone, its row says so, and offers the folder's other HTML files.
+3. When a save is refused because Chrome asks again for access, do not reload the wiki, which
+   would lose its changes. Open the loader in another tab, click "Allow access" there, and
+   save again. On Android, Chrome may ask after a switch to another app: keeping the loader
+   open in another tab should avoid it (not tried on a phone), and a wiki kept in the browser
+   needs no access.
 
 The wiki saves to its file, by PUT, as on any web server that takes it. With this plugin, a save
 first checks the file, and a conflict shows in the plugin's dialog, with "Reload" and
@@ -531,6 +536,11 @@ does not keep access between visits.
 - The loader's service worker writes through the handle the loader page kept in IndexedDB.
   After a restart of Chrome, with "Allow on every visit", it opens and saves the wiki at once,
   in a tab or as an installed app. Android is not checked.
+- Read in Chromium's source, not tried: Chrome drops an access once no page or worker has a
+  handle of the folder. A handle read from IndexedDB then gets it back without a click on a
+  computer, while a tab of the site is open, but not on Android. A service worker cannot ask.
+  So `sw.js` keeps the folder last read for each wiki while it runs, and the loader page keeps
+  the folders of its list while it is open.
 
 ## The loader
 
@@ -569,12 +579,14 @@ its link to `loader/` for any address that is not a wiki's.
   - Everything else is read-only: `PUT` and `DELETE` elsewhere are 405, with `Allow`. A name is
     never `.`, `..` or two parts.
 
-  While Chrome asks again for access, the wiki's address shows "Allow access" instead. The
-  manifest's icon is the wiki's favicon, which `w/notes/favicon.ico` serves: the file
-  `favicon.ico` beside the wiki, else its `$:/favicon.ico`, read from the tiddler store of
-  TiddlyWiki 5.2.0 and later. Without either, it is `icon.svg`. It also keeps a copy of
-  `index.html` and `icon.svg`, used when the network fails: the loader page opens offline, but a
-  hard reload, which bypasses the service worker, still needs the network.
+  While Chrome asks again for access, the wiki's address shows "Allow access" instead, and a
+  request that Chrome does not allow is refused (403): the text says to allow it on the loader
+  page, in another tab, which looks again each time it is shown. The manifest's icon is the
+  wiki's favicon, which `w/notes/favicon.ico` serves: the file `favicon.ico` beside the wiki,
+  else its `$:/favicon.ico`, read from the tiddler store of TiddlyWiki 5.2.0 and later. Without
+  either, it is `icon.svg`. It also keeps a copy of `index.html` and `icon.svg`, used when the
+  network fails: the loader page opens offline, but a hard reload, which bypasses the service
+  worker, still needs the network.
 - `404.html` brings a hard reload, which bypasses the service worker, back to the wiki.
 
 In the plugin, `src/server.ts` asks the server, once per visit, whether it takes PUT at the

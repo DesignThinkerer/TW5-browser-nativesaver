@@ -72,9 +72,23 @@ async function readWiki(name, retry = true) {
 		return readWiki(name, false);
 	}
 	return new Promise((resolve, reject) => {
-		get.onsuccess = () => resolve(get.result || null);
+		get.onsuccess = () => resolve(keepFolder(name, get.result || null));
 		get.onerror = () => reject(get.error);
 	});
+}
+
+// Chrome withdraws the access to a folder once no handle of it is left, and on Android does not
+// give it back without a click. So the folder last read for each wiki stays here while the worker
+// runs. The record is still read at each request: the loader page may change it.
+const folders = new Map();
+
+function keepFolder(name, wiki) {
+	if (wiki) {
+		folders.set(name, wiki.folder);
+	} else {
+		folders.delete(name);
+	}
+	return wiki;
 }
 
 const loaderAddress = () => self.registration.scope;
@@ -199,7 +213,7 @@ async function respond(request, url, { name, path }) {
 	if (wiki.storage !== 'browser' && await wiki.folder.queryPermission({ mode }) !== 'granted') {
 		return request.mode === 'navigate'
 			? accessPage(wiki, isWiki)
-			: text(403, `Chrome asks again for access to the folder "${wiki.folder.name}". Reload the wiki to allow it.`);
+			: text(403, `Chrome asks again for access to the folder "${wiki.folder.name}". To allow it, open ${loaderAddress()} in another tab and click "Allow access".`);
 	}
 	if (listing) {
 		return list(request, wiki, path);

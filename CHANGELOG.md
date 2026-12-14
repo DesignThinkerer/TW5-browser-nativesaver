@@ -3,6 +3,15 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.54.3
+
+- **Loader, when Chrome asks again for access to a folder**: a refused save no longer says to
+  reload the wiki, which lost the changes not saved yet. It says to open the loader in another
+  tab and click "Allow access" there. The loader page looks again each time it is shown. The
+  service worker keeps each wiki's folder while it runs, which keeps Chrome from dropping the
+  access between two saves. On Android, Chrome may ask after a switch to another app: keeping
+  the loader open in another tab should avoid it. Not tried on a phone.
+
 ## 0.54.2
 
 - **Saving by PUT, an answer that is not a save**: a save counted with any answer from 200 to

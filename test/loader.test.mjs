@@ -1234,7 +1234,20 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(note.text, 'read from the disk');
 		const put = await request('w/real/real.html', { method: 'PUT', body: 'replaced' });
 		assert.equal(put.status, 403);
+		assert.equal(put.text, `Chrome asks again for access to the folder "${basename(realFolder)}". To allow it, open ${loader} in another tab and click "Allow access".`);
 		assert.equal(readFileSync(join(realFolder, 'real.html'), 'utf8'), wikis.oldest);
+
+		// The loader page looks again when it is shown again: its list may be older than the access.
+		const shown = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+		await page.evaluate(() => {
+			window.__query = FileSystemHandle.prototype.queryPermission;
+			FileSystemHandle.prototype.queryPermission = async () => 'granted';
+		});
+		await shown();
+		await page.waitForSelector('#wikis li:has-text("real") button:has-text("Allow access")', { state: 'detached' });
+		await page.evaluate(() => { FileSystemHandle.prototype.queryPermission = window.__query; });
+		await shown();
+		await page.waitForSelector('#wikis li:has-text("real") button:has-text("Allow access")');
 
 		const response = await page.goto(loader + 'w/real/real.html#GettingStarted');
 		assert.equal(response.status(), 200);

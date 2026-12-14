@@ -383,7 +383,7 @@ describe('on a server that takes PUT, such as the loader', () => {
 			const result = await save(saver, wikiPage(text, 'r2'), 'autosave');
 			assert.equal(result.reported, false, 'no alert');
 			assert.equal(status(wiki).state, 'error');
-			assert.equal(status(wiki).error, 'Chrome asks again for access to the folder "notes". Reload the wiki to allow it.');
+			assert.equal(status(wiki).error, 'Chrome asks again for access to the folder "notes". To allow it, open https://example.com/loader/ in another tab and click "Allow access".');
 		}
 		assert.deepEqual(world.modals, [DIALOG], 'once');
 		assert.equal(world.content('notes/notes.html'), wikiPage('as opened', 'r1'));
