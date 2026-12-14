@@ -282,6 +282,133 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(world.content('wiki.html'), wikiPage('from A', 'r2'));
 		});
 
+		// Back in view, a tab checks the file: `state` is then "ready", or "conflict".
+		const backInView = async tab => {
+			tab.world.hidden = true;
+			tab.browser.showPage();
+			await tab.saver.idle();
+			await settle();
+			return tab.shown().state;
+		};
+
+		test('a tab that was reloaded takes the saves of the other tab: an edit of the page it replaced does not hold it back', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world });
+			const tabB = openTab({ world });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+			tabA.wiki.addTiddler({ title: 'FromA', text: '1' });
+			await settle();
+			assert.equal((await save(tabA.saver, wikiPage('with FromA', 'r2'))).error, null);
+			await settle();
+			// Reloaded: a new page, opened from the file as saved.
+			tabA.browser.closePage();
+			await settle();
+			const reloaded = openTab({ world, revision: 'r2', initialTiddlers: [{ title: 'Kept', text: 'k' }, { title: 'FromA', text: '1' }] });
+			await reloaded.saver.ready;
+			await settle();
+			// Each later save of the other tab, not the first alone.
+			for (const [text, revision] of [['2', 'r3'], ['3', 'r4']]) {
+				tabB.wiki.addTiddler({ title: 'FromB', text });
+				await settle();
+				assert.equal(reloaded.wiki.getTiddlerText('FromB'), text);
+				assert.equal((await save(tabB.saver, wikiPage('with FromB ' + text, revision))).error, null);
+				await settle();
+				assert.equal(await backInView(reloaded), 'ready', 'no conflict: the tab has every change');
+				assert.deepEqual(world.modals, []);
+			}
+			reloaded.wiki.addTiddler({ title: 'More', text: '4' });
+			await settle();
+			assert.equal((await save(reloaded.saver, wikiPage('with More', 'r5'), 'autosave')).error, null);
+			assert.equal(world.content('notes/notes.html'), wikiPage('with More', 'r5'));
+		});
+
+		test('a tab opened after another was closed takes the saves that hold that tab\'s edits, saved or not when it closed', async () => {
+			for (const savedFirst of [true, false]) {
+				const world = openServerWorld();
+				const tabA = openTab({ world });
+				const gone = openTab({ world });
+				await Promise.all([tabA.saver.ready, gone.saver.ready]);
+				await settle();
+				gone.wiki.addTiddler({ title: 'FromGone', text: 'g' });
+				await settle();
+				assert.equal(tabA.wiki.getTiddlerText('FromGone'), 'g');
+				if (savedFirst) {
+					assert.equal((await save(gone.saver, wikiPage('with FromGone', 'r2'))).error, null);
+					await settle();
+				}
+				gone.browser.closePage();
+				await settle();
+				const fromFile = savedFirst ? [{ title: 'Kept', text: 'k' }, { title: 'FromGone', text: 'g' }] : [{ title: 'Kept', text: 'k' }];
+				const opened = openTab({ world, revision: savedFirst ? 'r2' : 'r1', initialTiddlers: fromFile });
+				await opened.saver.ready;
+				await settle();
+				assert.equal(opened.wiki.getTiddlerText('FromGone'), 'g', 'from the file, or from the tab that has it');
+				tabA.wiki.addTiddler({ title: 'FromA', text: 'a' });
+				await settle();
+				assert.equal((await save(tabA.saver, wikiPage('with FromGone and FromA', 'r3'))).error, null);
+				await settle();
+				assert.equal(await backInView(opened), 'ready', savedFirst ? 'saved before it closed' : 'not saved when it closed');
+				assert.deepEqual(world.modals, []);
+			}
+		});
+
+		test('a tab does not take a save that holds an edit it lacks, from a third tab it never followed: the conflict is real', async () => {
+			const world = openServerWorld();
+			const tabB = openTab({ world });
+			await tabB.saver.ready;
+			await settle();
+			// A third tab that the test drives: slow, it does not answer the tab that opens next.
+			const name = [...world.channels.values()][0].values().next().value.name;
+			const third = new tabB.browser.window.BroadcastChannel(name);
+			const heard = [];
+			third.onmessage = event => heard.push(event.data);
+			third.postMessage({ type: 'hello', sender: 'third' });
+			await settle();
+			const { revision } = heard.find(message => message.type === 'sync');
+			third.postMessage({ type: 'sync', sender: 'third', seq: 0, revision, hasUnsavedCode: false, upserts: [], deletes: [], drafts: [] });
+			await settle();
+			const opened = openTab({ world });
+			await opened.saver.ready;
+			await settle();
+			third.postMessage({ type: 'changes', sender: 'third', prevSeq: 0, seq: 1, upserts: [{ title: 'Late', text: 'l' }], deletes: [] });
+			await settle();
+			assert.equal(tabB.wiki.getTiddlerText('Late'), 'l');
+			assert.equal(opened.wiki.getTiddler('Late'), undefined, 'not from a tab it does not follow');
+			third.close();
+			assert.equal((await save(tabB.saver, wikiPage('with Late', 'r2'))).error, null);
+			await settle();
+			assert.equal(await backInView(opened), 'conflict', 'the file has Late, this tab does not');
+		});
+
+		test('two saves of one tab that overlap: the other tab takes both, on a server and with a file', async () => {
+			for (const onServer of [true, false]) {
+				const world = onServer ? openServerWorld() : new World();
+				const url = onServer ? ADDRESS : 'https://example.com/wiki.html';
+				const tabA = openTab({ world, url });
+				if (!onServer) {
+					assert.equal((await save(tabA.saver, wikiPage('v1', 'r1'))).error, null);
+				}
+				await tabA.saver.ready;
+				const tabB = openTab({ world, url, indexedDB: tabA.browser.indexedDB, revision: 'r1' });
+				await tabB.saver.ready;
+				await settle();
+				tabA.wiki.addTiddler({ title: 'One', text: '1' });
+				await settle();
+				// The second is rendered before the first is written.
+				world[onServer ? 'answerDelayMs' : 'writeDelayMs'] = 20;
+				const first = save(tabA.saver, wikiPage('with One', 'r2'), 'autosave');
+				tabA.wiki.addTiddler({ title: 'Two', text: '2' });
+				const second = save(tabA.saver, wikiPage('with One and Two', 'r3'), 'autosave');
+				assert.deepEqual((await Promise.all([first, second])).map(result => result.error), [null, null]);
+				world[onServer ? 'answerDelayMs' : 'writeDelayMs'] = 0;
+				await settle();
+				assert.equal(tabB.wiki.getTiddlerText('Two'), '2');
+				assert.equal(await backInView(tabB), 'ready', onServer ? 'on a server' : 'with a file');
+				assert.deepEqual(world.modals, []);
+			}
+		});
+
 		test('a newly opened tab catches up with unsaved edits, deletions and open drafts from an existing tab', async () => {
 			const world = openServerWorld();
 			const tabA = openTab({ world, initialTiddlers: [{ title: 'Kept', text: 'k' }, { title: 'ToDelete', text: 'bye' }] });

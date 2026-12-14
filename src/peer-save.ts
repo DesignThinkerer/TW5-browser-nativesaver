@@ -156,3 +156,54 @@ export class OwnUnsent {
         }
     }
 }
+
+// What each tab that this one follows had taken from the others when this tab began to follow
+// it: this tab took that too, from the file or with what that tab sent. So a save that holds
+// the edits of a tab this one never followed, e.g. one closed or reloaded before this one
+// opened, can still be this tab's version. Edits that came later cannot.
+export class PeerAcks {
+    private readonly acks = new Map<string, Record<string, number>>();
+
+    // `first`: this tab did not follow `sender` until now.
+    synced(sender: string, ack: Record<string, number> | undefined, first: boolean) {
+        if (first) {
+            this.acks.set(sender, ack || {});
+        }
+    }
+
+    // Without `sender`: every tab.
+    forget(sender?: string) {
+        if (sender === undefined) {
+            this.acks.clear();
+        } else {
+            this.acks.delete(sender);
+        }
+    }
+
+    // Whether this tab has what `sender` had taken from `peer`, up to its edit `seq`.
+    has(sender: string, peer: string, seq: number): boolean {
+        const ack = this.acks.get(sender);
+        return ack !== undefined && ack[peer] !== undefined && ack[peer] >= seq;
+    }
+}
+
+// The revision each save of this tab goes over. Two saves can overlap: the second is rendered,
+// and prepared, before the first is written, and then goes over the revision of the first.
+export class OwnSaves {
+    private done = 0;
+    private revision: string | null = null;
+
+    // Taken when a save is prepared.
+    mark(): number {
+        return this.done;
+    }
+
+    // Once a save is written as `revision`: the revision it went over. `mark` and `prepared`
+    // are from when it was prepared.
+    wentOver(mark: number, prepared: string | null, revision: string | null): string | null {
+        const over = mark === this.done ? prepared : this.revision;
+        this.done++;
+        this.revision = revision;
+        return over;
+    }
+}
