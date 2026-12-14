@@ -3,6 +3,15 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.53.0
+
+- **A password changed in another tab**: with "Keep open tabs in sync", a tab that saves with
+  another password, or without one, tells the other tabs. They show "The password was changed
+  in another tab" with "Reload", and do not take that save: their own saves stop as a conflict
+  until they are reloaded. Before, such a tab went on saving with the password it had, or
+  with none, and put the old state back without a question.
+- A tab whose own password change is not saved yet is not told to reload.
+
 ## 0.52.2
 
 - **A wiki with a password, open in two tabs over http(s)**: "Keep open tabs in sync" sent

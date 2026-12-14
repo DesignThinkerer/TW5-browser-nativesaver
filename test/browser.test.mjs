@@ -995,7 +995,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await frame.waitForSelector('.tc-nativesaver-status-ready', { state: 'visible' });
 	});
 
-	test('two open tabs over http(s) share tiddler edits, show open drafts, save from either tab without conflict, and prompt to reload on code saves', async () => {
+	test('two open tabs over http(s) share tiddler edits, show open drafts, save from either tab without conflict, and prompt to reload on code saves and on a password change', async () => {
 		const context = await browser.newContext();
 		let currentHtml = wikiHtml;
 		let version = 1;
@@ -1091,6 +1091,16 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			await waitFor(async () => version === 4, 'Tab A code save');
 			const banner = await tabB.waitForSelector('.story-backdrop .tc-nativesaver-tab-reload', { state: 'visible' });
 			assert.match(await banner.textContent(), /A plugin or script was saved in another tab\.\s*Reload/);
+
+			// A password set in Tab A, and saved: Tab B, which has none, is told to reload for it.
+			await tabA.evaluate(() => {
+				$tw.crypto.setPassword('the password');
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			});
+			await waitFor(async () => version === 5, 'Tab A save with a password');
+			assert.ok(currentHtml.includes('encryptedStoreArea'), 'saved with the password');
+			await tabB.waitForFunction(() => /The password was changed in another tab\.\s*Reload/.test(document.querySelector('.story-backdrop .tc-nativesaver-tab-reload')?.textContent || ''));
+			assert.equal(await tabB.evaluate(() => $tw.wiki.getTiddlerText('$:/isEncrypted')), 'no', 'each tab keeps its own');
 		} finally {
 			await context.close();
 		}

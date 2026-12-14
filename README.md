@@ -214,7 +214,8 @@ shows where it is. For a wiki from a website, the backup is read from the folder
   enabled (by default): tiddler creations, edits and deletions appear in the other tabs without
   marking them dirty, open tiddlers and UI state stay separate, a tiddler open for editing shows
   "Being edited in another tab" elsewhere, a save advances the other tabs' baseline, and a saved
-  plugin or script offers "Reload". From disk (`file://`), or with the setting disabled, two tabs
+  plugin or script offers "Reload". So does a save with another password, or without the one the
+  other tabs have: they do not take it, and their own saves stop until they are reloaded. From disk (`file://`), or with the setting disabled, two tabs
   save one at a time: the second finds the first one's changes and asks, instead of replacing
   them. A tab that comes back into view tells at once when the file changed meanwhile, in another
   tab or by a sync tool, before you edit an old version.

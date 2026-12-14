@@ -11,6 +11,7 @@ import { isBackupCopy } from "./backups";
 import { ENABLE_SAVER_FIELD, isEnabled, onSettingChange, PLUGIN_SETTINGS_DATA, setting, SYNC_TABS_FIELD, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
 import { Baseline, isCode, isContent, same } from "./merge";
 import { isServedFromWeb, pageAddress, pageOpened } from "./page";
+import { FilePassword, matchesPeerTarget, passwordLock } from "./peer-save";
 
 declare const $tw: any;
 
@@ -44,6 +45,7 @@ export interface PreparedTabSave {
     ack: Record<string, number>;
     codeChanged: boolean;
     codeSeqAtSave: number;
+    lock: string | null | undefined;
 }
 
 type TabMessage =
@@ -52,7 +54,7 @@ type TabMessage =
     | { type: "drafts", sender: string, titles: string[] }
     | { type: "changes", sender: string, prevSeq: number, seq: number, upserts: Record<string, string>[], deletes: string[] }
     | { type: "sync", sender: string, seq: number, revision: string | null, hasUnsavedCode: boolean, upserts: Record<string, string>[], deletes: string[], drafts: string[] }
-    | ({ type: "saved", sender: string, fromRevision: string | null, seq: number, ack: Record<string, number>, codeChanged: boolean } & PeerSaveInfo);
+    | ({ type: "saved", sender: string, fromRevision: string | null, seq: number, ack: Record<string, number>, codeChanged: boolean, lock?: string | null } & PeerSaveInfo);
 
 function canSyncTabs(): boolean {
     return isServedFromWeb()
@@ -110,6 +112,7 @@ export class TabSync {
     private savedCodeSeq = 0;
     private pendingSaves = 0;
     private reloadNeeded = false;
+    private readonly password = new FilePassword();
     private afterSaverAttached = false;
     private started = false;
     private readonly peerSeq = new Map<string, number>();
@@ -527,7 +530,8 @@ export class TabSync {
             seq: this.localSeq,
             ack: ackRecord(this.peerSeq),
             codeChanged: this.codeSeq > this.savedCodeSeq || savedCodeChanged(this.baseline.tiddlers, written),
-            codeSeqAtSave: this.codeSeq
+            codeSeqAtSave: this.codeSeq,
+            lock: passwordLock()
         };
     }
 
@@ -537,6 +541,7 @@ export class TabSync {
             return;
         }
         this.savedCodeSeq = Math.max(this.savedCodeSeq, prepared.codeSeqAtSave);
+        this.password.saved(prepared.lock);
         this.post({
             type: "saved",
             sender: this.tabId,
@@ -544,33 +549,24 @@ export class TabSync {
             seq: prepared.seq,
             ack: prepared.ack,
             codeChanged: prepared.codeChanged,
+            lock: prepared.lock,
             ...info
         });
     }
 
-    private matchesPeerTarget(info: PeerSaveInfo, current: TabSaverState): boolean {
-        if (current.onServer || info.serverVersion !== null) {
-            return current.onServer && info.serverVersion !== null;
-        }
-        if (current.locationFile !== null) {
-            return current.locationFile === info.file;
-        }
-        if (!info.remembered) {
-            return false;
-        }
-        return current.statusFile === "" || (current.remembered && current.statusFile === info.file);
-    }
-
     private handlePeerSaved(msg: Extract<TabMessage, { type: "saved" }>) {
         const current = this.state();
-        if (!this.matchesPeerTarget(msg, current)) {
+        if (!matchesPeerTarget(msg, current)) {
             return;
         }
-        if (msg.codeChanged) {
+        // Code this page does not run, or a password it does not have: it reloads to go on.
+        const otherPassword = this.password.changedElsewhere(msg.lock);
+        if (msg.codeChanged || otherPassword) {
             this.reloadNeeded = true;
             this.wiki.addTiddler(new $tw.Tiddler({
                 title: RELOAD_NEEDED_TIDDLER,
                 text: "yes",
+                reason: msg.codeChanged ? "" : "password",
                 "can-reload": msg.canReload ? "yes" : "no",
                 file: msg.file
             }));
