@@ -43,7 +43,9 @@ describe('docs/ files', () => {
 		const section = html.slice(at('tiddlers'), at('browsers'));
 		assert.match(section, /<h2 id="tiddlers">A file for each tiddler<\/h2>/);
 		assert.match(section, /An optional plugin, <a href="nativesaver-tiddlers\.json" download>Native Saver Tiddlers<\/a>, saves each tiddler to a file of its own beside the wiki\./);
-		assert.match(section, /Git or a sync tool/);
+		// Not for every wiki: for those who need the files. It no longer presents its saves as a gain.
+		assert.match(section, /beside the wiki\. Use it only if you need separate files, e\.g\. for Git or sync tools\. It is experimental/);
+		assert.doesNotMatch(section, /A save writes only what changed/);
 		// What a user must know before installing it: experimental, and off until selected.
 		assert.match(section, /It is experimental, and off until you select it in its settings\./);
 		assert.match(section, /"Get more plugins" offers it; the <a href="demo\.html">demo<\/a> has it\./);
