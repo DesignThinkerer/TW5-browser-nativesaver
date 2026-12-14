@@ -484,6 +484,116 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(tabB.wiki.getTiddler(RELOAD_NEEDED)?.fields.reason, 'password');
 		});
 
+		test('a tab stays unsaved while a draft of its own is in no file: another tab\'s save does not mark it saved', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world });
+			const tabB = openTab({ world });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+			tabA.saverHandler.numChanges = 0;
+			tabB.saverHandler.numChanges = 0;
+			const draft = { title: "Draft of 'Kept'", 'draft.of': 'Kept', 'draft.title': 'Kept' };
+
+			// Typed in tab B, not confirmed: drafts are sent to no other tab.
+			tabB.wiki.addTiddler({ ...draft, text: 'typed in tab B' });
+			tabB.wiki.addTiddler({ title: 'NoteB', text: 'b' });
+			await settle();
+			assert.equal(tabB.saverHandler.numChanges, 2);
+			tabA.wiki.addTiddler({ title: 'NoteA', text: 'a' });
+			await settle();
+			assert.equal((await save(tabA.saver, wikiPage('from A: NoteA and NoteB, no draft', 'r2'))).error, null);
+			await settle();
+			assert.ok(tabB.saverHandler.numChanges > 0, 'the draft of tab B is in no file');
+			assert.equal(tabB.shown().state, 'ready');
+
+			// Tab B saves: the file has its draft. Tab A, without a draft, is marked saved by it.
+			tabA.wiki.addTiddler({ title: 'NoteA', text: 'a2' });
+			await settle();
+			assert.equal(tabA.saverHandler.numChanges, 2);
+			assert.equal((await save(tabB.saver, wikiPage('from B, with its draft', 'r3'))).error, null);
+			tabB.saverHandler.numChanges = 0;
+			await settle();
+			assert.equal(tabA.saverHandler.numChanges, 0, 'all of tab A is in the file');
+
+			// Tab A saves again, over the file that had the draft: tab B is unsaved again.
+			tabA.wiki.addTiddler({ title: 'NoteA', text: 'a3' });
+			await settle();
+			assert.equal((await save(tabA.saver, wikiPage('from A again, no draft', 'r4'))).error, null);
+			tabA.saverHandler.numChanges = 0;
+			await settle();
+			assert.ok(tabB.saverHandler.numChanges > 0, 'the file lost the draft of tab B');
+
+			// The draft is confirmed: nothing of tab B is missing from the next file of tab A.
+			tabB.wiki.deleteTiddler(draft.title);
+			tabB.wiki.addTiddler({ title: 'Kept', text: 'typed in tab B' });
+			await settle();
+			assert.equal(tabA.wiki.getTiddlerText('Kept'), 'typed in tab B');
+			assert.equal((await save(tabA.saver, wikiPage('from A, with Kept', 'r5'))).error, null);
+			await settle();
+			assert.equal(tabB.saverHandler.numChanges, 0);
+		});
+
+		test('a draft both tabs have from the file does not keep a tab unsaved, until that tab changes it', async () => {
+			const world = openServerWorld();
+			const draft = { title: "Draft of 'Kept'", text: 'as in the file', 'draft.of': 'Kept', 'draft.title': 'Kept' };
+			const initialTiddlers = [{ title: 'Kept', text: 'k' }, draft];
+			const tabA = openTab({ world, initialTiddlers });
+			const tabB = openTab({ world, initialTiddlers });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+			tabA.saverHandler.numChanges = 0;
+			tabB.saverHandler.numChanges = 0;
+
+			tabB.wiki.addTiddler({ title: 'NoteB', text: 'b' });
+			await settle();
+			assert.equal((await save(tabA.saver, wikiPage('from A, with NoteB', 'r2'))).error, null);
+			await settle();
+			assert.equal(tabB.saverHandler.numChanges, 0, 'the file has the draft as tab B has it');
+
+			// Changed in tab B: the next file of tab A has the draft as it was.
+			tabB.wiki.addTiddler({ ...draft, text: 'changed in tab B' });
+			await settle();
+			assert.equal(tabB.saverHandler.numChanges, 1);
+			assert.equal((await save(tabA.saver, wikiPage('from A again', 'r3'))).error, null);
+			await settle();
+			assert.ok(tabB.saverHandler.numChanges > 0);
+
+			// Cancelled in tab B: a draft that is gone is nothing to lose.
+			tabB.wiki.deleteTiddler(draft.title);
+			await settle();
+			assert.equal((await save(tabA.saver, wikiPage('from A, a third time', 'r4'))).error, null);
+			await settle();
+			assert.equal(tabB.saverHandler.numChanges, 0);
+		});
+
+		test('a tab stays unsaved while a setting of the saver it changed is in no file', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world });
+			const tabB = openTab({ world });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+			tabA.saverHandler.numChanges = 0;
+			tabB.saverHandler.numChanges = 0;
+
+			// The saver's settings are sent to no other tab.
+			tabB.wiki.addTiddler({ title: SETTINGS, ...tabB.wiki.getTiddler(SETTINGS).fields, 'backups-to-keep': '5' });
+			await settle();
+			assert.equal(tabB.saverHandler.numChanges, 1);
+			assert.notEqual(tabA.wiki.getTiddler(SETTINGS).fields['backups-to-keep'], '5');
+			tabA.wiki.addTiddler({ title: 'NoteA', text: 'a' });
+			await settle();
+			assert.equal((await save(tabA.saver, wikiPage('from A, with its own settings', 'r2'))).error, null);
+			await settle();
+			assert.ok(tabB.saverHandler.numChanges > 0, 'the setting of tab B is in no file');
+
+			// Tab B saves: tab A, which changed no setting, is not unsaved for it.
+			assert.equal((await save(tabB.saver, wikiPage('from B, with its settings', 'r3'))).error, null);
+			tabA.saverHandler.numChanges = 0;
+			tabB.saverHandler.numChanges = 0;
+			await settle();
+			assert.equal(tabA.saverHandler.numChanges, 0);
+		});
+
 		test('toggling "Keep open tabs in sync" off and back on stops and resumes syncing without reloading', async () => {
 			const world = openServerWorld();
 			const tabA = openTab({ world });

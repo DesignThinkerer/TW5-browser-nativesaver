@@ -3,6 +3,13 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.53.1
+
+- **A draft that no file had**: with "Keep open tabs in sync", a draft stays in its tab, and so
+  do the saver's settings. A save from another tab marked the tab as saved all the same: it
+  closed without a question, with a draft that was in no file. The tab now stays unsaved, and
+  is unsaved again when another tab saves over the file that had its draft.
+
 ## 0.53.0
 
 - **A password changed in another tab**: with "Keep open tabs in sync", a tab that saves with

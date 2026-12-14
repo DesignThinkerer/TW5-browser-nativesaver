@@ -241,3 +241,6 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
 49. In the loader, open a wiki in two tabs. Set a password in the first and save: the second
     shows "The password was changed in another tab" above the story, and an edit there is not
     saved. "Reload" there asks for the password.
+50. In the loader, open a wiki in two tabs. In the second, edit a tiddler without confirming,
+    and save. Save an edit in the first: the save button of the second is red again, and
+    closing that tab asks. Cancel the draft there and save in the first: the button is not red.

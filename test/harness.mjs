@@ -980,7 +980,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 					return this.listeners[event.type] ? this.listeners[event.type](event) : true;
 				}
 			},
-			utils: { stringifyDate: coreUtils.stringifyDate, htmlEncode: utilsModule.htmlEncode, getAnimationDuration: () => 400 }
+			utils: { stringifyDate: coreUtils.stringifyDate, htmlEncode: utilsModule.htmlEncode, hashString: utilsModule.hashString, getAnimationDuration: () => 400 }
 		},
 		// Just enough DOM to tell whether the plugin's dialog is open, and the page's revision mark.
 		document: {

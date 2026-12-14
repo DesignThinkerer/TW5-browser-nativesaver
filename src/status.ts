@@ -117,6 +117,15 @@ export function clearSaverDirty(): void {
     }
 }
 
+// The page has changes that are in no file, where TiddlyWiki counts none.
+export function markSaverDirty(): void {
+    const handler = typeof $tw !== "undefined" && $tw.saverHandler;
+    if (handler && typeof handler.updateDirtyStatus === "function" && !(handler.numChanges > 0)) {
+        handler.numChanges = 1;
+        handler.updateDirtyStatus();
+    }
+}
+
 // What a failed save or file choice means for the status, the dialog, and TiddlyWiki's alert.
 export function failureOutcome(err: unknown, onReturn = false): { changes: Partial<SaverStatus>, help?: ConflictHelp, askInModal: boolean, alert: string | null } {
     const message = err instanceof SaveError ? err.message : errorText(err);

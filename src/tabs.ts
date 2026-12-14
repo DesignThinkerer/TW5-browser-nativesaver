@@ -11,7 +11,7 @@ import { isBackupCopy } from "./backups";
 import { ENABLE_SAVER_FIELD, isEnabled, onSettingChange, PLUGIN_SETTINGS_DATA, setting, SYNC_TABS_FIELD, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
 import { Baseline, isCode, isContent, same } from "./merge";
 import { isServedFromWeb, pageAddress, pageOpened } from "./page";
-import { FilePassword, matchesPeerTarget, passwordLock } from "./peer-save";
+import { FilePassword, matchesPeerTarget, OwnUnsent, passwordLock, savedCodeChanged, unsentMarks } from "./peer-save";
 
 declare const $tw: any;
 
@@ -46,6 +46,7 @@ export interface PreparedTabSave {
     codeChanged: boolean;
     codeSeqAtSave: number;
     lock: string | null | undefined;
+    unsent: Record<string, string> | undefined;
 }
 
 type TabMessage =
@@ -54,7 +55,7 @@ type TabMessage =
     | { type: "drafts", sender: string, titles: string[] }
     | { type: "changes", sender: string, prevSeq: number, seq: number, upserts: Record<string, string>[], deletes: string[] }
     | { type: "sync", sender: string, seq: number, revision: string | null, hasUnsavedCode: boolean, upserts: Record<string, string>[], deletes: string[], drafts: string[] }
-    | ({ type: "saved", sender: string, fromRevision: string | null, seq: number, ack: Record<string, number>, codeChanged: boolean, lock?: string | null } & PeerSaveInfo);
+    | ({ type: "saved", sender: string, fromRevision: string | null, seq: number, ack: Record<string, number>, codeChanged: boolean, lock?: string | null, unsent?: Record<string, string> } & PeerSaveInfo);
 
 function canSyncTabs(): boolean {
     return isServedFromWeb()
@@ -69,24 +70,6 @@ function ackRecord(peers: Map<string, number>): Record<string, number> {
         out[peer] = seq;
     }
     return out;
-}
-
-function savedCodeChanged(before: Map<string, any> | null, written: Map<string, any> | null): boolean {
-    if (!before || !written) {
-        return false;
-    }
-    for (const [title, tiddler] of written) {
-        const was = before.get(title);
-        if ((isCode(tiddler) || isCode(was)) && !same(was, tiddler)) {
-            return true;
-        }
-    }
-    for (const [title, was] of before) {
-        if (!written.has(title) && isCode(was)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // Coordinates open tabs of the same wiki address over BroadcastChannel.
@@ -113,6 +96,7 @@ export class TabSync {
     private pendingSaves = 0;
     private reloadNeeded = false;
     private readonly password = new FilePassword();
+    private readonly unsent = new OwnUnsent();
     private afterSaverAttached = false;
     private started = false;
     private readonly peerSeq = new Map<string, number>();
@@ -321,6 +305,7 @@ export class TabSync {
             return;
         }
 
+        this.unsent.changed(changes, this.wiki);
         const upserts: Record<string, string>[] = [];
         const deletes: string[] = [];
         let draftsTouched = false;
@@ -531,7 +516,8 @@ export class TabSync {
             ack: ackRecord(this.peerSeq),
             codeChanged: this.codeSeq > this.savedCodeSeq || savedCodeChanged(this.baseline.tiddlers, written),
             codeSeqAtSave: this.codeSeq,
-            lock: passwordLock()
+            lock: passwordLock(),
+            unsent: unsentMarks(written)
         };
     }
 
@@ -550,6 +536,7 @@ export class TabSync {
             ack: prepared.ack,
             codeChanged: prepared.codeChanged,
             lock: prepared.lock,
+            unsent: prepared.unsent,
             ...info
         });
     }
@@ -559,6 +546,8 @@ export class TabSync {
         if (!matchesPeerTarget(msg, current)) {
             return;
         }
+        // A draft or a setting of this tab that the file does not have: the tab is not saved.
+        const lost = this.unsent.lostIn(msg.unsent, () => this.baseline.snapshot(this.wiki));
         // Code this page does not run, or a password it does not have: it reloads to go on.
         const otherPassword = this.password.changedElsewhere(msg.lock);
         if (msg.codeChanged || otherPassword) {
@@ -587,7 +576,6 @@ export class TabSync {
                 return;
             }
         }
-        const allLocalSaved = (msg.ack[this.tabId] || 0) >= this.localSeq;
-        this.onPeerSaved(msg, allLocalSaved);
+        this.onPeerSaved(msg, !lost && (msg.ack[this.tabId] || 0) >= this.localSeq);
     }
 }

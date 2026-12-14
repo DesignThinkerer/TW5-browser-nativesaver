@@ -3,11 +3,16 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/peer-save.js
 type: application/javascript
 module-type: library
 
-What a tab makes of another tab's save: whether it went to this page's file, and whether it
-was made with this page's password. TiddlyWiki keeps the password to itself: a tab tells the
-others a mark encrypted with its own, which only a tab with the same one can read.
+What a tab makes of another tab's save: whether it went to this page's file, whether it
+was made with this page's password, and whether it has this page's drafts. TiddlyWiki keeps
+the password to itself: a tab tells the others a mark encrypted with its own, which only a tab
+with the same one can read.
 
 \*/
+import { logDebug, PLUGIN_SETTINGS_DATA, TWWiki } from "./config";
+import { tiddlerFilesActive } from "./folder";
+import { isCode, same } from "./merge";
+import { markSaverDirty } from "./status";
 import type { PeerSaveInfo, TabSaverState } from "./tabs";
 
 declare const $tw: any;
@@ -71,5 +76,83 @@ export class FilePassword {
         const stale = this.lock !== undefined && !hasPasswordOf(lock) && hasPasswordOf(this.lock);
         this.lock = lock;
         return stale;
+    }
+}
+
+// Whether a save writes code that the file before it did not have so.
+export function savedCodeChanged(before: Map<string, any> | null, written: Map<string, any> | null): boolean {
+    if (!before || !written) {
+        return false;
+    }
+    for (const [title, tiddler] of written) {
+        const was = before.get(title);
+        if ((isCode(tiddler) || isCode(was)) && !same(was, tiddler)) {
+            return true;
+        }
+    }
+    for (const [title, was] of before) {
+        if (!written.has(title) && isCode(was)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A tab's drafts and its settings of the saver are sent to no other tab: a file has them as
+// the tab that wrote it does.
+const isUnsent = (title: string, tiddler: any) => Boolean(tiddler) && (title === PLUGIN_SETTINGS_DATA || Boolean(tiddler.fields["draft.of"]));
+
+function mark(tiddler: any): string {
+    const fields = tiddler.getFieldStrings();
+    const text = Object.keys(fields).sort().map(name => name + "\n" + fields[name]).join("\n");
+    return text.length + ":" + $tw.utils.hashString(text);
+}
+
+// A mark for each of them in `written`, the tiddlers of a save, for the other tabs.
+export function unsentMarks(written: Map<string, any> | null): Record<string, string> | undefined {
+    try {
+        const marks: Record<string, string> = {};
+        for (const [title, tiddler] of written || []) {
+            if (isUnsent(title, tiddler)) {
+                marks[title] = mark(tiddler);
+            }
+        }
+        return marks;
+    } catch (err) {
+        logDebug("Could not mark the drafts of the save: %o", err);
+        return undefined;
+    }
+}
+
+// The drafts and the settings that this tab changed.
+export class OwnUnsent {
+    private readonly titles = new Set<string>();
+
+    changed(changes: Record<string, unknown>, wiki: TWWiki) {
+        for (const title of Object.keys(changes)) {
+            if (isUnsent(title, wiki.getTiddler(title))) {
+                this.titles.add(title);
+            }
+        }
+    }
+
+    // Whether the file another tab saved, with `marks`, lacks one of them as `own` has it, the
+    // tiddlers this tab would save. TiddlyWiki then counts a change, so that the tab is not
+    // closed as saved. Not with tiddler files: a draft has its own file there.
+    lostIn(marks: Record<string, string> | undefined, own: () => Map<string, any> | null): boolean {
+        try {
+            if (this.titles.size === 0 || tiddlerFilesActive()) {
+                return false;
+            }
+            const mine = own() || new Map<string, any>(), theirs = marks || {};
+            const lost = [...this.titles].some(title => isUnsent(title, mine.get(title)) && mark(mine.get(title)) !== theirs[title]);
+            if (lost) {
+                markSaverDirty();
+            }
+            return lost;
+        } catch (err) {
+            logDebug("Could not compare the drafts with the save of another tab: %o", err);
+            return false;
+        }
     }
 }
