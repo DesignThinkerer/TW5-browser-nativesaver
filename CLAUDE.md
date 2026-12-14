@@ -31,6 +31,9 @@ plugins have one version and are released together.
     it, else with PROPFIND, as a WebDAV server gives it.
   - `put.ts`: saving by PUT where the server takes it (`ServerWiki`): the check by ETag and
     revision mark, the save, the server's refusals.
+  - `backup-copy.ts`: a second saver module, for a backup opened in a tab over http(s). It
+    takes the saves there, so that TiddlyWiki's own saver for http(s) does not save the copy
+    over the backup; the save button downloads the copy.
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
   - `conflict.ts`: the check before a save and the write after it, under the lock shared by
     the tabs, the revision mark, and the same check when the tab comes back into view
@@ -263,7 +266,7 @@ plugins have one version and are released together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 597, `storage.ts` at 591, and
+- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 597, `storage.ts` at 597, and
   `tiddler-files/reconcile.ts` near 590: a new feature there starts by moving code out.
 - The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
   until the user selects its setting. That takes a save and a reload after installing it, and
@@ -295,6 +298,12 @@ plugins have one version and are released together.
   finds no page at the address of a folder it has: a 404 there does not say the folder is
   missing, PROPFIND does. For a file sent into a folder it lacks, nginx answers 500 and rclone
   404, not 409. nginx's `dav-ext` lists no ETag, and WsgiDAV lists it without its quotes.
+- TiddlyWiki's own `put` saver saves any http(s) page whose address answers OPTIONS with a
+  `dav` header, and a WebDAV server does so at every address, a backup's too: where Native
+  Saver steps aside, another module of it must take the saves (`backup-copy.ts`).
+- A server that answers a listing with an error does not say whether it lists at all. Only one
+  that has listed a folder fails a save by refusing (`listed` in `listing.ts`); any other
+  "does not list its files", and no backups are kept for the visit.
 - Apache's ETag is weak for a second after a write, and `If-Match` then fails (412): a save
   within a second of the last one stops as a conflict. Not fixed.
 - `docs/index.html` is at its limit of words (a test): a new line there replaces another.

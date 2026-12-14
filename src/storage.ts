@@ -421,12 +421,17 @@ export function fetchStorage(address: string): WikiStorage {
     };
     const storage: WikiStorage = {
         async list(path) {
-            const entries = await lister.list(urlOf(namesOf(path, false), true));
-            if (entries === 404) {
+            const names = namesOf(path, false);
+            const entries = await lister.list(urlOf(names, true));
+            // The wiki's own folder is there: a server that does not find it does not list.
+            if (entries === 404 && names.length) {
                 throw notFound(path);
             }
-            if (!entries) {
+            if (!entries || entries === 404) {
                 throw namedError("NotSupportedError", "The server does not list its files.");
+            }
+            if (!Array.isArray(entries)) {
+                throw await failure(names.length ? `Could not list "${path}"` : "Could not list the wiki's folder", entries.refused);
             }
             return entries.sort(byKindAndName);
         },

@@ -11,8 +11,9 @@ import type { StorageEntry, WikiStorage } from "./storage";
 
 export interface FolderLister {
     // The entries of the folder at the address `url`, in no order: 404 where the server has no
-    // such folder, null where it does not list it.
-    list(url: string): Promise<StorageEntry[] | 404 | null>;
+    // such folder, null where it does not list it, and its answer where a server that has
+    // listed a folder refuses this time.
+    list(url: string): Promise<StorageEntry[] | 404 | null | { refused: Response }>;
     // Whether the server lists by PROPFIND. Null until it has listed a folder, or refused to.
     webDav: boolean | null;
 }
@@ -27,13 +28,20 @@ function etagOf(etag: unknown): { etag?: string } {
     return tag ? { etag: tag } : {};
 }
 
-function fromJson(text: string): StorageEntry[] {
-    return (JSON.parse(text) as Partial<StorageEntry>[]).map((entry): StorageEntry => ({
-        kind: entry.kind === "directory" ? "directory" : "file",
-        name: String(entry.name),
-        size: Number(entry.size) || 0,
-        lastModified: Number(entry.lastModified) || 0,
-        ...etagOf(entry.etag)
+// The loader's list, or null for JSON that is no list: another server's own answer.
+function fromJson(text: string): StorageEntry[] | null {
+    let list: unknown;
+    try {
+        list = JSON.parse(text);
+    } catch (err) {
+        return null;
+    }
+    return !Array.isArray(list) ? null : (list as Partial<StorageEntry>[]).map((entry): StorageEntry => ({
+        kind: entry && entry.kind === "directory" ? "directory" : "file",
+        name: String(entry && entry.name),
+        size: Number(entry && entry.size) || 0,
+        lastModified: Number(entry && entry.lastModified) || 0,
+        ...etagOf(entry ? entry.etag : undefined)
     }));
 }
 
@@ -108,20 +116,26 @@ export async function onWebDav(storage: WikiStorage): Promise<boolean> {
 // Lists the folders of the server behind `storage`: as the loader first, until the server has
 // shown which it is.
 export function folderLister(storage: WikiStorage): FolderLister {
+    // Whether the server has listed a folder, either way. It then lists: an answer that is no
+    // list is a refusal, e.g. while the server is busy, and not a server that does not list.
+    let listed = false;
     const lister: FolderLister = {
         webDav: null,
         async list(url) {
             let missing = false;
             if (!lister.webDav) {
                 const response = await window.fetch(url, { headers: { accept: "application/json" }, cache: "no-store" });
-                if (response.ok && (response.headers.get("content-type") || "").split(";")[0].trim() === "application/json") {
+                const entries = response.ok && (response.headers.get("content-type") || "").split(";")[0].trim() === "application/json"
+                    ? fromJson(await response.text()) : null;
+                if (entries) {
                     lister.webDav = false;
-                    return fromJson(await response.text());
+                    listed = true;
+                    return entries;
                 }
                 // Not yet the answer: Apache finds no page at the address of a folder it has.
                 missing = response.status === 404;
                 if (lister.webDav === false) {
-                    return missing ? 404 : null;
+                    return missing ? 404 : listed ? { refused: response } : null;
                 }
             }
             const response = await window.fetch(url, {
@@ -137,6 +151,7 @@ export function folderLister(storage: WikiStorage): FolderLister {
                 }
                 if (entries) {
                     lister.webDav = true;
+                    listed = true;
                 }
                 return entries;
             }
@@ -148,7 +163,10 @@ export function folderLister(storage: WikiStorage): FolderLister {
             }
             // No such folder: a WebDAV server says so here; a server not known yet, when it said
             // so of the address too.
-            return response.status === 404 && (missing || lister.webDav) ? 404 : null;
+            if (response.status === 404 && (missing || lister.webDav)) {
+                return 404;
+            }
+            return listed ? { refused: response } : null;
         }
     };
     listers.set(storage, lister);

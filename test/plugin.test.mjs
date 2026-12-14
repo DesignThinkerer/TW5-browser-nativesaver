@@ -50,7 +50,7 @@ describe('plugin sources', () => {
 // The three plugins, with the modules that are not libraries, and the modules of other plugins
 // that theirs may ask for, by title.
 const SHIPPED = [
-	{ plugin: SAVER, title: PLUGIN, types: { saver: 'saver' }, others: [] },
+	{ plugin: SAVER, title: PLUGIN, types: { saver: 'saver', 'backup-copy': 'saver' }, others: [] },
 	{ plugin: FILES, title: COMPANION, types: { uploader: 'uploader', startup: 'startup' }, others: [PLUGIN + '/folder.js'] },
 	{ plugin: TIDDLERS, title: TIDDLER_FILES, types: { adaptor: 'syncadaptor', 'manifest-macro': 'macro' }, others: [PLUGIN + '/folder.js', PLUGIN + '/merge.js'] }
 ];
