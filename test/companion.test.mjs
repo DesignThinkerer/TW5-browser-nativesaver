@@ -619,6 +619,18 @@ describe('the files moved out, on ' + core, () => {
 		assert.equal($tw.wiki.getTiddlerText(T + 'unused'), 'The server does not list its files.');
 	});
 
+	test('on a WebDAV server, which lists a folder by PROPFIND, lists the unused files', async () => {
+		const world = moved();
+		world.writeFile('notes/notes.html', '<html>the wiki</html>');
+		world.served = 'notes';
+		world.putServer = { webDav: true, etags: true };
+		$tw.testWikiStorage = loadModule('storage.js', createBrowser({ url: ADDRESS, world }).window).fetchStorage(ADDRESS);
+		await files().listUnused();
+		assert.deepEqual($tw.wiki.getTiddler(T + 'unused').fields.list, ['files/sub/old.txt', 'files/unused.png']);
+		assert.equal($tw.wiki.getTiddler(T + 'unused').fields.size, '8 bytes');
+		assert.equal($tw.wiki.getTiddlerText(T + 'unused'), '');
+	});
+
 	test('the settings offer both while files can be moved, say what was found, and the startup hears their messages', () => {
 		const text = () => $tw.wiki.renderTiddler('text/html', P + '/settings').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 		$tw.wiki.addTiddler({ title: CAN_MOVE, text: 'no' });

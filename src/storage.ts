@@ -8,6 +8,7 @@ server takes PUT. One interface for the backups, and for other plugins.
 
 \*/
 import { hasFile, removeFile, writeFile } from "./files";
+import { folderLister } from "./listing";
 
 // A file or folder in a listing. A folder has no size, time or ETag.
 export interface StorageEntry {
@@ -368,9 +369,9 @@ function byteSize(content: Blob | string): number {
 // PUT: the loader, TiddlyStow, a WebDAV server. Each file is at its path from the page. write()
 // sends If-None-Match: *, after a HEAD for a server that ignores the header; put() and delete()
 // verify the ETag by HEAD and send If-Match when an ETag is expected (or check size, time and/or
-// SHA-256 where the server gives none). A WebDAV server takes no file in a folder it lacks (409):
-// the folders on the way are created with MKCOL, then the file is sent again. The listing is the
-// loader's: a folder's address, with Accept: application/json.
+// SHA-256 where the server gives none). A WebDAV server takes no file in a folder it lacks: the
+// folders on the way are created with MKCOL, then the file is sent again. A folder is listed as
+// the loader does, at its address with Accept: application/json, else with PROPFIND (listing.ts).
 export function fetchStorage(address: string): WikiStorage {
     const urlOf = (names: string[], folder: boolean) =>
         new URL(names.length ? names.map(encodeURIComponent).join("/") + (folder ? "/" : "") : "./", address).href;
@@ -379,17 +380,20 @@ export function fetchStorage(address: string): WikiStorage {
         const url = urlOf(names, false);
         const send = () => window.fetch(url, { method: "PUT", headers, body: content });
         const response = await send();
-        if (response.status !== 409 || names.length <= 1) {
+        // What a server answers for a folder it lacks: 409 by the rules, 404 rclone, 500 nginx.
+        if (![404, 409, 500].includes(response.status) || names.length <= 1) {
             return response;
         }
         // From the top: a folder is created only in one that exists. 405: it is there.
+        let created = false;
         for (let depth = 1; depth < names.length; depth++) {
             const made = await window.fetch(urlOf(names.slice(0, depth), true), { method: "MKCOL" });
             if (!made.ok && made.status !== 405) {
                 throw await failure(`Could not create the folder "${names.slice(0, depth).join("/")}"`, made);
             }
+            created = created || made.ok;
         }
-        return send();
+        return created ? send() : response;
     };
     const matchesServerEntry = async (path: string, checked: CheckedExpected): Promise<boolean> => {
         const current = await storage.entry(path);
@@ -417,25 +421,14 @@ export function fetchStorage(address: string): WikiStorage {
     };
     const storage: WikiStorage = {
         async list(path) {
-            const response = await window.fetch(urlOf(namesOf(path, false), true), { headers: { accept: "application/json" }, cache: "no-store" });
-            if (response.status === 404) {
+            const entries = await lister.list(urlOf(namesOf(path, false), true));
+            if (entries === 404) {
                 throw notFound(path);
             }
-            const type = (response.headers.get("content-type") || "").split(";")[0].trim();
-            if (!response.ok || type !== "application/json") {
+            if (!entries) {
                 throw namedError("NotSupportedError", "The server does not list its files.");
             }
-            const entries = JSON.parse(await response.text()) as Partial<StorageEntry>[];
-            return entries.map((entry): StorageEntry => {
-                const etag = typeof entry.etag === "string" ? stripWeakEtag(entry.etag) : null;
-                return {
-                    kind: entry.kind === "directory" ? "directory" : "file",
-                    name: String(entry.name),
-                    size: Number(entry.size) || 0,
-                    lastModified: Number(entry.lastModified) || 0,
-                    ...(etag ? { etag } : {})
-                };
-            }).sort(byKindAndName);
+            return entries.sort(byKindAndName);
         },
         async read(path) {
             const names = namesOf(path, true);
@@ -582,6 +575,7 @@ export function fetchStorage(address: string): WikiStorage {
             }
         }
     };
+    const lister = folderLister(storage);
     return storage;
 }
 

@@ -331,6 +331,31 @@ for (const core of CORES) describe('the state of tiddler files, on ' + core.labe
 		}
 	});
 
+	test('says "refused" on a WebDAV server, which lists a folder by PROPFIND: nothing is written there', async () => {
+		for (const server of [{}, { folderPage: 200 }]) {
+			const world = new World();
+			world.dirs.add('folder');
+			world.served = 'folder';
+			world.putServer = { webDav: true, etags: true, ...server };
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			const tab = open({ world, url: 'https://dav.example/folder/wiki.html', tiddlers: [{ title: 'Alpha', text: 'first' }] });
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'refused');
+				assert.equal(tab.adaptor.isActive(), false);
+				assert.deepEqual(world.filesUnder('folder/'), ['folder/wiki.html']);
+				assert.deepEqual([...world.dirs], ['folder'], 'no folder is created');
+				// The server is asked which it is with one list, of the wiki's folder.
+				assert.deepEqual(world.fetches.filter(request => request.method === 'PROPFIND').map(request => request.url), ['https://dav.example/folder/']);
+				tab.wiki.addTiddler({ title: 'Beta', text: 'second' });
+				await tab.flushAndWait();
+				assert.deepEqual(world.filesUnder('folder/'), ['folder/wiki.html'], 'an edit goes to no file of its own');
+			} finally {
+				tab.close();
+			}
+		}
+	});
+
 	test('a wiki opened with the setting cleared has no state: enabling it takes a save and a reload', async () => {
 		const tab = open({ enabled: false, attachSyncer: false, tiddlers: [{ title: 'Alpha', text: 'first' }] });
 		try {

@@ -377,6 +377,8 @@ describe('tiddler files in Chrome, beside the tiddlers of a wiki of TiddlyWiki o
 		assert.equal(await page.evaluate(() => $tw.syncadaptor && $tw.syncadaptor.name), 'nativesaver-tiddlers');
 		assert.equal(await page.evaluate(() => $tw.wiki.getTiddlerText('Note')), 'written by the server');
 		assert.equal(await page.evaluate(() => $tw.wiki.getTiddler('photo.png').fields.type), 'image/png');
+		// The plugin says so once the saver has told it that no folder is chosen yet.
+		await waitFor(async () => (await state()).length > 0, 'the plugin\'s state');
 		assert.deepEqual(await state(), ['wait', undefined]);
 	});
 

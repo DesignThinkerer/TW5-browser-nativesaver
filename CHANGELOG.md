@@ -3,6 +3,22 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.52.0
+
+- **Backups on a WebDAV server**: the plugin lists a folder there with `PROPFIND`, where it
+  only asked as the loader answers. "Keep backups" writes a backup at a save, the settings list
+  the backups, old ones are deleted, and "Replace" keeps the file's version first. Before, the
+  settings said that no backups are kept, and on Apache a save with "Keep backups" failed.
+- The companion lists the unused files there too.
+- The folders a file goes into are also created where the server answers 404 or 500 for a
+  folder it lacks, as rclone and nginx do, and not only 409.
+- Tried in Chrome with Apache, nginx, rclone and WsgiDAV. On Apache, a save within a second
+  of the last one still stops as a conflict: its `ETag` is weak for that second.
+- **Native Saver Tiddlers stays off on a WebDAV server**, as its limits say: its settings say
+  that the wiki is saved as one file. Before, it wrote the tiddlers' files there the first
+  time, on a server whose folders it could not list.
+- For other plugins: `list()` of `wikiStorage()` works on a WebDAV server.
+
 ## 0.51.0
 
 - **Native Saver Tiddlers writes text of any type as a `.tid` file**: a stylesheet, a Markdown

@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash, webcrypto } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
+import { DOMParser as XmlParser } from '@xmldom/xmldom';
 import { readTid } from '../scripts/plugin-files.mjs';
 import tiddlywiki from 'tiddlywiki';
 
@@ -73,9 +74,10 @@ export class World {
 		// loader/sw.js: { etags, listing, tiddlers }. `etags: false` gives no ETag and checks no
 		// If-Match, as TiddlyStow; `listing: false` opens the wiki at a folder's address instead of
 		// listing it, as the loader did before 0.41.0; `tiddlers` enables PUT/DELETE and SHA-256
-		// ETags under tiddlers/ and drafts/, and defaults to Boolean(listing).
+		// ETags under tiddlers/ and drafts/, and defaults to Boolean(listing). `webDav: true` is a
+		// WebDAV server instead, with rules of its own (serveWebDav).
 		this.putServer = null;
-		this.fetches = []; // requests the page made to its server: { url, method, headers? }
+		this.fetches = []; // requests the page made to its server: { url, method, headers? }, and the body of a PROPFIND
 		this.offline = false;
 		this.silentServer = false; // the server never answers
 		this.answerDelayMs = 0; // how long the server takes to answer
@@ -522,6 +524,108 @@ function response(world, status, headers = {}, body = null) {
 	};
 }
 
+const xmlText = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// DOMParser for XML, as Chrome's: text that is not XML gives a document with a <parsererror>.
+class FakeDOMParser {
+	parseFromString(text, type) {
+		const parser = new XmlParser({ onError: (level, message) => {
+			if (level !== 'warning') {
+				throw new Error(message);
+			}
+		} });
+		try {
+			return parser.parseFromString(text, type);
+		} catch (err) {
+			return new XmlParser().parseFromString(`<parsererror xmlns="http://www.mozilla.org/newlayout/xml/parsererror.xml">${xmlText(err.message)}</parsererror>`, type);
+		}
+	}
+}
+
+// A WebDAV server (`world.putServer.webDav`), as Apache's mod_dav answered here, version 2.4.58:
+// any address takes PUT and DELETE, with If-Match and If-None-Match; a file goes only into a
+// folder that exists (409, or `missingFolder`: 404 as rclone, 500 as nginx), which MKCOL creates
+// in a folder that exists; PROPFIND with Depth: 1 lists a folder, and a GET of its address does
+// not (404, or `folderPage`: 403 as nginx, 200 for a page as rclone and WsgiDAV). No ETag comes
+// with the answer to a PUT.
+async function serveWebDav({ world, server, method, headers, parts, path, file, options, answer, headersOf, etagMatches }) {
+	const isFolder = parts[parts.length - 1] === '';
+	const dir = path.replace(/\/$/, '');
+	const hasDir = name => name === '' || world.dirs.has(name);
+	const parent = dir.split('/').slice(0, -1).join('/');
+	const found = isFolder ? hasDir(dir) : Boolean(file);
+	if (method === 'OPTIONS') {
+		return answer(200, { dav: '1,2', allow: found ? 'OPTIONS,GET,HEAD,POST,DELETE,TRACE,PROPFIND,PROPPATCH,COPY,MOVE,PUT,LOCK,UNLOCK' : 'OPTIONS,MKCOL,PUT,LOCK' });
+	}
+	if (method === 'PROPFIND') {
+		if (!found) {
+			return answer(404, { 'content-type': 'text/html; charset=iso-8859-1' }, '<html><title>404 Not Found</title></html>');
+		}
+		if (headers.depth !== '0' && headers.depth !== '1') {
+			return answer(403, { 'content-type': 'text/html; charset=iso-8859-1' }, '<html><title>403 Forbidden</title></html>');
+		}
+		const base = new URL(options.address).pathname;
+		const item = (href, at, folder) => {
+			const entry = world.files.get(at);
+			return `<D:response xmlns:lp1="DAV:"><D:href>${xmlText(href)}</D:href><D:propstat><D:prop>`
+				+ (folder ? '<lp1:resourcetype><D:collection/></lp1:resourcetype><lp1:getlastmodified>Thu, 01 Jan 2026 00:00:00 GMT</lp1:getlastmodified>'
+					: `<lp1:resourcetype/><lp1:getcontentlength>${entry.content.length}</lp1:getcontentlength><lp1:getlastmodified>${new Date(entry.mtime).toUTCString()}</lp1:getlastmodified>`
+						+ (server.etags ? `<lp1:getetag>${xmlText(world.etagOf(at))}</lp1:getetag>` : ''))
+				+ '</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>';
+		};
+		const { dirs, files } = isFolder && headers.depth === '1' ? world.entriesOf(dir) : { dirs: [], files: [] };
+		const child = (name, folder) => item(base + encodeURIComponent(name) + (folder ? '/' : ''), (dir ? dir + '/' : '') + name, folder);
+		const items = [item(base, dir, isFolder), ...files.map(name => child(name, false)), ...dirs.map(name => child(name, true))];
+		return answer(207, { 'content-type': 'text/xml; charset="utf-8"' }, `<?xml version="1.0" encoding="utf-8"?>\n<D:multistatus xmlns:D="DAV:">\n${items.join('\n')}\n</D:multistatus>\n`);
+	}
+	if (method === 'MKCOL') {
+		if (found || world.files.has(dir)) {
+			return answer(405, {}, 'Method Not Allowed');
+		}
+		if (!hasDir(parent)) {
+			return answer(409, {}, 'Conflict');
+		}
+		world.dirs.add(dir);
+		return answer(201, {});
+	}
+	if (isFolder) {
+		const page = found ? server.folderPage || 404 : 404;
+		return answer(page, { 'content-type': 'text/html' }, method === 'GET' ? `<html><title>${page === 200 ? 'Index of ' + dir : page}</title></html>` : null);
+	}
+	const match = headers['if-match'];
+	const noneMatch = headers['if-none-match'];
+	const refused = server.etags && ((match && !etagMatches(match, path)) || (noneMatch && (noneMatch.trim() === '*' ? Boolean(file) : etagMatches(noneMatch, path))));
+	if (method === 'DELETE') {
+		if (!file) {
+			return answer(404, {}, 'Not Found');
+		}
+		if (refused) {
+			return answer(412, {}, 'Precondition Failed');
+		}
+		world.files.delete(path);
+		return answer(204);
+	}
+	if (method === 'PUT') {
+		if (!hasDir(parent)) {
+			return answer(server.missingFolder || 409, {}, { 404: 'Not Found', 500: 'Internal Server Error' }[server.missingFolder] || 'Conflict');
+		}
+		if (refused) {
+			return answer(412, {}, 'Precondition Failed');
+		}
+		const body = typeof options.body === 'string' ? options.body : await options.body.text();
+		if (world.failNextWrite || world.failWritesTo.has(path)) {
+			world.failNextWrite = false;
+			return answer(507, {}, 'Insufficient Storage');
+		}
+		world.writeFile(path, body);
+		return answer(file ? 204 : 201, {});
+	}
+	if (method !== 'GET' && method !== 'HEAD') {
+		return answer(405, {}, 'Method Not Allowed');
+	}
+	return file ? answer(200, headersOf(file), method === 'GET' ? file.content : null) : answer(404, {}, 'Not Found');
+}
+
 // What the web server that sent the page answers to fetch(): a website with a copy of its own
 // (`world.served` null), a local server run in a folder, as python3 -m http.server (`served`
 // names the folder, '' for the top), or one that takes PUT as the loader does (`world.putServer`),
@@ -539,6 +643,9 @@ async function serveRequest(world, location, address, options = {}) {
 	const asked = { url: url.href, method };
 	if (Object.keys(headers).length) {
 		asked.headers = headers;
+	}
+	if (method === 'PROPFIND') {
+		asked.body = options.body;
 	}
 	world.fetches.push(asked);
 	if (world.offline) {
@@ -604,6 +711,9 @@ async function serveRequest(world, location, address, options = {}) {
 			return answer(501, {}, `Unsupported method ('${method}')`);
 		}
 		return file ? answer(200, headersOf(file), method === 'GET' ? file.content : null) : answer(404, {}, 'File not found');
+	}
+	if (server.webDav) {
+		return serveWebDav({ world, server, method, headers, parts, path, file, options: { ...options, address: url.href }, answer, headersOf, etagMatches });
 	}
 	const isFolder = parts[parts.length - 1] === '';
 	const isTiddlerDir = hasTiddlers && (parts[0] === 'tiddlers' || parts[0] === 'drafts');
@@ -754,6 +864,7 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		indexedDB,
 		isSecureContext: true,
 		fetch: (address, options) => serveRequest(world, location, address, options),
+		DOMParser: FakeDOMParser,
 		Blob: FakeBlob,
 		Response,
 		get CompressionStream() { return world.compressionAvailable ? CompressionStream : undefined; },

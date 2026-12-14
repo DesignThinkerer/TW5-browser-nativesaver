@@ -27,7 +27,8 @@ plugins have one version and are released together.
     `SaveError`, messages.
   - `files.ts`: reading, writing and permission through handles. `storage.ts`: the files
     beside the wiki by path (`WikiStorage`), through the folder's handle or by HTTP, for the
-    backups and other plugins.
+    backups and other plugins. `listing.ts`: the list of a folder by HTTP, as the loader gives
+    it, else with PROPFIND, as a WebDAV server gives it.
   - `put.ts`: saving by PUT where the server takes it (`ServerWiki`): the check by ETag and
     revision mark, the save, the server's refusals.
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
@@ -132,6 +133,8 @@ plugins have one version and are released together.
   folder), `conflict.test.mjs` (the check before a save, the website's version, two tabs),
   `backups.test.mjs`, `put.test.mjs` (saving by PUT on a server that takes it, as the loader),
   `storage.test.mjs` (the files beside the wiki, through the handle and by HTTP),
+  `webdav.test.mjs` (the list of a folder on a WebDAV server, and what needs it, with what four
+  servers answered in `test/webdav/`),
   `merge.test.mjs` (what changed, in the oldest supported TiddlyWiki, and through the saver).
   `tiddlywiki.test.mjs`
   loads the plugin into TiddlyWiki, current and oldest supported. `companion.test.mjs` does so
@@ -148,8 +151,9 @@ plugins have one version and are released together.
   Chrome with a folder handle, with TiddlyWiki on Node.js as the server, and beside the
   tiddlers that server wrote (`-browser`);
   `loader.test.mjs` has it in the loader.
-  `browser.test.mjs` (saving), `docs.test.mjs` (the site, served as GitHub Pages
-  serves it, with the loader) and `library.test.mjs` (the demo as plugin library) use Chrome.
+  `browser.test.mjs` (saving), `webdav-browser.test.mjs` (the demo on a small WebDAV server),
+  `docs.test.mjs` (the site, served as GitHub Pages serves it, with the loader) and
+  `library.test.mjs` (the demo as plugin library) use Chrome.
   `sw.test.mjs` runs functions of the loader's service worker in Node, with fake handles.
   `screenshot.test.mjs` runs `scripts/screenshot.mjs` into a temporary folder.
 - `loader/`: the loader of issue #110 (`index.html`, `sw.js`, `404.html`, `icon.svg`): its
@@ -259,8 +263,8 @@ plugins have one version and are released together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 597, and `tiddler-files/reconcile.ts`
-  near 590: a new feature there starts by moving code out.
+- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 597, `storage.ts` at 591, and
+  `tiddler-files/reconcile.ts` near 590: a new feature there starts by moving code out.
 - The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
   until the user selects its setting. That takes a save and a reload after installing it, and
   again after selecting it: TiddlyWiki unpacks a plugin with modules, its settings included,
@@ -284,6 +288,15 @@ plugins have one version and are released together.
 - Tiddler files need `wikiStorage()`: a server that takes PUT beside the wiki, or the folder's
   handle when the page is in that folder, i.e. opened from disk or served from it. A Chrome
   test over http has to answer HEAD with the size and time of the file in the folder.
+- On a WebDAV server the tiddler files plugin keeps no files, and its state is `refused`: it
+  asks the saver (`storageOnWebDav` in `folder.ts`), which lists the wiki's folder to know. The
+  opening script reads only the loader's list, and nothing was tried there.
+- WebDAV servers differ, and the tests' fake one (`world.putServer.webDav`) is Apache's. Apache
+  finds no page at the address of a folder it has: a 404 there does not say the folder is
+  missing, PROPFIND does. For a file sent into a folder it lacks, nginx answers 500 and rclone
+  404, not 409. nginx's `dav-ext` lists no ETag, and WsgiDAV lists it without its quotes.
+- Apache's ETag is weak for a second after a write, and `If-Match` then fails (412): a save
+  within a second of the last one stops as a conflict. Not fixed.
 - `docs/index.html` is at its limit of words (a test): a new line there replaces another.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
