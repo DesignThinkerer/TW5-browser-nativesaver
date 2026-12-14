@@ -76,6 +76,7 @@ describe('the tiddler files plugin', () => {
 		assert.match(readme, /No file is deleted/);
 		assert.match(readme, /password/);
 		assert.match(readme, /TiddlyStow v2/);
+		assert.match(readme, /\* A file is a `\.tid` file, as text, whatever its tiddler's type, e\.g\. a stylesheet\. An image kept in the wiki is a `\.json` file\.\n/);
 		// Not compatible with TiddlyWiki on Node.js: said once, with what the plugin does then.
 		assert.match(readme, /\* It is not compatible with ~TiddlyWiki on Node\.js\. In a wiki that ~TiddlyWiki on Node\.js serves, or that syncs its tiddlers with another server, this plugin does nothing\. Where `tiddlers` has files of ~TiddlyWiki on Node\.js, e\.g\. a `\.meta` file or a subfolder, it reads and writes nothing there, and the wiki stays one file\. To go on, move the wiki file to a folder of its own\.\n/);
 		assert.equal(readme.match(/Node\.js/g).length, 3, 'nothing else presents the folder as one for TiddlyWiki on Node.js');
@@ -90,6 +91,7 @@ describe('the tiddler files plugin', () => {
 		assert.match(text, /It is experimental: keep backups\./);
 		assert.match(text, /It comes from "Get more plugins", then "Native Saver", from the project site, or from a release/);
 		assert.match(text, /It does nothing until you select it in its settings\./);
+		assert.match(text, /as `\.tid` files: text, whatever the tiddler's type, e\.g\. a stylesheet or a Markdown note\. An image kept in the wiki is a `\.json` file, with any tiddler that has fields a `\.tid` cannot hold\./);
 		assert.match(text, /select "Save each tiddler to a file of its own", then save and reload again\./);
 		assert.match(text, /A wiki that saved its tiddlers to files with 0\.49 goes on: its setting is selected\./);
 		assert.match(text, /Add `drafts\/` to `\.gitignore`\./);

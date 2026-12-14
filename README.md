@@ -317,9 +317,11 @@ A wiki that saved its tiddlers to files with 0.49 goes on: its setting is select
 
 The plugin's settings say where the tiddlers go, or why the wiki stays one file.
 
-Tiddlers go to `tiddlers` and drafts to `drafts`, as `.tid` files, or `.json` for what a `.tid`
-cannot hold. Plugins and modules stay in the wiki file only, with raw markup, startup actions,
-and the settings of the three plugins: no file holds code, and code is never read from a file.
+Tiddlers go to `tiddlers` and drafts to `drafts`, as `.tid` files: text, whatever the tiddler's
+type, e.g. a stylesheet or a Markdown note. An image kept in the wiki is a `.json` file, with
+any tiddler that has fields a `.tid` cannot hold. Plugins and modules stay in the wiki file
+only, with raw markup, startup actions, and the settings of the three plugins: no file holds
+code, and code is never read from a file.
 
 ## Changes made elsewhere
 

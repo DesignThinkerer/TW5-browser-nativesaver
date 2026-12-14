@@ -3,6 +3,17 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.51.0
+
+- **Native Saver Tiddlers writes text of any type as a `.tid` file**: a stylesheet, a Markdown
+  note, a data tiddler. Git shows its changes line by line, and any editor reads it. Before,
+  only wikitext was a `.tid` file: the text of the others was one line of a `.json` file.
+- An image kept in the wiki stays a `.json` file, with any tiddler that has fields a `.tid`
+  cannot hold.
+- A `.json` file that an earlier version wrote for such a tiddler stays, and is read as before.
+  It becomes a `.tid` file the next time its tiddler is edited.
+- Native Saver and its companion are unchanged.
+
 ## 0.50.2
 
 - **Native Saver Tiddlers is not compatible with TiddlyWiki on Node.js**, and stops where it

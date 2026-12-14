@@ -205,7 +205,8 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
     `drafts` one for each draft, and the plugin's settings say where they go. The wiki file
     has `nativesaver-tiddlers-manifest` in its `<head>`.
 39. Edit a tiddler: its file changes within a few seconds, and the wiki file does not. Hide
-    the tab: the wiki file is saved.
+    the tab: the wiki file is saved. Create a tiddler of type `text/css`: its file is a `.tid`
+    file, with the CSS as you typed it.
 40. Close the tab. In an editor, change one tiddler's file, delete another and add a third.
     Open the wiki: it shows the old version until "Allow saving", then the three changes,
     without a reload and without an alert.

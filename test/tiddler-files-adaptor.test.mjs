@@ -88,6 +88,7 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				// Content (.tid and .json), colliding filenames, ephemeral state, and draft.
 				tab.wiki.addTiddler({ title: 'Hello Note', text: 'body text', tags: 'Journal' });
 				tab.wiki.addTiddler({ title: 'data.json', type: 'application/json', text: '{"k":1}' });
+				tab.wiki.addTiddler({ title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo=' });
 				tab.wiki.addTiddler({ title: 'A/B', text: 'slash' });
 				tab.wiki.addTiddler({ title: 'A_B', text: 'underscore' });
 				tab.wiki.addTiddler({ title: '$:/StoryList', list: '[[Hello Note]]' });
@@ -99,7 +100,8 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				await tab.flushAndWait();
 
 				assert.ok(world.files.has('folder/tiddlers/Hello Note.tid'));
-				assert.ok(world.files.has('folder/tiddlers/data.json'));
+				assert.ok(world.files.has('folder/tiddlers/data.json.tid'), 'text of another type than wikitext: a .tid file too');
+				assert.ok(world.files.has('folder/tiddlers/photo.png.json'), 'an image in the wiki');
 				const allTiddlerFiles = world.filesUnder('folder/tiddlers/');
 				assert.ok(allTiddlerFiles.includes('folder/tiddlers/A_B.tid'));
 				assert.ok(allTiddlerFiles.includes('folder/tiddlers/A_B_1.tid'));
@@ -114,7 +116,7 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				}
 
 				// Switching a content tiddler from .tid to .json moves it and removes the old file.
-				tab.wiki.addTiddler({ title: 'Hello Note', type: 'application/json', text: '{"hello":true}' });
+				tab.wiki.addTiddler({ title: 'Hello Note', text: 'body text', note: ' a value that a .tid file cannot hold' });
 				await tab.flushAndWait();
 				assert.equal(world.files.has('folder/tiddlers/Hello Note.tid'), false);
 				assert.ok(world.files.has('folder/tiddlers/Hello Note.json'));
@@ -362,7 +364,7 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				world, url, autoPick: onDisk,
 				tiddlers: [
 					{ title: 'A', text: 'alpha' },
-					{ title: 'B', type: 'application/json', text: '{"b":1}' },
+					{ title: 'B', type: 'image/png', text: 'iVBORw0KGgo=' },
 					{ title: "Draft of 'A'", text: 'alpha edit', 'draft.of': 'A', 'draft.title': 'A' },
 					{ title: '$:/config/SyncCustom', text: 'stays in the HTML' }
 				]
@@ -660,6 +662,160 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				assert.deepEqual(stateOf(again), ['yes', undefined]);
 			} finally {
 				again.close();
+			}
+		});
+
+		// Text that is not wikitext: a .tid file, as wikitext. Up to 0.50 it was a .json file.
+		const STYLE = { title: 'Style', type: 'text/css', tags: '$:/tags/Stylesheet', text: 'body {\n  color: red;\n}\n' };
+		const textOf = (world, path) => {
+			const content = world.content(path);
+			return typeof content === 'string' || content === undefined ? content : new TextDecoder().decode(content);
+		};
+		const tiddlerFiles = world => world.filesUnder('folder/tiddlers/').map(path => path.slice('folder/tiddlers/'.length)).sort();
+		const conflictCopies = tab => tab.wiki.filterTiddlers('[has[conflict-of]]');
+		// The page of the wiki file as last saved: its revision mark and its manifest.
+		const reopenSaved = (world, url, onDisk, saved, own) => openAdaptorTab({
+			world, url, autoPick: onDisk, manifestHtml: saved, tiddlers: own,
+			revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(saved)[1]
+		});
+		// The folder and the wiki file as 0.50 left them for `fields`: a .json file, and its hash in
+		// the manifest. `change` can change the manifest further. Returns the wiki file.
+		async function asWrittenBy050(tab, world, html, fields, change = () => {}) {
+			const format = tab.formatMod;
+			const text = format.serializeTiddler(new $tw.Tiddler(fields), 'as.json').text;
+			const script = /(<script\b[^>]*\bid=["']nativesaver-tiddlers-manifest["'][^>]*>)([\s\S]*?)(<\/script>)/i;
+			const manifest = JSON.parse(script.exec(html)[2]);
+			const folder = fields['draft.of'] ? 'drafts' : 'tiddlers';
+			for (const [file, entry] of Object.entries(manifest[folder])) {
+				if (entry[0] === fields.title) {
+					delete manifest[folder][file];
+					world.files.delete(`folder/${folder}/${file}`);
+				}
+			}
+			const file = fields.title + '.json';
+			world.writeFile(`folder/${folder}/${file}`, text);
+			manifest[folder][file] = [fields.title, Buffer.byteLength(text), world.files.get(`folder/${folder}/${file}`).mtime, await format.hash128(text)];
+			change(manifest);
+			return html.replace(script, (all, open, json, close) => open + JSON.stringify(manifest).replace(/</g, '\\u003c') + close);
+		}
+
+		test('a stylesheet and a Markdown note go to .tid files, as text, and an image in the wiki to a .json file', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tiddlers = [STYLE, { title: 'Notes', type: 'text/x-markdown', text: '# Monday\n\n- one\n' }, { title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo=' }];
+			const first = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers });
+			let html;
+			try {
+				await first.flushAndWait();
+				await savedWithManifest(first);
+				html = lastSnapshot(first);
+				assert.deepEqual(tiddlerFiles(world), ['Notes.tid', 'Style.tid', 'photo.png.json']);
+				assert.equal(textOf(world, 'folder/tiddlers/Notes.tid'), 'title: Notes\ntype: text/x-markdown\n\n# Monday\n\n- one\n');
+				assert.equal(textOf(world, 'folder/tiddlers/Style.tid'), 'tags: $:/tags/Stylesheet\ntitle: Style\ntype: text/css\n\nbody {\n  color: red;\n}\n');
+			} finally {
+				first.close();
+			}
+			// Edited elsewhere, as in a text editor: the file's version comes in.
+			world.writeFile('folder/tiddlers/Notes.tid', 'title: Notes\ntype: text/x-markdown\n\n# Tuesday\n');
+			const next = reopenSaved(world, url, onDisk, html, tiddlers);
+			try {
+				await next.flushAndWait();
+				await until(() => next.wiki.getTiddlerText('Notes') === '# Tuesday\n', 'the note as edited elsewhere');
+				assert.equal(next.wiki.getTiddler('Notes').fields.type, 'text/x-markdown');
+				assert.equal(next.wiki.getTiddlerText('Style'), STYLE.text);
+				assert.equal(next.alerts().length, 0);
+				assert.deepEqual(tiddlerFiles(world), ['Notes.tid', 'Style.tid', 'photo.png.json']);
+			} finally {
+				next.close();
+			}
+		});
+
+		test('a .json file that 0.50 wrote for a stylesheet stays until the stylesheet is edited, and is then a .tid file', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tiddlers = [{ title: 'Note', text: 'a note' }, STYLE];
+			const first = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers });
+			let html;
+			try {
+				await first.flushAndWait();
+				await savedWithManifest(first);
+				html = await asWrittenBy050(first, world, lastSnapshot(first), STYLE);
+			} finally {
+				first.close();
+			}
+			assert.deepEqual(tiddlerFiles(world), ['Note.tid', 'Style.json']);
+			const next = reopenSaved(world, url, onDisk, html, tiddlers);
+			try {
+				await next.flushAndWait();
+				await until(() => stateOf(next)[0] === 'yes', 'the folder reached');
+				await next.flushAndWait();
+				assert.deepEqual(tiddlerFiles(world), ['Note.tid', 'Style.json'], 'nothing is written again as the wiki opens');
+				assert.equal(next.wiki.getTiddlerText('Style'), STYLE.text);
+				assert.equal(conflictCopies(next).length, 0);
+				assert.equal(next.alerts().length, 0);
+
+				next.wiki.addTiddler({ ...STYLE, text: 'body {\n  color: blue;\n}\n' });
+				await next.flushAndWait();
+				await until(() => world.files.has('folder/tiddlers/Style.tid'), 'the stylesheet written as a .tid file');
+				await until(() => !world.files.has('folder/tiddlers/Style.json'), 'its .json file removed');
+				assert.equal(textOf(world, 'folder/tiddlers/Style.tid'), 'tags: $:/tags/Stylesheet\ntitle: Style\ntype: text/css\n\nbody {\n  color: blue;\n}\n');
+				assert.deepEqual(tiddlerFiles(world), ['Note.tid', 'Style.tid']);
+				assert.equal(conflictCopies(next).length, 0);
+				assert.equal(next.alerts().length, 0);
+			} finally {
+				next.close();
+			}
+		});
+
+		test('such a .json file changed elsewhere comes in without a conflict copy, also where the wiki file was saved while it did not agree with its files', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const draft = { title: "Draft of 'Note'", 'draft.of': 'Note', 'draft.title': 'Note', type: 'text/css', text: 'a {}' };
+			const tiddlers = [{ title: 'Note', text: 'a note' }, STYLE, draft];
+			const first = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers });
+			let html, elsewhere;
+			try {
+				await first.flushAndWait();
+				await savedWithManifest(first);
+				// As a wiki file saved while the setting was cleared: its manifest has no `snapshot`, and
+				// each tiddler of the wiki file is compared with the hash of its file.
+				html = await asWrittenBy050(first, world, lastSnapshot(first), STYLE, manifest => { delete manifest.snapshot; });
+				html = await asWrittenBy050(first, world, html, draft);
+				elsewhere = first.formatMod.serializeTiddler(new $tw.Tiddler({ ...STYLE, text: 'body { color: green; }' }), 'as.json').text;
+			} finally {
+				first.close();
+			}
+			assert.deepEqual(world.filesUnder('folder/drafts/'), ["folder/drafts/Draft of 'Note'.json"]);
+			// Another device, still on 0.50, edits the stylesheet.
+			world.writeFile('folder/tiddlers/Style.json', elsewhere);
+			const next = reopenSaved(world, url, onDisk, html, tiddlers);
+			try {
+				await next.flushAndWait();
+				await until(() => next.wiki.getTiddlerText('Style') === 'body { color: green; }', 'the stylesheet as edited elsewhere');
+				await next.flushAndWait();
+				assert.equal(conflictCopies(next).join(), '', 'the wiki file had the stylesheet as its file was: no edit of its own to keep');
+				assert.equal(next.alerts().length, 0);
+				assert.equal(next.wiki.getTiddlerText('Note'), 'a note');
+				assert.deepEqual(world.filesUnder('folder/drafts/'), ["folder/drafts/Draft of 'Note'.json"], 'the draft, not edited either, is not written again');
+			} finally {
+				next.close();
+			}
+		});
+
+		test('a wiki file without its manifest keeps the .json file of its stylesheet, and writes no second file for it', async () => {
+			// As 0.50 wrote it: `serializeTiddler` gives this text for a file named .json (a test of the formats).
+			const before = '[\n    {\n        "title": "Style",\n        "type": "text/css",\n        "tags": "$:/tags/Stylesheet",\n        "text": "body {\\n  color: red;\\n}\\n"\n    }\n]';
+			const { world, url, onDisk } = backend.makeWorld(w => {
+				w.dirs.add('folder/tiddlers');
+				w.writeFile('folder/tiddlers/Style.json', before);
+			});
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Note', text: 'a note' }, STYLE] });
+			try {
+				await tab.flushAndWait();
+				await savedWithManifest(tab);
+				assert.equal(tab.wiki.tiddlerExists(LOAD_FILES_STATE), false, 'the file holds the stylesheet as the wiki has it: nothing to ask');
+				assert.deepEqual(tiddlerFiles(world), ['Note.tid', 'Style.json']);
+				assert.equal(textOf(world, 'folder/tiddlers/Style.json'), before);
+				assert.deepEqual(titlesIn(tab.formatMod.extractManifest(lastSnapshot(tab)).tiddlers), ['Note', 'Style']);
+			} finally {
+				tab.close();
 			}
 		});
 
@@ -1126,13 +1282,13 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 
 				// Write an untracked colliding .json file externally, then switch A/B to JSON so ConflictError must track it before retry.
 				world.writeFile('folder/tiddlers/A_B.json', JSON.stringify([{ title: 'A?B', type: 'application/json', text: '{"question":1}' }]));
-				tab.wiki.addTiddler({ title: 'A/B', type: 'application/json', text: '{"slash":2}' });
+				tab.wiki.addTiddler({ title: 'A/B', type: 'image/png', text: 'c2xhc2g=' });
 				await tab.flushAndWait();
 
 				assert.deepEqual(JSON.parse(world.content('folder/tiddlers/A_B.json')), [{ title: 'A?B', type: 'application/json', text: '{"question":1}' }]);
 				assert.equal(world.files.has('folder/tiddlers/A_B_1.tid'), false, 'old .tid deleted after extension switch');
 				assert.ok(world.files.has('folder/tiddlers/A_B_1.json'), 'switched to A_B_1.json without overwrite');
-				assert.ok(world.content('folder/tiddlers/A_B_1.json').includes('slash'));
+				assert.ok(world.content('folder/tiddlers/A_B_1.json').includes('c2xhc2g='));
 			} finally {
 				tab.close();
 			}

@@ -178,44 +178,50 @@ export function isSnapshotOnlyTiddler(tiddler: any, lookup?: (title: string) => 
     return group === "code" || group === "draft-of-code";
 }
 
-// Whether `tiddler` can be written as a .tid file without losing any field name, field value or
-// line break when TiddlyWiki 5.2.2+ reads it back, following 5.4.1's generateTiddlerFileInfo plus
+// Whether a .tid file can hold `twTiddler` without losing any field name, field value or line
+// break when TiddlyWiki 5.2.2+ reads it back: the test of 5.4.1's generateTiddlerFileInfo, plus
 // guards for field-name whitespace/control characters and CRLF blank lines in text.
-export function tiddlerExtension(tiddler: any): TiddlerExtension {
-    const twTiddler = asTiddler(tiddler);
-    if (!twTiddler) {
-        return ".json";
-    }
+function fitsTid(twTiddler: any): boolean {
     const fieldStrings: Record<string, string> = twTiddler.getFieldStrings({ exclude: ["bag"] });
     for (const [name, value] of Object.entries(fieldStrings)) {
         if (name.trim() !== name || /[\x00-\x1f:#]/.test(name)) {
-            return ".json";
+            return false;
         }
         if (name !== "text") {
             if (/[\x00-\x1f]/.test(value) || $tw.utils.trim(value) !== value) {
-                return ".json";
+                return false;
             }
         } else if (/\r\n\r?\n|\n\r\n/.test(value)) {
-            return ".json";
+            return false;
         }
     }
-    const tiddlerType: string = twTiddler.fields.type || "text/vnd.tiddlywiki";
-    if (tiddlerType === "text/vnd.tiddlywiki"
-        || tiddlerType === "text/vnd.tiddlywiki-multiple"
-        || twTiddler.hasField("_canonical_uri")) {
-        return ".tid";
-    }
-    return ".json";
+    return true;
 }
 
-// Serialise `tiddler` as a .tid file or a one-element .json array, matching TiddlyWiki on Node.js
-// while preserving an empty `text: ""` field distinctly from an absent `text` field.
-export function serializeTiddler(tiddler: any): { extension: TiddlerExtension, text: string } {
+// .tid for text of any type, e.g. a stylesheet or a Markdown note: Git and editors show it line by
+// line. .json for what a .tid cannot hold, and for a type TiddlyWiki keeps as base64, e.g. an
+// image in the wiki. TiddlyWiki on Node.js writes .tid for wikitext only: not followed.
+export function tiddlerExtension(tiddler: any): TiddlerExtension {
+    const twTiddler = asTiddler(tiddler);
+    if (!twTiddler || !fitsTid(twTiddler)) {
+        return ".json";
+    }
+    const types = ($tw.config && $tw.config.contentTypeInfo) || {};
+    const typeInfo = types[twTiddler.fields.type || "text/vnd.tiddlywiki"];
+    return typeInfo && typeInfo.encoding === "base64" && !twTiddler.hasField("_canonical_uri") ? ".json" : ".tid";
+}
+
+// Serialise `tiddler` as a .tid file or a one-element .json array, as TiddlyWiki on Node.js writes
+// them, while preserving an empty `text: ""` field distinctly from an absent `text` field.
+// `like`: the file the tiddler has, where the text is compared with that file's hash. Its format
+// is kept, e.g. the .json file that 0.50 wrote for a stylesheet: the rule is for a file to write.
+export function serializeTiddler(tiddler: any, like?: string | null): { extension: TiddlerExtension, text: string } {
     const twTiddler = asTiddler(tiddler);
     if (!twTiddler) {
         throw new TypeError("Cannot serialise a tiddler without a title.");
     }
-    const extension = tiddlerExtension(twTiddler);
+    const kept: TiddlerExtension | null = !like ? null : /\.json$/i.test(like) ? ".json" : /\.tid$/i.test(like) && fitsTid(twTiddler) ? ".tid" : null;
+    const extension = kept || tiddlerExtension(twTiddler);
     if (extension === ".tid") {
         const header: string = twTiddler.getFieldStringBlock({ exclude: ["text", "bag"] });
         const body = twTiddler.fields.text !== undefined ? "\n\n" + twTiddler.fields.text : "";

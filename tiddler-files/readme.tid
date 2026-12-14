@@ -19,6 +19,7 @@ In a folder that already has other tiddler files, e.g. those of another wiki, th
 !! How it works
 
 * A tiddler goes to `tiddlers` beside the wiki file a few seconds after it changes, e.g. `tiddlers/HelloThere.tid`. A draft goes to `drafts`.
+* A file is a `.tid` file, as text, whatever its tiddler's type, e.g. a stylesheet. An image kept in the wiki is a `.json` file.
 * Plugins and modules stay in the wiki file, with the settings of Native Saver and of this plugin: no file holds code. A change to one saves the wiki file at once.
 * The wiki file is also saved every 10 minutes, and each time the tab is hidden, when a tiddler changed.
 * As the wiki opens, it takes in the files changed elsewhere since it was saved, e.g. by Git: edited, added or deleted. Opened from disk, it does so once you allow access.

@@ -84,13 +84,14 @@ plugins have one version and are released together.
   `build/tiddler-files/`. Content tiddlers go to `tiddlers/` and drafts to `drafts/` beside the
   wiki, through `wikiStorage()`; code and the plugins' settings stay in the wiki file, which is
   then a snapshot, saved by the saver (`saveSnapshot`, `markSnapshotDirty` in `src/folder.ts`).
-  - `format.ts`: the groups of tiddlers, `.tid` and `.json` files, filenames by the rules of
-    TiddlyWiki on Node.js, the manifest, and `refuseNodeFolder`: the plugin stops
-    (`NodeFolderError`, the state `node`) where `tiddlers` has what only TiddlyWiki on Node.js
-    reads, i.e. a `.meta` file, a subfolder or `tiddlywiki.files`. `store.ts`: what is known
-    of each file, and the syncer's side. `conflicts.ts`: conflict copies, alerts, the revision
-    a draft was opened from, the saver's settings, and the whole-wiki saves while the adaptor
-    is inactive.
+  - `format.ts`: the groups of tiddlers, `.tid` files for text of any type and `.json` files
+    for what a `.tid` cannot hold or TiddlyWiki keeps as base64, e.g. an image
+    (`tiddlerExtension`), filenames by the rules of TiddlyWiki on Node.js, the manifest, and
+    `refuseNodeFolder`: the plugin stops (`NodeFolderError`, the state `node`) where `tiddlers`
+    has what only TiddlyWiki on Node.js reads, i.e. a `.meta` file, a subfolder or
+    `tiddlywiki.files`. `store.ts`: what is known of each file, and the syncer's side.
+    `conflicts.ts`: conflict copies, alerts, the revision a draft was opened from, the saver's
+    settings, and the whole-wiki saves while the adaptor is inactive.
   - `peers.ts`: over http(s), what the tabs of one wiki tell each other of the files they wrote
     or deleted (BroadcastChannel). A tab takes another's revision only when its page has had
     that version, which tab sync gives it (`delivered`, called by the adaptor). Otherwise it
@@ -275,6 +276,11 @@ plugins have one version and are released together.
   took that in lost the tiddler from its page. Beside such a folder the first time, the plugin
   wrote a second file for each such tiddler. Compatibility with other tools that save each
   tiddler to a file is on the Roadmap in `README.md` (issue #320), not started.
+- A hash in the manifest is that of the file as it was written. Up to 0.50, text that was not
+  wikitext went to a `.json` file, and such a file stays until its tiddler is edited. So the
+  wiki file's copy of a tiddler is compared with that hash in the format of its file
+  (`serializeTiddler(tiddler, file)`). In the format of today's rule it looks edited, and a
+  file changed elsewhere then makes a conflict copy of a tiddler nobody edited.
 - Tiddler files need `wikiStorage()`: a server that takes PUT beside the wiki, or the folder's
   handle when the page is in that folder, i.e. opened from disk or served from it. A Chrome
   test over http has to answer HEAD with the size and time of the file in the folder.
