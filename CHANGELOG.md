@@ -3,6 +3,15 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.54.2
+
+- **Saving by PUT, an answer that is not a save**: a save counted with any answer from 200 to
+  299. It now counts only with 200, 201 or 204 at the wiki's own address. A save that the
+  server only accepts (202), or sends to another address, e.g. to a login page once the session
+  ended, fails and says so. Where the answer has no ETag, the plugin asks for the file: one
+  with the ETag it had, or none, and not the size of what was sent, is not saved either. On a
+  server without ETags, that is one more request for each save.
+
 ## 0.54.0
 
 - **Companion, a file that cannot be moved**: it no longer holds back the files after it, which

@@ -485,7 +485,7 @@ class FakeBlob {
 	}
 }
 
-const STATUS_TEXTS = { 200: 'OK', 201: 'Created', 204: 'No Content', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 412: 'Precondition Failed', 500: 'Internal Server Error', 501: 'Not Implemented' };
+const STATUS_TEXTS = { 200: 'OK', 201: 'Created', 202: 'Accepted', 204: 'No Content', 207: 'Multi-Status', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 412: 'Precondition Failed', 500: 'Internal Server Error', 501: 'Not Implemented' };
 const DATED_BACKUP = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.html$/;
 const CONTENT_TYPES = { html: 'text/html', htm: 'text/html', json: 'application/json', png: 'image/png', txt: 'text/plain' };
 
@@ -495,6 +495,7 @@ function response(world, status, headers = {}, body = null) {
 	const lower = Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
 	return {
 		ok: status >= 200 && status < 300,
+		redirected: false,
 		status,
 		statusText: STATUS_TEXTS[status] || '',
 		headers: { get: name => lower[name.toLowerCase()] ?? null },
@@ -674,7 +675,8 @@ async function serveRequest(world, location, address, options = {}) {
 	}
 	const instead = world.answerWith && world.answerWith(method, parts.join('/'));
 	if (instead) {
-		return answer(instead.status, instead.headers, instead.body ?? null);
+		// `redirected`: the address the request was sent on to, whose answer this is.
+		return Object.assign(answer(instead.status, instead.headers, instead.body ?? null), instead.redirected ? { redirected: true, url: instead.redirected } : {});
 	}
 	if (world.served === null) {
 		// A website serves its own copy of the wiki, published some time ago.
@@ -816,7 +818,8 @@ async function serveRequest(world, location, address, options = {}) {
 			world.dirs.add(pathOf(parts.slice(0, depth)));
 		}
 		world.writeFile(path, body);
-		return answer(file ? 204 : 201, server.etags ? { etag: world.etagOf(path) } : {});
+		// `putEtags: false`: as Apache and Tiddlyhost, whose answer to a PUT has no ETag.
+		return answer(file ? 204 : 201, server.etags && server.putEtags !== false ? { etag: world.etagOf(path) } : {});
 	}
 	if (!file) {
 		return answer(404, {}, `The folder "${folderName}" has no file "${parts.join('/')}"`);

@@ -14,8 +14,11 @@ const STATUS = '$:/temp/plugins/slaymaker1907/browser-nativesaver/status';
 
 // A WebDAV server over the folder `root`, with the answers of Apache's mod_dav: a folder's
 // address is not found by GET, PROPFIND with Depth: 1 lists it, and a file goes only into a
-// folder that exists, which MKCOL creates.
-function davServer(root, asked) {
+// folder that exists, which MKCOL creates. Once `session.ended`, something in front of it answers
+// each PUT instead, and writes nothing: with its login page ('page'), or by sending the request
+// on to it ('redirect').
+const LOGIN_PAGE = '<!doctype html><title>Log in</title><p>Log in</p>';
+function davServer(root, asked, session) {
 	const etagOf = stat => `"${stat.size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}"`;
 	return createServer((req, res) => {
 		const address = new URL(req.url, 'http://localhost').pathname;
@@ -31,6 +34,12 @@ function davServer(root, asked) {
 		req.on('end', () => {
 			if (req.method === 'OPTIONS') {
 				return send(200, { dav: '1,2', allow: 'OPTIONS,GET,HEAD,DELETE,PROPFIND,MKCOL,PUT' });
+			}
+			if (address === '/login') {
+				return send(200, { 'content-type': 'text/html' }, LOGIN_PAGE);
+			}
+			if (req.method === 'PUT' && session.ended) {
+				return session.ended === 'page' ? send(200, { 'content-type': 'text/html' }, LOGIN_PAGE) : send(302, { location: '/login' });
 			}
 			if (req.method === 'PROPFIND') {
 				if (!stat) {
@@ -89,12 +98,13 @@ describe('in Chrome, on a WebDAV server', { skip: skipWithoutChrome }, () => {
 	let root, server, browser, page, url;
 	// What the server was asked, e.g. "PUT /notes/wiki.html".
 	const asked = [];
+	const session = { ended: null };
 
 	before(async () => {
 		root = mkdtempSync(join(tmpdir(), 'nativesaver-webdav-'));
 		mkdirSync(join(root, 'notes'));
 		buildDemo(join(root, 'notes', 'wiki.html'));
-		server = davServer(root, asked);
+		server = davServer(root, asked, session);
 		await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 		url = `http://127.0.0.1:${server.address().port}/notes/wiki.html`;
 		browser = await launchChrome();
@@ -148,6 +158,43 @@ describe('in Chrome, on a WebDAV server', { skip: skipWithoutChrome }, () => {
 		// What other plugins get: the list of a folder is what the folder holds.
 		const entries = await page.evaluate(async title => (await (await $tw.modules.execute(title).wikiStorage()).list('backups/wiki')).map(entry => [entry.kind, entry.name, entry.size]), P + '/folder.js');
 		assert.deepEqual(entries, backups().map(name => ['file', name, statSync(join(root, 'notes', 'backups', 'wiki', name)).size]));
+	});
+
+	test('once the session ended, a save that the login page answers, or that is sent on to it, is not a save', async () => {
+		const file = join(root, 'notes', 'wiki.html');
+		const kept = readFileSync(file);
+		const saveFails = async (text, error) => {
+			await page.evaluate(text => {
+				$tw.wiki.addTiddler({ title: 'Browser test', text });
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			}, text);
+			await page.waitForFunction(([title, error]) => {
+				const fields = $tw.wiki.getTiddler(title).fields;
+				return fields.state === 'error' && fields.error === error;
+			}, [STATUS, error]);
+		};
+		try {
+			session.ended = 'page';
+			await saveFails('not written', 'The server did not save "wiki.html": the file there does not have the size of what was sent');
+			session.ended = 'redirect';
+			await saveFails('not written either', `The server sent the save of "wiki.html" to another address: ${new URL('/login', url).href}`);
+			assert.ok(readFileSync(file).equals(kept), 'nothing was written');
+			assert.equal(await page.evaluate(() => $tw.saverHandler.isDirty()), true, 'the wiki stays unsaved');
+		} finally {
+			session.ended = null;
+		}
+		// Logged in again: the next save is written.
+		const before = (await status())['last-saved'] || '';
+		await page.evaluate(() => {
+			$tw.wiki.addTiddler({ title: 'Browser test', text: 'written again' });
+			$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+		});
+		await page.waitForFunction(([title, before]) => {
+			const fields = $tw.wiki.getTiddler(title).fields;
+			return fields.state === 'ready' && fields['last-saved'] !== before;
+		}, [STATUS, before]);
+		assert.match(readFileSync(file, 'utf8'), /written again/);
+		assert.equal(await page.evaluate(() => $tw.saverHandler.isDirty()), false);
 	});
 
 	// Every address of a WebDAV server takes PUT, a backup's too: TiddlyWiki's own saver for http(s)

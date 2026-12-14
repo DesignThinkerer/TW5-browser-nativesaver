@@ -255,6 +255,13 @@ plugins have one version and are released together.
   remembered file is neither read nor written there, no picker opens, and there is no lock: the
   server serialises the saves. Backups and the files of other plugins go beside the wiki by
   PUT too, through `WikiStorage`.
+- There, a save counts only with 200, 201 or 204, not redirected (`ServerWiki.save`). Where
+  that answer has no ETag, a HEAD follows: the save does not count when the file has the ETag
+  it had, or none, and not the size of what was sent, e.g. a login page answered. A new ETag
+  is a save whatever the size: Tiddlyhost answers a PUT with 204 and no ETag, and HEAD without
+  the file's size (read in its source). The body does not tell: Apache's mod_dav answers a
+  real save with a page (201). A HEAD that fails leaves the save counted. The files beside the
+  wiki (`storage.ts`) still count any 2xx.
 
 ## Things that bite
 
