@@ -172,7 +172,15 @@ for (const core of CORES) describe('tiddler-files format module, on ' + core.lab
 			{ title: 'Empty text field', text: '' },
 			{ title: 'No text field at all', caption: 'tag-only' },
 			{ title: 'Starts with LF', text: '\nfirst line' },
-			{ title: 'Starts with single CRLF', text: '\r\nfirst line\r\nsecond line' }
+			{ title: 'Starts with single CRLF', text: '\r\nfirst line\r\nsecond line' },
+			// Text of any other type, by TiddlyWiki's own table of types.
+			{ title: 'Plain text type', type: 'text/plain', text: 'raw text' },
+			{ title: 'JSON data tiddler', type: 'application/json', text: '{"a":1}' },
+			{ title: 'Inline SVG', type: 'image/svg+xml', text: '<svg/>' },
+			{ title: 'Markdown note', type: 'text/x-markdown', tags: 'journal', text: '# Monday\n\n- one\n- two\n' },
+			{ title: 'Stylesheet', type: 'text/css', tags: '$:/tags/Stylesheet', text: 'body {\n  color: red;\n}\n' },
+			{ title: 'Dictionary', type: 'application/x-tiddler-dictionary', text: 'a: 1\nb: 2' },
+			{ title: 'A type TiddlyWiki does not know', type: 'text/x-unknown', text: 'a\n\nb' }
 		];
 		for (const fields of tidCases) {
 			const original = new $tw.Tiddler(fields);
@@ -184,9 +192,9 @@ for (const core of CORES) describe('tiddler-files format module, on ' + core.lab
 		}
 
 		const jsonCases = [
-			{ title: 'Plain text type', type: 'text/plain', text: 'raw text' },
-			{ title: 'JSON data tiddler', type: 'application/json', text: '{"a":1}' },
-			{ title: 'Inline SVG', type: 'image/svg+xml', text: '<svg/>' },
+			{ title: 'Image in the wiki', type: 'image/png', text: 'iVBORw0KGgo=' },
+			{ title: 'PDF in the wiki', type: 'application/pdf', text: 'JVBERi0=' },
+			{ title: 'Markdown with a padded field', type: 'text/x-markdown', note: ' padded', text: '# x' },
 			{ title: 'Field with newline', note: 'line1\nline2', text: 'body' },
 			{ title: 'Field with NUL', note: 'a\x00b', text: 'body' },
 			{ title: 'Field with leading space', note: ' padded', text: 'body' },
@@ -201,7 +209,8 @@ for (const core of CORES) describe('tiddler-files format module, on ' + core.lab
 			{ title: 'CRLF blank line in text', text: 'para 1\r\n\r\npara 2' },
 			{ title: 'CRLF then LF in text', text: 'para 1\r\n\npara 2' },
 			{ title: 'LF then CRLF in text', text: 'para 1\n\r\npara 2' },
-			{ title: 'Starts with LF then CRLF', text: '\n\r\npara 2' }
+			{ title: 'Starts with LF then CRLF', text: '\n\r\npara 2' },
+			{ title: 'Stylesheet with a CRLF blank line', type: 'text/css', text: 'a {}\r\n\r\nb {}' }
 		];
 		jsonCases[13] = { title: 'Trailing space title ', text: 'body' };
 
@@ -236,6 +245,23 @@ for (const core of CORES) describe('tiddler-files format module, on ' + core.lab
 		assert.equal(format.deserializeTiddlerFile('empty.tid', 'no-title-here: yes\n\nbody'), null);
 		assert.equal(format.deserializeTiddlerFile('.DS_Store', 'anything'), null);
 		assert.equal(format.deserializeTiddlerFile('notes.txt', 'title: Ignored\n\nbody'), null);
+	});
+
+	test('writes a stylesheet as a .tid file, and still as the .json file that 0.50 wrote where it is compared with that file', () => {
+		const style = new $tw.Tiddler({ title: 'Style', type: 'text/css', tags: '$:/tags/Stylesheet', text: 'body {\n  color: red;\n}\n' });
+		const now = format.serializeTiddler(style);
+		assert.equal(now.extension, '.tid');
+		assert.equal(now.text, 'tags: $:/tags/Stylesheet\ntitle: Style\ntype: text/css\n\nbody {\n  color: red;\n}\n');
+		assert.equal(format.serializeTiddler(style, null).extension, '.tid');
+		// Byte for byte as 0.50 wrote it: the manifest of such a wiki has the hash of this text.
+		const before = format.serializeTiddler(style, 'Style.json');
+		assert.equal(before.extension, '.json');
+		assert.equal(before.text, '[\n    {\n        "title": "Style",\n        "type": "text/css",\n        "tags": "$:/tags/Stylesheet",\n        "text": "body {\\n  color: red;\\n}\\n"\n    }\n]');
+		// A .tid file keeps its format too, where the tiddler fits in one.
+		const image = new $tw.Tiddler({ title: 'photo.png', type: 'image/png', text: 'iVBORw0KGgo=' });
+		assert.equal(format.serializeTiddler(image).extension, '.json');
+		assert.equal(format.serializeTiddler(image, 'photo.png.tid').extension, '.tid');
+		assert.equal(format.serializeTiddler(new $tw.Tiddler({ title: 'Padded', note: ' padded', text: 'x' }), 'Padded.tid').extension, '.json', 'a .tid cannot hold it');
 	});
 
 	test('matches Node.js generateTiddlerFilepath rules, keeps existing names, cuts to <= 255 UTF-8 bytes without splitting code points, and matches by NFC + lower case', () => {

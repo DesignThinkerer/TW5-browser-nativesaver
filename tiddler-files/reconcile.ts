@@ -367,7 +367,7 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
             } else if (!s) {
                 snapshotEdited = true;
             } else if (m.hash !== null) {
-                snapshotEdited = (await hash128(serializeTiddler(s).text)) !== m.hash;
+                snapshotEdited = (await hash128(serializeTiddler(s, m.file).text)) !== m.hash;
             } else {
                 const dp = d ? await ensureParsed(d) : null;
                 snapshotEdited = dp ? !sameContent(s, dp.tiddler) : true;
@@ -573,7 +573,7 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
             continue;
         }
         if (!snapshotClean) {
-            const sChanged = !m ? Boolean(s) : !s ? true : (m.hash === null || (await hash128(serializeTiddler(s).text)) !== m.hash);
+            const sChanged = !m ? Boolean(s) : !s ? true : (m.hash === null || (await hash128(serializeTiddler(s, m.file).text)) !== m.hash);
             if (sChanged) {
                 if (l) {
                     await store.saveDraft(storage, l);
