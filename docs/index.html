@@ -421,7 +421,7 @@ th, td {
 			<div class="choices">
 				<div class="choice">
 					<h2 id="loader">Wiki loader <small>Nothing to install</small></h2>
-					<p>Select the folder of your wiki: it opens at an address of its own, with lasting access.</p>
+					<p>Select a folder, for your wiki or a new one: it opens at an address of its own, with lasting access.</p>
 					<p class="actions"><a class="button primary" href="loader/">Open the loader</a></p>
 					<p class="reassure">Every wiki in the loader can read the folders of the others. Install only plugins you trust.</p>
 				</div>
@@ -478,7 +478,7 @@ th, td {
 						<li><strong>Save and reload the wiki.</strong></li>
 						<li><strong>Choose the wiki file</strong> when the plugin's dialog asks.</li>
 					</ol>
-					<p>Upgrading works the same way, and keeps your settings.</p>
+					<p>Upgrade the same way: your settings stay.</p>
 				</div>
 			</div>
 		</section>
@@ -494,8 +494,10 @@ th, td {
 						<dd>From disk (<code>file://</code>), each visit asks for it by default.</dd>
 						<dt>Protect changes made elsewhere <small>both</small></dt>
 						<dd>The plugin asks before replacing them.</dd>
+						<dt>Keep open tabs in sync <small>plugin over http(s)</small></dt>
+						<dd>An edit shows in the other tabs.</dd>
 						<dt>Keep dated backups <small>plugin</small></dt>
-						<dd>If you want them, in the loader too: one every 10 minutes at most, 20 kept.</dd>
+						<dd>If you want them, in the loader too: one every 10 minutes at most, 20 kept, compressed.</dd>
 						<dt>Tell you when they need you <small>plugin</small></dt>
 						<dd>Its dialog says what happened, with the button that fixes it.</dd>
 					</dl>
@@ -525,7 +527,7 @@ th, td {
 		<section aria-labelledby="files">
 			<div class="prose">
 				<h2 id="files">Images outside the wiki</h2>
-				<p>An optional plugin, <a href="nativesaver-files.json" download>Native Saver Companion</a>, moves large images into a folder beside the wiki, so the file stays small. It needs the plugin, saving to its folder or in the loader, and Saq Imtiaz's <a href="https://saqimtiaz.github.io/SQPL/">File Uploads</a> plugin, which "Get more plugins" installs with it. The <a href="demo.html">demo</a> has both.</p>
+				<p>An optional plugin, <a href="nativesaver-files.json" download>Native Saver Companion</a>, moves large images into a folder beside the wiki, so the file stays small. It needs the plugin, saving to its folder or in the loader, and Saq Imtiaz's <a href="https://saqimtiaz.github.io/SQPL/">File Uploads</a> plugin, which "Get more plugins" installs with it.</p>
 			</div>
 		</section>
 
@@ -546,7 +548,7 @@ th, td {
 					<tr><td>Chrome on a computer</td><td>From version 86. Tested.</td><td>Tested.</td></tr>
 					<tr><td>Edge on a computer</td><td>Should work. Not tested.</td><td>The same.</td></tr>
 					<tr><td>Chrome on Android</td><td>From version 132. Not tested.</td><td>Keeps a wiki in the browser: no folders. Not tested.</td></tr>
-					<tr><td>Firefox and Safari</td><td>In the loader and on PUT servers.</td><td>Keeps a wiki in the browser: no folders. Not tested.</td></tr>
+					<tr><td>Firefox and Safari</td><td>In the loader and on PUT servers.</td><td>The same.</td></tr>
 				</tbody>
 			</table>
 		</section>
@@ -554,7 +556,7 @@ th, td {
 		<section aria-labelledby="about">
 			<div class="prose">
 				<h2 id="about">About</h2>
-				<p>A fork of Dyllon Gagnier's <a href="https://github.com/slaymaker1907/TW5-fsa-saver">TW5-fsa-saver</a>, which stopped at version 0.7.1 in 2022. The loader is inspired by btheado's <a href="https://btheado.github.io/tiddlystow/v2">TiddlyStow v2</a>. Free software, under the MIT license. <a href="https://github.com/DesignThinkerer/TW5-browser-nativesaver">Source, issues and changes</a> on GitHub.</p>
+				<p>A fork of Dyllon Gagnier's <a href="https://github.com/slaymaker1907/TW5-fsa-saver">TW5-fsa-saver</a>, unchanged since 2022. The loader is inspired by btheado's <a href="https://btheado.github.io/tiddlystow/v2">TiddlyStow v2</a>. Free software, MIT license. <a href="https://github.com/DesignThinkerer/TW5-browser-nativesaver">Source, issues and changes</a> on GitHub.</p>
 			</div>
 		</section>
 	</main>
