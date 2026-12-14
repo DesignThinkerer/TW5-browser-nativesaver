@@ -3,6 +3,14 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.54.0
+
+- **Companion, a file that cannot be moved**: it no longer holds back the files after it, which
+  stayed in the wiki. It is not tried again at each save, with an alert each time: one alert
+  says so, and the settings list the file with the reason. It is tried again when its tiddler
+  changes, when the wiki's folder or the files' folder does, when files can be moved again,
+  or with the new "Try again".
+
 ## 0.53.1
 
 - **A draft that no file had**: with "Keep open tabs in sync", a draft stays in its tab, and so

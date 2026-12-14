@@ -244,3 +244,8 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
 50. In the loader, open a wiki in two tabs. In the second, edit a tiddler without confirming,
     and save. Save an edit in the first: the save button of the second is red again, and
     closing that tab asks. Cancel the draft there and save in the first: the button is not red.
+51. In a copy of the demo opened from its folder, create a folder `files/blocked.png` there, then
+    import two images of 100 kB or more, one of them named `blocked.png`. The other is moved
+    out. One alert says that a file could not be moved, and the companion's settings list
+    `blocked.png` with the reason. Save twice: no new alert. Delete the folder and click "Try
+    again": the image is moved, and the list is gone.

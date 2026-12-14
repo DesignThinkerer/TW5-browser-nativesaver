@@ -7,7 +7,7 @@ Starts File Uploads when the files beside the wiki can be written, in the folder
 and tells the settings whether they can.
 
 \*/
-import { canMove, name as UPLOADER } from "./uploader";
+import { canMove, forgetNotMoved, name as UPLOADER } from "./uploader";
 import { askPutBack, forgetFound, listUnused, putBack } from "./files";
 
 export const name = "nativesaver-files";
@@ -32,12 +32,16 @@ const DELAY_MS = 300;
 // written: in the wiki's folder, or by PUT on the server that saves the wiki, when it takes files
 // in the folder of the settings.
 export function startup() {
-    // The tiddlers already sent, with the change they had then. One that File Uploads could not
-    // move is not sent again at every change of the wiki: only when it changes, or when the
-    // saver's status does (another folder, access allowed, the server reached).
+    // The tiddlers already sent, with the change they had then. One whose file could not be
+    // moved is not sent again at every change of the wiki, nor at each save: only when it
+    // changes, when the wiki file or the files' folder does, when files can be moved again
+    // (access allowed, the server reached), or on "Try again" in the settings.
     const sent = new Map<string, number>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let looking = false;
+    // The last answer of canMove(), and the question under way: a look waits for it.
+    let canNow = "";
+    let telling: Promise<void> = Promise.resolve();
 
     const look = async () => {
         const handler = $tw.uploadHandler;
@@ -47,14 +51,14 @@ export function startup() {
         if ($tw.wiki.getTiddlerText(ENABLED_CONFIG, "yes").trim() !== "yes" || $tw.wiki.getTiddlerText(UPLOADER_CONFIG, "").trim() !== UPLOADER) {
             return;
         }
-        const waiting: string[] = $tw.wiki.filterTiddlers($tw.wiki.getTiddlerText(FILTER_CONFIG, ""), $tw.rootWidget)
-            .filter((title: string) => sent.get(title) !== $tw.wiki.getChangeCount(title));
-        if (!waiting.length) {
-            return;
-        }
         looking = true;
         try {
-            if (await canMove() === "yes" && !handler.isDirty()) {
+            await telling;
+            const wanted: string[] = $tw.wiki.filterTiddlers($tw.wiki.getTiddlerText(FILTER_CONFIG, ""), $tw.rootWidget);
+            // The settings list a file that was not moved while its tiddler still waits.
+            forgetNotMoved(title => wanted.indexOf(title) < 0);
+            const waiting = wanted.filter(title => sent.get(title) !== $tw.wiki.getChangeCount(title));
+            if (waiting.length && await canMove() === "yes" && !handler.isDirty()) {
                 for (const title of waiting) {
                     sent.set(title, $tw.wiki.getChangeCount(title));
                 }
@@ -70,7 +74,14 @@ export function startup() {
     const tell = async () => {
         const ask = ++asked;
         const text = await canMove();
-        if (ask === asked && $tw.wiki.getTiddlerText(CAN_MOVE) !== text) {
+        if (ask !== asked) {
+            return;
+        }
+        if (text === "yes" && canNow !== "yes") {
+            sent.clear();
+        }
+        canNow = text;
+        if ($tw.wiki.getTiddlerText(CAN_MOVE) !== text) {
             $tw.wiki.addTiddler({ title: CAN_MOVE, text });
         }
     };
@@ -93,17 +104,21 @@ export function startup() {
         putBack().catch(err => console.error(err));
         return false;
     });
+    $tw.rootWidget.addEventListener("nsf-try-again", () => {
+        sent.clear();
+        look();
+        return false;
+    });
 
     $tw.wiki.addEventListener("change", (changes: Record<string, unknown>) => {
-        if (changes[SAVER_STATUS]) {
-            sent.clear();
-        }
         if (changes[SAVER_STATUS] || changes[FOLDER_CONFIG]) {
-            tell();
+            telling = tell().catch(err => console.error(err));
         }
         if ((changes[SAVER_STATUS] && wikiFile() !== foundFor) || changes[FOLDER_CONFIG]) {
             foundFor = wikiFile();
             forgetFound();
+            sent.clear();
+            forgetNotMoved();
         }
         clearTimeout(timer);
         timer = setTimeout(look, DELAY_MS);
