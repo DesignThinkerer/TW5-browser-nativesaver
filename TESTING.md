@@ -238,3 +238,6 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
     a `.meta` file, and that folder does not change. Serve the plugin's own `tiddlers` with
     TiddlyWiki on Node.js, edit an image there, stop it, and open the wiki file again: the
     image is still in the wiki, and the settings name its `.meta` file.
+49. In the loader, open a wiki in two tabs. Set a password in the first and save: the second
+    shows "The password was changed in another tab" above the story, and an edit there is not
+    saved. "Reload" there asks for the password.

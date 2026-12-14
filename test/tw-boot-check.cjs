@@ -223,14 +223,21 @@ $tw.boot.boot(() => {
 	$tw.wiki.addTiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed', text: 'yes', 'can-reload': 'yes' });
 	const storyReload = $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story');
 	$tw.wiki.addTiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed', text: 'yes', 'can-reload': 'no', file: 'notes/my-wiki.html' });
+	const storyReloadFile = $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story');
+	const passwordChanged = reload => {
+		$tw.wiki.addTiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed', text: 'yes', reason: 'password', 'can-reload': reload, file: 'notes/my-wiki.html' });
+		return $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story');
+	};
 	result.tabNotices = {
+		storyPassword: passwordChanged('yes'),
+		storyPasswordFile: passwordChanged('no'),
 		viewClean,
 		viewEditing: renderView('Kept'),
 		otherEditing: renderView('Other'),
 		editEditing: renderEdit("Draft of 'Kept'"),
 		storyClean,
 		storyReload,
-		storyReloadFile: $tw.wiki.renderTiddler('text/html', '$:/core/ui/PageTemplate/story')
+		storyReloadFile
 	};
 	process.stdout.write(JSON.stringify(result));
 });

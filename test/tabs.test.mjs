@@ -42,8 +42,12 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 
 		// Opens one tab of the wiki with a real $tw.Wiki and dirty-tracking saverHandler, matching
 		// TiddlyWiki's SaverHandler registration order (initSavers first, then SaverHandler's change listener).
-		const openTab = ({ world, url = ADDRESS, revision = 'r1', settings = {}, initialTiddlers = [{ title: 'Kept', text: 'k' }], indexedDB } = {}) => {
+		// `password`: the one the wiki was opened with. Each tab has its own, as each page's TiddlyWiki.
+		const openTab = ({ world, url = ADDRESS, revision = 'r1', settings = {}, initialTiddlers = [{ title: 'Kept', text: 'k' }], indexedDB, password = null } = {}) => {
 			const browser = createBrowser({ world, url, revision, indexedDB });
+			const crypto = new coreTw.utils.Crypto();
+			crypto.setPassword(password);
+			browser.window.$tw.crypto = crypto;
 			const wiki = new coreTw.Wiki();
 			wiki.addTiddler({ title: SETTINGS, 'sync-tabs?': 'yes', ...createWiki(settings).settings, ...settings });
 			for (const t of initialTiddlers) {
@@ -91,7 +95,7 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			});
 
 			const shown = () => wiki.getTiddler(STATUS)?.fields || {};
-			return { world, browser, wiki, saver, folderMod: load('folder.js'), saverHandler, shown, get dirtyUpdates() { return dirtyUpdates; } };
+			return { crypto, world, browser, wiki, saver, folderMod: load('folder.js'), saverHandler, shown, get dirtyUpdates() { return dirtyUpdates; } };
 		};
 
 		test('syncs creations, edits and deletions across tabs while keeping StoryList, state/temp and follower dirty state local', async () => {
@@ -397,6 +401,87 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			const blocked = await save(tabB.saver, wikiPage('without module', 'r3'));
 			assert.equal(blocked.reported, false);
 			assert.equal(tabB.shown().state, 'conflict');
+		});
+
+		test('a tab that saves with a password tells a tab without it to reload: that tab does not take the save, and its own save stops', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world });
+			const tabB = openTab({ world });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+			tabA.crypto.setPassword('the password');
+			tabA.wiki.addTiddler({ title: 'NoteA', text: 'a' });
+			await settle();
+			assert.equal(tabB.wiki.getTiddler(RELOAD_NEEDED), undefined, 'nothing before the save');
+			assert.equal((await save(tabA.saver, wikiPage('with the password', 'r2'))).error, null);
+			await settle();
+			const notice = tabB.wiki.getTiddler(RELOAD_NEEDED)?.fields;
+			assert.deepEqual({ text: notice?.text, reason: notice?.reason, reload: notice?.['can-reload'] }, { text: 'yes', reason: 'password', reload: 'yes' });
+			// Tab B has no password: its save would write the wiki without one.
+			const blocked = await save(tabB.saver, wikiPage('without the password', 'r3'));
+			assert.equal(blocked.reported, false);
+			assert.equal(tabB.shown().state, 'conflict');
+			assert.equal(world.content('notes/notes.html'), wikiPage('with the password', 'r2'));
+		});
+
+		test('tabs with the same password take each other\'s saves; a tab that saves without it, or with another, tells the others to reload', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world, password: 'one' });
+			const tabB = openTab({ world, password: 'one' });
+			const tabC = openTab({ world, password: 'one' });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready, tabC.saver.ready]);
+			await settle();
+			tabA.wiki.addTiddler({ title: 'NoteA', text: 'a' });
+			await settle();
+			assert.equal((await save(tabA.saver, wikiPage('from A', 'r2'))).error, null);
+			await settle();
+			assert.equal(tabB.wiki.getTiddler(RELOAD_NEEDED), undefined);
+			assert.equal(tabB.saverHandler.numChanges, 0, 'saved, as tab A');
+			tabB.wiki.addTiddler({ title: 'NoteB', text: 'b' });
+			await settle();
+			assert.equal((await save(tabB.saver, wikiPage('from B', 'r3'))).error, null, 'no conflict: tab B had tab A\'s save');
+			await settle();
+			assert.equal(tabA.wiki.getTiddler(RELOAD_NEEDED), undefined);
+			// Another password in tab A: cleared, then set, as TiddlyWiki's buttons do.
+			tabA.crypto.setPassword(null);
+			tabA.crypto.setPassword('two');
+			assert.equal((await save(tabA.saver, wikiPage('from A, another password', 'r4'))).error, null);
+			await settle();
+			assert.equal(tabB.wiki.getTiddler(RELOAD_NEEDED)?.fields.reason, 'password');
+			assert.equal(tabC.wiki.getTiddler(RELOAD_NEEDED)?.fields.reason, 'password');
+		});
+
+		test('a tab that clears the password and saves tells a tab that has it to reload', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world, password: 'one' });
+			const tabB = openTab({ world, password: 'one' });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+			tabA.crypto.setPassword(null);
+			assert.equal((await save(tabA.saver, wikiPage('from A, no password', 'r2'))).error, null);
+			await settle();
+			assert.equal(tabB.wiki.getTiddler(RELOAD_NEEDED)?.fields.reason, 'password');
+		});
+
+		test('a tab whose own password change is not saved yet is not told to reload by a save from a tab that still has the file\'s', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world });
+			const tabB = openTab({ world });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+			// Set in tab A, not saved. Tab B saves an edit meanwhile: the file has no password still.
+			tabA.crypto.setPassword('the password');
+			tabB.wiki.addTiddler({ title: 'NoteB', text: 'b' });
+			await settle();
+			assert.equal((await save(tabB.saver, wikiPage('from B', 'r2'))).error, null);
+			await settle();
+			assert.equal(tabA.wiki.getTiddler(RELOAD_NEEDED), undefined, 'reloading would drop the password set here');
+			// Tab A took that save, and its own save writes the wiki with the password: tab B is told.
+			tabA.wiki.addTiddler({ title: 'NoteA', text: 'a' });
+			await settle();
+			assert.equal((await save(tabA.saver, wikiPage('from A, with the password', 'r3'))).error, null);
+			await settle();
+			assert.equal(tabB.wiki.getTiddler(RELOAD_NEEDED)?.fields.reason, 'password');
 		});
 
 		test('toggling "Keep open tabs in sync" off and back on stops and resumes syncing without reloading', async () => {

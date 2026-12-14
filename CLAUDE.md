@@ -35,6 +35,9 @@ plugins have one version and are released together.
     takes the saves there, so that TiddlyWiki's own saver for http(s) does not save the copy
     over the backup; the save button downloads the copy.
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
+  - `tabs.ts`: keeps the open tabs of one wiki in sync over http(s) (BroadcastChannel).
+    `peer-save.ts`: what a tab makes of another tab's save: whether it went to its own file,
+    and whether it was made with its own password (`FilePassword`).
   - `conflict.ts`: the check before a save and the write after it, under the lock shared by
     the tabs, the revision mark, and the same check when the tab comes back into view
     (`onPageShown`).
@@ -266,7 +269,7 @@ plugins have one version and are released together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 597, `storage.ts` at 597, and
+- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 593, `storage.ts` at 597, and
   `tiddler-files/reconcile.ts` near 590: a new feature there starts by moving code out.
 - The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
   until the user selects its setting. That takes a save and a reload after installing it, and
@@ -307,7 +310,10 @@ plugins have one version and are released together.
 - TiddlyWiki keeps `$:/isEncrypted` in step with the password of each tab (`password.js`), and
   drops it from a store it decrypts. It is not content (`NOT_CONTENT` in `merge.ts`): sent to
   another tab or taken from a file, it made a save write an empty store, or an unencrypted one.
-  A tab still saves by its own password, whatever another tab saved with (issue #330).
+- TiddlyWiki does not give a page its password, only `encrypt()` and `decrypt()` with it. So
+  a tab tells the others a mark encrypted with its own at each save (`passwordLock`), and a
+  tab that cannot read it, while it reads the one before, is told to reload. One that reads
+  neither changed its own password: it is not told, and its next save is the change.
 - Apache's ETag is weak for a second after a write, and `If-Match` then fails (412): a save
   within a second of the last one stops as a conflict. Not fixed.
 - `docs/index.html` is at its limit of words (a test): a new line there replaces another.
