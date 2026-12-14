@@ -230,9 +230,14 @@ the loader: [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), WebDAV ser
 server made for TiddlyWiki's own saver for http(s). The plugin asks with OPTIONS, as that saver
 does, and looks for a `DAV` header. A server that gives no `ETag` cannot refuse a save over a
 version the page does not know: the settings say "This server does not check saves", and the
-plugin reads the start of the file before each save instead. Backups need a server that lists a
-folder as the loader does; elsewhere, the settings say that none are kept. A WebDAV server takes
-no file in a folder it lacks: the companion's `files` is created first, with `MKCOL`.
+plugin reads the start of the file before each save instead.
+
+The backups, and the companion's list of unused files, need the list of a folder. The plugin
+asks for it as the loader gives it, then with `PROPFIND`, as a WebDAV server gives it. Where the
+server gives neither, the settings say that no backups are kept. A WebDAV server takes no file
+in a folder it lacks: `backups` and the companion's `files` are created first, with `MKCOL`.
+Tried with Apache, nginx with its `dav-ext` module, rclone and WsgiDAV. Apache gives a weak
+`ETag` for a second after a save: a save within that second stops as a conflict.
 
 # Moving images out of the wiki
 
@@ -389,7 +394,7 @@ was disabled needs a save and a reload first.
 - The wiki has to be opened from disk on a computer, served from its folder by a web server,
   or opened in the loader. Elsewhere it stays one file, and the settings say so: on Android, on
   [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), which takes PUT at the wiki's
-  address only, and on a WebDAV server, which does not list a folder as the loader does.
+  address only, and on a WebDAV server, where the plugin has not been tried.
 - A wiki with a password stays one file.
 - The `tiddlers` and `drafts` folders have to move with the wiki file.
 - Backups are copies of the wiki file: they do not hold the edits made since it was last saved.
@@ -575,8 +580,9 @@ saves and refuses one over another version (412), so there is no lock. The plugi
 file is neither read nor written there, and no picker opens. The backups and the files of other
 plugins go beside the wiki through `src/storage.ts`, one interface over the folder's handle and
 over HTTP: a write is `PUT` with `If-None-Match: *` after a `HEAD`, a listing `GET` on the
-folder with `Accept: application/json`, a delete `DELETE`. Where the server does not list its
-files, no backups are kept, and the settings say so.
+folder with `Accept: application/json`, else `PROPFIND` with `Depth: 1` (`src/listing.ts`), a
+delete `DELETE`. Where the server lists neither way, no backups are kept, and the settings say
+so.
 
 The tests cannot grant writing to a real folder, nor restart Chrome: see "What Chrome keeps"
 and [TESTING.md](TESTING.md).
@@ -653,7 +659,8 @@ const folder = await wikiFolder(); // a FileSystemDirectoryHandle, or null
 
 `wikiStorage()` gives the files only when a file written there can be opened from the wiki by
 a relative address. On a web server that takes PUT, such as the loader, the server holds the
-folder: the storage writes by HTTP, and `wikiFolder()` is `null`. Elsewhere, the storage is the
+folder: the storage writes by HTTP, and `wikiFolder()` is `null`. There, `list()` asks as the
+loader answers, then with `PROPFIND`, as a WebDAV server answers. Elsewhere, the storage is the
 folder's handle, which `wikiFolder()` gives: this plugin saves to the folder that holds the
 wiki, with or without backups, Chrome already allows writing to the folder, and the page's
 address reaches it (`file://`, or a web server that serves the folder). A path is a list of

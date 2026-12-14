@@ -190,6 +190,11 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     the settings show "Saved by the server". Save: the file changes. Note in the issue whether
     the settings say "This server does not check saves" and, with "Keep backups", "This server
     does not list its files".
+38. Serve a wiki's folder with a WebDAV server, e.g. `rclone serve webdav .`, and open the wiki
+    at its address: the settings show "Saved by the server". Enable "Keep backups" and save
+    twice: `backups/<wiki name>/` gets a copy each time, and the settings list both. Select
+    "Save each tiddler to a file of its own", save and reload: the settings say "Tiddler files
+    cannot be kept here: the wiki is saved as one file", and no `tiddlers` folder is made.
 
 ## Tiddler files
 
@@ -198,37 +203,37 @@ folder the wiki is served from. It cannot open a wiki from disk with Chrome's pi
 access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin, with
 `nativesaver-tiddlers-X.json` from `npm run build`:
 
-38. Drag the file into the wiki opened from disk, save and reload: the wiki is saved as one
+39. Drag the file into the wiki opened from disk, save and reload: the wiki is saved as one
     file, as the plugin's settings say. Select "Save each tiddler to a file of its own", save
     and reload: the dialog asks for the folder, not the file. Choose it and allow access:
     `tiddlers` has a file for each tiddler,
     `drafts` one for each draft, and the plugin's settings say where they go. The wiki file
     has `nativesaver-tiddlers-manifest` in its `<head>`.
-39. Edit a tiddler: its file changes within a few seconds, and the wiki file does not. Hide
+40. Edit a tiddler: its file changes within a few seconds, and the wiki file does not. Hide
     the tab: the wiki file is saved. Create a tiddler of type `text/css`: its file is a `.tid`
     file, with the CSS as you typed it.
-40. Close the tab. In an editor, change one tiddler's file, delete another and add a third.
+41. Close the tab. In an editor, change one tiddler's file, delete another and add a third.
     Open the wiki: it shows the old version until "Allow saving", then the three changes,
     without a reload and without an alert.
-41. Edit a tiddler, and change its file in an editor before the edit is written: an alert
+42. Edit a tiddler, and change its file in an editor before the edit is written: an alert
     names the conflict, the file's version is in the wiki, and yours is beside it, with
     "(conflict" and the date after its title.
-42. Copy the wiki file alone to an empty folder and open it there: no tiddler is deleted, and
+43. Copy the wiki file alone to an empty folder and open it there: no tiddler is deleted, and
     the folder gets the files. Put it in a folder with other tiddler files, without its own:
     an alert sends to the plugin's settings, which ask. Load the files: each replaces its
     tiddler, and the wiki's version is beside it, with "(conflict" after its title.
-43. Clear "Save each tiddler to a file of its own": the wiki file is saved at once, without
+44. Clear "Save each tiddler to a file of its own": the wiki file is saved at once, without
     `nativesaver-tiddlers-open` in its `<head>`. Edit a tiddler: the wiki file changes, its
     own file does not. Select the setting again: that edit is in its file.
-44. In [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), with the plugin: the settings
+45. In [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), with the plugin: the settings
     say "Tiddler files cannot be kept here: the wiki is saved as one file", and saves work as
     before. With a password set: "The wiki has a password: it is saved as one file".
-45. In a folder that OneDrive or iCloud keeps online only: note in the issue how long the wiki
+46. In a folder that OneDrive or iCloud keeps online only: note in the issue how long the wiki
     takes to open, and whether the files are downloaded.
-46. In the demo, follow the three steps of its last note: `tiddlers` in the folder then has a
+47. In the demo, follow the three steps of its last note: `tiddlers` in the folder then has a
     file for each tiddler. In a wiki with Native Saver, "Get more plugins", then "Native
     Saver", lists Native Saver Tiddlers.
-47. Put the wiki file, without its own `tiddlers`, beside the `tiddlers` folder of a wiki of
+48. Put the wiki file, without its own `tiddlers`, beside the `tiddlers` folder of a wiki of
     TiddlyWiki on Node.js that has an image, and open it from disk: the plugin's settings name
     a `.meta` file, and that folder does not change. Serve the plugin's own `tiddlers` with
     TiddlyWiki on Node.js, edit an image there, stop it, and open the wiki file again: the

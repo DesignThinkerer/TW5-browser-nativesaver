@@ -20,7 +20,7 @@ import { getStore, getSyncer, readHeadManifest, setStore, storeIntoWiki, Tiddler
 const folderApi = (() => {
     try { return hasSaver ? require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js") : null; } catch { return null; }
 })();
-const { isPeerChange, markSnapshotDirty, registerTiddlerFiles, saveSnapshot, wikiStorage, withWikiSaveLock } = folderApi || {
+const { isPeerChange, markSnapshotDirty, registerTiddlerFiles, saveSnapshot, wikiStorage, withWikiSaveLock, storageOnWebDav = async () => false } = folderApi || {
     isPeerChange: () => false, markSnapshotDirty: () => {}, registerTiddlerFiles: () => () => {},
     saveSnapshot: async () => false, wikiStorage: async () => null, withWikiSaveLock: <T>(run: () => Promise<T>) => run()
 };
@@ -247,7 +247,9 @@ export class TiddlerFilesAdaptor {
         if (cached !== undefined) {
             return cached;
         }
-        const ok = await storage.canWrite(PROBE_PATH).catch(() => false);
+        // Not on a WebDAV server, nor where the server does not say: nothing was tried there, and
+        // the opening script reads only the list the loader gives.
+        const ok = await storage.canWrite(PROBE_PATH).catch(() => false) && !(await storageOnWebDav(storage).catch(() => true));
         this.writableCache.set(storage, ok);
         return ok;
     }

@@ -11,6 +11,7 @@ import { getSaverStyle, isEnabled, logDebug, SaverStyle, TWWiki, usesFolder, wik
 import { withNamedSaveLock, withSaveLock } from "./conflict";
 import { goneMessage, SaveError } from "./errors";
 import { folderExists, queryReadWrite } from "./files";
+import { onWebDav } from "./listing";
 import { givenWikiFileName, IsThisPage, knownWikiFileName, SaveLocation } from "./location";
 import { Baseline, isSavedTiddler, isSnapshotOnly, readSnapshotFile, snapshotCodeDiffers } from "./merge";
 import { readRememberedHandle } from "./remembered";
@@ -520,6 +521,10 @@ export async function wikiStorage(): Promise<WikiStorage | null> {
     cachedStorage = { folder, storage };
     return storage;
 }
+
+// For the tiddler files plugin, which keeps no files on a WebDAV server: whether `storage`, from
+// wikiStorage(), is on one.
+export const storageOnWebDav = (storage: WikiStorage): Promise<boolean> => onWebDav(storage);
 
 // Runs `run` under the Web Lock shared by tabs saving this wiki file (unless the wiki saves by PUT
 // on a server that checks ETags, which serialises conditional writes itself).
