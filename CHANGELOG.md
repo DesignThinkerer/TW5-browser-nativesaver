@@ -3,6 +3,13 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.54.4
+
+- **Two tabs, a conflict that was not one**: a tab that was reloaded, or opened after another
+  tab was closed, showed `"notes.html" has changes that this page does not have` once another
+  tab saved, and its saves stopped, though it had every change. So did a tab after two saves
+  of another tab that overlapped. These tabs take the saves now.
+
 ## 0.54.3
 
 - **Loader, when Chrome asks again for access to a folder**: a refused save no longer says to

@@ -38,7 +38,9 @@ plugins have one version and are released together.
   - `tabs.ts`: keeps the open tabs of one wiki in sync over http(s) (BroadcastChannel).
     `peer-save.ts`: what a tab makes of another tab's save: whether it went to its own file,
     whether it was made with its own password (`FilePassword`), and whether it has the drafts
-    and settings the tab changed (`OwnUnsent`).
+    and settings the tab changed (`OwnUnsent`). Also what a tab had taken from the others when
+    this one began to follow it (`PeerAcks`), and the revision each own save goes over
+    (`OwnSaves`).
   - `conflict.ts`: the check before a save and the write after it, under the lock shared by
     the tabs, the revision mark, and the same check when the tab comes back into view
     (`onPageShown`).
@@ -278,7 +280,7 @@ plugins have one version and are released together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 581, `storage.ts` at 597, and
+- `saver.ts` is at 590 of its 600 lines, `tabs.ts` at 586, `storage.ts` at 597, and
   `tiddler-files/reconcile.ts` near 590: a new feature there starts by moving code out.
 - The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
   until the user selects its setting. That takes a save and a reload after installing it, and
@@ -364,6 +366,12 @@ plugins have one version and are released together.
 - Chrome offers "Allow on every visit" to a page opened from disk, but does not keep it: access
   ends with the last tab of `file:///`. Over http(s) it keeps it. See "What Chrome keeps" in
   `README.md`.
+- Tab sync: a save names the last edit its tab had taken from each tab (`ack`), the gone ones
+  too, since a tab that is killed says nothing. A tab that never followed one of them, e.g.
+  one reloaded since, takes the save only where the saving tab had those edits already when
+  this tab began to follow it: the `ack` of its first "sync" says so (`PeerAcks`). Every tab
+  hears every "sync", not only the tab that said hello. A save's `fromRevision` is the
+  revision it went over, not the one at the time it was prepared: two saves can overlap.
 - Chrome drops the access to a folder once no page or worker has a handle of it, and on
   Android a handle read from IndexedDB does not get it back without a click (Chromium's
   source, not tried). So `sw.js` keeps the folder last read for each wiki (`folders`), and its

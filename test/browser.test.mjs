@@ -1131,12 +1131,31 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 			await waitFor(async () => version === 6, 'Tab A save after the draft of Tab B is gone');
 			await tabB.waitForFunction(() => !$tw.saverHandler.isDirty());
 
+			// Tab A is reloaded: a new page, which Tab B's next save names the old one beside. It takes that save, and saves after it.
+			await tabA.reload();
+			await ready(tabA);
+			await tabB.evaluate(() => {
+				$tw.wiki.addTiddler({ title: 'Added in tab B', text: 'saved after tab A was reloaded' });
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			});
+			await waitFor(async () => version === 7, 'Tab B save after Tab A was reloaded');
+			await tabA.waitForFunction(() =>
+				$tw.wiki.getTiddlerText('Added in tab B') === 'saved after tab A was reloaded'
+				&& Boolean($tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status')?.fields['last-saved']));
+			await tabA.evaluate(() => {
+				$tw.wiki.addTiddler({ title: 'Only open in A', text: 'saved by the reloaded tab' });
+				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			});
+			await waitFor(async () => version === 8, 'the reloaded Tab A saves without a conflict');
+			assert.equal(await tabA.evaluate(() => $tw.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.state), 'ready');
+			await tabB.waitForFunction(() => $tw.wiki.getTiddlerText('Only open in A') === 'saved by the reloaded tab' && !$tw.saverHandler.isDirty());
+
 			// Saving a script module in Tab A prompts Tab B to reload above the story.
 			await tabA.evaluate(() => {
 				$tw.wiki.addTiddler({ title: '$:/custom/macro.js', type: 'application/javascript', 'module-type': 'macro', text: 'exports.name = "demo";' });
 				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 			});
-			await waitFor(async () => version === 7, 'Tab A code save');
+			await waitFor(async () => version === 9, 'Tab A code save');
 			const banner = await tabB.waitForSelector('.story-backdrop .tc-nativesaver-tab-reload', { state: 'visible' });
 			assert.match(await banner.textContent(), /A plugin or script was saved in another tab\.\s*Reload/);
 
@@ -1145,7 +1164,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 				$tw.crypto.setPassword('the password');
 				$tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 			});
-			await waitFor(async () => version === 8, 'Tab A save with a password');
+			await waitFor(async () => version === 10, 'Tab A save with a password');
 			assert.ok(currentHtml.includes('encryptedStoreArea'), 'saved with the password');
 			await tabB.waitForFunction(() => /The password was changed in another tab\.\s*Reload/.test(document.querySelector('.story-backdrop .tc-nativesaver-tab-reload')?.textContent || ''));
 			assert.equal(await tabB.evaluate(() => $tw.wiki.getTiddlerText('$:/isEncrypted')), 'no', 'each tab keeps its own');
