@@ -705,12 +705,12 @@ describe("the buttons' messages, heard at TiddlyWiki's root widget", () => {
 		assert.ok(done(), what);
 	};
 
-	test('the saver listens for its six messages once TiddlyWiki has started', async () => {
+	test('the saver listens for its seven messages once TiddlyWiki has started', async () => {
 		const browser = createBrowser();
 		const { saver } = startSaver(browser, createWiki());
 		await saver.ready;
 		assert.deepEqual(Object.keys(browser.window.$tw.rootWidget.listeners).sort(),
-			['ns-allow-access', 'ns-choose-file', 'ns-combine', 'ns-forget-file', 'ns-install-app', 'ns-overwrite']);
+			['ns-allow-access', 'ns-choose-file', 'ns-choose-folder', 'ns-combine', 'ns-forget-file', 'ns-install-app', 'ns-overwrite']);
 	});
 
 	test('"ns-choose-file" opens the picker on the click, then saves; the message stops there', async () => {
@@ -722,6 +722,45 @@ describe("the buttons' messages, heard at TiddlyWiki's root widget", () => {
 		await until(() => browser.world.events.includes('tm-save-wiki'), 'the save to start');
 		assert.equal(browser.world.pickerCalls.length, 1);
 		assert.equal(status(wiki).file, 'wiki.html');
+	});
+
+	for (const remembered of [false, true]) {
+		test(`"ns-choose-folder", cancelled, leaves "Save to" and the file as they were${remembered ? ', with the file remembered' : ''}`, async () => {
+			const { browser, saver, wiki, world } = await savedOnce('v1', { settings: remembered ? { 'allow-indexedDB?': 'yes' } : {} });
+			const style = wiki.settings['save-style'];
+			world.nextPicks = ['cancel'];
+			assert.equal(send(browser, 'ns-choose-folder'), false);
+			await until(() => world.pickerCalls.length === 2, 'the folder picker to open');
+			await new Promise(resolve => setTimeout(resolve, 30));
+			assert.equal(world.pickerCalls[1].kind, 'directory');
+			assert.equal(wiki.settings['save-style'], style, '"Save to" as it was');
+			assert.deepEqual([status(wiki).state, status(wiki).file, status(wiki).error], ['ready', 'wiki.html', '']);
+			const autosave = await save(saver, 'v2', 'autosave');
+			assert.deepEqual([autosave.error, world.content('wiki.html')], [null, 'v2']);
+			assert.deepEqual(world.modals, []);
+			assert.equal(world.pickerCalls.length, 2, 'the autosave does not ask');
+		});
+	}
+
+	test('"ns-choose-folder" turns "Save to" to the folder once it is chosen, then saves there', async () => {
+		const { browser, saver, wiki, world } = await savedOnce('v1');
+		const before = world.events.filter(event => event === 'tm-save-wiki').length;
+		assert.equal(send(browser, 'ns-choose-folder'), false);
+		await until(() => world.events.filter(event => event === 'tm-save-wiki').length > before, 'the save to start');
+		assert.deepEqual(world.pickerCalls.map(call => call.kind), ['file', 'directory']);
+		assert.equal(wiki.settings['save-style'], 'single-file-folder');
+		assert.equal((await save(saver, 'v2')).error, null);
+		assert.deepEqual([status(wiki).state, status(wiki).file, world.content('folder/wiki.html')], ['ready', 'folder/wiki.html', 'v2']);
+		assert.equal(world.content('wiki.html'), 'v1', 'the file chosen first stays as it was');
+	});
+
+	test('"ns-choose-folder" keeps the backups of a wiki that saves to its folder', async () => {
+		const { browser, wiki, world } = await savedOnce('v1', { settings: { 'save-style': 'single-file-version-backup' } });
+		const picked = world.pickerCalls.length;
+		assert.equal(send(browser, 'ns-choose-folder'), false);
+		await until(() => world.pickerCalls.length > picked, 'the folder picker to open');
+		await new Promise(resolve => setTimeout(resolve, 30));
+		assert.equal(wiki.settings['save-style'], 'single-file-version-backup');
 	});
 
 	test('"ns-forget-file" forgets the file', async () => {

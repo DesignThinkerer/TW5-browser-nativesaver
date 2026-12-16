@@ -346,11 +346,12 @@ describe('plugin documentation and settings text', () => {
 		assert.deepEqual(box.slice(1), ['single-file-version-backup', 'single-file-folder', 'single-file', ' Keep backups']);
 	});
 
-	test('the folder\'s button, with the file only, turns to the folder before it asks for it', () => {
+	test('the folder\'s button, with the file only, asks for the folder and leaves "Save to" to the saver', () => {
 		const text = readTid(src('ui-folder-view.tid')).text;
 		const button = text.match(/<\$button [^>]*actions="""(.*?)"""[^>]*>Choose the wiki folder<\/\$button>/);
 		assert.ok(button, 'button not found');
-		assert.equal(button[1], '<$action-setfield $tiddler=<<nativeSaverSettings>> save-style="single-file-folder"/><$action-sendmessage $message="ns-choose-file"/>');
+		// "Save to" set here would stay on the folder when the picker is cancelled.
+		assert.equal(button[1], '<$action-sendmessage $message="ns-choose-folder"/>');
 	});
 
 	test('"Change" beside the wiki file opens its field', () => {

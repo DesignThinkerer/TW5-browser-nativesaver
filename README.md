@@ -749,4 +749,4 @@ the `FileHandles` object store so version `1` is not left without it.
 To let the user choose that folder, transclude
 `{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}`. It shows the folder's status.
 When the plugin saves to the file only, it shows "Choose the wiki folder" instead, which
-switches to the folder and opens the picker. That title does not change.
+opens the picker and switches to the folder once it is chosen. That title does not change.

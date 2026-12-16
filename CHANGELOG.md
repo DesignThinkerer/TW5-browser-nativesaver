@@ -3,6 +3,13 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.54.5
+
+- **"Choose the wiki folder", cancelled**: the button in the settings of Native Saver Companion
+  and of Native Saver Tiddlers set "Save to" to the folder before the picker opened. With the
+  picker cancelled, the wiki stopped saving, with "Not saved: no folder chosen yet". "Save to"
+  now changes once the folder is chosen: a cancelled picker leaves the wiki saving to its file.
+
 ## 0.54.4
 
 - **Two tabs, a conflict that was not one**: a tab that was reloaded, or opened after another

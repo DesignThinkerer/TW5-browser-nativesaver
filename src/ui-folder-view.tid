@@ -12,7 +12,7 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/ui/folder/view
 <div class="tc-nativesaver-headline" role="status">No wiki folder chosen yet</div>
 <div>Your browser then asks for access to the whole folder</div>
 <div class="tc-nativesaver-actions">
-<$button class="tc-btn-big-green" actions="""<$action-setfield $tiddler=<<nativeSaverSettings>> save-style="single-file-folder"/><$action-sendmessage $message="ns-choose-file"/>""">Choose the wiki folder</$button>
+<$button class="tc-btn-big-green" actions="""<$action-sendmessage $message="ns-choose-folder"/>""">Choose the wiki folder</$button>
 </div>
 </div>
 </div>
