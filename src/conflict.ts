@@ -67,6 +67,10 @@ const saveLockName = (fileName: string) => `browser-nativesaver-${UNIQUE_PLUGIN_
 // How long a save waits for the tab that holds the lock.
 const SAVE_LOCK_WAIT_MS = 30 * 1000;
 
+// How long another tab may take, once the file has its save, to tell of it: it can first ask the
+// server for the file's ETag, and delete old backups.
+const SAVE_TOLD_MS = 1000;
+
 // Runs `save` once no other tab is checking or writing the wiki file named `fileName`. Chrome
 // frees the lock when `save` is over, or its tab is closed. Where the browser has no locks, or
 // refuses them, `save` runs right away.
@@ -353,7 +357,17 @@ export class ConflictCheck {
     // Outside a save, e.g. when the page comes back into view: the conflict a save would find
     // now, or null. Asks nothing: a file Chrome does not allow yet, and any failure, are left to
     // the next save.
-    async changedElsewhere({ server, location, useRemembered, wikiFile, isThisPage }: SavesTo): Promise<SaveError | null> {
+    async changedElsewhere(where: SavesTo, tabs: TabSync): Promise<SaveError | null> {
+        const conflict = await this.lookForChange(where);
+        if (!conflict || !tabs.followsAnother()) {
+            return conflict;
+        }
+        // The file can have a save of another tab before that tab tells of it.
+        await new Promise(resolve => window.setTimeout(resolve, SAVE_TOLD_MS));
+        return this.lookForChange(where);
+    }
+
+    private async lookForChange({ server, location, useRemembered, wikiFile, isThisPage }: SavesTo): Promise<SaveError | null> {
         try {
             if (server) {
                 await server.check(this);
@@ -380,7 +394,7 @@ export class ConflictCheck {
         if (!this.shouldCheck()) {
             return Promise.resolve(null);
         }
-        return this.changedElsewhere({ server: null, location, useRemembered: false, wikiFile: location.fileHandle.name, isThisPage });
+        return this.lookForChange({ server: null, location, useRemembered: false, wikiFile: location.fileHandle.name, isThisPage });
     }
 
     // On opening the wiki: the conflict message, and what it means for this page, if the

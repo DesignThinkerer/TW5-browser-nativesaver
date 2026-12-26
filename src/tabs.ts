@@ -63,9 +63,6 @@ export class TabSync {
     private readonly peerAcks = new PeerAcks();
     private readonly ownSaves = new OwnSaves();
     private readonly lastEdits = new LastEdits();
-    // Whether this tab left out what another one sent, e.g. during a conflict. It asks for it once
-    // it has saved.
-    private missed = false;
     private afterSaverAttached = false;
     private started = false;
     private readonly peerSeq = new Map<string, number>();
@@ -108,6 +105,10 @@ export class TabSync {
             window.addEventListener("pageshow", () => this.refreshConnection());
         }
         this.refreshConnection();
+    }
+
+    followsAnother(): boolean {
+        return this.peerSeq.size > 0;
     }
 
     private shouldSync(): boolean {
@@ -454,9 +455,8 @@ export class TabSync {
             return;
         }
         if (msg.type === "changes") {
-            if (this.state().conflict) {
-                this.missed = true;
-            } else if (this.peerSeq.has(msg.sender)) {
+            // During a conflict too: a tab with a gap in what it took would refuse each later save.
+            if (this.peerSeq.has(msg.sender)) {
                 this.applyRemoteChanges(msg);
                 if (this.peerSeq.get(msg.sender) === msg.prevSeq) {
                     this.peerSeq.set(msg.sender, msg.seq);
@@ -470,8 +470,6 @@ export class TabSync {
             const taken = !current.conflict && msg.revision === current.revision;
             if (taken) {
                 this.applyRemoteChanges(msg);
-            } else {
-                this.missed = true;
             }
             const prev = this.peerSeq.get(msg.sender);
             if (!taken || msg.hasUnsavedCode) {
@@ -524,10 +522,6 @@ export class TabSync {
             unsent: prepared.unsent,
             ...info
         });
-        if (this.missed) {
-            this.missed = false;
-            this.post({ type: "hello", sender: this.tabId });
-        }
     }
 
     private handlePeerSaved(msg: Extract<TabMessage, { type: "saved" }>) {

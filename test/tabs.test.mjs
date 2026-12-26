@@ -13,6 +13,7 @@ const ADDRESS = 'https://me.github.io/loader/w/notes/notes.html';
 const EDITING = '$:/temp/plugins/slaymaker1907/browser-nativesaver/editing-elsewhere';
 const RELOAD_NEEDED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed';
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const settle = async (rounds = 4) => {
 	for (let i = 0; i < rounds; i++) {
 		await new Promise(resolve => setTimeout(resolve, 5));
@@ -304,9 +305,10 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 
 		// Saves as TiddlyWiki's SaverHandler does, which counts no change once the saver calls back.
 		let revision = 100;
-		const saveCounted = tab => new Promise(resolve => {
+		const saveCounted = (tab, whenSaved = () => {}) => new Promise(resolve => {
 			assert.equal(tab.saver.save(wikiPage('saved', 'r' + ++revision), 'save', err => {
 				assert.equal(err, null);
+				whenSaved();
 				tab.saverHandler.numChanges = 0;
 				tab.saverHandler.updateDirtyStatus();
 				settle().then(resolve);
@@ -357,6 +359,22 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			await settle(1);
 			await Promise.all([first, saveCounted(tab)]);
 			assert.equal(tab.saverHandler.numChanges, 0);
+		});
+
+		test('an edit made during a save stays counted as a change when the next save, which has it, fails', async () => {
+			const world = openServerWorld();
+			const tab = openTab({ world });
+			await tab.saver.ready;
+			world.answerDelayMs = 25;
+			// Before the second save is sent.
+			const first = saveCounted(tab, () => { world.offline = true; });
+			await settle(1);
+			tab.wiki.addTiddler({ title: 'Kept', text: 'edited' });
+			await settle(1);
+			const second = save(tab.saver, wikiPage('with the edit', 'second'), 'autosave');
+			await Promise.all([first, second]);
+			assert.notEqual(tab.shown().state, 'ready');
+			assert.ok(tab.saverHandler.numChanges > 0);
 		});
 
 		test('an edit of another tab, taken while a save is written, is a change of that tab only', async () => {
@@ -429,6 +447,8 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 		// Two tabs of a wiki with `tiddlers`.
 		const twoTabs = async (tiddlers = [{ title: 'Kept', text: 'k' }]) => {
 			const world = openServerWorld();
+			// A tab that finds the file changed waits for another one to tell of its save.
+			world.longestWait = 100;
 			const tabs = [openTab({ world, initialTiddlers: tiddlers }), openTab({ world, initialTiddlers: tiddlers })];
 			await Promise.all(tabs.map(tab => tab.saver.ready));
 			await settle();
@@ -453,11 +473,16 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(await backInView(tabB), 'ready');
 		});
 
-		test('two tabs that each resolved a conflict over the file follow each other again', async () => {
+		test('two tabs that each resolved a conflict over the file still follow each other, with what each edited during the conflict', async () => {
 			const { world, tabA, tabB } = await twoTabs();
 			world.writeFile('notes/notes.html', storePage([...contentOf(tabB.wiki), { title: 'External', text: 'from the phone' }], 'x1'));
 			assert.deepEqual([await backInView(tabB), await backInView(tabA)], ['conflict', 'conflict']);
+			tabA.wiki.addTiddler({ title: 'In A meanwhile', text: 'a' });
+			tabB.wiki.addTiddler({ title: 'In B meanwhile', text: 'b' });
+			await settle();
+			assert.deepEqual(contentOf(tabA.wiki), contentOf(tabB.wiki));
 			await until(() => tabB.shown()['can-combine'] === 'yes' && tabA.shown()['can-combine'] === 'yes', 'the lists');
+			assert.equal(tabA.shown()['changed-on-page'], '[[In A meanwhile]] [[In B meanwhile]]');
 			await tabB.saver.combine();
 			assert.equal((await saveContent(tabB, 'r2')).error, null);
 			await tabA.saver.combine();
@@ -470,6 +495,30 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 				assert.equal(await backInView(to), 'ready');
 				assert.deepEqual(contentOf(to.wiki), contentOf(from.wiki));
 			}
+		});
+
+		test('a switch to the other tab as a save reaches the server finds no conflict: the file has the save before the tab tells of it', async () => {
+			const { world, tabA, tabB } = await twoTabs();
+			assert.equal((await saveContent(tabB, 'r1b')).error, null);
+			// As Apache and Tiddlyhost: a HEAD follows, for the ETag.
+			world.putServer.putEtags = false;
+			for (const { browser } of [tabA, tabB]) {
+				const { fetch } = browser.window;
+				browser.window.fetch = async (...request) => {
+					await sleep(20);
+					const answer = await fetch(...request);
+					await sleep(20);
+					return answer;
+				};
+			}
+			tabA.wiki.addTiddler({ title: 'FromA', text: 'a' });
+			await settle();
+			const saving = saveContent(tabA, 'r2');
+			await until(() => world.content('notes/notes.html').includes('FromA'), 'the server to have the file');
+			assert.equal(await backInView(tabB), 'ready');
+			assert.equal((await saving).error, null);
+			assert.equal(await backInView(tabB), 'ready');
+			assert.deepEqual(world.modals, []);
 		});
 
 		for (const draft of [false, true]) {

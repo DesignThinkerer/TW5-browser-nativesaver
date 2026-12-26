@@ -301,7 +301,7 @@ class FileSystemSaver implements TWSaver {
             }
             const wikiFile = this.rememberedPlace && this.rememberedPlace.wikiFileName;
             const where = { server: await this.server, location: this.location, useRemembered: this.hasPickers && !this.askForLocation, wikiFile, isThisPage: this.isThisPage };
-            const conflict = await this.conflicts.changedElsewhere(where);
+            const conflict = await this.conflicts.changedElsewhere(where, this.tabs);
             if (conflict && this.status.state === "ready") {
                 this.reportFailure(conflict, false, true);
             }
