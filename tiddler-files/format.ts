@@ -113,17 +113,12 @@ function lookupPackedShadow(wiki: any, target: string): any | null {
         return null;
     }
     let found: any | null = null;
-    wiki.each((tiddler: any) => {
-        if (found || !tiddler || !tiddler.fields || !tiddler.fields["plugin-type"] || typeof tiddler.fields.text !== "string") {
-            return;
-        }
-        try {
-            const parsed = JSON.parse(tiddler.fields.text);
-            const sub = parsed && parsed.tiddlers && parsed.tiddlers[target];
-            if (sub && typeof sub === "object") {
-                found = asTiddler({ title: target, ...sub });
-            }
-        } catch {
+    // getSubTiddler() reads each plugin as TiddlyWiki has parsed it. The tiddlers a plugin packs
+    // can be without their title.
+    wiki.each((tiddler: any, title: string) => {
+        const packed = !found && tiddler.fields["plugin-type"] ? wiki.getSubTiddler(title, target) : null;
+        if (packed) {
+            found = new $tw.Tiddler(packed, { title: target });
         }
     });
     return found;
