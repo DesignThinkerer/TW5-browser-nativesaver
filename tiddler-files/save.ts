@@ -17,6 +17,8 @@ export interface FileContext {
     wiki: any;
     store: TiddlerFilesStore;
     initialTiddlers: Map<string, any>;
+    // Set once a tiddler left its file, which cannot be read.
+    leftUnreadable?: boolean;
 }
 
 export interface SaveOutcome {
@@ -90,6 +92,7 @@ export async function saveContentFile(ctx: FileContext, storage: WikiStorage, ti
         if (!parsedValid || parsedValid.fields.title !== title) {
             store.rememberDiskFile("tiddlers", checkFile);
             if (trackedFile && baseKnown && expectedHash !== null) {
+                ctx.leftUnreadable = !diskTiddler;
                 const copy = await store.writeConflictCopy(storage, tiddler, `"${title}" was replaced elsewhere; saved your edits as a conflict copy.`);
                 store.recordDeleted("tiddlers", title);
                 storeIntoWiki(wiki, copy.getFieldStrings());
@@ -157,6 +160,7 @@ export async function deleteContentFile(ctx: FileContext, storage: WikiStorage, 
         const diskTiddler = deserializeTiddlerFile(tracked.file, diskText);
         const parsedValid = diskTiddler && canReadFromFolder(diskTiddler, "tiddlers") ? diskTiddler : null;
         if (!parsedValid || parsedValid.fields.title !== title) {
+            ctx.leftUnreadable = !diskTiddler;
             store.rememberDiskFile("tiddlers", tracked.file);
             store.recordDeleted("tiddlers", title);
             return null;

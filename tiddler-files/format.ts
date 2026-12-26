@@ -464,13 +464,21 @@ export function extractManifest(html: string): TiddlerFilesManifest | null {
 }
 
 // Index a manifest section ("tiddlers" or "drafts") by NFC + lowercase filename so folder
-// listings from case-insensitive or NFD filesystems match their manifest entry.
-export function manifestIndex(section: Record<string, ManifestTuple>): Map<string, ManifestEntry> {
-    const map = new Map<string, ManifestEntry>();
-    for (const [file, [title, size, mtime, hash]] of Object.entries(section)) {
-        map.set(fileNameKey(file), { file, title, size, mtime, hash });
-    }
-    return map;
+// listings from case-insensitive or NFD filesystems match their manifest entry, and by the name
+// itself: Linux allows two that differ by case only. Look a file up with manifestEntry().
+// `listing`: the folder's files. On Windows and macOS, it has one of two such files, and the other
+// is left out: it was not deleted, and its tiddler is written to a file again.
+export function manifestIndex(section: Record<string, ManifestTuple>, listing: { name: string }[] = []): Map<string, ManifestEntry> {
+    const entries = Object.entries(section).map(([file, [title, size, mtime, hash]]) => ({ file, title, size, mtime, hash }));
+    const indexOf = (list: ManifestEntry[]) => new Map<string, ManifestEntry>([...list.map(e => [fileNameKey(e.file), e] as const), ...list.map(e => [e.file, e] as const)]);
+    const index = indexOf(entries);
+    const listed = new Set(listing.map(({ name }) => manifestEntry(index, name)));
+    const names = new Set(listing.map(({ name }) => fileNameKey(name)));
+    return indexOf(entries.filter(e => listed.has(e) || !names.has(fileNameKey(e.file))));
+}
+
+export function manifestEntry(index: Map<string, ManifestEntry>, file: string): ManifestEntry | undefined {
+    return index.get(file) || index.get(fileNameKey(file));
 }
 
 // 64-bit FNV-1a fingerprint over sorted "content" and "draft" tiddlers and their serialized field

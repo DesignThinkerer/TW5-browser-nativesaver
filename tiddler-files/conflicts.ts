@@ -265,7 +265,8 @@ export class DraftRevisions {
             this.active.delete(draftTitle);
             if (entry.currentTarget && changes[entry.currentTarget] && !changes[entry.currentTarget].deleted && wiki.tiddlerExists(entry.currentTarget)) {
                 const targetHash = entry.currentTargetBaseHash !== null ? entry.currentTargetBaseHash : getBaseHash(entry.currentTarget);
-                this.pendingSaves.set(entry.currentTarget, {
+                // Of two drafts of it before it is saved, the first tells the version they come from.
+                this.pendingSaves.set(entry.currentTarget, this.pendingSaves.get(entry.currentTarget) || {
                     tracked: Boolean(entry.currentTargetExisted || targetHash !== null || isTracked(entry.currentTarget)),
                     baseHash: targetHash,
                     baseTiddler: entry.currentTargetBaseTiddler
@@ -300,10 +301,10 @@ export class DraftRevisions {
     }
 
     // TiddlyWiki's syncer tries a failed save or deletion again: it is then checked against the
-    // same base. Not where the tiddler was deleted, or written again, meanwhile.
+    // same base, also where the tiddler was written again meanwhile. Not where it was deleted.
     keepForRetry(wiki: any, title: string, task: "save" | "delete", base: PendingBase | null) {
         const pending = task === "save" ? this.pendingSaves : this.pendingDeletes;
-        if (base && !pending.has(title) && wiki.tiddlerExists(title) === (task === "save")) {
+        if (base && wiki.tiddlerExists(title) === (task === "save")) {
             pending.set(title, base);
         }
     }

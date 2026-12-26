@@ -182,6 +182,8 @@ export class TiddlerFilesAdaptor {
                 } else {
                     const count = typeof this.wiki.getChangeCount === "function" ? this.wiki.getChangeCount(title) : 0;
                     this.peerChanges.set(title, count);
+                    // The page has the other tab's version now, not the one a draft was opened from.
+                    this.draftRevisions.consumeForSave(title);
                     this.peerDeletes.delete(title);
                     if (this.knownGroups.get(title) === "content") {
                         this.store.peers.delivered(title, this.wiki.getTiddler(title));
@@ -475,6 +477,7 @@ export class TiddlerFilesAdaptor {
         let finishAfterCallback: (() => void) | null = null;
         let resultInfo: Record<string, any> = {};
         let resultRev = "";
+        const context = this.fileContext();
 
         withWikiSaveLock(async () => {
             await this.store.peers.settled();
@@ -485,7 +488,7 @@ export class TiddlerFilesAdaptor {
                 return;
             }
 
-            const outcome = await saveContentFile(this.fileContext(), storage, tiddler, draftBase);
+            const outcome = await saveContentFile(context, storage, tiddler, draftBase);
             resultInfo = outcome.info;
             resultRev = outcome.revision;
             finishAfterCallback = outcome.finish;
@@ -494,13 +497,21 @@ export class TiddlerFilesAdaptor {
             }
         }).then(() => {
             callback(null, resultInfo, resultRev);
-            if (finishAfterCallback) {
-                finishAfterCallback();
-            }
+            this.finishTask(context, finishAfterCallback);
         }, (err: any) => {
             this.draftRevisions.keepForRetry(this.wiki, tiddler.fields.title, "save", draftBase);
             callback(err);
         });
+    }
+
+    private finishTask(context: FileContext, finish: (() => void) | null) {
+        if (finish) {
+            finish();
+        }
+        // The file stays as it is, and the wiki file still has the tiddler: saved, it has it no more.
+        if (context.leftUnreadable) {
+            this.triggerCodeSnapshot();
+        }
     }
 
     private deletedGroup(title: string): TiddlerGroup {
@@ -558,6 +569,7 @@ export class TiddlerFilesAdaptor {
 
     private runDelete(storage: WikiStorage, group: "draft" | "content", title: string, draftDelete: PendingBase | null, callback: (err: any) => void) {
         let restoreAfterCallback: (() => void) | null = null;
+        const context = this.fileContext();
         withWikiSaveLock(async () => {
             await this.store.peers.settled();
             if (group === "draft") {
@@ -565,12 +577,10 @@ export class TiddlerFilesAdaptor {
                 return;
             }
 
-            restoreAfterCallback = await deleteContentFile(this.fileContext(), storage, title, draftDelete);
+            restoreAfterCallback = await deleteContentFile(context, storage, title, draftDelete);
         }).then(() => {
             callback(null);
-            if (restoreAfterCallback) {
-                restoreAfterCallback();
-            }
+            this.finishTask(context, restoreAfterCallback);
         }, (err: any) => {
             this.draftRevisions.keepForRetry(this.wiki, title, "delete", draftDelete);
             callback(err);

@@ -610,6 +610,41 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 		}
 	});
 
+	test('...and deletes no tiddler where the folder has one of the two, as on Windows', async () => {
+		for (const gone of ['Paris', 'paris']) {
+			const world = new World();
+			world.dirs.add('folder');
+			world.served = 'folder';
+			world.putServer = { tiddlers: true, etags: true, listing: true };
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			const url = 'https://me.github.io/loader/w/folder/wiki.html';
+			let savedHtml;
+			for (const add of [wiki => wiki.addTiddler({ title: 'Paris', text: 'the city' }), () => {}]) {
+				const before = await openFromHtml({ world, url, html: savedHtml });
+				try {
+					await before.flushAndWait();
+					add(before.wiki);
+					await before.flushAndWait();
+					savedHtml = before.renderFullHtml();
+					world.writeFile('folder/wiki.html', savedHtml);
+				} finally {
+					before.close();
+				}
+				world.writeFile('folder/tiddlers/paris.tid', 'title: paris\n\nthe name');
+			}
+			world.files.delete(`folder/tiddlers/${gone}.tid`);
+			const s2 = await openFromHtml({ world, url, html: savedHtml });
+			try {
+				await s2.flushAndWait();
+				const other = gone === 'Paris' ? 'paris' : 'Paris';
+				assert.deepEqual(['Paris', 'paris'].map(title => s2.wiki.getTiddlerText(title)), ['the city', 'the name']);
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), [`folder/tiddlers/${other}.tid`, `folder/tiddlers/${gone}_1.tid`].sort());
+			} finally {
+				s2.close();
+			}
+		}
+	});
+
 	test('pre-boot <head> script deletes no tiddler whose file cannot be read any more', async () => {
 		const world = new World();
 		world.dirs.add('folder');

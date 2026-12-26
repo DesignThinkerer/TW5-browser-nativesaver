@@ -434,9 +434,11 @@ function prebootMain(
             for (const [file, tuple] of Object.entries(mSection)) {
                 mByKey.set(nameKey(file), tuple);
             }
+            // By the name itself too: Linux allows two that differ by case only.
+            Object.entries(mSection).forEach(([file, tuple]) => mByKey.set(file, tuple));
             const toRead: StorageEntry[] = [];
             for (const entry of listing) {
-                const mTuple = mByKey.get(nameKey(entry.name));
+                const mTuple = mByKey.get(entry.name) || mByKey.get(nameKey(entry.name));
                 if ((checkSyncConflicts && isSyncConflict(entry.name)) || !mTuple || !matchesManifestStamp(entry, mTuple)) {
                     toRead.push(entry);
                 }

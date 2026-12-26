@@ -9,7 +9,7 @@ local tab edits (L), and disk files in tiddlers/ and drafts/ (D).
 
 \*/
 
-import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, ManifestEntry, manifestIndex, refuseNodeFolder, serializeTiddler, snapshotFingerprintFromTiddlers, tiddlerFileName, TiddlerFilesManifest, tiddlerGroup } from "./format";
+import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, ManifestEntry, manifestEntry, manifestIndex, refuseNodeFolder, serializeTiddler, snapshotFingerprintFromTiddlers, tiddlerFileName, TiddlerFilesManifest, tiddlerGroup } from "./format";
 import { isSyncToolConflictFile, sameContent, showConflictAlert } from "./conflicts";
 import { PrebootHandoff, PrebootReadFile, PrebootScan } from "./open";
 import { clearSyncerEntry, expectedFromEntry, expectedFromFile, hasUnsyncedLocalChange, readBytesAndText, readOrNull, StorageEntry, TiddlerFilesStore, WikiStorage } from "./store";
@@ -92,7 +92,7 @@ async function scanStorageAgainstManifest(storage: WikiStorage, manifest: Tiddle
         const vanished = new Set<string>();
         const readMap: Record<string, PrebootReadFile> = Object.create(null);
         for (const entry of listing) {
-            const m = mIndex.get(fileNameKey(entry.name));
+            const m = manifestEntry(mIndex, entry.name);
             if (!(checkSync && isSyncToolConflictFile(entry.name)) && matchesManifestEntry(entry, m)) {
                 continue;
             }
@@ -180,7 +180,7 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     }
     const snapshotClean = Boolean(manifest.snapshot && manifest.snapshot === snapshotFingerprintFromTiddlers([...snapshotTiddlers.values(), ...snapshotDrafts.values()]));
 
-    const mTidByKey = manifestIndex(manifest.tiddlers);
+    const mTidByKey = manifestIndex(manifest.tiddlers, scan.tiddlers);
     const mTidByTitle = new Map<string, ManifestEntry>();
     for (const entry of mTidByKey.values()) {
         mTidByTitle.set(entry.title, entry);
@@ -194,9 +194,7 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     };
     const unreadable = new Map<string, UnchangedDiskItem>();
     for (const diskEntry of scan.tiddlers) {
-        const key = fileNameKey(diskEntry.name);
-        const mEntry = mTidByKey.get(key);
-        // By its own name: Linux allows two names that differ by case only.
+        const mEntry = manifestEntry(mTidByKey, diskEntry.name);
         const rf = scan.readTiddlers[diskEntry.name];
         if (!rf) {
             if (mEntry && mEntry.hash !== null) {
@@ -355,7 +353,8 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
 
         // Gone from both the wiki and its snapshot: the deletion is the snapshot's, e.g. made while turned off.
         const localEdited = !sameExactFields(l, s) || (Boolean(l || s) && hasUnsyncedLocalChange(wiki, title));
-        let snapshotEdited = false;
+        // In no file at all, e.g. where the folder has one of two names that differ by case only.
+        let snapshotEdited = Boolean(s && !m && !d);
         if (!snapshotClean) {
             if (!m) {
                 snapshotEdited = Boolean(s);
@@ -511,15 +510,14 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     }
 
     // Reconcile drafts/ without conflict copies: the conflict check runs when a draft is committed.
-    const mDraftByKey = manifestIndex(manifest.drafts);
+    const mDraftByKey = manifestIndex(manifest.drafts, scan.drafts);
     const mDraftByTitle = new Map<string, ManifestEntry>();
     for (const entry of mDraftByKey.values()) {
         mDraftByTitle.set(entry.title, entry);
     }
     const diskDraftByTitle = new Map<string, { diskEntry: StorageEntry, parsed?: any, hash: string | null, etag?: string }>();
     for (const diskEntry of scan.drafts) {
-        const key = fileNameKey(diskEntry.name);
-        const mEntry = mDraftByKey.get(key);
+        const mEntry = manifestEntry(mDraftByKey, diskEntry.name);
         const rf = scan.readDrafts[diskEntry.name];
         if (!rf) {
             if (mEntry && mEntry.hash !== null) {

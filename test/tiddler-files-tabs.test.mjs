@@ -337,6 +337,101 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 		});
 	}
 
+	// While the server cannot be reached, the user goes on: another "Done" before the first is saved.
+	test('in sync: a draft opened before the other tab\'s edit came in keeps that edit, also when the tiddler is edited again before its first save goes through', async () => {
+		const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': 'Shared' };
+		const { world, tabA, tabB, file, close } = await twoTabs(SYNCED);
+		const gets = (tab, other, text) => until(() => tab.wiki.getTiddlerText('Shared') === text && revision(tab, 'Shared') === revision(other, 'Shared'), 'the tab gets ' + text);
+		const failOnce = async edit => {
+			let failed = 0;
+			const run = tabA.adaptor.saveTiddler;
+			tabA.adaptor.saveTiddler = function(what, callback, ...rest) {
+				return run.call(this, what, (err, ...results) => {
+					failed += err ? 1 : 0;
+					callback(err, ...results);
+				}, ...rest);
+			};
+			world.answerWith = (method, path) => (/^(tiddlers|drafts)\/./.test(path) ? { status: 503, headers: {} } : null);
+			edit();
+			await until(() => failed > 0, 'the first try fails');
+			tabA.adaptor.saveTiddler = run;
+		};
+		const done = text => {
+			tabA.wiki.addTiddler({ title: 'Shared', text });
+			tabA.wiki.deleteTiddler(DRAFT.title);
+		};
+		try {
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'v1 and a line of A' });
+			await tabA.flushAndWait();
+			tabB.wiki.addTiddler({ title: 'Shared', text: 'v2 of B' });
+			await tabB.flushAndWait();
+			await gets(tabA, tabB, 'v2 of B');
+			await tabA.flushAndWait();
+
+			await failOnce(() => done('v1 and a line of A'));
+			for (const text of ['v1 and a line of A', 'v1 and a line of A, longer']) {
+				tabA.wiki.addTiddler({ ...DRAFT, text });
+				await sleep(15);
+			}
+			done('v1 and a line of A, longer');
+			await sleep(15);
+			world.answerWith = null;
+			await tabA.flushAndWait();
+			assert.ok(file()?.endsWith('\n\nv2 of B'), 'the file has the version of tab B: ' + file());
+			assert.deepEqual(copiesOf(tabA, 'Shared').map(title => tabA.wiki.getTiddlerText(title)), ['v1 and a line of A, longer']);
+
+			// An edit that fails, and that the other tab's next one replaces: a draft of that one is saved over it.
+			await failOnce(() => tabA.wiki.addTiddler({ ...DRAFT, text: 'v2 of B' }));
+			await sleep(15);
+			world.answerWith = null;
+			await tabA.flushAndWait();
+			await failOnce(() => done('v2 of B and A'));
+			world.answerWith = null;
+			tabB.wiki.addTiddler({ title: 'Shared', text: 'v3 of B' });
+			await tabB.flushAndWait();
+			await gets(tabA, tabB, 'v3 of B');
+			await tabA.flushAndWait();
+			const copies = copiesOf(tabA, 'Shared').length;
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'v3 of B' });
+			await tabA.flushAndWait();
+			done('v3 of B and A');
+			await tabA.flushAndWait();
+			assert.ok(file()?.endsWith('\n\nv3 of B and A'), file());
+			assert.equal(copiesOf(tabA, 'Shared').length, copies, 'no conflict');
+		} finally {
+			close();
+		}
+	});
+
+	test('in sync: a draft open in two tabs, which one goes on with, comes back as that tab left it', async () => {
+		const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': 'Shared' };
+		const { world, tabA, open, close } = await oneTab(SYNCED);
+		let next = null;
+		try {
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'first line' });
+			await tabA.flushAndWait();
+			// It reads the draft in its file.
+			const tabB = open();
+			await tabB.flushAndWait();
+			assert.equal(tabB.wiki.getTiddlerText(DRAFT.title), 'first line');
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'first line, second line' });
+			await tabA.flushAndWait();
+			await sleep(25);
+			assert.equal(tabA.runUnloadTasks().messages.length, 0, 'the draft has its file: tab A closes without a question');
+			tabA.close();
+			tabB.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			await tabB.flushAndWait();
+			tabB.close();
+
+			next = reopenFor($tw)(world, ADDRESS, { settings: SYNCED });
+			await next.flushAndWait();
+			assert.equal(next.wiki.getTiddlerText(DRAFT.title), 'first line, second line');
+		} finally {
+			next?.close();
+			close();
+		}
+	});
+
 	// Tab sync sends no draft: a tab knows of the other's draft by the file alone.
 	test('in sync: a draft that only the other tab has is not in the manifest a tab saves, and comes back at the next opening', async () => {
 		const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': 'Shared' };

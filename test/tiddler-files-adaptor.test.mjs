@@ -1177,6 +1177,37 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			}
 		});
 
+		test('...and each is checked against its own file, and the one that a folder on Windows or macOS does not have is not deleted', async () => {
+			for (const gone of ['Paris', 'paris']) {
+				const { world, url } = await savedWiki([{ title: 'Paris', text: 'the city' }]);
+				world.writeFile('folder/tiddlers/paris.tid', 'title: paris\n\nthe name');
+				const both = reopen(world, url);
+				try {
+					await both.flushAndWait();
+					await saveByHand(both);
+				} finally {
+					both.close();
+				}
+				const other = gone === 'Paris' ? 'paris' : 'Paris';
+				world.files.delete(`folder/tiddlers/${gone}.tid`);
+				// As Firefox saves the wiki file: with the edit, and without a file for it.
+				const tab = reopen(world, url, {
+					tiddlers: storeOf(world.content('folder/wiki.html')).filter(({ title }) => !title.startsWith('$:/'))
+						.map(fields => (fields.title === other ? { ...fields, text: 'edited in Firefox' } : fields))
+				});
+				try {
+					await tab.flushAndWait();
+					assert.match(tab.wiki.getTiddlerText(gone) || '', /^the (city|name)$/, gone + ' stays');
+					assert.equal(tab.wiki.getTiddlerText(other), 'edited in Firefox');
+					assert.deepEqual(fileNames(world).sort(), [other + '.tid', gone + '_1.tid'].sort());
+					assert.match(world.content(`folder/tiddlers/${other}.tid`), /edited in Firefox/);
+					assert.deepEqual(conflictCopies(tab), []);
+				} finally {
+					tab.close();
+				}
+			}
+		});
+
 		test('a file changed elsewhere under an open draft leaves the manifest valid: the next opening takes in what changed, and the draft still conflicts', async () => {
 			const draft = { title: "Draft of 'Page'", text: 'v1 and a new line', 'draft.of': 'Page', 'draft.title': 'Page' };
 			const { world, url } = await savedWiki([{ title: 'Page', text: 'v1' }, { title: 'Gone', text: 'g' }, { title: 'Other', text: 'o' }, draft]);
@@ -1285,6 +1316,36 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				again.close();
 			}
 		});
+
+		for (const [what, change, titles] of [
+			['deleted', wiki => wiki.deleteTiddler('Text'), []],
+			['renamed', wiki => { wiki.addTiddler({ title: 'Renamed', text: wiki.getTiddlerText('Text') }); wiki.deleteTiddler('Text'); }, ['Renamed']],
+			['edited', wiki => wiki.addTiddler({ title: 'Text', text: 'edited' }), ['Text (conflict)']]
+		]) {
+			test(`a tiddler whose file cannot be read any more, once ${what}, is not back at the next opening`, async () => {
+				const { world, url } = await savedWiki([{ title: 'Text', text: 'some words' }]);
+				world.writeFile('folder/tiddlers/Text.tid', '');
+				for (const opening of ['the first opening', 'the second opening', 'the third opening']) {
+					const tab = reopen(world, url);
+					try {
+						await tab.flushAndWait();
+						if (opening === 'the first opening') {
+							assert.equal(tab.wiki.getTiddlerText('Text'), 'some words');
+							change(tab.wiki);
+							await tab.flushAndWait();
+							await sleep(50);
+							await tab.flushAndWait();
+							assert.equal(tab.runUnloadTasks().messages.length, 0, 'nothing left to save');
+						}
+						const shown = tab.wiki.allTitles().filter(title => !title.startsWith('$:/')).map(title => title.replace(/ \(conflict .*\)$/, ' (conflict)'));
+						assert.deepEqual(shown, titles, opening);
+						assert.equal(world.content('folder/tiddlers/Text.tid'), '', 'the file is left as it is');
+					} finally {
+						tab.close();
+					}
+				}
+			});
+		}
 
 		test('a file that cannot be read any more is not replaced by an edit saved in the wiki file elsewhere, which is kept as a conflict copy', async () => {
 			const { world, url, tiddlers, damaged } = await damagedWiki();

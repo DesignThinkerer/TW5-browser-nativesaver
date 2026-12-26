@@ -319,10 +319,11 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         listing: StorageEntry[],
         readMap: Record<string, PrebootReadFile>
     ): { deletes: string[], adds: any[], tracked: TrackedFile[] } | null => {
-        const mByKey = new Map<string, { file: string, title: string, size: number, mtime: number, hash: string | null }>();
-        for (const [file, [title, size, mtime, hash]] of Object.entries(mSection)) {
-            mByKey.set(nameKey(file), { file, title, size, mtime, hash });
-        }
+        const mEntries = Object.entries(mSection).map(([file, [title, size, mtime, hash]]) => ({ file, title, size, mtime, hash }));
+        // By the name itself too: Linux allows two that differ by case only.
+        const mByKey = new Map<string, typeof mEntries[0]>();
+        mEntries.forEach(e => mByKey.set(nameKey(e.file), e));
+        mEntries.forEach(e => mByKey.set(e.file, e));
 
         const tracked: TrackedFile[] = [];
         const adds: any[] = [];
@@ -330,9 +331,7 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         const claimedTitles = new Set<string>();
 
         for (const diskEntry of listing) {
-            const key = nameKey(diskEntry.name);
-            const mEntry = mByKey.get(key);
-            // By its own name: Linux allows two names that differ by case only.
+            const mEntry = mByKey.get(diskEntry.name) || mByKey.get(nameKey(diskEntry.name));
             const rf = readMap[diskEntry.name];
             if (!rf) {
                 if (!mEntry || mEntry.hash === null || claimedTitles.has(mEntry.title)) {
@@ -380,10 +379,16 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         }
 
         const deletes: string[] = [];
-        for (const mEntry of mByKey.values()) {
+        const names = new Set(listing.map(e => e.name));
+        const keys = new Set(listing.map(e => nameKey(e.name)));
+        for (const mEntry of mEntries) {
             if (!survivingTitles.has(mEntry.title) && !claimedTitles.has(mEntry.title)
                 && wiki.tiddlerExists(mEntry.title)
                 && classify(wiki.getTiddler(mEntry.title), fullLookup) === expectedGroup) {
+                // Only the other of two such names is there, as on Windows: not a deletion.
+                if (keys.has(nameKey(mEntry.file)) && !names.has(mEntry.file)) {
+                    return null;
+                }
                 deletes.push(mEntry.title);
             }
         }
