@@ -1032,15 +1032,15 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		world.hidden = true;
 		pageListeners.filter(entry => entry.type === 'visibilitychange').forEach(entry => entry.listener({ type: 'visibilitychange' }));
 	};
+	const pageEvent = type => pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
 	const closePage = () => {
-		for (const type of ['pagehide', 'beforeunload']) {
-			pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
-		}
+		pageEvent('beforeunload');
+		pageEvent('pagehide');
 		for (const channel of [...windowChannels]) {
 			channel.close();
 		}
 	};
-	return { window, world, indexedDB, showPage, hidePage, closePage };
+	return { window, world, indexedDB, showPage, hidePage, pageEvent, closePage };
 }
 
 const SHIPPED_SETTINGS = readTid(new URL('../src/settings-data.tid', import.meta.url)).fields;

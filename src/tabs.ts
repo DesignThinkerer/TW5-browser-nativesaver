@@ -137,7 +137,9 @@ export class TabSync {
             onSettingChange(this.wiki, SYNC_TABS_FIELD, () => this.refreshConnection());
             onSettingChange(this.wiki, ENABLE_SAVER_FIELD, () => this.refreshConnection());
             window.addEventListener("pagehide", () => this.disconnect());
-            window.addEventListener("beforeunload", () => this.disconnect());
+            // Not at "beforeunload": the user can still stay on the page. The browser can also bring
+            // a page back that it has left.
+            window.addEventListener("pageshow", () => this.refreshConnection());
         }
         this.refreshConnection();
     }

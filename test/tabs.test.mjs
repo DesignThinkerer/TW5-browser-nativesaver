@@ -864,6 +864,28 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.deepEqual(Array.from(tabB.wiki.getTiddler(EDITING)?.fields.list || []), ['Kept']);
 		});
 
+		for (const [what, events] of [
+			['the user starts to close, then keeps', ['beforeunload']],
+			['the browser brings back, with its Back button', ['beforeunload', 'pagehide', 'pageshow']]
+		]) {
+			test('a tab that ' + what + ', is still in sync', async () => {
+				const world = openServerWorld();
+				const tabA = openTab({ world });
+				const tabB = openTab({ world });
+				await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+				await settle();
+				events.forEach(tabB.browser.pageEvent);
+				await settle();
+				tabB.wiki.addTiddler({ title: 'FromB', text: 'b' });
+				tabA.wiki.addTiddler({ title: 'FromA', text: 'a' });
+				await settle();
+				assert.deepEqual([tabA.wiki.getTiddlerText('FromB'), tabB.wiki.getTiddlerText('FromA')], ['b', 'a']);
+				assert.equal((await save(tabB.saver, wikiPage('with both', 'r2'))).error, null);
+				await settle();
+				assert.equal(await backInView(tabA), 'ready');
+			});
+		}
+
 		test('flushes same-tick tiddler and code edits when a save runs synchronously before TiddlyWiki fires its change event', async () => {
 			const world = openServerWorld();
 			const tabA = openTab({ world });
