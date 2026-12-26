@@ -62,7 +62,7 @@ class FileSystemSaver implements TWSaver {
     private conflicts: ConflictCheck;
     private tabs: TabSync;
     // For a conflict: what each side changed.
-    private changes = new ChangeReport(this.wiki, () => this.status, changes => this.updateStatus(changes));
+    private changes = new ChangeReport(this.wiki, () => this.status, changes => this.updateStatus(changes), title => this.tabs.isPeerChange(title));
     // Whether a file is the one this page was opened from, or last saved.
     private isThisPage = (file: File) => this.conflicts.hasSameRevision(file);
     // The save style the status shows, until the setting changes.
@@ -429,6 +429,9 @@ class FileSystemSaver implements TWSaver {
                 this.tabs.finishSave(preparedSave, false);
             }
             callback(null);
+            if (!tiddlerFilesActive()) {
+                this.changes.recount();
+            }
             finishSnapshot(true);
         }, err => {
             this.tabs.finishSave(preparedSave, false);

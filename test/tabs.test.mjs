@@ -261,6 +261,81 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(world.filesUnder('notes/backups/notes/').length, 2);
 		});
 
+		// Saves as TiddlyWiki's SaverHandler does, which counts no change once the saver calls back.
+		let revision = 100;
+		const saveCounted = tab => new Promise(resolve => {
+			assert.equal(tab.saver.save(wikiPage('saved', 'r' + ++revision), 'save', err => {
+				assert.equal(err, null);
+				tab.saverHandler.numChanges = 0;
+				tab.saverHandler.updateDirtyStatus();
+				settle().then(resolve);
+			}), true);
+		});
+
+		for (const [place, open] of [
+			['on a server', () => openTab({ world: Object.assign(openServerWorld(), { answerDelayMs: 25 }) })],
+			['to a file', () => openTab({ world: Object.assign(new World(), { writeDelayMs: 25 }), url: 'https://example.com/wiki.html' })]
+		]) {
+			test('an edit made while a save is written stays counted as a change, ' + place, async () => {
+				const tab = open();
+				await tab.saver.ready;
+				tab.wiki.addTiddler({ title: 'Kept', text: 'in the save' });
+				tab.wiki.addTiddler({ title: 'Reverted', text: 'as saved' });
+				await settle();
+				for (const edit of [
+					() => tab.wiki.addTiddler({ title: 'Kept', text: 'after the save was rendered' }),
+					() => tab.wiki.addTiddler({ title: 'New', text: 'n' }),
+					() => tab.wiki.deleteTiddler('New'),
+					() => tab.wiki.addTiddler({ title: "Draft of 'Kept'", text: 'typing', 'draft.of': 'Kept', 'draft.title': 'Kept' })
+				]) {
+					const saving = saveCounted(tab);
+					await settle(1);
+					edit();
+					await saving;
+					assert.ok(tab.saverHandler.numChanges > 0, 'the file lacks it: ' + edit);
+				}
+				// The next save has them all. What it does not write, or finds as it was, is no change.
+				const saving = saveCounted(tab);
+				await settle(1);
+				tab.wiki.addTiddler({ title: 'Reverted', text: 'something else' });
+				await settle(1);
+				tab.wiki.addTiddler({ title: 'Reverted', text: 'as saved' });
+				tab.wiki.addTiddler({ title: '$:/StoryList', list: 'Kept' });
+				tab.wiki.addTiddler({ title: '$:/state/tab', text: 'open' });
+				await saving;
+				assert.equal(tab.saverHandler.numChanges, 0);
+			});
+		}
+
+		test('two saves that overlap leave no change counted when the second has the edit made during the first', async () => {
+			const tab = openTab({ world: Object.assign(openServerWorld(), { answerDelayMs: 25 }) });
+			await tab.saver.ready;
+			const first = saveCounted(tab);
+			await settle(1);
+			tab.wiki.addTiddler({ title: 'Kept', text: 'edited' });
+			await settle(1);
+			await Promise.all([first, saveCounted(tab)]);
+			assert.equal(tab.saverHandler.numChanges, 0);
+		});
+
+		test('an edit of another tab, taken while a save is written, is a change of that tab only', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world });
+			const tabB = openTab({ world });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			await settle();
+			tabA.saverHandler.numChanges = 0;
+			tabB.saverHandler.numChanges = 0;
+			world.answerDelayMs = 40;
+			const saving = saveCounted(tabA);
+			await settle(1);
+			tabB.wiki.addTiddler({ title: 'FromB', text: 'b' });
+			await saving;
+			assert.equal(tabA.wiki.getTiddlerText('FromB'), 'b');
+			assert.equal(tabA.saverHandler.numChanges, 0);
+			assert.equal(tabB.saverHandler.numChanges, 1);
+		});
+
 		test('does not adopt a peer save while an already-rendered local save is in flight', async () => {
 			const world = new World();
 			const tabA = openTab({ world, url: 'https://example.com/wiki.html' });

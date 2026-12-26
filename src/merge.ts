@@ -10,7 +10,7 @@ changed or deleted since this page last had the file's version.
 import { uncompressedText } from "./compressed";
 import { logDebug, PLUGIN_SETTINGS_DATA, TWWiki } from "./config";
 import { ConflictHelp, errorText, SaveError } from "./errors";
-import { SaverStatus } from "./status";
+import { markSaverDirty, SaverStatus } from "./status";
 
 declare const $tw: any;
 
@@ -315,10 +315,21 @@ export class ChangeReport {
     // The latest read of the file, for a conflict: its state and file, how to read the file, and
     // its tiddlers, undefined until they are read.
     private read: Read | null = null;
+    // The titles edited in this tab since a save was last written.
+    private edited = new Set<string>();
 
-    constructor(private wiki: TWWiki, private status: () => SaverStatus, private update: (changes: Partial<SaverStatus>) => void) {
+    // `isPeerChange`: whether another tab made the change of a tiddler.
+    constructor(private wiki: TWWiki, private status: () => SaverStatus, private update: (changes: Partial<SaverStatus>) => void, isPeerChange = (title: string) => false) {
         wiki.addEventListener("change", changes => {
-            if (this.read && Object.keys(changes).some(title => isContent(title, null))) {
+            const titles = Object.keys(changes).filter(title => isContent(title, null));
+            for (const title of titles) {
+                if (isPeerChange(title)) {
+                    this.edited.delete(title);
+                } else {
+                    this.edited.add(title);
+                }
+            }
+            if (this.read && titles.length > 0) {
                 this.refresh();
             }
         });
@@ -343,6 +354,20 @@ export class ChangeReport {
     saved(tiddlers: Map<string, any> | null) {
         this.baseline.use(tiddlers);
         this.forget();
+    }
+
+    // TiddlyWiki counts no change once a save is written, also those made since it rendered the
+    // save. The file lacks these: they count again, else the tab could be closed as saved.
+    recount() {
+        const written = this.baseline.tiddlers, now = this.edited.size > 0 ? this.rendered() : null;
+        for (const title of [...this.edited]) {
+            if (!written || !now || same(written.get(title), now.get(title))) {
+                this.edited.delete(title);
+            }
+        }
+        if (this.edited.size > 0) {
+            markSaverDirty([...this.edited]);
+        }
     }
 
     // The lists are for no conflict now, e.g. after "Forget the file": the next one reads the

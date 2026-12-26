@@ -117,9 +117,16 @@ export function clearSaverDirty(): void {
     }
 }
 
-// The page has changes that are in no file, where TiddlyWiki counts none.
-export function markSaverDirty(): void {
+// The page has changes that are in no file, where TiddlyWiki counts none. With `titles`, only if
+// TiddlyWiki would count one of them: it has a filter for it where it counts changes.
+export function markSaverDirty(titles?: string[]): void {
     const handler = typeof $tw !== "undefined" && $tw.saverHandler;
+    if (titles) {
+        const each = (add: (tiddler: any, title: string) => void) => titles.forEach(title => add($tw.wiki.getTiddler(title), title));
+        if (!handler || !handler.filterFn || handler.filterFn.call($tw.wiki, each).length === 0) {
+            return;
+        }
+    }
     if (handler && typeof handler.updateDirtyStatus === "function" && !(handler.numChanges > 0)) {
         handler.numChanges = 1;
         handler.updateDirtyStatus();
