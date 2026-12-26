@@ -12,8 +12,8 @@ on Node.js reads is left as it is (refuseNodeFolder).
 \*/
 
 import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, refuseNodeFolder, serializeTiddler, tiddlerFileName, tiddlerGroup } from "./format";
-import { isSyncToolConflictFile, sameContent, showConflictAlert } from "./conflicts";
-import { reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
+import { isSyncToolConflictFile, keepInBackups, sameContent, showConflictAlert } from "./conflicts";
+import { ReconcileOptions, ReconcileResult } from "./reconcile";
 import { FolderSection, readBytesAndText, readOrNull, StorageEntry, TiddlerFilesStore, TrackedFile, WikiStorage } from "./store";
 
 export const LOAD_FILES_STATE = "$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files";
@@ -192,6 +192,35 @@ export async function exportWiki(wiki: any, store: TiddlerFilesStore, storage: W
     return written;
 }
 
+// The drafts of the folder replace those of the wiki, which are first kept in one file, in backups/.
+async function takeDrafts({ wiki, store, storage, storeInWiki }: ReconcileOptions): Promise<string[]> {
+    const { same, differ, names } = await scanFolder(wiki, storage, "drafts");
+    store.setKnownDiskFiles("drafts", names);
+    same.forEach(found => store.recordWritten("drafts", tracked(found)));
+    // Not a file this page wrote: the page's draft is newer.
+    const taken = differ.map(found => ({ found, title: String(found.tiddler.fields.title) })).filter(({ found, title }) => {
+        const entry = store.get("drafts", title);
+        return !entry || entry.hash !== found.hash;
+    });
+    const own = (title: string) => wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null;
+    let seen: any[], lost: any[], kept: string;
+    do {
+        seen = taken.map(({ title }) => own(title));
+        lost = seen.filter((current, i) => current && !sameContent(current, taken[i].found.tiddler));
+        kept = lost.length > 0 ? await keepInBackups(storage, lost) : "";
+        // Again when the user went on typing meanwhile.
+    } while (seen.some((current, i) => own(taken[i].title) !== current));
+    for (const { found } of taken) {
+        store.recordWritten("drafts", tracked(found));
+        storeInWiki(found.tiddler.getFieldStrings());
+    }
+    if (kept) {
+        const one = lost.length === 1;
+        showConflictAlert(wiki, `The folder's version of ${one ? "1 draft" : `${lost.length} drafts`} replaced the wiki's. The wiki's ${one ? "is" : "are"} in "${kept}". Import that file to get ${one ? "it" : "one"} back.`);
+    }
+    return taken.map(({ title }) => title);
+}
+
 // Opening without a manifest. Resolves to null while the user has not chosen to load the files
 // that would change the wiki, or chose to keep the wiki's version for this visit. Fails as
 // scanFolder does, with nothing written.
@@ -208,7 +237,8 @@ export async function openWithoutManifest(options: ReconcileOptions, choice: Fol
     }
     stopAsking(wiki);
     const loaded = await loadFolder(wiki, store, storage, scan, storeInWiki);
-    const rest = await reconcileOpening({ ...options, manifest: null, preboot: null });
+    const copies = await store.reconcileSyncToolConflicts(storage, storeInWiki, options.hasOpenDraft);
+    const drafts = await takeDrafts(options);
     await exportWiki(wiki, store, storage);
-    return { changedTitles: [...new Set([...loaded, ...rest.changedTitles])], needsSnapshot: true };
+    return { changedTitles: [...new Set([...loaded, ...copies, ...drafts])], needsSnapshot: true };
 }

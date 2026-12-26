@@ -11,8 +11,8 @@ file, in backups/.
 \*/
 
 import { ask, exportWiki, FolderChoice, FolderFile, scanFolder, stopAsking, tracked } from "./adopt";
-import { showConflictAlert } from "./conflicts";
-import { fileNameKey, hash128, ManifestEntry, manifestIndex, NodeFolderError, serializeTiddler, tiddlerGroup } from "./format";
+import { keepInBackups, showConflictAlert } from "./conflicts";
+import { fileNameKey, hash128, ManifestEntry, manifestIndex, NodeFolderError, serializeTiddler, snapshotFingerprintFromTiddlers, tiddlerGroup } from "./format";
 import { backupMark } from "./open";
 import { reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
 import { clearSyncerEntry, ExpectedVersion, FolderSection } from "./store";
@@ -26,13 +26,16 @@ interface Side {
     names: string[];
     // The backup's manifest, by title.
     listed: Map<string, ManifestEntry>;
-    // Its files that are there and cannot be read: their tiddlers are not deleted.
+    // Its files that are there and cannot be read: their tiddlers are not deleted. Not those of
+    // tiddlers edited in the page, which get another file.
     unread: ManifestEntry[];
-    // The titles that have a file.
+    // The titles that have a file, read or not.
     held: Set<string>;
 }
 
 const titleOf = (found: FolderFile) => String(found.tiddler.fields.title);
+const ownVersion = (wiki: any, title: string) => wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null;
+const isAsListed = async (tiddler: any, entry: ManifestEntry) => await hash128(serializeTiddler(tiddler, entry.file).text) === entry.hash;
 
 async function sideOf({ wiki, storage, manifest }: ReconcileOptions, folder: FolderSection): Promise<Side> {
     const { same, differ, names } = await scanFolder(wiki, storage, folder);
@@ -42,11 +45,17 @@ async function sideOf({ wiki, storage, manifest }: ReconcileOptions, folder: Fol
     const onDisk = new Map([...names.map(name => [fileNameKey(name), name] as const), ...names.map(name => [name, name] as const)]);
     const listed = new Map<string, ManifestEntry>();
     manifestIndex(manifest![folder]).forEach(entry => listed.set(entry.title, entry));
-    const unread = [...listed.values()].filter(({ file, title }) => {
-        const name = onDisk.get(file) || onDisk.get(fileNameKey(file));
-        return name !== undefined && !read.has(name) && !held.has(title);
-    });
-    unread.forEach(({ title }) => held.add(title));
+    const unread: ManifestEntry[] = [];
+    for (const entry of listed.values()) {
+        const name = onDisk.get(entry.file) || onDisk.get(fileNameKey(entry.file));
+        if (name !== undefined && !read.has(name) && !held.has(entry.title)) {
+            held.add(entry.title);
+            const own = ownVersion(wiki, entry.title);
+            if (!own || await isAsListed(own, entry)) {
+                unread.push(entry);
+            }
+        }
+    }
     return { folder, same, differ, names, listed, unread, held };
 }
 
@@ -89,24 +98,6 @@ async function writeOver({ wiki, store, storage }: ReconcileOptions, folder: Fol
     }
 }
 
-// Writes `tiddlers` to one file that the user can import, and gives its path. No file is replaced:
-// one written in the same millisecond, e.g. by another tab, has that name.
-async function keepFirst({ storage }: ReconcileOptions, tiddlers: any[]): Promise<string> {
-    const text = JSON.stringify(tiddlers.map(tiddler => tiddler.getFieldStrings()), null, 4);
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    for (let n = 1; ; n++) {
-        const path = `backups/replaced-tiddlers.${stamp}${n > 1 ? `-${n}` : ""}.json`;
-        try {
-            await storage.write(path, text);
-            return path;
-        } catch (err: any) {
-            if (!err || err.name !== "ExistsError" || n > 9) {
-                throw err;
-            }
-        }
-    }
-}
-
 // Tells that the answer was not carried out. The wiki file is still the backup, and the next
 // opening asks again.
 function stopped(wiki: any, what: string, err: any, kept = "") {
@@ -120,7 +111,7 @@ async function goBack(options: ReconcileOptions, sides: Side[]) {
     const replaced = sides.reduce((all: FolderFile[], side) => all.concat(side.differ), []);
     let kept = "";
     try {
-        kept = replaced.length > 0 ? await keepFirst(options, replaced.map(found => found.tiddler)) : "";
+        kept = replaced.length > 0 ? await keepInBackups(storage, replaced.map(found => found.tiddler)) : "";
         for (const side of sides) {
             track(options, side);
             for (const found of side.differ) {
@@ -152,12 +143,17 @@ interface LoadPlan {
     seen: Map<string, any>;
 }
 
-async function planLoad({ wiki }: ReconcileOptions, sides: Side[]): Promise<LoadPlan> {
+async function planLoad({ wiki, manifest, snapshotTiddlers, snapshotDrafts }: ReconcileOptions, sides: Side[]): Promise<LoadPlan> {
     const plan: LoadPlan = { taken: [], dropped: [], lost: [], written: [], seen: new Map() };
     const [tiddlers] = sides;
     const newer = new Set(tiddlers.differ.map(titleOf));
-    const isEdited = async (tiddler: any, entry: ManifestEntry | undefined) =>
-        !entry || await hash128(serializeTiddler(tiddler, entry.file).text) !== entry.hash;
+    // The page's version differs from a file that was written by hand, also without an edit.
+    const isBackupAsMade = manifest!.snapshot === snapshotFingerprintFromTiddlers([...snapshotTiddlers.values(), ...snapshotDrafts.values()]);
+    const isEdited = async (tiddler: any, entry: ManifestEntry | undefined) => {
+        const { title } = tiddler.fields;
+        const asMade = isBackupAsMade && (snapshotTiddlers.get(title) === tiddler || snapshotDrafts.get(title) === tiddler);
+        return !entry || !(asMade || await isAsListed(tiddler, entry));
+    };
     // A draft of a tiddler that the backup does not know, and that comes in: confirmed, it would
     // replace that tiddler without a question.
     const isOfNewTiddler = ({ fields }: any) => fields["draft.of"] !== undefined && [fields["draft.of"], fields["draft.title"]]
@@ -165,7 +161,7 @@ async function planLoad({ wiki }: ReconcileOptions, sides: Side[]): Promise<Load
     for (const side of sides) {
         for (const found of side.differ) {
             const title = titleOf(found);
-            const own = wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null;
+            const own = ownVersion(wiki, title);
             const entry = side.listed.get(title);
             plan.seen.set(title, own);
             if (entry && entry.hash === found.hash && !(own && isOfNewTiddler(own))) {
@@ -202,9 +198,9 @@ async function loadNewer(options: ReconcileOptions, sides: Side[]) {
     try {
         do {
             plan = await planLoad(options, sides);
-            kept = plan.lost.length > 0 ? await keepFirst(options, plan.lost) : "";
+            kept = plan.lost.length > 0 ? await keepInBackups(storage, plan.lost) : "";
             // Again when the user went on typing meanwhile.
-        } while ([...plan.seen].some(([title, tiddler]) => (wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null) !== tiddler));
+        } while ([...plan.seen].some(([title, tiddler]) => ownVersion(wiki, title) !== tiddler));
     } catch (err) {
         stopped(wiki, "The newer tiddlers were not loaded", err);
         throw err;
@@ -234,8 +230,9 @@ function forgetMark() {
 }
 
 // Opening with a manifest. Resolves to null while the user has not chosen between a backup's
-// tiddlers and the newer files. `restored` in the result: the wiki file has to be saved, so that it
-// is no longer a backup.
+// tiddlers and the newer files. Where no file is newer, there is nothing to ask: the page's edits go
+// to their files, as in any wiki. `restored` in the result: the wiki file has to be saved, so that
+// it is no longer a backup.
 export async function openWithManifest(options: ReconcileOptions, choice: FolderChoice): Promise<ReconcileResult | null> {
     if (!backupMark(window)) {
         return reconcileOpening(options);
@@ -254,7 +251,8 @@ export async function openWithManifest(options: ReconcileOptions, choice: Folder
     // None of the wiki's files is there: as for any wiki file that comes without them.
     const [{ listed, held }] = sides;
     const withFiles = listed.size === 0 || [...listed.keys()].some(title => held.has(title));
-    const count = withFiles ? sides.reduce((sum, side) => sum + side.differ.length + withoutFile(wiki, side).length, 0) : 0;
+    const plan = withFiles ? await planLoad(options, sides) : null;
+    const count = plan ? plan.taken.length + plan.dropped.length : 0;
     if (count > 0 && choice === "ask") {
         const changed = count === 1 ? "1 tiddler has" : `${count} tiddlers have`;
         ask(wiki, count, `The wiki file is a backup. ${changed} changed since. See the settings of Native Saver Tiddlers.`, { backup: "yes" });

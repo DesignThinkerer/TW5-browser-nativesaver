@@ -118,58 +118,15 @@ async function scanStorageAgainstManifest(storage: WikiStorage, manifest: Tiddle
     return { backend: "handle", tiddlers: tRes.alive, drafts: dRes.alive, readTiddlers: tRes.readMap, readDrafts: dRes.readMap };
 }
 
-async function reconcileDraftsWithoutManifest(
-    wiki: any,
-    store: TiddlerFilesStore,
-    storage: WikiStorage,
-    storeInWiki: (fields: Record<string, any>) => void
-): Promise<string[]> {
-    const diskDrafts = await listFolderFiles(storage, "drafts");
-    store.setKnownDiskFiles("drafts", diskDrafts.map(e => e.name));
-    const lookup = (name: string) => wiki.getTiddler(name);
-    const changed: string[] = [];
-    for (const entry of diskDrafts) {
-        const tracked = store.allTitles("drafts").map(t => store.get("drafts", t)!).find(t => fileNameKey(t.file) === fileNameKey(entry.name));
-        if (tracked && tracked.size === entry.size && tracked.mtime === entry.lastModified && tracked.hash !== null) {
-            continue;
-        }
-        const file = await readOrNull(storage, `drafts/${entry.name}`);
-        if (!file) {
-            continue;
-        }
-        const { bytes, text } = await readBytesAndText(file);
-        const parsed = deserializeTiddlerFile(entry.name, text);
-        const title = parsed ? String(parsed.fields.title) : "";
-        if (!parsed || !canReadFromFolder(parsed, "drafts", lookup, wiki) || (wiki.tiddlerExists(title) && tiddlerGroup(wiki.getTiddler(title), lookup, wiki) !== "draft")) {
-            store.rememberDiskFile("drafts", entry.name);
-            continue;
-        }
-        if (hasUnsyncedLocalChange(wiki, title)) {
-            continue;
-        }
-        store.recordWritten("drafts", { file: entry.name, title, size: file.size, mtime: file.lastModified, hash: await hash128(bytes), etag: file.etag || entry.etag });
-        const current = wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null;
-        if (!sameExactFields(current, parsed)) {
-            storeInWiki(parsed.getFieldStrings());
-            changed.push(title);
-        }
-    }
-    return changed;
-}
-
+// Opening with a manifest. For one without, see openWithoutManifest.
 export async function reconcileOpening(options: ReconcileOptions): Promise<ReconcileResult> {
-    const { wiki, store, storage, manifest, snapshotTiddlers, snapshotDrafts, preboot, storeInWiki, deleteFromWiki, hasOpenDraft } = options;
+    const manifest = options.manifest!;
+    const { wiki, store, storage, snapshotTiddlers, snapshotDrafts, preboot, storeInWiki, deleteFromWiki, hasOpenDraft } = options;
 
     if (preboot && preboot.appliedInBoot) {
         store.resetTracked("tiddlers", preboot.trackedTiddlers || [], preboot.scan.tiddlers.map(e => e.name));
         store.resetTracked("drafts", preboot.trackedDrafts || [], preboot.scan.drafts.map(e => e.name));
         return { changedTitles: [], needsSnapshot: false };
-    }
-
-    if (!manifest) {
-        const tiddlerChanges = await store.reconcileSyncToolConflicts(storage, storeInWiki, hasOpenDraft);
-        const draftChanges = await reconcileDraftsWithoutManifest(wiki, store, storage, storeInWiki);
-        return { changedTitles: [...new Set([...tiddlerChanges, ...draftChanges])], needsSnapshot: tiddlerChanges.length > 0 };
     }
 
     const lookup = (name: string) => wiki.getTiddler(name);

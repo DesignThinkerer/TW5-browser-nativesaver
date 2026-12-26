@@ -9,6 +9,7 @@ filename detection, alert notices, and draft base-revision tracking.
 \*/
 
 import { asTiddler } from "./format";
+import type { WikiStorage } from "./store";
 
 let alertCounter = 0;
 
@@ -97,6 +98,24 @@ export function makeConflictCopy(tiddler: any, hasTitle: (title: string) => bool
         overrides["conflict-tags"] = $tw.utils.stringifyList(merged);
     }
     return new $tw.Tiddler(twTiddler, overrides);
+}
+
+// Writes `tiddlers` to one file that the user can import, and gives its path. No file is replaced:
+// one written in the same millisecond, e.g. by another tab, has that name.
+export async function keepInBackups(storage: WikiStorage, tiddlers: any[]): Promise<string> {
+    const text = JSON.stringify(tiddlers.map(tiddler => tiddler.getFieldStrings()), null, 4);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    for (let n = 1; ; n++) {
+        const path = `backups/replaced-tiddlers.${stamp}${n > 1 ? `-${n}` : ""}.json`;
+        try {
+            await storage.write(path, text);
+            return path;
+        } catch (err: any) {
+            if (!err || err.name !== "ExistsError" || n > 9) {
+                throw err;
+            }
+        }
+    }
 }
 
 export function showConflictAlert(wiki: any, message: string): string {

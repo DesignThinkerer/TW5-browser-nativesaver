@@ -372,8 +372,10 @@ the plugin asks before it loads them: an alert sends to its settings, which have
 buttons. With the first, each file replaces its tiddler in the wiki, the wiki's version is
 kept as such a copy, and the tiddlers that only the wiki has are written. With "Keep the
 wiki's", nothing is written: the wiki stays one file, and asks again the next time it is
-opened. Files that hold the wiki's tiddlers as they are need no question. A wiki file that was
-saved with its tiddler files, as in a clone of the whole folder, just takes in what changed.
+opened. Files that hold the wiki's tiddlers as they are need no question. A draft in the folder
+replaces the wiki's draft of the same title, which is first kept in a file in `backups`. A wiki
+file that was saved with its tiddler files, as in a clone of the whole folder, just takes in what
+changed.
 
 A wiki file opened in a folder without its tiddler files, e.g. a copy sent to someone, keeps
 its tiddlers and writes them there.
@@ -389,7 +391,8 @@ it. The plugin asks first, with an alert that sends to its settings:
   a file too.
 
 Until then, no tiddler file is written, the wiki stays one file, and over http(s) its tab is not
-in sync with the others. A backup made before 0.55.0, or a copy of the wiki file that you made
+in sync with the others. Where no file is newer than the backup, it does not ask: your edits go to
+their files. A backup made before 0.55.0, or a copy of the wiki file that you made
 yourself, does not ask: move `tiddlers` and `drafts` out of the folder first, and the wiki writes
 its own there.
 

@@ -18,19 +18,12 @@ export { applyPrebootHook, PrebootHandoff, PrebootReadFile, PrebootScan };
 export const OPEN_SCRIPT_ID = "nativesaver-tiddlers-open";
 export const PREBOOT_KEY = "__nativesaverTiddlersPreboot";
 
-const markIn = (win: any): { remove(): void } | null => {
-    const doc = win && win.document;
-    return doc && typeof doc.querySelector === "function" ? doc.querySelector('meta[name="tw-nativesaver-backup"]') : null;
-};
-
-// Whether the page has BACKUP_MARK, which an answer takes away.
-export const isBackup = (win: any): boolean => markIn(win) !== null;
-
 // BACKUP_MARK in the page while the user has not chosen between the backup's tiddlers and the newer
-// files, or null. A page without the opening script has no tiddler files to ask about.
+// files, or null. A page without a manifest has no tiddler files to ask about.
 export function backupMark(win: any): { remove(): void } | null {
-    const mark = markIn(win);
-    return mark && win.document.querySelector(`#${OPEN_SCRIPT_ID}`) ? mark : null;
+    const doc = win && win.document;
+    return doc && typeof doc.querySelector === "function" && doc.querySelector("#nativesaver-tiddlers-manifest")
+        ? doc.querySelector('meta[name="tw-nativesaver-backup"]') : null;
 }
 
 export function consumePrebootHandoff(tw?: any): PrebootHandoff | null {

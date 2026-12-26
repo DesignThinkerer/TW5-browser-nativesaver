@@ -400,7 +400,7 @@ export class TiddlerFilesAdaptor {
         const options: ReconcileOptions = {
             wiki: this.wiki, store: this.store, storage, manifest: this.bootManifest,
             snapshotTiddlers: new Map(this.initialTiddlers), snapshotDrafts: new Map(this.initialDrafts),
-            preboot: this.preboot, storeInWiki: fields => storeIntoWiki(this.wiki, fields),
+            preboot: this.preboot, storeInWiki: fields => (this.draftRevisions.consumeForSave(fields.title), storeIntoWiki(this.wiki, fields)),
             deleteFromWiki: title => (this.draftRevisions.forget(title), this.wiki.deleteTiddler(title)),
             hasOpenDraft: title => this.draftRevisions.hasActiveDraftFor(title)
         };

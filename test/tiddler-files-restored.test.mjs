@@ -4,7 +4,7 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
-import { STATUS } from './harness.mjs';
+import { asBackup, STATUS } from './harness.mjs';
 import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, reopenFor, rigFor, sleep, storeOf, until } from './tiddler-files-rig.mjs';
 
 const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
@@ -198,7 +198,7 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 			try {
 				await again.flushAndWait();
 				await says(again, 'ask');
-				assert.deepEqual(asking(again).map(message => ASKS.exec(message)[1]), ['4']);
+				assert.deepEqual(asking(again).map(message => ASKS.exec(message)[1]), ['3'], 'the edit is not a change of the files');
 				click(again, 'nst-keep-wiki');
 				await says(again, 'yes');
 				await again.flushAndWait();
@@ -670,46 +670,110 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 			}
 		});
 
-		test('with the setting cleared, a backup put back is the wiki once saved, and the setting asks nothing about it later', async () => {
-			const { world, url } = await putBack(backend, { change: later });
+		// Saves edits in `tab` with the setting cleared, as one file, and closes it. Then selects the
+		// setting in the wiki opened again, and saves.
+		const saveCleared = async (tab, world, url, edits) => {
+			tab.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
+			edits.forEach(edit => tab.wiki.addTiddler(edit));
+			await tab.flushAndWait();
+			tab.tw.saverHandler.saveWiki();
+			await until(() => edits.every(edit => storeOf(wikiFile(world)).some(t => t.text === edit.text)), 'the edits saved in the wiki file');
+			assert.ok(!wikiFile(world).includes('nativesaver-tiddlers-open'), 'the setting is cleared');
+			await tab.flushAndWait();
+			tab.close();
+			const next = reopen(world, url, { enabled: false });
+			try {
+				await next.flushAndWait();
+				next.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+				next.tw.saverHandler.saveWiki();
+				await until(() => wikiFile(world).includes('nativesaver-tiddlers-open'), 'saved with the setting selected');
+				await next.flushAndWait();
+			} finally {
+				next.close();
+			}
+		};
+
+		test('with the setting cleared, the edits made in a backup go to their files once it is selected, without a question', async () => {
+			const { world, url } = await putBack(backend, {
+				good: [{ title: 'Plan', text: 'the good version' }, { title: 'Other', text: 'as it was' }, draftOf('Other', 'a first try')],
+				change: () => {}
+			});
 			const cleared = reopen(world, url, { enabled: false });
 			try {
 				await cleared.flushAndWait();
-				cleared.wiki.addTiddler({ title: 'Other', text: 'edited as one file' });
-				cleared.tw.saverHandler.saveWiki();
-				await cleared.flushAndWait();
-				assert.ok(storeOf(wikiFile(world)).some(t => t.text === 'edited as one file'));
-				assert.ok(!wikiFile(world).includes(MARK));
+				await saveCleared(cleared, world, url, [{ title: 'Plan', text: 'edited as one file' }, draftOf('Other', 'typed for an hour')]);
 			} finally {
 				cleared.close();
 			}
+			const again = reopen(world, url);
+			try {
+				await again.flushAndWait();
+				await says(again, 'yes');
+				await again.flushAndWait();
+				assert.deepEqual(contentOf(again, world), { Other: 'as it was', Plan: 'edited as one file' });
+				assert.deepEqual(contentOf(again, world, 'drafts'), { "Draft of 'Other'": 'typed for an hour' });
+				assert.equal(again.wiki.getTiddlerText("Draft of 'Other'"), 'typed for an hour');
+				assert.deepEqual(messages(again), []);
+				await until(() => !wikiFile(world).includes(MARK), 'the wiki file saved without the mark');
+			} finally {
+				again.close();
+			}
 		});
 
-		test('with the setting cleared while the plugin asks, it asks again once the setting is selected', async () => {
-			const { world, url } = await putBack(backend, { change: later });
-			const files = () => world.filesUnder('folder/tiddlers/').map(path => [path, world.content(path)]);
-			const before = files();
+		for (const what of ['from the start', 'while the plugin asks']) {
+			test(`with the setting cleared ${what}, a backup older than the files asks once it is selected`, async () => {
+				const { world, url } = await putBack(backend, {
+					good: [{ title: 'Plan', text: 'the good version' }, { title: 'Other', text: 'as it was' }, draftOf('Other', 'a first try')],
+					change: wiki => wiki.addTiddler({ title: 'Plan', text: 'newer' })
+				});
+				const files = () => ['tiddlers', 'drafts'].flatMap(folder => world.filesUnder(`folder/${folder}/`)).map(path => [path, world.content(path)]);
+				const before = files();
+				const tab = reopen(world, url, { enabled: what !== 'from the start' });
+				try {
+					await tab.flushAndWait();
+					if (what !== 'from the start') {
+						await says(tab, 'ask');
+					}
+					await saveCleared(tab, world, url, [{ title: 'Plan', text: 'edited as one file' }, draftOf('Other', 'typed for an hour')]);
+				} finally {
+					tab.close();
+				}
+				const again = reopen(world, url);
+				try {
+					await again.flushAndWait();
+					await says(again, 'ask');
+					assert.deepEqual(asking(again).map(message => ASKS.exec(message)[1]), ['1'], 'only Plan is newer in the files');
+					assert.deepEqual(files(), before);
+					click(again, 'nst-load-files');
+					await says(again, 'yes');
+					await again.flushAndWait();
+					assert.deepEqual(contentOf(again, world), { Other: 'as it was', Plan: 'newer' });
+					assert.deepEqual(contentOf(again, world, 'drafts'), { "Draft of 'Other'": 'typed for an hour' });
+					assert.deepEqual(editedHere(again, world), { Plan: 'edited as one file' });
+				} finally {
+					again.close();
+				}
+			});
+		}
+
+		test('a backup made before the first files, once it has them, is as any wiki when the setting is cleared', async () => {
+			const { world, url } = await putBack(backend, { good: [{ title: 'Plan', text: 'the good version' }, draftOf('Plan', 'a first try')], change: () => {} });
+			world.writeFile('folder/wiki.html', wikiFile(world).replace(/<script id="nativesaver-tiddlers-[\s\S]*?<\/script>\n?/g, ''));
 			const tab = reopen(world, url);
 			try {
 				await tab.flushAndWait();
-				await says(tab, 'ask');
-				tab.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
-				tab.wiki.addTiddler({ title: 'Other', text: 'edited as one file' });
-				await tab.flushAndWait();
-				tab.tw.saverHandler.saveWiki();
-				await until(() => storeOf(wikiFile(world)).some(t => t.text === 'edited as one file'), 'the edit saved in the wiki file');
-				assert.ok(!wikiFile(world).includes(MARK));
+				await says(tab, 'yes');
+				await saveCleared(tab, world, url, [draftOf('Plan', 'typed for an hour')]);
 			} finally {
 				tab.close();
 			}
 			const again = reopen(world, url);
 			try {
 				await again.flushAndWait();
-				await says(again, 'ask');
-				assert.equal(again.wiki.getTiddlerText('Plan'), 'the good version');
-				assert.equal(again.wiki.getTiddlerText('Other'), 'edited as one file');
-				assert.deepEqual(files(), before);
-				assert.deepEqual(messages(again), ['The wiki\'s folder has 3 tiddler files that would change the wiki. See the settings of Native Saver Tiddlers.']);
+				await says(again, 'yes');
+				await again.flushAndWait();
+				assert.deepEqual(contentOf(again, world, 'drafts'), { [PLAN_DRAFT]: 'typed for an hour' });
+				assert.deepEqual(messages(again), []);
 			} finally {
 				again.close();
 			}
@@ -732,6 +796,158 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), ['folder/tiddlers/Other.tid', 'folder/tiddlers/Plan.tid']);
 				const [kept] = keptFiles(world);
 				assert.deepEqual(messages(tab), [`The wiki is back at the backup's version. The tiddler that this replaced is in "${kept.slice('folder/'.length)}". Import that file to get it back.`]);
+			} finally {
+				tab.close();
+			}
+		});
+
+		for (const type of ['nst-keep-wiki', 'nst-load-files']) {
+			const answer = type === 'nst-keep-wiki' ? 'the files go back' : 'the newer tiddlers are loaded';
+
+			test(`an edit of a tiddler whose file cannot be read is in a file of its own once ${answer}`, async () => {
+				const { world, url } = await putBack(backend, { change: later });
+				world.writeFile('folder/tiddlers/Other.tid', '');
+				const tab = reopen(world, url);
+				try {
+					await tab.flushAndWait();
+					await says(tab, 'ask');
+					tab.wiki.addTiddler({ title: 'Other', text: 'edited meanwhile' });
+					await tab.flushAndWait();
+					click(tab, type);
+					await says(tab, 'yes');
+					await saveAll(tab);
+					assert.equal(world.content('folder/tiddlers/Other.tid'), '', 'the file is left as it is');
+				} finally {
+					tab.close();
+				}
+				await sleep(3);
+				world.writeFile('folder/tiddlers/Other.tid', 'title: Other\n\nfrom another device');
+				const again = reopen(world, url);
+				try {
+					await again.flushAndWait();
+					await says(again, 'yes');
+					await again.flushAndWait();
+					assert.ok(Object.values(contentOf(again, world)).includes('edited meanwhile'));
+				} finally {
+					again.close();
+				}
+			});
+
+			test(`a tiddler edited, then opened as a draft while the plugin asks, is saved without a conflict once ${answer}`, async () => {
+				for (const how of ['edited', 'deleted']) {
+					const { world, url } = await putBack(backend, { change: later });
+					const tab = reopen(world, url);
+					try {
+						await tab.flushAndWait();
+						await says(tab, 'ask');
+						if (how === 'edited') {
+							tab.wiki.addTiddler({ title: 'Other', text: 'edited meanwhile' });
+						} else {
+							tab.wiki.deleteTiddler('Other');
+						}
+						await tab.flushAndWait();
+						tab.wiki.addTiddler(draftOf('Other', 'edited once more'));
+						await tab.flushAndWait();
+						click(tab, type);
+						await says(tab, 'yes');
+						await tab.flushAndWait();
+						const before = messages(tab);
+						tab.wiki.deleteTiddler("Draft of 'Other'");
+						tab.wiki.addTiddler({ title: 'Other', text: 'edited once more' });
+						await tab.flushAndWait();
+						assert.equal(tab.wiki.getTiddlerText('Other'), 'edited once more', how);
+						assert.equal(contentOf(tab, world).Other, 'edited once more', how);
+						assert.deepEqual(messages(tab), before, how);
+					} finally {
+						tab.close();
+					}
+				}
+			});
+		}
+
+		test('a tiddler saved from its draft while the newer files are read is kept, and leaves no conflict behind', async () => {
+			const { world, url } = await putBack(backend, { change: later });
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'ask');
+				tab.wiki.addTiddler(draftOf('Plan', 'edited here'));
+				await tab.flushAndWait();
+				const storage = await tab.folderMod.wikiStorage();
+				const { read } = storage;
+				let reading;
+				const started = new Promise(resolve => { reading = resolve; });
+				storage.read = async (...args) => {
+					reading();
+					await sleep(40);
+					return read.apply(storage, args);
+				};
+				click(tab, 'nst-load-files');
+				await started;
+				tab.wiki.deleteTiddler(PLAN_DRAFT);
+				tab.wiki.addTiddler({ title: 'Plan', text: 'edited here' });
+				await says(tab, 'yes');
+				storage.read = read;
+				await tab.flushAndWait();
+				assert.deepEqual(editedHere(tab, world), { Plan: 'edited here' });
+				tab.wiki.addTiddler({ title: 'Plan', text: 'newest' });
+				await tab.flushAndWait();
+				assert.deepEqual(contentOf(tab, world), { Later: 'added since', Other: 'as it was', Plan: 'newest' });
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('a file written by hand before the backup is no edit of the wiki', async () => {
+			const { world, url } = backend.makeWorld();
+			let tab = open({ world, url, tiddlers: [{ title: 'Plan', text: 'x' }, { title: 'Other', text: 'as it was' }] });
+			await saveAll(tab);
+			tab.close();
+			world.writeFile('folder/tiddlers/Plan.tid', 'title: Plan\r\ntags: one\r\n\r\nby hand');
+			tab = reopen(world, url);
+			await saveAll(tab);
+			assert.equal(tab.wiki.getTiddlerText('Plan'), 'by hand');
+			await until(() => /"snapshot":/.test(wikiFile(world)), 'the wiki file saved with its files');
+			const backup = asBackup(wikiFile(world));
+			tab.wiki.addTiddler({ title: 'Plan', text: 'newer' });
+			await saveAll(tab);
+			tab.close();
+			world.writeFile('folder/wiki.html', backup);
+			tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'ask');
+				click(tab, 'nst-load-files');
+				await says(tab, 'yes');
+				await tab.flushAndWait();
+				assert.equal(tab.wiki.getTiddlerText('Plan'), 'newer');
+				assert.deepEqual(messages(tab), []);
+				assert.deepEqual(keptFiles(world), []);
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('a backup whose tiddlers were all deleted since asks as a folder with other files, and a draft typed meanwhile is kept', async () => {
+			const { world, url } = await putBack(backend, {
+				good: [{ title: 'Plan', text: 'the good version' }, draftOf('Plan', 'a first try')],
+				change: wiki => {
+					wiki.deleteTiddler('Plan');
+					wiki.addTiddler({ title: 'New', text: 'newer' });
+				}
+			});
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'ask');
+				tab.wiki.addTiddler(draftOf('Plan', 'typed while it asked'));
+				await tab.flushAndWait();
+				click(tab, 'nst-load-files');
+				await says(tab, 'yes');
+				await tab.flushAndWait();
+				const [kept] = keptFiles(world);
+				assert.deepEqual(JSON.parse(world.content(kept)).map(t => t.text), ['typed while it asked']);
+				assert.ok(messages(tab).some(message => message.includes(kept.slice('folder/'.length))));
 			} finally {
 				tab.close();
 			}

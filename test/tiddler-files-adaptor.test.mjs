@@ -822,6 +822,65 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			}
 		});
 
+		test('a draft in the folder with the title of one in the wiki replaces it once the wiki\'s is in a file, and an alert names that file', async () => {
+			const title = "Draft of 'Local'";
+			const draft = text => ({ title, text, 'draft.of': 'Local', 'draft.title': 'Local' });
+			// With other tiddler files, which ask, and without.
+			for (const asks of [true, false]) {
+				const { world, url, onDisk } = backend.makeWorld(w => {
+					if (asks) {
+						seedNodeFolder(w);
+					}
+					w.dirs.add('folder/drafts');
+					w.writeFile(`folder/drafts/${title}.tid`, `draft.of: Local\ndraft.title: Local\ntitle: ${title}\n\nin the folder`);
+				});
+				const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [...wikiTiddlers, draft('in the wiki')] });
+				try {
+					await tab.flushAndWait();
+					if (asks) {
+						await loadFolderFiles(tab);
+					}
+					await savedWithManifest(tab);
+					assert.equal(tab.wiki.getTiddlerText(title), 'in the folder');
+					const kept = world.filesUnder('folder/backups/').filter(path => /\/replaced-tiddlers\./.test(path));
+					assert.equal(kept.length, 1);
+					assert.deepEqual(JSON.parse(world.content(kept[0])).map(t => [t.title, t.text]), [[title, 'in the wiki']]);
+					assert.ok(tab.alerts().some(alert => alert.fields.message === `The folder's version of 1 draft replaced the wiki's. The wiki's is in "${kept[0].slice('folder/'.length)}". Import that file to get it back.`), tab.alerts().map(alert => alert.fields.message).join());
+				} finally {
+					tab.close();
+				}
+			}
+		});
+
+		for (const how of ['edited', 'deleted']) {
+			test(`a draft ${how} in the wiki while the plugin asks keeps one file, the folder's`, async () => {
+				const title = "Draft of 'Local'";
+				const { world, url, onDisk } = backend.makeWorld(w => {
+					seedNodeFolder(w);
+					w.dirs.add('folder/drafts');
+					w.writeFile('folder/drafts/other name.tid', `draft.of: Local\ndraft.title: Local\ntitle: ${title}\n\nin the folder`);
+				});
+				const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [...wikiTiddlers, { title, text: 'in the wiki', 'draft.of': 'Local', 'draft.title': 'Local' }] });
+				try {
+					await tab.flushAndWait();
+					if (how === 'edited') {
+						tab.wiki.addTiddler({ title, text: 'typed since', 'draft.of': 'Local', 'draft.title': 'Local' });
+					} else {
+						tab.wiki.deleteTiddler(title);
+					}
+					await loadFolderFiles(tab);
+					await savedWithManifest(tab);
+					assert.deepEqual(world.filesUnder('folder/drafts/'), ['folder/drafts/other name.tid']);
+					assert.match(world.content('folder/drafts/other name.tid'), /in the folder$/);
+					assert.equal(tab.wiki.getTiddlerText(title), 'in the folder');
+					const kept = world.filesUnder('folder/backups/').filter(path => /\/replaced-tiddlers\./.test(path));
+					assert.deepEqual(kept.flatMap(path => JSON.parse(world.content(path)).map(t => t.text)), how === 'edited' ? ['typed since'] : []);
+				} finally {
+					tab.close();
+				}
+			});
+		}
+
 		test('"Load" replaces no code of the wiki by a file with the same title, and such a file is not counted', async () => {
 			const STARTUP = { title: 'Startup', tags: '$:/tags/StartupAction', text: '<$action-navigate $to="Home"/>' };
 			const seedStartup = w => {

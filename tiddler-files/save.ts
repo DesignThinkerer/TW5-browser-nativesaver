@@ -75,7 +75,8 @@ export async function saveContentFile(ctx: FileContext, storage: WikiStorage, ti
         const checkFile = trackedFile || file;
         const diskFile = await readOrNull(storage, `tiddlers/${checkFile}`);
         if (!diskFile) {
-            if (baseKnown && expectedHash !== null) {
+            // A draft opened where the page had no such tiddler: nobody else deleted it.
+            if (baseKnown && expectedHash !== null && !(draftBase && !draftBase.baseTiddler)) {
                 const copy = await store.writeConflictCopy(storage, tiddler, `"${title}" was deleted elsewhere; saved your edits as a conflict copy.`);
                 store.recordDeleted("tiddlers", title);
                 storeIntoWiki(wiki, copy.getFieldStrings());
@@ -114,7 +115,9 @@ export async function saveContentFile(ctx: FileContext, storage: WikiStorage, ti
             continue;
         }
 
-        const matchesBase = matchesDiskBase(tracked, expectedHash, baseTiddler, diskHash, diskFile.size, diskFile.lastModified, parsedValid);
+        // The page's version that a draft was opened from can have reached the file since.
+        const matchesBase = matchesDiskBase(tracked, expectedHash, baseTiddler, diskHash, diskFile.size, diskFile.lastModified, parsedValid)
+            || Boolean(draftBase && draftBase.baseTiddler && sameContent(parsedValid, draftBase.baseTiddler));
         if (matchesBase || sameContent(parsedValid, tiddler)) {
             const expected = expectedFromFile(diskFile, diskHash);
             try {
