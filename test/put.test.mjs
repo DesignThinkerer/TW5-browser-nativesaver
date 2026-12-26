@@ -545,6 +545,29 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(status(wiki).state, 'ready');
 	});
 
+	test('on Apache that compresses pages (mod_deflate), whose ETags then end in "-gzip": saves go over the version the page knows, and a change elsewhere is a conflict', async () => {
+		const { saver, wiki, world } = open({ server: { webDav: true, gzip: true } });
+		await saver.ready;
+		for (const text of ['v2', 'v3']) {
+			const known = world.etagOf('notes/notes.html');
+			assert.equal((await save(saver, wikiPage(text, text))).error, null, status(wiki).error);
+			assert.equal(world.content('notes/notes.html'), wikiPage(text, text));
+			assert.equal(requests(world, 'PUT').at(-1).headers['if-match'], known);
+		}
+		assert.equal(status(wiki).state, 'ready');
+		world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+		await save(saver, wikiPage('v4', 'r4'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+	});
+
+	test('a server that fails with a page of its own: the message gives the status once', async () => {
+		const { saver, world } = open();
+		await saver.ready;
+		world.answerWith = method => method === 'PUT' ? { status: 500, headers: { 'content-type': 'text/html' }, body: '<html><h1>Internal Server Error</h1></html>' } : null;
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, 'The server did not save "notes.html" (500 Internal Server Error)');
+	});
+
 	test('a server that does not answer HEAD still saves: the start of the file is read instead', async () => {
 		const { saver, world } = open();
 		await saver.ready;

@@ -548,7 +548,8 @@ class FakeDOMParser {
 // folder that exists (409, or `missingFolder`: 404 as rclone, 500 as nginx), which MKCOL creates
 // in a folder that exists; PROPFIND with Depth: 1 lists a folder, and a GET of its address does
 // not (404, or `folderPage`: 403 as nginx, 200 for a page as rclone and WsgiDAV). No ETag comes
-// with the answer to a PUT.
+// with the answer to a PUT. With `gzip`, a file is sent compressed as mod_deflate does: its ETag
+// ends in "-gzip", which If-Match does not take.
 async function serveWebDav({ world, server, method, headers, parts, path, file, options, answer, headersOf, etagMatches }) {
 	const isFolder = parts[parts.length - 1] === '';
 	const dir = path.replace(/\/$/, '');
@@ -623,6 +624,10 @@ async function serveWebDav({ world, server, method, headers, parts, path, file, 
 	}
 	if (method !== 'GET' && method !== 'HEAD') {
 		return answer(405, {}, 'Method Not Allowed');
+	}
+	if (file && server.gzip) {
+		const { 'content-length': size, etag, ...rest } = headersOf(file);
+		return answer(200, { ...rest, 'content-encoding': 'gzip', etag: etag.replace(/"$/, '-gzip"') }, method === 'GET' ? file.content : null);
 	}
 	return file ? answer(200, headersOf(file), method === 'GET' ? file.content : null) : answer(404, {}, 'Not Found');
 }

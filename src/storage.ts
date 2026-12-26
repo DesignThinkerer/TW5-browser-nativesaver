@@ -70,6 +70,13 @@ export function namedError(name: string, message: string): Error {
     return error;
 }
 
+// The ETag of the file that `response` gives, as If-Match takes it: without what Apache, or Caddy,
+// adds to it when it compresses the file.
+export function etagOf(response: Response): string | null {
+    const etag = stripWeakEtag(response.headers.get("etag"));
+    return etag && response.headers.get("content-encoding") ? etag.replace(/-(?:gzip|br|zstd)"$/, '"') : etag;
+}
+
 // Strips the leading W/ of a weak ETag so it can be compared and sent in If-Match.
 export function stripWeakEtag(etag: string | null | undefined): string | null {
     return etag ? etag.replace(/^W\//, "") : null;
@@ -387,7 +394,8 @@ export function fetchStorage(address: string): WikiStorage {
             }
             created = created || made.ok;
         }
-        return created ? send() : response;
+        // Another write may have created them meanwhile. A 500 may have another reason.
+        return created || response.status !== 500 ? send() : response;
     };
     const matchesServerEntry = async (path: string, checked: CheckedExpected): Promise<boolean> => {
         const current = await storage.entry(path);
@@ -401,7 +409,7 @@ export function fetchStorage(address: string): WikiStorage {
         if (!head.ok) {
             throw await notDone(`Could not read "${path}"`, head);
         }
-        const currentEtag = stripWeakEtag(head.headers.get("etag"));
+        const currentEtag = etagOf(head);
         if (currentEtag !== null) {
             if (currentEtag !== checked.etag) {
                 throw conflict(path);
@@ -454,7 +462,7 @@ export function fetchStorage(address: string): WikiStorage {
             const encoding = (response.headers.get("content-encoding") || "identity").trim().toLowerCase();
             const file = length !== null && encoding === "identity" ? null : await storage.read(path);
             const parsedTime = Date.parse(response.headers.get("last-modified") || "");
-            const etag = (file && file.etag) || stripWeakEtag(response.headers.get("etag"));
+            const etag = (file && file.etag) || etagOf(response);
             return {
                 kind: "file", name: names[names.length - 1], size: file ? file.size : Number(length),
                 lastModified: isNaN(parsedTime) ? 0 : parsedTime,
@@ -516,7 +524,7 @@ export function fetchStorage(address: string): WikiStorage {
             if (!answersDone(response)) {
                 throw await notDone(`Could not write "${path}"`, response);
             }
-            const etag = stripWeakEtag(response.headers.get("etag"));
+            const etag = etagOf(response);
             const modified = Date.parse(response.headers.get("last-modified") || "");
             if (!etag && isNaN(modified)) {
                 return storage.entry(path).catch((): StorageEntry => ({
@@ -582,7 +590,7 @@ export function fetchStorage(address: string): WikiStorage {
 export function fileOf(response: Response, name: string, content: Blob): StorageFile {
     const modified = Date.parse(response.headers.get("last-modified") || "");
     const file = new File([content], name, { lastModified: isNaN(modified) ? Date.now() : modified }) as StorageFile;
-    const etag = stripWeakEtag(response.headers.get("etag"));
+    const etag = etagOf(response);
     if (etag) {
         Object.defineProperty(file, "etag", { value: etag, enumerable: true });
     }

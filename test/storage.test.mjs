@@ -346,6 +346,34 @@ describe('the wiki\'s storage on a server that takes PUT', () => {
 		assert.deepEqual(world.fetches.map(request => request.method), ['HEAD', 'PUT'], 'the folder is there');
 	});
 
+	test('on a WebDAV server, files written at the same time into a folder it lacks are all written, whichever creates the folder', async () => {
+		for (const missingFolder of [409, 404]) {
+			const world = new World();
+			world.dirs.add('notes');
+			const storage = serverOnly.make(world, { webDav: true, missingFolder });
+			await Promise.all(['a', 'b', 'c'].map(name => storage.write(`files/new/${name}.txt`, name)));
+			assert.deepEqual(['a', 'b', 'c'].map(name => world.content(`notes/files/new/${name}.txt`)), ['a', 'b', 'c']);
+		}
+	});
+
+	test('on Apache that compresses files (mod_deflate), whose ETags then end in "-gzip": put() and delete() take the ETag of an entry, a file and a listing', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		world.dirs.add('notes/files');
+		const storage = serverOnly.make(world, { webDav: true, gzip: true });
+		await storage.put('files/a.txt', 'one');
+		const versions = [() => storage.entry('files/a.txt'), () => storage.read('files/a.txt'), async () => (await storage.list('files'))[0]];
+		for (const version of versions) {
+			const { etag } = await version();
+			assert.equal(etag, world.etagOf('notes/files/a.txt'));
+			await storage.put('files/a.txt', 'more than ' + world.content('notes/files/a.txt'), { etag });
+			await assert.rejects(storage.put('files/a.txt', 'stale', { etag }), { name: 'ConflictError' });
+			await assert.rejects(storage.delete('files/a.txt', { etag }), { name: 'ConflictError' });
+		}
+		await storage.delete('files/a.txt', await storage.read('files/a.txt'));
+		assert.equal(world.files.has('notes/files/a.txt'), false);
+	});
+
 	test('a folder that cannot be created: the write fails with the server\'s answer, and writes nothing', async () => {
 		const world = new World();
 		world.dirs.add('notes');

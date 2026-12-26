@@ -11,10 +11,10 @@ import { logDebug } from "./config";
 import { ConflictHelp, SaveError } from "./errors";
 import { pageAddress, pageName } from "./page";
 import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, startRevision } from "./conflict";
-import { answersDone, RedirectError, serverAnswer, serverTakesPut, statusOf } from "./server";
+import { answersDone, RedirectError, serverAnswer, serverTakesPut, statusAnd, statusOf } from "./server";
 import { SaverStatus } from "./status";
 import { BackupPlace, Backups } from "./backups";
-import { fetchStorage, fileOf, stripWeakEtag, WikiStorage } from "./storage";
+import { etagOf, fetchStorage, fileOf, WikiStorage } from "./storage";
 
 // What the start of the file tells: the server's ETag for it, without the W/ of a weak one, or
 // null when it gives none; and the file's revision mark, or null.
@@ -25,10 +25,6 @@ interface FileStart {
 
 // On such a server, reloading the page shows the file's version.
 const HELP: ConflictHelp = { reload: true, website: false };
-
-function etagOf(response: Response): string | null {
-    return stripWeakEtag(response.headers.get("etag"));
-}
 
 // The first 64 kB of the answer's body, as text: the revision mark is near the top of the file.
 // The rest is not read.
@@ -306,10 +302,10 @@ export class ServerWiki {
     // Chrome asks again for access to the folder, or that the folder is gone: a save asks again
     // once the user has acted. A server that failed is reported, with its status.
     private async refused(response: Response): Promise<SaveError> {
-        const answer = await serverAnswer(response);
         if (response.status >= 500) {
-            return new SaveError(`The server did not save "${this.name}" (${response.status} ${answer})`);
+            return new SaveError(`The server did not save "${this.name}" (${await statusAnd(response)})`);
         }
+        const answer = await serverAnswer(response);
         return new SaveError(/^\d{3}/.test(answer) ? `The server refused the save (${answer}).` : answer, undefined, "ask");
     }
 }

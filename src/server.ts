@@ -65,6 +65,12 @@ export async function serverAnswer(response: Response): Promise<string> {
     return text && text.length <= 300 && !/[<>]/.test(text) ? text : statusOf(response);
 }
 
+// The status of an answer, once, and the server's text.
+export async function statusAnd(response: Response): Promise<string> {
+    const answer = await serverAnswer(response);
+    return answer.startsWith(String(response.status)) ? answer : `${response.status} ${answer}`;
+}
+
 // The server sent a request on to another address, `url`.
 export class RedirectError extends Error {
     constructor(what: string, public readonly url: string) {
@@ -73,13 +79,9 @@ export class RedirectError extends Error {
     }
 }
 
-// The error of a request that was not done, `what`: with the status, once, and the server's text.
+// The error of a request that was not done, `what`.
 export async function notDone(what: string, response: Response): Promise<Error> {
-    if (response.redirected) {
-        return new RedirectError(what, response.url);
-    }
-    const answer = await serverAnswer(response);
-    return new Error(`${what}: ${answer.startsWith(String(response.status)) ? answer : `${response.status} ${answer}`}`);
+    return response.redirected ? new RedirectError(what, response.url) : new Error(`${what}: ${await statusAnd(response)}`);
 }
 
 // How many times the server is asked, at most, while it does not serve the file: a website with
