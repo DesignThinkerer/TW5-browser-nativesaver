@@ -773,6 +773,98 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			}
 		});
 
+		test('a tab with code that is not saved, and one that is opened or comes back: the edits go both ways, and the save of the code asks the other to reload', async () => {
+			const code = { title: '$:/config/Plugins/Disabled/$:/plugins/x', text: 'yes' };
+			const initial = [{ title: 'Kept', text: 'k' }, { title: 'Note', text: 'first' }, { title: 'Other', text: 'first' }];
+			for (const conflict of [false, true]) {
+				for (const [what, comes] of [
+					['the other tab comes back', async (world, tabA, tabB) => {
+						tabB.browser.pageEvent('pagehide');
+						await settle();
+						tabA.wiki.addTiddler(code);
+						await settle();
+						tabB.browser.pageEvent('pageshow');
+					}],
+					['the other tab comes back, to a tiddler it edited that was edited since', async (world, tabA, tabB) => {
+						tabB.wiki.addTiddler({ title: 'Note', text: 'from B' });
+						await settle();
+						tabB.browser.pageEvent('pagehide');
+						await settle();
+						tabA.wiki.addTiddler(code);
+						tabA.wiki.addTiddler({ title: 'Note', text: 'from B, then A' });
+						await settle();
+						tabB.browser.pageEvent('pageshow');
+					}],
+					['the tab with the code comes back', async (world, tabA) => {
+						tabA.wiki.addTiddler(code);
+						await settle();
+						tabA.browser.pageEvent('pagehide');
+						await settle();
+						tabA.browser.pageEvent('pageshow');
+					}],
+					['a third tab is opened', async (world, tabA) => {
+						tabA.wiki.addTiddler(code);
+						await settle();
+						await openTab({ world, initialTiddlers: initial }).saver.ready;
+					}],
+					['the other tab is reloaded', async (world, tabA, tabB) => {
+						tabA.wiki.addTiddler(code);
+						await settle();
+						tabB.browser.closePage();
+						const reloaded = openTab({ world, initialTiddlers: initial });
+						await reloaded.saver.ready;
+						return reloaded;
+					}]
+				]) {
+					if (conflict && what === 'the other tab is reloaded') {
+						continue; // it has the file's version, then
+					}
+					const name = what + (conflict ? ', in a conflict' : '');
+					const { world, tabA, tabB } = await twoTabs(initial);
+					if (conflict) {
+						world.writeFile('notes/notes.html', storePage([...contentOf(tabA.wiki), { title: 'External', text: 'from the phone' }], 'x1'));
+						assert.deepEqual([await backInView(tabA), await backInView(tabB)], ['conflict', 'conflict']);
+					}
+					const other = await comes(world, tabA, tabB) || tabB;
+					await settle();
+					for (const [from, to, title] of [[tabA, other, 'Other'], [other, tabA, 'Kept']]) {
+						from.wiki.addTiddler({ title, text: 'a paragraph' });
+						await settle();
+						to.wiki.addTiddler({ title, text: to.wiki.getTiddlerText(title) + ', a word' });
+						await settle();
+						assert.deepEqual([from, to].map(tab => tab.wiki.getTiddlerText(title)), ['a paragraph, a word', 'a paragraph, a word'], name);
+					}
+					assert.equal(other.wiki.tiddlerExists(code.title), false, 'the code stays in its tab');
+					if (!conflict) {
+						assert.equal((await saveContent(tabA, 'r2')).error, null);
+						await settle();
+						assert.equal(other.wiki.getTiddlerText(RELOAD_NEEDED), 'yes', name);
+					}
+				}
+			}
+		});
+
+		test('during a conflict in both tabs, an edit made in one while its sync was disabled comes to the other: the edits go both ways', async () => {
+			for (const field of ['sync-tabs?', 'enable-saver?']) {
+				const { world, tabA, tabB } = await twoTabs([{ title: 'Kept', text: 'k' }, { title: 'Other', text: 'first' }]);
+				const set = value => tabB.wiki.addTiddler({ ...tabB.wiki.getTiddler(SETTINGS).getFieldStrings(), [field]: value });
+				world.writeFile('notes/notes.html', storePage([...contentOf(tabA.wiki), { title: 'External', text: 'from the phone' }], 'x1'));
+				assert.deepEqual([await backInView(tabA), await backInView(tabB)], ['conflict', 'conflict']);
+				set('no');
+				await settle();
+				tabB.wiki.addTiddler({ title: 'Meanwhile', text: 'typed' });
+				await settle();
+				set('yes');
+				await settle();
+				assert.equal(tabA.wiki.getTiddlerText('Meanwhile'), 'typed', field);
+				tabB.wiki.addTiddler({ title: 'Other', text: 'a paragraph' });
+				await settle();
+				tabA.wiki.addTiddler({ title: 'Other', text: tabA.wiki.getTiddlerText('Other') + ', a word' });
+				await settle();
+				assert.deepEqual([tabA, tabB].map(tab => tab.wiki.getTiddlerText('Other')), ['a paragraph, a word', 'a paragraph, a word'], field);
+			}
+		});
+
 		test('two saves that overlap after "Combine and save": a tab opened during the conflict takes both', async () => {
 			const { world, tabA, tabB } = await twoTabs();
 			const external = [...contentOf(tabA.wiki), { title: 'External', text: 'from the phone' }];
@@ -999,7 +1091,7 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			third.postMessage({ type: 'hello', sender: 'third' });
 			await settle();
 			const { revision } = heard.find(message => message.type === 'sync');
-			third.postMessage({ type: 'sync', sender: 'third', seq: 0, revision, hasUnsavedCode: false, upserts: [], deletes: [], drafts: [] });
+			third.postMessage({ type: 'sync', sender: 'third', seq: 0, revision, upserts: [], deletes: [], drafts: [] });
 			await settle();
 			const opened = openTab({ world });
 			await opened.saver.ready;

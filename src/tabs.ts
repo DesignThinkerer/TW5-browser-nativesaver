@@ -167,7 +167,6 @@ export class TabSync {
             sender: this.tabId,
             seq: this.localSeq,
             revision: this.state().revision,
-            hasUnsavedCode: this.codeSeq > this.savedCodeSeq,
             upserts,
             deletes,
             drafts: this.ownDraftTitles(),
@@ -478,18 +477,19 @@ export class TabSync {
             const current = this.state();
             const prev = this.peerSeq.get(msg.sender);
             // After "Combine and save", the tabs with the file's version are followed once it is saved.
-            // In a conflict, a tab that comes back is: it follows this one, and would lose edits.
-            const taken = (!current.conflict || prev === undefined) && msg.revision === current.revision && current.combinedFrom === undefined
+            // In a conflict, a tab that comes back is: it follows this one, and would lose edits. So is
+            // one with code that is not saved: this tab reloads once it is.
+            const taken = (!current.conflict || prev === undefined || prev < msg.seq) && msg.revision === current.revision && current.combinedFrom === undefined
                 && !this.lastEdits.wouldLose(msg, this.baseline.inFile(), title => this.ownTiddler(title));
             if (taken) {
                 this.applyRemoteChanges(msg);
             }
-            if (!taken && !msg.hasUnsavedCode && prev !== undefined && prev >= msg.seq && (msg.revision === current.revision || (msg.ack && msg.ack[this.tabId] !== undefined))) {
+            if (!taken && prev !== undefined && prev >= msg.seq && (msg.revision === current.revision || (msg.ack && msg.ack[this.tabId] !== undefined))) {
                 // This tab has all its edits already, e.g. in a conflict as a third tab opens. Not when
                 // that tab has another version and no longer follows this one, e.g. brought back.
                 return;
             }
-            if (!taken || msg.hasUnsavedCode) {
+            if (!taken) {
                 this.peerSeq.delete(msg.sender);
                 this.peerAcks.forget(msg.sender);
             } else if (prev === undefined || msg.seq >= prev) {
