@@ -4,7 +4,7 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { wikiPage, World } from './harness.mjs';
-import { bootCore, CORES, rigFor, sleep, until } from './tiddler-files-rig.mjs';
+import { bootCore, CORES, reopenFor, rigFor, sleep, until } from './tiddler-files-rig.mjs';
 
 const ADDRESS = 'https://me.github.io/loader/w/folder/wiki.html';
 const SYNCED = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'yes' };
@@ -290,6 +290,58 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 			assert.ok(file().endsWith('\n\nfrom B'), file());
 			assert.equal(tabB.alerts().length, 0);
 			assert.equal(copiesOf(tabB, 'Shared').length, 0);
+		} finally {
+			close();
+		}
+	});
+
+	// Tab sync sends no draft: a tab knows of the other's draft by the file alone.
+	test('in sync: a draft that only the other tab has is not in the manifest a tab saves, and comes back at the next opening', async () => {
+		const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': 'Shared' };
+		const { world, tabA, tabB, close } = await twoTabs(SYNCED);
+		const drafts = () => world.filesUnder('folder/drafts/');
+		let next = null;
+		try {
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'v1 and a new line' });
+			await tabA.flushAndWait();
+			await sleep(25);
+			assert.deepEqual(drafts(), ["folder/drafts/Draft of 'Shared'.tid"]);
+			assert.equal(tabA.runUnloadTasks().messages.length, 0, 'the draft has its file: tab A closes without a question');
+			assert.equal(tabB.wiki.tiddlerExists(DRAFT.title), false);
+			tabA.close();
+
+			tabB.wiki.addTiddler({ title: 'Other', text: 'from B' });
+			await tabB.flushAndWait();
+			tabB.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			await tabB.flushAndWait();
+			tabB.close();
+			const manifest = tabB.formatMod.extractManifest(world.content('folder/wiki.html'));
+			assert.ok(manifest.tiddlers['Other.tid']);
+
+			next = reopenFor($tw)(world, ADDRESS, { settings: SYNCED });
+			await next.flushAndWait();
+			assert.equal(next.wiki.getTiddlerText(DRAFT.title), 'v1 and a new line');
+			assert.deepEqual(drafts(), ["folder/drafts/Draft of 'Shared'.tid"]);
+			assert.deepEqual(manifest.drafts, {});
+		} finally {
+			next?.close();
+			close();
+		}
+	});
+
+	test('in sync: a draft of the same tiddler in both tabs has one file', async () => {
+		const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': 'Shared' };
+		const { world, tabA, tabB, close } = await twoTabs(SYNCED);
+		try {
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'from A' });
+			await tabA.flushAndWait();
+			await sleep(25);
+			tabB.wiki.addTiddler({ ...DRAFT, text: 'from B' });
+			await tabB.flushAndWait();
+			assert.deepEqual(world.filesUnder('folder/drafts/'), ["folder/drafts/Draft of 'Shared'.tid"]);
+			tabB.wiki.deleteTiddler(DRAFT.title);
+			await tabB.flushAndWait();
+			assert.deepEqual(world.filesUnder('folder/drafts/'), []);
 		} finally {
 			close();
 		}

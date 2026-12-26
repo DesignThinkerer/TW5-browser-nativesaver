@@ -139,6 +139,11 @@ export class TiddlerFilesStore {
         this.peers = new Peers(wiki, {
             revision: (folder, title) => this.getHash(folder, title),
             take: (folder, entry) => {
+                // Tab sync sends no draft. Listed in the manifest without the draft in the wiki file,
+                // another tab's draft would count as deleted at the next opening.
+                if (folder === "drafts" && !this.wiki.tiddlerExists(entry.title)) {
+                    return;
+                }
                 this.track(folder, entry);
                 const syncer = getSyncer(this.wiki);
                 if (syncer && syncer.tiddlerInfo && syncer.tiddlerInfo[entry.title] && entry.hash) {
