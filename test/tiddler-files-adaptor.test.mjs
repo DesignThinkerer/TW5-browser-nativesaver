@@ -230,6 +230,49 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			}
 		});
 
+		// The page changes the tiddler again while its file is read and the copy is written, or
+		// while the save waits for the lock of the wiki file.
+		for (const { what, elsewhere, first, title, copies } of [
+			{ what: 'an edit made while an earlier one is saved over a file changed elsewhere', elsewhere: 'from Git', first: 'one', title: 'from Git', copies: ['one', 'one, two'] },
+			{ what: 'an edit made while an earlier one is saved over a file deleted elsewhere', elsewhere: null, first: 'one', title: undefined, copies: ['one', 'one, two'] },
+			{ what: 'a tiddler created again while its file, changed elsewhere, is not deleted', elsewhere: 'from Git', first: null, title: 'from Git', copies: ['one, two'] }
+		]) {
+			test(`keeps as a conflict copy ${what}`, async () => {
+				const { world, url, onDisk } = backend.makeWorld();
+				const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Todo', text: '' }] });
+				try {
+					await tab.flushAndWait();
+					if (elsewhere) {
+						world.writeFile('folder/tiddlers/Todo.tid', 'title: Todo\n\n' + elsewhere);
+					} else {
+						world.files.delete('folder/tiddlers/Todo.tid');
+					}
+					const release = onDisk ? world.holdLocks() : () => { world.answerDelayMs = 0; };
+					world.answerDelayMs = 60;
+					if (first) {
+						tab.wiki.addTiddler({ title: 'Todo', text: first });
+					} else {
+						tab.wiki.deleteTiddler('Todo');
+					}
+					await until(() => tab.syncer.numTasksInProgress > 0, 'the save or the deletion under way');
+					tab.wiki.addTiddler({ title: 'Todo', text: 'one, two' });
+					await sleep(10);
+					release();
+					await tab.flushAndWait();
+
+					assert.equal(tab.wiki.getTiddlerText('Todo'), title, 'the page has what the folder has');
+					const kept = tab.wiki.allTitles().filter(t => t.startsWith('Todo (conflict '));
+					assert.deepEqual(kept.map(t => tab.wiki.getTiddlerText(t)).sort(), copies);
+					for (const copy of kept) {
+						const { file } = tab.storeMod.getStore(tab.wiki).get('tiddlers', copy);
+						assert.ok(world.content('folder/tiddlers/' + file).endsWith('\n\n' + tab.wiki.getTiddlerText(copy)), copy + ' has its file');
+					}
+				} finally {
+					tab.close();
+				}
+			});
+		}
+
 		test('tracks draft base revisions across commits, cancels, and renames, and detects external deletes', async () => {
 			const { world, url, onDisk } = backend.makeWorld();
 			const tab = openAdaptorTab({ world, url, autoPick: onDisk });

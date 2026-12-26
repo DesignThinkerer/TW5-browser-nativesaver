@@ -9,7 +9,7 @@ page's version as a conflict copy when the file changed or was removed elsewhere
 \*/
 
 import { canReadFromFolder, deserializeTiddlerFile, hash128, serializeTiddler } from "./format";
-import { matchesDiskBase, PendingBase, sameContent, showConflictAlert } from "./conflicts";
+import { makeConflictCopy, matchesDiskBase, PendingBase, sameContent, showConflictAlert } from "./conflicts";
 import { clearSyncerEntry, expectedFromFile, readBytesAndText, readOrNull, storeIntoWiki, TiddlerFilesStore, WikiStorage } from "./store";
 
 export interface FileContext {
@@ -22,6 +22,17 @@ export interface SaveOutcome {
     info: Record<string, any>;
     revision: string;
     finish: (() => void) | null;
+}
+
+// The page can change a tiddler again while its conflict is dealt with. That version gets a
+// conflict copy too, which the syncer then saves, before the page takes the file's version.
+// `saved`: the version that has its copy, or null for a deletion.
+function keepLaterEdit(ctx: FileContext, title: string, saved: any | null, fromFile: any | null) {
+    const { wiki, store } = ctx;
+    const later = wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null;
+    if (later && !sameContent(later, saved) && !sameContent(later, fromFile)) {
+        wiki.addTiddler(makeConflictCopy(later, name => wiki.tiddlerExists(name) || Boolean(store.get("tiddlers", name))));
+    }
 }
 
 export async function saveContentFile(ctx: FileContext, storage: WikiStorage, tiddler: any, draftBase: PendingBase | null): Promise<SaveOutcome> {
@@ -37,6 +48,7 @@ export async function saveContentFile(ctx: FileContext, storage: WikiStorage, ti
     initialTiddlers.delete(title);
 
     const removeAfter = (restore?: any): (() => void) => () => {
+        keepLaterEdit(ctx, title, tiddler, null);
         clearSyncerEntry(wiki, title);
         wiki.deleteTiddler(title);
         if (restore && !wiki.tiddlerExists(restore.fields.title)) {
@@ -113,7 +125,11 @@ export async function saveContentFile(ctx: FileContext, storage: WikiStorage, ti
         const copy = await store.writeConflictCopy(storage, tiddler, `"${title}" was modified elsewhere; saved your edits as a conflict copy.`);
         store.recordWritten("tiddlers", { file: checkFile, title, size: diskFile.size, mtime: diskFile.lastModified, hash: diskHash, etag: diskFile.etag });
         storeIntoWiki(wiki, copy.getFieldStrings());
-        return { info: { file: checkFile }, revision: diskHash, finish: () => storeIntoWiki(wiki, parsedValid.getFieldStrings()) };
+        const finish = () => {
+            keepLaterEdit(ctx, title, tiddler, parsedValid);
+            storeIntoWiki(wiki, parsedValid.getFieldStrings());
+        };
+        return { info: { file: checkFile }, revision: diskHash, finish };
     }
     throw new Error(`Could not save "${title}" cleanly after resolving collisions.`);
 }
@@ -162,7 +178,10 @@ export async function deleteContentFile(ctx: FileContext, storage: WikiStorage, 
         }
         store.recordWritten("tiddlers", { file: tracked.file, title, size: diskFile.size, mtime: diskFile.lastModified, hash: diskHash, etag: diskFile.etag });
         showConflictAlert(wiki, `"${title}" was modified elsewhere before deletion; restored disk version.`);
-        return () => storeIntoWiki(wiki, parsedValid.getFieldStrings());
+        return () => {
+            keepLaterEdit(ctx, title, null, parsedValid);
+            storeIntoWiki(wiki, parsedValid.getFieldStrings());
+        };
     }
     return null;
 }
