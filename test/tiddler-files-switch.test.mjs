@@ -6,17 +6,11 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { SETTINGS, wikiPage, World } from './harness.mjs';
-import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, rigFor, until } from './tiddler-files-rig.mjs';
+import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, reopenFor, rigFor, storeOf, until } from './tiddler-files-rig.mjs';
 
 const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
 const DRAFT = { title: "Draft of 'Beta'", text: 'being edited', 'draft.of': 'Beta', 'draft.title': 'Beta' };
 const ASKS = /^The wiki's folder has (\d+) tiddler files? that would change the wiki\. See the settings of Native Saver Tiddlers\.$/;
-
-// The tiddlers of a saved page, from its store.
-function storeOf(html) {
-	const match = /<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
-	return JSON.parse(match[1]);
-}
 
 for (const core of CORES) describe('the state of tiddler files, on ' + core.label, () => {
 	let $tw, bootFolder;
@@ -35,17 +29,7 @@ for (const core of CORES) describe('the state of tiddler files, on ' + core.labe
 
 	const open = (...args) => rigFor($tw)(...args);
 
-	// Opens the wiki as its file was last saved: its tiddlers, and its manifest in <head>.
-	function reopen(world, url, options = {}) {
-		const html = world.content('folder/wiki.html');
-		const skip = new Set([SETTINGS, ENABLED_CONFIG]);
-		return open({
-			world, url, manifestHtml: html, autoPick: url.startsWith('file:'),
-			revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html)[1],
-			tiddlers: storeOf(html).filter(t => !skip.has(t.title)),
-			...options
-		});
-	}
+	const reopen = (...args) => reopenFor($tw)(...args);
 
 	const state = tab => tab.wiki.getTiddlerText(STATE);
 	const says = (tab, wanted) => until(() => state(tab) === wanted, 'the state "' + wanted + '", not "' + state(tab) + '"');

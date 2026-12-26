@@ -5,7 +5,7 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { SETTINGS, wikiPage, World } from './harness.mjs';
-import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, rigFor, sleep, until } from './tiddler-files-rig.mjs';
+import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, reopenFor, rigFor, sleep, until } from './tiddler-files-rig.mjs';
 
 for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on ' + core.label, () => {
 	let $tw, bootFolder;
@@ -23,6 +23,7 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 	});
 
 	const openAdaptorTab = (...args) => rigFor($tw)(...args);
+	const reopen = (...args) => reopenFor($tw)(...args);
 
 	// Answers "Load N tiddler files" and waits until the folder is open and synced.
 	async function loadFolderFiles(tab) {
@@ -873,6 +874,47 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				assert.deepEqual(titlesIn(off.formatMod.extractManifest(rendered).tiddlers), ['A']);
 			} finally {
 				off.close();
+			}
+		});
+	});
+
+	for (const backend of BACKENDS) describe('opened again, over ' + backend.name, () => {
+		const manifestOf = (tab, world) => tab.formatMod.extractManifest(world.content('folder/wiki.html'));
+		const fileNames = world => world.filesUnder('folder/tiddlers/').map(path => path.slice('folder/tiddlers/'.length)).sort();
+
+		// A wiki with these tiddlers, closed once each has its file and the wiki file agrees with them.
+		async function savedWiki(tiddlers) {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers });
+			try {
+				await tab.flushAndWait();
+				await until(() => manifestOf(tab, world)?.snapshot, 'the wiki file saved with its files');
+			} finally {
+				tab.close();
+			}
+			return { world, url };
+		}
+
+		async function saveByHand(tab) {
+			tab.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			await tab.flushAndWait();
+		}
+
+		test('two files whose names differ by case only, as Linux allows, stay two tiddlers', async () => {
+			const { world, url } = await savedWiki([{ title: 'Paris', text: 'the city' }]);
+			world.writeFile('folder/tiddlers/paris.tid', 'title: paris\n\nthe name');
+			for (const opening of ['the first opening', 'the second opening']) {
+				const tab = reopen(world, url);
+				try {
+					await tab.flushAndWait();
+					assert.deepEqual(fileNames(world), ['Paris.tid', 'paris.tid'], opening);
+					assert.equal(tab.wiki.getTiddlerText('Paris'), 'the city', opening);
+					assert.equal(tab.wiki.getTiddlerText('paris'), 'the name', opening);
+					assert.equal(tab.alerts().length, 0);
+					await saveByHand(tab);
+				} finally {
+					tab.close();
+				}
 			}
 		});
 	});

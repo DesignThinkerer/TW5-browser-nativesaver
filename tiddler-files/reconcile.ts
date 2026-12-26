@@ -197,7 +197,6 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     for (const entry of mTidByKey.values()) {
         mTidByTitle.set(entry.title, entry);
     }
-    const readTidByKey = new Map<string, PrebootReadFile>(Object.values(scan.readTiddlers).map(rf => [fileNameKey(rf.entry.name), rf]));
 
     const candidatesByTitle = new Map<string, DiskCandidate[]>();
     const addCandidate = (title: string, cand: DiskCandidate) => {
@@ -208,7 +207,8 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     for (const diskEntry of scan.tiddlers) {
         const key = fileNameKey(diskEntry.name);
         const mEntry = mTidByKey.get(key);
-        const rf = readTidByKey.get(key);
+        // By its own name: Linux allows two names that differ by case only.
+        const rf = scan.readTiddlers[diskEntry.name];
         if (!rf) {
             if (mEntry && mEntry.hash !== null) {
                 addCandidate(mEntry.title, { kind: "unchanged", diskEntry, mEntry, title: mEntry.title });
@@ -515,12 +515,11 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     for (const entry of mDraftByKey.values()) {
         mDraftByTitle.set(entry.title, entry);
     }
-    const readDraftByKey = new Map<string, PrebootReadFile>(Object.values(scan.readDrafts).map(rf => [fileNameKey(rf.entry.name), rf]));
     const diskDraftByTitle = new Map<string, { diskEntry: StorageEntry, parsed?: any, hash: string | null, etag?: string }>();
     for (const diskEntry of scan.drafts) {
         const key = fileNameKey(diskEntry.name);
         const mEntry = mDraftByKey.get(key);
-        const rf = readDraftByKey.get(key);
+        const rf = scan.readDrafts[diskEntry.name];
         if (!rf) {
             if (mEntry && mEntry.hash !== null) {
                 diskDraftByTitle.set(mEntry.title, { diskEntry, hash: mEntry.hash, etag: diskEntry.etag });

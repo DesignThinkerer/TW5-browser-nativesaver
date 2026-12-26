@@ -323,10 +323,6 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         for (const [file, [title, size, mtime, hash]] of Object.entries(mSection)) {
             mByKey.set(nameKey(file), { file, title, size, mtime, hash });
         }
-        const readByKey = new Map<string, PrebootReadFile>();
-        for (const rf of Object.values(readMap)) {
-            readByKey.set(nameKey(rf.entry.name), rf);
-        }
 
         const tracked: TrackedFile[] = [];
         const adds: any[] = [];
@@ -336,7 +332,8 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         for (const diskEntry of listing) {
             const key = nameKey(diskEntry.name);
             const mEntry = mByKey.get(key);
-            const rf = readByKey.get(key);
+            // By its own name: Linux allows two names that differ by case only.
+            const rf = readMap[diskEntry.name];
             if (!rf) {
                 if (!mEntry || mEntry.hash === null || claimedTitles.has(mEntry.title)) {
                     return null;

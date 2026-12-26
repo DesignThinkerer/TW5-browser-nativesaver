@@ -1,6 +1,7 @@
 // The fake browser page behind the tiddler-files tests: a real $tw.Wiki and $tw.Syncer of the
 // given TiddlyWiki, Native Saver, and the tiddler-files modules, over a folder handle or a PUT
-// server. `rigFor($tw)` gives `openAdaptorTab` for one booted TiddlyWiki.
+// server. `rigFor($tw)` gives `openAdaptorTab` for one booted TiddlyWiki, and `reopenFor($tw)` the
+// page of a wiki file as last saved.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -410,4 +411,23 @@ export const rigFor = $tw => function openAdaptorTab({
 		flushAndWait,
 		close
 	};
+};
+
+// The tiddlers of a saved page, from its store.
+export function storeOf(html) {
+	const match = /<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+	return JSON.parse(match[1]);
+}
+
+// Opens the wiki as its file was last saved: its tiddlers, its revision mark, and its manifest in
+// <head>. `file`: the wiki file's path.
+export const reopenFor = $tw => function reopen(world, url, { file = 'folder/wiki.html', ...options } = {}) {
+	const html = world.content(file);
+	const skip = new Set([SETTINGS, ENABLED_CONFIG]);
+	return rigFor($tw)({
+		world, url, manifestHtml: html, autoPick: url.startsWith('file:'),
+		revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html)[1],
+		tiddlers: storeOf(html).filter(t => !skip.has(t.title)),
+		...options
+	});
 };

@@ -574,6 +574,42 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 		}
 	});
 
+	test('pre-boot <head> script gives each of two files whose names differ by case only its own tiddler', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.served = 'folder';
+		world.putServer = { tiddlers: true, etags: true, listing: true };
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const url = 'https://me.github.io/loader/w/folder/wiki.html';
+
+		const s1 = await openFromHtml({ world, url });
+		let savedHtml;
+		try {
+			await s1.flushAndWait();
+			s1.wiki.addTiddler({ title: 'Paris', text: 'the city' });
+			await s1.flushAndWait();
+			savedHtml = s1.renderFullHtml();
+			world.writeFile('folder/wiki.html', savedHtml);
+		} finally {
+			s1.close();
+		}
+		// Both are read: one changed, the other is new.
+		world.writeFile('folder/tiddlers/Paris.tid', 'title: Paris\n\nthe capital');
+		world.writeFile('folder/tiddlers/paris.tid', 'title: paris\n\nthe name');
+
+		const s2 = await openFromHtml({ world, url, html: savedHtml });
+		try {
+			assert.equal(s2.afterBootHook.texts.Paris, 'the capital');
+			assert.equal(s2.afterBootHook.texts.paris, 'the name');
+			await s2.flushAndWait();
+			assert.equal(s2.wiki.getTiddlerText('Paris'), 'the capital');
+			assert.equal(s2.wiki.getTiddlerText('paris'), 'the name');
+			assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), ['folder/tiddlers/Paris.tid', 'folder/tiddlers/paris.tid']);
+		} finally {
+			s2.close();
+		}
+	});
+
 	for (const through of ['a PUT server', 'a remembered folder handle']) {
 		test('pre-boot <head> script takes nothing in once TiddlyWiki on Node.js has written in tiddlers, through ' + through + ', and the plugin stops', async () => {
 			const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
