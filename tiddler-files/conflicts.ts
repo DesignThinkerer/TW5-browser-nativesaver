@@ -310,10 +310,13 @@ export class DraftRevisions {
         return entry;
     }
 
-    clear() {
-        this.active.clear();
-        this.pendingSaves.clear();
-        this.pendingDeletes.clear();
+    // TiddlyWiki's syncer tries a failed save or deletion again: it is then checked against the
+    // same base. Not where the tiddler was deleted, or written again, meanwhile.
+    keepForRetry(wiki: any, title: string, task: "save" | "delete", base: PendingBase | null) {
+        const pending = task === "save" ? this.pendingSaves : this.pendingDeletes;
+        if (base && !pending.has(title) && wiki.tiddlerExists(title) === (task === "save")) {
+            pending.set(title, base);
+        }
     }
 }
 

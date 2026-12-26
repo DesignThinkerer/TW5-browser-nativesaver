@@ -485,7 +485,10 @@ export class TiddlerFilesAdaptor {
             if (finishAfterCallback) {
                 finishAfterCallback();
             }
-        }, (err: any) => callback(err));
+        }, (err: any) => {
+            this.draftRevisions.keepForRetry(this.wiki, tiddler.fields.title, "save", draftBase);
+            callback(err);
+        });
     }
 
     private deletedGroup(title: string): TiddlerGroup {
@@ -556,7 +559,10 @@ export class TiddlerFilesAdaptor {
             if (restoreAfterCallback) {
                 restoreAfterCallback();
             }
-        }, (err: any) => callback(err));
+        }, (err: any) => {
+            this.draftRevisions.keepForRetry(this.wiki, title, "delete", draftDelete);
+            callback(err);
+        });
     }
 }
 
