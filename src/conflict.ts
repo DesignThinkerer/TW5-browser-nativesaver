@@ -152,7 +152,7 @@ export class ConflictCheck {
     // page had before, which the other tabs still have.
     combinedFrom: string | null | undefined = undefined;
     // Whether the page that saved the wiki file may still write what makes it a conflict.
-    private filesDue = false;
+    filesDue = false;
 
     constructor(
         private wiki: TWWiki,
@@ -402,8 +402,12 @@ export class ConflictCheck {
                 const handle = await readRememberedHandle(this.wiki);
                 if (handle && handle.kind === (style === SaverStyle.SingleFile ? "file" : "directory") && await handle.queryPermission({ mode: "readwrite" }) === "granted") {
                     const name = handle.kind === "directory" ? await knownWikiFileName(handle as FileSystemDirectoryHandle, this.wiki, isThisPage, wikiFile) : null;
-                    const conflict = await this.openingConflict(handle, style, name);
-                    return conflict && new SaveError(conflict.message, undefined, "conflict", conflict.help);
+                    await this.onceFilesWritten(async () => {
+                        const conflict = await this.openingConflict(handle, style, name);
+                        if (conflict) {
+                            throw new SaveError(conflict.message, undefined, "conflict", conflict.help);
+                        }
+                    });
                 }
             }
         } catch (err) {
@@ -466,7 +470,9 @@ export class ConflictCheck {
             rememberedPlace = placeIn(dir, wikiFile, handleStorage(dir));
             backupsIn = style === SaverStyle.SingleFileVersionBackup ? rememberedPlace : null;
         }
-        const conflict = checkNow && !gone && this.shouldCheck() ? await this.openingConflict(handle, style, wikiFile) : null;
+        const found = checkNow && !gone && this.shouldCheck() ? await this.openingConflict(handle, style, wikiFile) : null;
+        // One that the tiddler files may settle soon is left to the check before the first save.
+        const conflict = this.filesDue ? null : found;
         if (!canCheckNow()) {
             rememberedPlace = null;
             backupsIn = null;

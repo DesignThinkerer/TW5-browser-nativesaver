@@ -1371,48 +1371,148 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				};
 			}]
 		]) {
-			test(`the wiki file saved by a window ${what} is not replaced by another window: only it has the edit`, async () => {
-				const { world, url } = await savedWiki([{ title: 'Note', text: 'first' }, { title: 'Here', text: 'h' }]);
+			for (const [other, change] of [
+				['edits another tiddler', wiki => wiki.addTiddler({ title: 'Here', text: 'edited in the other window' })],
+				['edits the same tiddler', wiki => wiki.addTiddler({ title: 'Note', text: 'edited in the other window' })],
+				['deletes the tiddler', wiki => wiki.deleteTiddler('Note')]
+			]) {
+				test(`the wiki file saved by a window ${what} is not replaced by another window that ${other}: only it has the edit`, async () => {
+					const { world, url } = await savedWiki([{ title: 'Note', text: 'first' }, { title: 'Here', text: 'h' }]);
+					const settings = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'no' };
+					const one = reopen(world, url, { settings }), two = reopen(world, url, { settings });
+					const status = tab => tab.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields;
+					try {
+						await one.flushAndWait();
+						await two.flushAndWait();
+						unwritten(two);
+						two.wiki.addTiddler({ title: 'Note', text: 'first, and an hour of work' });
+						await sleep(20);
+						const before = world.content('folder/wiki.html');
+						two.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+						await until(() => world.content('folder/wiki.html') !== before, 'the save');
+						await sleep(20);
+						two.close();
+						// Its syncer would try again without end, and keep the test running.
+						two.adaptor.saveTiddler = (tiddler, callback) => callback(null);
+						two.unanswered?.(null);
+						// The rig gives each save the same revision mark.
+						const saved = world.content('folder/wiki.html').replace('content="rev-snap"', 'content="rev-two"');
+						world.writeFile('folder/wiki.html', saved);
+						assert.ok(world.content('folder/tiddlers/Note.tid').endsWith('\n\nfirst'));
+
+						world.longestWait = 50;
+						change(one.wiki);
+						await one.flushAndWait();
+						one.browser.hidePage();
+						await until(() => status(one).state === 'conflict' || world.content('folder/wiki.html') !== saved, 'an answer');
+						assert.equal(status(one).state, 'conflict');
+						assert.ok(world.content('folder/wiki.html') === saved, 'the wiki file stays');
+					} finally {
+						[one, two].forEach(tab => tab.close());
+					}
+				});
+			}
+		}
+
+		test('two windows that edit the same tiddler, which leaves a conflict copy: the wiki file is no conflict', async () => {
+			for (const last of ['the other window', 'the window that saved']) {
+				const { world, url } = await savedWiki([{ title: 'Note', text: 'first' }]);
 				const settings = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'no' };
 				const one = reopen(world, url, { settings }), two = reopen(world, url, { settings });
-				const status = tab => tab.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields;
+				const waiting = [];
 				try {
 					await one.flushAndWait();
 					await two.flushAndWait();
-					unwritten(two);
-					two.wiki.addTiddler({ title: 'Note', text: 'first, and an hour of work' });
+					const { saveTiddler } = two.adaptor;
+					two.adaptor.saveTiddler = (...args) => { waiting.push(args); };
+					two.wiki.addTiddler({ title: 'Note', text: 'edited in two' });
 					await sleep(20);
 					const before = world.content('folder/wiki.html');
 					two.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
 					await until(() => world.content('folder/wiki.html') !== before, 'the save');
-					await sleep(20);
-					two.close();
-					// Its syncer would try again without end, and keep the test running.
-					two.adaptor.saveTiddler = (tiddler, callback) => callback(null);
-					two.unanswered?.(null);
-					// The rig gives each save the same revision mark.
 					const saved = world.content('folder/wiki.html').replace('content="rev-snap"', 'content="rev-two"');
 					world.writeFile('folder/wiki.html', saved);
-					assert.ok(world.content('folder/tiddlers/Note.tid').endsWith('\n\nfirst'));
+					const written = async () => {
+						two.adaptor.saveTiddler = saveTiddler;
+						waiting.forEach(args => two.adaptor.saveTiddler(...args));
+						await two.flushAndWait();
+					};
+					const edited = async () => {
+						one.wiki.addTiddler({ title: 'Note', text: 'edited in one' });
+						await one.flushAndWait();
+					};
+					if (last === 'the other window') {
+						await written();
+						await edited();
+					} else {
+						await edited();
+						await written();
+					}
+					assert.equal([...world.files.keys()].filter(path => path.includes(' (conflict ')).length, 1);
 
 					world.longestWait = 50;
+					one.browser.hidePage();
+					await one.flushAndWait();
+					assert.equal(one.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.state, 'ready', last);
+					assert.ok(world.content('folder/wiki.html') !== saved, 'saved');
+				} finally {
+					[one, two].forEach(tab => tab.close());
+				}
+			}
+		});
+
+		for (const reaches of [true, false]) {
+			test(`a page opened with the wiki file as it was before another window saved an edit that ${reaches ? 'then reaches its file' : 'is in no file'}: ${reaches ? 'no conflict' : 'a conflict at its first save'}`, async () => {
+				const { world, url } = await savedWiki([{ title: 'Note', text: 'first' }, { title: 'Here', text: 'h' }]);
+				const settings = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'no' };
+				const two = reopen(world, url, { settings });
+				const waiting = [];
+				let one = null;
+				try {
+					await two.flushAndWait();
+					const { saveTiddler } = two.adaptor;
+					two.adaptor.saveTiddler = (...args) => { waiting.push(args); };
+					world.writeFile('opened.html', world.content('folder/wiki.html'));
+					two.wiki.addTiddler({ title: 'Note', text: 'an hour of work' });
+					await sleep(20);
+					const before = world.content('folder/wiki.html');
+					two.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+					await until(() => world.content('folder/wiki.html') !== before, 'the save');
+					const saved = world.content('folder/wiki.html').replace('content="rev-snap"', 'content="rev-two"');
+					world.writeFile('folder/wiki.html', saved);
+
+					world.longestWait = 50;
+					one = reopen(world, url, { settings, autoPick: false, indexedDB: two.browser.indexedDB, file: 'opened.html' });
+					const state = () => one.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.state;
+					await one.flushAndWait();
+					assert.equal(state(), 'ready');
+					if (reaches) {
+						two.adaptor.saveTiddler = saveTiddler;
+					} else {
+						two.adaptor.saveTiddler = (tiddler, callback) => callback(null);
+					}
+					waiting.forEach(args => two.adaptor.saveTiddler(...args));
+					await two.flushAndWait();
 					one.wiki.addTiddler({ title: 'Here', text: 'edited in the other window' });
 					await one.flushAndWait();
 					one.browser.hidePage();
-					await until(() => status(one).state === 'conflict' || world.content('folder/wiki.html') !== saved, 'an answer');
-					assert.equal(status(one).state, 'conflict');
-					assert.ok(world.content('folder/wiki.html') === saved, 'the wiki file stays');
+					await one.flushAndWait();
+					assert.equal(state(), reaches ? 'ready' : 'conflict');
+					assert.equal(world.content('folder/wiki.html') === saved, !reaches);
 				} finally {
-					[one, two].forEach(tab => tab.close());
+					[one, two].forEach(tab => tab?.close());
 				}
 			});
 		}
 
-		for (const [what, saves] of [['saves', true], ['comes into view', false]]) {
+		for (const [what, saves, hasSaved] of [['saves', true, true], ['comes into view', false, true], ['comes into view, and has not saved yet,', false, false]]) {
 			test(`a window that ${what} just after another one saved the wiki file, and before that one wrote the tiddler's file: no conflict`, async () => {
 				const { world, url } = await savedWiki([{ title: 'Note', text: 'first' }, { title: 'Here', text: 'h' }]);
 				const settings = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'no' };
-				const one = reopen(world, url, { settings }), two = reopen(world, url, { settings });
+				const two = reopen(world, url, { settings });
+				await two.flushAndWait();
+				// Without a save of its own, it has the folder that the other window remembered.
+				const one = reopen(world, url, { settings, ...(hasSaved ? {} : { autoPick: false, indexedDB: two.browser.indexedDB }) });
 				const file = 'folder/tiddlers/Note.tid';
 				try {
 					await one.flushAndWait();

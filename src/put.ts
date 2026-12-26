@@ -109,9 +109,11 @@ export class ServerWiki {
         if (!conflict && this.etag === null) {
             this.etag = start.etag;
         }
+        // One that the tiddler files may settle soon is left to the check before the first save.
+        const shown = conflicts.filesDue ? null : conflict;
         return {
-            state: conflict ? "conflict" : "ready", file: this.name, remembered: "no", permission: "granted", server: this.checksStatus(),
-            ...(conflict ? { error: conflict, "can-reload": "yes", "website-version": "" } : {})
+            state: shown ? "conflict" : "ready", file: this.name, remembered: "no", permission: "granted", server: this.checksStatus(),
+            ...(shown ? { error: shown, "can-reload": "yes", "website-version": "" } : {})
         };
     }
 
@@ -140,8 +142,9 @@ export class ServerWiki {
     // sync tool, is known again; one with another mark is a conflict. After a save, another
     // size is another content, whatever the mark says: a text editor or a script leaves the mark
     // as it was. A compressed page gives no size: then the whole file is read, where its ETag
-    // says that it changed. An answer that is not the file's, such as an error, gives none either. A file that is gone has nothing to lose: the save creates it again. Gives
-    // whether the file is as this tab last wrote it.
+    // says that it changed. An answer that is not the file's, such as an error, gives none either.
+    // A file that is gone has nothing to lose: the save creates it again. Gives whether the file
+    // is as this tab last wrote it.
     async check(conflicts: ConflictCheck): Promise<boolean> {
         const response = await window.fetch(this.address, { method: "HEAD", cache: "no-store" });
         if (response.status === 404) {
