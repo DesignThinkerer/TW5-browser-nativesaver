@@ -459,8 +459,9 @@ function save(request, wiki, givenHandle) {
 		try {
 			await writeWhole(handle, body);
 		} catch (error) {
-			if (created) {
-				// The next save would find an empty file there, and stop as a conflict.
+			if (created && await handle.getFile().then(file => !file.size, () => false)) {
+				// The next save would find an empty file there, and stop as a conflict. One that is
+				// not empty was put there meanwhile, e.g. by a sync tool.
 				await removeFromFolder(wiki.folder, wiki.file).catch(() => {});
 			}
 			throw error;
