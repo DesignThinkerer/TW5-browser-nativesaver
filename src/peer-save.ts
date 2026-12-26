@@ -57,8 +57,14 @@ export type TabMessage =
     | { type: "bye", sender: string }
     | { type: "drafts", sender: string, titles: string[] }
     | { type: "changes", sender: string, prevSeq: number, seq: number, upserts: Record<string, string>[], deletes: string[] }
-    | { type: "sync", sender: string, seq: number, revision: string | null, upserts: Record<string, string>[], deletes: string[], drafts: string[], ack?: Record<string, number> }
+    | { type: "sync", sender: string, seq: number, revision: string | null, combinedFrom?: string | null, upserts: Record<string, string>[], deletes: string[], drafts: string[], ack?: Record<string, number> }
     | ({ type: "saved", sender: string, fromRevision: string | null, combinedFrom?: string | null, seq: number, ack: Record<string, number>, codeChanged: boolean, lock?: string | null, unsent?: Record<string, string> } & PeerSaveInfo);
+
+// Whether the tab that sent `msg` has the same version of the file as this one, or had it until
+// "Combine and save".
+export function sharesVersion(msg: Extract<TabMessage, { type: "sync" }>, current: TabSaverState): boolean {
+    return [current.revision, current.combinedFrom].some(mine => mine !== undefined && (mine === msg.revision || mine === msg.combinedFrom));
+}
 
 const MARK = "nativesaver";
 const ownCrypto = () => typeof $tw !== "undefined" && $tw.crypto && typeof $tw.crypto.hasPassword === "function" ? $tw.crypto : null;

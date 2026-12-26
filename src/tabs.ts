@@ -11,7 +11,7 @@ import { isBackupCopy } from "./backups";
 import { ENABLE_SAVER_FIELD, isEnabled, onSettingChange, PLUGIN_SETTINGS_DATA, setting, SYNC_TABS_FIELD, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
 import { Baseline, isCode, isContent, isShadowChange, same } from "./merge";
 import { isServedFromWeb, pageAddress, pageOpened } from "./page";
-import { FilePassword, LastEdits, matchesPeerTarget, OwnSaves, OwnUnsent, passwordLock, PeerAcks, PeerSaveInfo, PreparedTabSave, savedCodeChanged, TabMessage, TabSaverState, unsentMarks } from "./peer-save";
+import { FilePassword, LastEdits, matchesPeerTarget, OwnSaves, OwnUnsent, passwordLock, PeerAcks, PeerSaveInfo, PreparedTabSave, savedCodeChanged, sharesVersion, TabMessage, TabSaverState, unsentMarks } from "./peer-save";
 
 declare const $tw: any;
 
@@ -147,6 +147,11 @@ export class TabSync {
         this.lastSentDrafts = this.ownDraftTitles().join("\n");
         this.channel = new window.BroadcastChannel(CHANNEL_PREFIX + pageAddress());
         this.channel.onmessage = event => this.onMessage(event.data);
+        this.greet();
+    }
+
+    // Each tab answers with its "sync".
+    private greet() {
         this.post({ type: "hello", sender: this.tabId, opened: pageOpened() });
         this.postSync();
     }
@@ -167,6 +172,7 @@ export class TabSync {
             sender: this.tabId,
             seq: this.localSeq,
             revision: this.state().revision,
+            combinedFrom: this.state().combinedFrom,
             upserts,
             deletes,
             drafts: this.ownDraftTitles(),
@@ -476,25 +482,23 @@ export class TabSync {
             this.setPeerDrafts(msg.sender, msg.drafts);
             const current = this.state();
             const prev = this.peerSeq.get(msg.sender);
-            // After "Combine and save", the tabs with the file's version are followed once it is saved.
-            // In a conflict, a tab that comes back is: it follows this one, and would lose edits. So is
-            // one with code that is not saved: this tab reloads once it is.
+            // After "Combine and save", tabs are followed once it is saved. A tab that comes back is, in
+            // a conflict or with code that is not saved: it follows this one, and would lose edits.
             const taken = (!current.conflict || prev === undefined || prev < msg.seq) && msg.revision === current.revision && current.combinedFrom === undefined
                 && !this.lastEdits.wouldLose(msg, this.baseline.inFile(), title => this.ownTiddler(title));
             if (taken) {
                 this.applyRemoteChanges(msg);
-            }
-            if (!taken && prev !== undefined && prev >= msg.seq && (msg.revision === current.revision || (msg.ack && msg.ack[this.tabId] !== undefined))) {
-                // This tab has all its edits already, e.g. in a conflict as a third tab opens. Not when
-                // that tab has another version and no longer follows this one, e.g. brought back.
-                return;
-            }
-            if (!taken) {
+                if (prev === undefined || msg.seq >= prev) {
+                    this.peerSeq.set(msg.sender, msg.seq);
+                    this.peerAcks.synced(msg.sender, msg.ack);
+                }
+            } else if (prev === undefined || prev < msg.seq || !sharesVersion(msg, current)) {
+                // Not where this tab has all its edits already, e.g. in a conflict as a third tab opens.
                 this.peerSeq.delete(msg.sender);
                 this.peerAcks.forget(msg.sender);
-            } else if (prev === undefined || msg.seq >= prev) {
-                this.peerSeq.set(msg.sender, msg.seq);
-                this.peerAcks.synced(msg.sender, msg.ack);
+                if (prev !== undefined) {
+                    this.greet(); // That tab may be about to take a save of this one: each looks again.
+                }
             }
             return;
         }
@@ -548,8 +552,7 @@ export class TabSync {
         });
         if (prepared.sync) {
             // This tab follows it too, from the version both have now, and sends the edits made since.
-            this.post({ type: "hello", sender: this.tabId, opened: pageOpened() });
-            this.postSync();
+            this.greet();
         }
     }
 
