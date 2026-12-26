@@ -643,6 +643,19 @@ describe('versioned backups', () => {
 		assert.deepEqual(world.confirms, []);
 	});
 
+	test('...nor replaces it when it was changed elsewhere meanwhile: a conflict', async () => {
+		for (const style of ['single-file-folder', 'single-file-version-backup']) {
+			const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'save-style': style } });
+			wiki.settings['wiki-file-name'] = 'updated.html';
+			await save(saver, 'v2');
+			world.writeFile('folder/wiki.html', 'from another computer');
+			wiki.settings['wiki-file-name'] = '';
+			await save(saver, 'v3', 'autosave');
+			assert.equal(status(wiki).state, 'conflict', style);
+			assert.equal(world.content('folder/wiki.html'), 'from another computer');
+		}
+	});
+
 	test('saves into the file the page was opened from, not one named after the wiki title', async () => {
 		const world = new World();
 		world.dirs.add('folder');

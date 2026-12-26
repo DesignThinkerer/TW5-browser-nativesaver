@@ -251,9 +251,9 @@ export interface SaveLocation {
     //   Later saves compare against it, without reading the file.
     unverified: boolean;
     stamp: FileStamp | null;
-    // In the folder: the files in the folder this page has written, which it may go
-    // back to without asking.
-    writtenFiles: Set<string>;
+    // In the folder: the files in the folder this page has written, which it may go back to
+    // without asking, each with its stamp, for the check when it does.
+    writtenFiles: Map<string, FileStamp | null>;
     // In the folder: the files beside the wiki, through the folder's handle.
     storage?: WikiStorage;
     // In the folder: "Wiki filename" as it was when the file was found. Only a change
@@ -316,9 +316,13 @@ export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, i
     }
     logDebug("Wiki file name changed to %o", name);
     const fileHandle = await dir.getFileHandle(name, { create: true });
-    // Named by the user, so not checked against this page, or against what it last wrote to
-    // the previous file.
-    return { ...location, fileHandle, unverified: false, stamp: null, nameSetting };
+    // Another tab may have saved the previous file since this one did.
+    if (location.writtenFiles.has(location.fileHandle.name)) {
+        location.writtenFiles.set(location.fileHandle.name, location.stamp);
+    }
+    // Named by the user, so not checked against this page: only against what this page last
+    // wrote to it.
+    return { ...location, fileHandle, unverified: false, stamp: location.writtenFiles.get(name) || null, nameSetting };
 }
 
 // The location remembered for `style`, or, with `skipRemembered` or none remembered, one the
@@ -330,7 +334,7 @@ export async function findLocation(wiki: TWWiki, isThisPage: IsThisPage, style: 
     try {
         if (style === SaverStyle.SingleFile) {
             const { handle: fileHandle, picked, remembered } = await getFileHandle(wiki, skipRemembered, interactive);
-            return { style, fileHandle, permissionHandle: fileHandle, remembered, picked, unverified: !picked, stamp: null, writtenFiles: new Set(), nameSetting: "" };
+            return { style, fileHandle, permissionHandle: fileHandle, remembered, picked, unverified: !picked, stamp: null, writtenFiles: new Map(), nameSetting: "" };
         }
         const nameSetting = wikiFileNameSetting(wiki);
         const { handle: dirHandle, picked, remembered, fileName } = await getDirectoryHandle(wiki, isThisPage, skipRemembered, startIn, interactive);
@@ -343,7 +347,7 @@ export async function findLocation(wiki: TWWiki, isThisPage: IsThisPage, style: 
         logDebug("Filename of wiki is: %o", wikiFileName);
         const fileHandle = await dirHandle.getFileHandle(wikiFileName, { create: true });
         // The user chose the folder, not the file in it: its first save is checked.
-        return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, picked, unverified: true, stamp: null, writtenFiles: new Set(), storage: handleStorage(dirHandle), nameSetting };
+        return { style, fileHandle, dirHandle, permissionHandle: dirHandle, remembered, picked, unverified: true, stamp: null, writtenFiles: new Map(), storage: handleStorage(dirHandle), nameSetting };
     } catch (err) {
         if (gone || errorName(err) === "NotFoundError") {
             await forgetGone();

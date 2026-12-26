@@ -294,7 +294,6 @@ export class ConflictCheck {
             await write();
         }
         // Only remember what the file looks like once the new content is actually on disk.
-        location.writtenFiles.add(location.fileHandle.name);
         location.unverified = false;
         this.saved(text);
         if (checkConsistency) {
@@ -303,6 +302,7 @@ export class ConflictCheck {
         } else {
             location.stamp = null;
         }
+        location.writtenFiles.set(location.fileHandle.name, location.stamp);
     }
 
     // What a conflict over `file`, at `where`, means for this page (see ConflictHelp). `fresh`:
