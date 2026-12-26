@@ -34,7 +34,8 @@ const OFFERED = {
 		return { fields, tiddlers: JSON.parse(text).tiddlers };
 	}
 };
-// That a request for `plugin` fetched only its part of the library, whose escapes make it a little longer.
+// That the library's part for `plugin`, or a request for it, has only that plugin. Its escapes make it a
+// little longer.
 const assertOnly = (plugin, bytes) => {
 	const size = Buffer.byteLength(JSON.stringify(OFFERED[plugin]()));
 	assert.ok(bytes < size * 1.1, `only ${plugin}, of ${size} bytes: ${bytes} bytes`);
@@ -218,7 +219,7 @@ describe('the demo wiki, which is the plugin library', () => {
 				assert.equal(served[name], value, title + ': ' + name);
 			}
 			assert.deepEqual(JSON.parse(served.text).tiddlers, tiddlers, title);
-			assert.ok(end - start < 300000, 'only the plugin: ' + (end - start) + ' bytes of ' + library.length);
+			assertOnly(title, end - start);
 		}
 	});
 

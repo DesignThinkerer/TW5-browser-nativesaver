@@ -205,23 +205,27 @@ export function isBackupCopy(): boolean {
 }
 
 // Whether this page is a backup put back in place of the wiki file, where the tiddler files plugin
-// has not its answer yet: the backup's tiddlers, or the newer files. Until then the page has other
-// tiddlers than the files, and is not in sync with the tabs that have those.
-export function isUnansweredBackup(): boolean {
+// asks, or will once it reaches the folder: the backup's tiddlers, or the newer files. Until then
+// the page has other tiddlers than the files, and is not in sync with the tabs that have those.
+export function isUnansweredBackup(wiki: TWWiki): boolean {
     const page = window.document;
-    return Boolean(page && page.querySelector("#nativesaver-tiddlers-open") && page.querySelector('meta[name="tw-nativesaver-backup"]'));
+    const text = (title: string) => String(wiki.getTiddler(title)?.fields.text);
+    return Boolean(page && page.querySelector("#nativesaver-tiddlers-open") && page.querySelector('meta[name="tw-nativesaver-backup"]'))
+        && text("$:/config/nativesaver-tiddlers/enabled") === "yes"
+        && /^(ask|wait)$/.test(text("$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state"));
 }
 
-// Runs `then` once it has its answer, which changes the wiki.
-export function onceAnswered(wiki: TWWiki, then: () => void) {
-    const onChange = () => {
-        if (!isUnansweredBackup()) {
-            wiki.removeEventListener?.("change", onChange);
-            then();
-        }
-    };
-    if (isUnansweredBackup()) {
-        wiki.addEventListener("change", onChange);
+// Runs `then` each time that changes, as it does with the answer.
+export function onAnswer(wiki: TWWiki, then: () => void) {
+    let due = isUnansweredBackup(wiki);
+    if (window.document && window.document.querySelector('meta[name="tw-nativesaver-backup"]')) {
+        wiki.addEventListener("change", () => {
+            const wasDue = due;
+            due = isUnansweredBackup(wiki);
+            if (due !== wasDue) {
+                then();
+            }
+        });
     }
 }
 

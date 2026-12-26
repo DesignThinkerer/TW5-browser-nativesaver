@@ -7,7 +7,7 @@ Keeps open tabs of the same wiki in sync over http(s) with BroadcastChannel: tid
 open drafts, and the file baseline after a save.
 
 \*/
-import { isBackupCopy, isUnansweredBackup, onceAnswered } from "./backups";
+import { isBackupCopy, isUnansweredBackup, onAnswer } from "./backups";
 import { ENABLE_SAVER_FIELD, isEnabled, onSettingChange, PLUGIN_SETTINGS_DATA, setting, SYNC_TABS_FIELD, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
 import { Baseline, isCode, isContent, isShadowChange, same } from "./merge";
 import { isServedFromWeb, pageAddress, pageOpened } from "./page";
@@ -99,7 +99,7 @@ export class TabSync {
             this.started = true;
             onSettingChange(this.wiki, SYNC_TABS_FIELD, () => this.refreshConnection());
             onSettingChange(this.wiki, ENABLE_SAVER_FIELD, () => this.refreshConnection());
-            onceAnswered(this.wiki, () => this.refreshConnection());
+            onAnswer(this.wiki, () => this.refreshConnection());
             window.addEventListener("pagehide", () => this.disconnect());
             // Not at "beforeunload": the user can still stay on the page. The browser can also bring
             // a page back that it has left.
@@ -113,7 +113,7 @@ export class TabSync {
     }
 
     private shouldSync(): boolean {
-        return canSyncTabs() && !isBackupCopy() && !isUnansweredBackup() && isEnabled(this.wiki) && setting(this.wiki, SYNC_TABS_FIELD) === YES;
+        return canSyncTabs() && !isBackupCopy() && !isUnansweredBackup(this.wiki) && isEnabled(this.wiki) && setting(this.wiki, SYNC_TABS_FIELD) === YES;
     }
 
     private scanWiki() {

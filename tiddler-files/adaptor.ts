@@ -11,7 +11,7 @@ the HTML snapshot, keeping code/settings in the snapshot and guarding against pe
 import { hasSaver, isSnapshotOnlyTiddler, isWikiEncrypted, NodeFolderError, TiddlerFilesManifest, tiddlerGroup, TiddlerGroup } from "./format";
 import { canAwaitFolderStorage, DraftRevisions, FallbackCoordinator, PendingBase, SAVER_SETTINGS, SAVER_STATUS } from "./conflicts";
 import { FolderChoice, openWithoutManifest, stopAsking } from "./adopt";
-import { consumePrebootHandoff, prebootDraftBaseLookup, PrebootHandoff } from "./open";
+import { backupMark, consumePrebootHandoff, prebootDraftBaseLookup, PrebootHandoff } from "./open";
 import { ReconcileOptions, ReconcileResult } from "./reconcile";
 import { openWithManifest } from "./restored";
 import { deleteContentFile, FileContext, hasContentOfItsOwn, saveContentFile } from "./save";
@@ -107,6 +107,9 @@ export class TiddlerFilesAdaptor {
         if (typeof $tw !== "undefined" && $tw.rootWidget && typeof $tw.rootWidget.addEventListener === "function") {
             $tw.rootWidget.addEventListener("nst-load-files", () => this.chooseFolderFiles("load"));
             $tw.rootWidget.addEventListener("nst-keep-wiki", () => this.chooseFolderFiles("keep"));
+        }
+        if (backupMark(window) && !isWikiEncrypted(this.wiki)) {
+            writeState(this.wiki, "wait");
         }
         void this.refreshStorage();
     }
@@ -398,7 +401,7 @@ export class TiddlerFilesAdaptor {
             wiki: this.wiki, store: this.store, storage, manifest: this.bootManifest,
             snapshotTiddlers: new Map(this.initialTiddlers), snapshotDrafts: new Map(this.initialDrafts),
             preboot: this.preboot, storeInWiki: fields => storeIntoWiki(this.wiki, fields),
-            deleteFromWiki: title => this.wiki.deleteTiddler(title),
+            deleteFromWiki: title => (this.draftRevisions.forget(title), this.wiki.deleteTiddler(title)),
             hasOpenDraft: title => this.draftRevisions.hasActiveDraftFor(title)
         };
         const opened = options.manifest ? await openWithManifest(options, this.folderChoice) : null;

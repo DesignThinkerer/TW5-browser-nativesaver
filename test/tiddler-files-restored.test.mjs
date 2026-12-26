@@ -5,12 +5,12 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { STATUS } from './harness.mjs';
-import { BACKENDS, bootCore, CORES, LOAD_FILES_STATE, reopenFor, rigFor, sleep, storeOf, until } from './tiddler-files-rig.mjs';
+import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, reopenFor, rigFor, sleep, storeOf, until } from './tiddler-files-rig.mjs';
 
 const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
 const MARK = '<meta name="tw-nativesaver-backup" content="yes">';
 const ASKS = /^The wiki file is a backup\. (\d+) tiddlers? (?:has|have) changed since\. See the settings of Native Saver Tiddlers\.$/;
-const KEPT = /^folder\/backups\/replaced-tiddlers\.\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.json$/;
+const KEPT = /^folder\/backups\/replaced-tiddlers\.\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z(-\d)?\.json$/;
 const settings = {
 	'save-style': 'single-file-version-backup', 'minutes-between-backups': '0', 'compress-backups?': 'no',
 	'allow-indexedDB?': 'yes', 'sync-tabs?': 'yes'
@@ -40,6 +40,14 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 		const { title, text } = tab.formatMod.deserializeTiddlerFile(path.split('/').pop(), world.content(path)).fields;
 		return [title, text];
 	}));
+	// What one file in backups/ keeps, and the alert that names it.
+	const editedHere = (tab, world) => {
+		const [kept] = keptFiles(world).filter(path => messages(tab).join().includes(path.slice('folder/'.length)));
+		const found = JSON.parse(world.content(kept));
+		const tiddlers = found.length === 1 ? '1 tiddler edited here is' : `${found.length} tiddlers edited here are`;
+		assert.deepEqual(messages(tab), [`The newer tiddlers are loaded. ${tiddlers} in "${kept.slice('folder/'.length)}". Import that file to get ${found.length === 1 ? 'it' : 'one'} back.`]);
+		return Object.fromEntries(found.map(({ title, text }) => [title, text]));
+	};
 	const keptFiles = world => world.filesUnder('folder/backups/').filter(path => KEPT.test(path));
 	const wikiFile = world => world.content('folder/wiki.html');
 	const open = options => rigFor($tw)({ settings, autoPick: true, ownRevisions: true, ...options });
@@ -200,7 +208,7 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 			}
 		});
 
-		test('a tiddler edited before the newer ones are loaded is kept as a conflict copy, or written where its file did not change', async () => {
+		test('a tiddler edited before the newer ones are loaded is kept in a file, or written where its file did not change', async () => {
 			const { world, url } = await putBack(backend, { change: later });
 			const tab = reopen(world, url);
 			try {
@@ -208,14 +216,38 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 				await says(tab, 'ask');
 				tab.wiki.addTiddler({ title: 'Other', text: 'edited meanwhile' });
 				tab.wiki.addTiddler({ title: 'Plan', text: 'edited in the backup' });
+				tab.wiki.addTiddler({ title: 'Gone', text: 'edited too' });
+				tab.wiki.addTiddler({ title: 'Mine', text: 'created in the backup' });
 				await tab.flushAndWait();
 				click(tab, 'nst-load-files');
 				await says(tab, 'yes');
 				await tab.flushAndWait();
-				const { Plan, Other, ...rest } = contentOf(tab, world);
-				assert.deepEqual([Plan, Other], ['ruined by mistake', 'edited meanwhile']);
-				assert.deepEqual(Object.entries(rest).map(([title, text]) => [title.replace(/ \(conflict .*/, ' (conflict'), text]).sort(),
-					[['Later', 'added since'], ['Plan (conflict', 'edited in the backup']]);
+				assert.deepEqual(contentOf(tab, world), { Later: 'added since', Mine: 'created in the backup', Other: 'edited meanwhile', Plan: 'ruined by mistake' });
+				assert.deepEqual(editedHere(tab, world), { Gone: 'edited too', Plan: 'edited in the backup' });
+				assert.equal(tab.wiki.getTiddlerText('Plan'), 'ruined by mistake');
+				assert.equal(tab.wiki.tiddlerExists('Gone'), false);
+				assert.equal(tab.wiki.getTiddlerText('Other'), 'edited meanwhile');
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('a tiddler deleted before the newer ones are loaded is deleted where its file did not change', async () => {
+			const { world, url } = await putBack(backend, { change: later });
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'ask');
+				tab.wiki.deleteTiddler('Other');
+				tab.wiki.deleteTiddler('Plan');
+				await tab.flushAndWait();
+				click(tab, 'nst-load-files');
+				await says(tab, 'yes');
+				await tab.flushAndWait();
+				assert.deepEqual(contentOf(tab, world), { Later: 'added since', Plan: 'ruined by mistake' });
+				assert.equal(tab.wiki.tiddlerExists('Other'), false);
+				assert.equal(tab.wiki.getTiddlerText('Plan'), 'ruined by mistake');
+				assert.deepEqual(messages(tab), []);
 			} finally {
 				tab.close();
 			}
@@ -325,19 +357,19 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 		});
 
 		// The files as they are, and the wiki file once an edit is saved in it after a failure.
-		const failThenSave = async (tab, world, type, fail) => {
+		const failThenSave = async (tab, world, type, fail, method = 'put', isStillBackup = true) => {
 			const storage = await tab.folderMod.wikiStorage();
-			const { put } = storage;
-			storage.put = fail(put.bind(storage));
+			const working = storage[method];
+			storage[method] = fail(working.bind(storage));
 			click(tab, type);
 			await says(tab, 'refused');
-			storage.put = put;
+			storage[method] = working;
 			tab.wiki.addTiddler({ title: 'After', text: 'an edit after the failure' });
 			await until(() => storeOf(wikiFile(world)).some(t => t.title === 'After'), 'the edit saved in the wiki file');
-			assert.ok(wikiFile(world).includes(MARK), 'still a backup');
+			assert.equal(wikiFile(world).includes(MARK), isStillBackup);
 		};
 
-		test('when loading the newer tiddlers stops halfway, the next opening still knows which side changed', async () => {
+		test('when the newer tiddlers cannot be loaded, the page stays the backup, and the next opening asks again', async () => {
 			const { world, url } = await putBack(backend, { change: later });
 			const tab = reopen(world, url);
 			try {
@@ -345,7 +377,13 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 				await says(tab, 'ask');
 				tab.wiki.addTiddler({ title: 'Plan', text: 'edited in the backup' });
 				await tab.flushAndWait();
-				await failThenSave(tab, world, 'nst-load-files', () => () => Promise.reject(new Error('the disk is full')));
+				const before = contentOf(tab, world);
+				await failThenSave(tab, world, 'nst-load-files', () => () => Promise.reject(new Error('the disk is full')), 'write');
+				assert.deepEqual(contentOf(tab, world), before);
+				assert.equal(tab.wiki.getTiddlerText('Plan'), 'edited in the backup');
+				assert.equal(tab.wiki.getTiddlerText('Gone'), 'deleted later');
+				assert.equal(tab.wiki.tiddlerExists('Later'), false);
+				assert.deepEqual(messages(tab), ['The newer tiddlers were not loaded: the disk is full. Reload the wiki to choose again.']);
 			} finally {
 				tab.close();
 			}
@@ -353,13 +391,36 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 			try {
 				await again.flushAndWait();
 				await says(again, 'ask');
-				click(again, 'nst-load-files');
+				click(again, 'nst-keep-wiki');
 				await says(again, 'yes');
 				await again.flushAndWait();
 				const { Plan, Later, Gone } = contentOf(again, world);
-				assert.deepEqual([Plan, Later, Gone], ['ruined by mistake', 'added since', undefined]);
-				assert.equal(again.wiki.getTiddlerText('Plan'), 'ruined by mistake');
-				assert.equal(again.wiki.getTiddlerText(again.wiki.allTitles().find(title => title.startsWith('Plan (conflict'))), 'edited in the backup');
+				assert.deepEqual([Plan, Later, Gone], ['edited in the backup', undefined, 'deleted later']);
+			} finally {
+				again.close();
+			}
+		});
+
+		test('when an edit cannot be written after the newer tiddlers are loaded, the next opening writes it', async () => {
+			const { world, url } = await putBack(backend, { change: later });
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'ask');
+				tab.wiki.addTiddler({ title: 'Other', text: 'edited meanwhile' });
+				await tab.flushAndWait();
+				await failThenSave(tab, world, 'nst-load-files', () => () => Promise.reject(new Error('the disk is full')), 'put', false);
+				assert.equal(tab.wiki.getTiddlerText('Plan'), 'ruined by mistake');
+			} finally {
+				tab.close();
+			}
+			const again = reopen(world, url);
+			try {
+				await again.flushAndWait();
+				await says(again, 'yes');
+				await again.flushAndWait();
+				assert.deepEqual(contentOf(again, world), { After: 'an edit after the failure', Later: 'added since', Other: 'edited meanwhile', Plan: 'ruined by mistake' });
+				assert.deepEqual(messages(again), []);
 			} finally {
 				again.close();
 			}
@@ -423,10 +484,40 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 			}
 		});
 
-		test('a draft typed in while the plugin asks is kept in a file when a newer one replaces it', async () => {
+		const PLAN_DRAFT = "Draft of 'Plan'";
+		for (const [when, wait] of [['before the click', true], ['up to the click', false]]) {
+			test(`a draft typed in while the plugin asks, ${when}, is kept in a file when a newer one replaces it`, async () => {
+				const { world, url } = await putBack(backend, {
+					good: [{ title: 'Plan', text: 'the good version' }, draftOf('Plan', 'a first try')],
+					change: wiki => wiki.addTiddler(draftOf('Plan', 'a second try'))
+				});
+				const tab = reopen(world, url);
+				try {
+					await tab.flushAndWait();
+					await says(tab, 'ask');
+					tab.wiki.addTiddler(draftOf('Plan', 'typed while it asked'));
+					if (wait) {
+						await tab.flushAndWait();
+					}
+					click(tab, 'nst-load-files');
+					await says(tab, 'yes');
+					await tab.flushAndWait();
+					assert.deepEqual(contentOf(tab, world, 'drafts'), { [PLAN_DRAFT]: 'a second try' });
+					assert.equal(tab.wiki.getTiddlerText(PLAN_DRAFT), 'a second try');
+					assert.deepEqual(editedHere(tab, world), { [PLAN_DRAFT]: 'typed while it asked' });
+				} finally {
+					tab.close();
+				}
+			});
+		}
+
+		test('...or when it was saved since, so that the newer tiddler stays', async () => {
 			const { world, url } = await putBack(backend, {
 				good: [{ title: 'Plan', text: 'the good version' }, draftOf('Plan', 'a first try')],
-				change: wiki => wiki.addTiddler(draftOf('Plan', 'a second try'))
+				change: wiki => {
+					wiki.deleteTiddler(PLAN_DRAFT);
+					wiki.addTiddler({ title: 'Plan', text: 'newer' });
+				}
 			});
 			const tab = reopen(world, url);
 			try {
@@ -437,13 +528,85 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 				click(tab, 'nst-load-files');
 				await says(tab, 'yes');
 				await tab.flushAndWait();
-				assert.deepEqual(contentOf(tab, world, 'drafts'), { "Draft of 'Plan'": 'a second try' });
-				assert.equal(tab.wiki.getTiddlerText("Draft of 'Plan'"), 'a second try');
-				const [kept] = keptFiles(world);
-				assert.deepEqual(JSON.parse(world.content(kept)).map(t => t.text), ['typed while it asked']);
-				assert.deepEqual(messages(tab), [`1 draft of the wiki was replaced by a newer one. It is in "${kept.slice('folder/'.length)}". Import that file to get it back.`]);
+				assert.equal(tab.wiki.tiddlerExists(PLAN_DRAFT), false);
+				assert.deepEqual(contentOf(tab, world, 'drafts'), {});
+				assert.deepEqual(contentOf(tab, world), { Plan: 'newer' });
+				assert.deepEqual(editedHere(tab, world), { [PLAN_DRAFT]: 'typed while it asked' });
 			} finally {
 				tab.close();
+			}
+		});
+
+		test('typed while the file that keeps the edits is written, the last text is the one kept', async () => {
+			const { world, url } = await putBack(backend, {
+				good: [{ title: 'Plan', text: 'the good version' }, draftOf('Plan', 'a first try')],
+				change: wiki => wiki.addTiddler(draftOf('Plan', 'a second try'))
+			});
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'ask');
+				tab.wiki.addTiddler(draftOf('Plan', 'typed'));
+				const storage = await tab.folderMod.wikiStorage();
+				const { write } = storage;
+				storage.write = async (path, ...rest) => {
+					await write.call(storage, path, ...rest);
+					if (/replaced-tiddlers/.test(path) && tab.wiki.getTiddlerText(PLAN_DRAFT) === 'typed') {
+						tab.wiki.addTiddler(draftOf('Plan', 'typed to the end'));
+					}
+				};
+				click(tab, 'nst-load-files');
+				await says(tab, 'yes');
+				await tab.flushAndWait();
+				assert.equal(tab.wiki.getTiddlerText(PLAN_DRAFT), 'a second try');
+				assert.deepEqual(editedHere(tab, world), { [PLAN_DRAFT]: 'typed to the end' });
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('a tiddler saved from its draft just before the newer ones are loaded is kept, and leaves no conflict behind', async () => {
+			const { world, url } = await putBack(backend, { change: later });
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'ask');
+				tab.wiki.addTiddler(draftOf('Plan', 'edited here'));
+				await tab.flushAndWait();
+				tab.wiki.deleteTiddler(PLAN_DRAFT);
+				tab.wiki.addTiddler({ title: 'Plan', text: 'edited here' });
+				await sleep(0);
+				click(tab, 'nst-load-files');
+				await says(tab, 'yes');
+				assert.deepEqual(editedHere(tab, world), { Plan: 'edited here' });
+				tab.wiki.addTiddler({ title: 'Plan', text: 'newest' });
+				await tab.flushAndWait();
+				assert.deepEqual(contentOf(tab, world), { Later: 'added since', Other: 'as it was', Plan: 'newest' });
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('a draft of a tiddler that the backup does not have, and the newer files do, does not replace it', async () => {
+			for (const target of ['Later', 'Another']) {
+				const { world, url } = await putBack(backend, { change: later });
+				const tab = reopen(world, url);
+				try {
+					await tab.flushAndWait();
+					await says(tab, 'ask');
+					tab.wiki.addTiddler({ ...draftOf('Later', 'typed while it asked'), 'draft.of': target });
+					await tab.flushAndWait();
+					click(tab, 'nst-load-files');
+					await says(tab, 'yes');
+					await tab.flushAndWait();
+					assert.equal(tab.wiki.getTiddlerText('Later'), 'added since');
+					assert.equal(contentOf(tab, world).Later, 'added since');
+					assert.equal(tab.wiki.tiddlerExists("Draft of 'Later'"), false);
+					assert.deepEqual(contentOf(tab, world, 'drafts'), {});
+					assert.deepEqual(editedHere(tab, world), { "Draft of 'Later'": 'typed while it asked' });
+				} finally {
+					tab.close();
+				}
 			}
 		});
 
@@ -475,6 +638,15 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 						await tab.flushAndWait();
 						const texts = Object.values(contentOf(tab, world)).sort();
 						assert.deepEqual(texts, ['being edited', 'newer']);
+					} else {
+						// Edited again, from the newer version: there is no conflict.
+						tab.wiki.addTiddler(draftOf('Plan', 'newest'));
+						await tab.flushAndWait();
+						tab.wiki.addTiddler({ title: 'Plan', text: 'newest' });
+						tab.wiki.deleteTiddler(PLAN_DRAFT);
+						await tab.flushAndWait();
+						assert.deepEqual(contentOf(tab, world), { Plan: 'newest' });
+						assert.deepEqual(messages(tab), []);
 					}
 				} finally {
 					tab.close();
@@ -510,6 +682,36 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 				assert.ok(!wikiFile(world).includes(MARK));
 			} finally {
 				cleared.close();
+			}
+		});
+
+		test('with the setting cleared while the plugin asks, it asks again once the setting is selected', async () => {
+			const { world, url } = await putBack(backend, { change: later });
+			const files = () => world.filesUnder('folder/tiddlers/').map(path => [path, world.content(path)]);
+			const before = files();
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'ask');
+				tab.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'no' });
+				tab.wiki.addTiddler({ title: 'Other', text: 'edited as one file' });
+				await tab.flushAndWait();
+				tab.tw.saverHandler.saveWiki();
+				await until(() => storeOf(wikiFile(world)).some(t => t.text === 'edited as one file'), 'the edit saved in the wiki file');
+				assert.ok(!wikiFile(world).includes(MARK));
+			} finally {
+				tab.close();
+			}
+			const again = reopen(world, url);
+			try {
+				await again.flushAndWait();
+				await says(again, 'ask');
+				assert.equal(again.wiki.getTiddlerText('Plan'), 'the good version');
+				assert.equal(again.wiki.getTiddlerText('Other'), 'edited as one file');
+				assert.deepEqual(files(), before);
+				assert.deepEqual(messages(again), ['The wiki\'s folder has 3 tiddler files that would change the wiki. See the settings of Native Saver Tiddlers.']);
+			} finally {
+				again.close();
 			}
 		});
 
@@ -594,6 +796,31 @@ for (const core of CORES) describe('a backup put back, with tiddler files, on ' 
 				} finally {
 					for (const tab of tabs) {
 						tab.close();
+					}
+				}
+			});
+
+			test('a page that will not ask is in sync with the other tabs: on a WebDAV server, or with the setting cleared', async () => {
+				for (const reason of ['WebDAV', 'cleared']) {
+					const { world, url } = await putBack(backend, { change: later });
+					if (reason === 'WebDAV') {
+						world.putServer = { webDav: true, etags: true };
+					}
+					const options = reason === 'cleared' ? { enabled: false } : {};
+					const tabs = [reopen(world, url, options), reopen(world, url, options)];
+					try {
+						for (const tab of tabs) {
+							await tab.flushAndWait();
+							if (reason === 'WebDAV') {
+								await says(tab, 'refused');
+							}
+						}
+						tabs[0].wiki.addTiddler({ title: 'Other', text: 'edited in the first' });
+						await until(() => tabs[1].wiki.getTiddlerText('Other') === 'edited in the first', `the tabs in sync: ${reason}`);
+						tabs[1].wiki.addTiddler({ title: 'Plan', text: 'edited in the second' });
+						await until(() => tabs[0].wiki.getTiddlerText('Plan') === 'edited in the second', `both ways: ${reason}`);
+					} finally {
+						tabs.forEach(tab => tab.close());
 					}
 				}
 			});

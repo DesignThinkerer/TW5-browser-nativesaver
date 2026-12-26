@@ -12,9 +12,9 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/settings
 <$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files]get[backup]match[yes]]" variable="ignore">
 <p>The wiki file is a backup. <$text text={{{ [<count>match[1]then[1 tiddler has]] ~[<count>addsuffix[ tiddlers have]] }}}/> changed since. No tiddler file is written until you choose.</p>
 <p><$button message="nst-keep-wiki">Keep the backup's tiddlers</$button> <$button message="nst-load-files">Load the newer tiddlers</$button></p>
-<p>With the backup's tiddlers, the files go back to them. What they had is kept in one file in <code>backups</code>. Import it to get a tiddler back.</p>
+<p>With the backup's tiddlers, the files go back to them. What they had is kept in one file in <code>backups</code>. Import it to get a tiddler back. With the newer tiddlers, that file keeps those you edited here.</p>
 </$list>
-<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files]!has[backup]]" variable="ignore">
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files]is[tiddler]!has[backup]]" variable="ignore">
 <$vars files={{{ [<count>match[1]then[1 tiddler file]] ~[<count>addsuffix[ tiddler files]] }}}>
 <p>The folder has <$text text=<<files>>/> that would change the wiki. Nothing is written there until you choose.</p>
 <p><$button message="nst-load-files">Load <$text text=<<files>>/></$button> <$button message="nst-keep-wiki">Keep the wiki's</$button></p>

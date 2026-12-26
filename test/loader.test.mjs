@@ -389,6 +389,18 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html', ...NEW_WIKIS]);
 	});
 
+	test('...and not a copy of one of its backups, put beside it', async () => {
+		const mark = time => `<!doctype html>\n<html lang="en">\n<head>\n<meta name="tw-nativesaver-revision" content="${time}">\n<title>A wiki</title>`;
+		await writeFile('restored/a copy.html', mark('20261130090000000 backup'));
+		await writeFile('restored/journal.html', mark('20261130090000000'));
+		await writeFile('restored/older copy.html', mark('20261129101500000 backup'));
+		await page.goto(loader);
+		await page.evaluate(() => { window.__nextFolder = 'restored'; });
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		assert.equal(await page.inputValue('select#file'), 'journal.html');
+	});
+
 	test('"Change" beside the folder selects another one, and a cancelled picker keeps the first', async () => {
 		await writeFile('first/one.html', wikis.oldest);
 		await writeFile('second/two.html', wikis.oldest);

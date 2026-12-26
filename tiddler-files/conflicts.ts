@@ -284,6 +284,11 @@ export class DraftRevisions {
         }
     }
 
+    // For a draft that the files take away: its tiddler, if it changes too, was not saved from it.
+    forget(draftTitle: string) {
+        this.active.delete(draftTitle);
+    }
+
     consumeForSave(title: string): PendingBase | null {
         const entry = this.pendingSaves.get(title) || null;
         if (entry) {

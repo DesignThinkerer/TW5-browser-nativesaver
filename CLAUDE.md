@@ -138,7 +138,11 @@ plugins have one version and are released together.
     runs the plugin it holds: one made before 0.55 does not ask. The page is an unanswered backup
     while its `<head>` has both the mark and the opening script (`backupMark` in `open.ts`,
     `isUnansweredBackup` in the saver's `backups.ts`): its saves keep the backup's own manifest,
-    not the store's, which has the files' state, and the page is not in sync with other tabs.
+    not the store's, which has the files' state, and the page is not in sync with other tabs
+    while the state is `wait` or `ask`, i.e. where it will ask or asks. `loadNewer` plans first,
+    keeps the page's edits in `backups/`, then changes the page at once: what can fail comes
+    before, or leaves a page as any other. With the setting cleared, a backup is saved without
+    a manifest: selected again, the plugin then asks as for a folder with other tiddler files.
   - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `no`: the
     user selects it), the state tiddler the settings read, and "Save to" set to the folder the
     first time. A wiki with a manifest in its page and no setting of its own, as 0.49 left it,
@@ -297,7 +301,7 @@ plugins have one version and are released together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
 - `saver.ts`, `folder.ts` and `tabs.ts` are at 599 of their 600 lines, `storage.ts` at 591,
-  `conflict.ts` at 590, and in `tiddler-files/`, `store.ts` at 599, `adaptor.ts` at 596 and `reconcile.ts` at 586:
+  `conflict.ts` at 590, and in `tiddler-files/`, `store.ts` and `adaptor.ts` at 599 and `reconcile.ts` at 586:
   a new feature there starts by moving code out.
 - The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
   until the user selects its setting. That takes a save and a reload after installing it, and

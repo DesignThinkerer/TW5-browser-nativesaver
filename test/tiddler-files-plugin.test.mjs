@@ -296,6 +296,11 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			assert.doesNotMatch(settings(), /replaces its tiddler|Otherwise the wiki stays one file/);
 			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '1', backup: 'yes' });
 			assert.match(settings(), /The wiki file is a backup\. 1 tiddler has changed since\./);
+			// The answer is being carried out: the state is still the question's.
+			$tw.wiki.deleteTiddler(LOAD_FILES_STATE);
+			assert.deepEqual(buttons(), []);
+			assert.doesNotMatch(settings(), /that would change the wiki|The wiki file is a backup/);
+			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '1', backup: 'yes' });
 			// Answered, or disabled: no question.
 			$tw.wiki.addTiddler({ title: STATE, text: 'keep' });
 			assert.deepEqual(buttons(), []);
