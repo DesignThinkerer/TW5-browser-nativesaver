@@ -11,10 +11,10 @@ import { logDebug } from "./config";
 import { ConflictHelp, SaveError } from "./errors";
 import { pageAddress, pageName } from "./page";
 import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, startRevision } from "./conflict";
-import { serverTakesPut } from "./server";
+import { answersDone, RedirectError, serverAnswer, serverTakesPut, statusOf } from "./server";
 import { SaverStatus } from "./status";
 import { BackupPlace, Backups } from "./backups";
-import { fetchStorage, fileOf, serverAnswer, stripWeakEtag, WikiStorage } from "./storage";
+import { fetchStorage, fileOf, stripWeakEtag, WikiStorage } from "./storage";
 
 // What the start of the file tells: the server's ETag for it, without the W/ of a weak one, or
 // null when it gives none; and the file's revision mark, or null.
@@ -25,8 +25,6 @@ interface FileStart {
 
 // On such a server, reloading the page shows the file's version.
 const HELP: ConflictHelp = { reload: true, website: false };
-// The answers to a PUT that say the file was written. Not 202, which only accepts it.
-const WRITTEN = [200, 201, 204];
 
 function etagOf(response: Response): string | null {
     return stripWeakEtag(response.headers.get("etag"));
@@ -198,11 +196,10 @@ export class ServerWiki {
             throw await this.refused(response);
         }
         if (response.redirected) {
-            // E.g. to a login page, once the session ended.
-            throw new SaveError(`The server sent the save of "${this.name}" to another address: ${response.url}`, undefined, "ask");
+            throw this.sentElsewhere(response.url);
         }
-        if (WRITTEN.indexOf(response.status) < 0) {
-            throw new SaveError(`The server did not save "${this.name}" (${`${response.status} ${response.statusText}`.trim()})`);
+        if (!answersDone(response)) {
+            throw new SaveError(`The server did not save "${this.name}" (${statusOf(response)})`);
         }
         const size = new TextEncoder().encode(text).length;
         let etag = etagOf(response);
@@ -243,7 +240,12 @@ export class ServerWiki {
             }
         };
         if (keepBackups) {
-            await backups.saveWith(this.backupPlace, text, overwrite ? () => this.current() : null, untouched, write);
+            try {
+                await backups.saveWith(this.backupPlace, text, overwrite ? () => this.current() : null, untouched, write);
+            } catch (err) {
+                // The backup goes first: the user is told of the save.
+                throw err instanceof RedirectError ? this.sentElsewhere(err.url) : err;
+            }
         } else {
             await write();
         }
@@ -286,6 +288,11 @@ export class ServerWiki {
         this.etag = etag;
         this.size = size;
         this.verifiedEtag = null;
+    }
+
+    // E.g. to a login page, once the session ended.
+    private sentElsewhere(url: string): SaveError {
+        return new SaveError(`The server sent the save of "${this.name}" to another address: ${url}`, undefined, "ask");
     }
 
     private conflict(): SaveError {

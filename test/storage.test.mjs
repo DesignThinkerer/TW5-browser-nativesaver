@@ -387,6 +387,43 @@ describe('the wiki\'s storage on a server that takes PUT', () => {
 		await assert.rejects(storage.delete('backups/notes/other.html'), /403/);
 	});
 
+	test('a file counts as written or deleted only when the answer says so: not with 202 or 207, nor from another address, and the error names it', async () => {
+		const ELSEWHERE = 'https://me.github.io/login';
+		for (const [instead, reason, name = 'Error'] of [
+			[{ status: 202 }, '202 Accepted'],
+			[{ status: 207 }, '207 Multi-Status'],
+			[{ status: 202, body: 'Queued for review' }, '202 Queued for review'],
+			[{ status: 200, body: '<!doctype html><p>Log in</p>', redirected: ELSEWHERE }, 'the server sent it to another address: ' + ELSEWHERE, 'RedirectError']
+		]) {
+			const world = new World();
+			world.dirs.add('notes');
+			const storage = serverOnly.make(world, { tiddlers: true });
+			await storage.put('tiddlers/There.tid', 'as it was');
+			const there = await storage.entry('tiddlers/There.tid');
+			world.answerWith = method => method === 'PUT' || method === 'DELETE' ? { headers: {}, ...instead } : null;
+			const written = { name, message: `Could not write "tiddlers/New.tid": ${reason}` };
+			await assert.rejects(storage.write('tiddlers/New.tid', 'new'), written);
+			await assert.rejects(storage.put('tiddlers/New.tid', 'new'), written);
+			await assert.rejects(storage.put('tiddlers/New.tid', 'new', null), written);
+			await assert.rejects(storage.put('tiddlers/There.tid', 'changed', there), { message: `Could not write "tiddlers/There.tid": ${reason}` });
+			await assert.rejects(storage.delete('tiddlers/There.tid'), { message: `Could not delete "tiddlers/There.tid": ${reason}` });
+			await assert.rejects(storage.delete('tiddlers/There.tid', there), { message: `Could not delete "tiddlers/There.tid": ${reason}` });
+			assert.deepEqual(world.filesUnder('notes/').map(path => world.content(path)), ['as it was']);
+			world.answerWith = null;
+			await storage.write('tiddlers/New.tid', 'new');
+			await storage.delete('tiddlers/There.tid', there);
+			assert.deepEqual(world.filesUnder('notes/'), ['notes/tiddlers/New.tid']);
+		}
+	});
+
+	test('a refusal without a text gives its status once', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		const storage = serverOnly.make(world);
+		world.answerWith = method => method === 'PUT' ? { status: 403, headers: {} } : null;
+		await assert.rejects(storage.write('files/x.txt', 'x'), { message: 'Could not write "files/x.txt": 403 Forbidden' });
+	});
+
 	test('put() and delete() fall back to size and time on a PUT server without ETags, and put() creates missing WebDAV folders with MKCOL', async () => {
 		const world = new World();
 		world.dirs.add('notes');

@@ -244,7 +244,8 @@ A save counts only when the server answers 200, 201 or 204 at the wiki's own add
 it only accepts the save (202), nor when it sends it to another address, e.g. to a login page.
 Where the answer has no `ETag`, the plugin asks for the file with `HEAD`. A file with the
 `ETag` it had, or none, and not the size of what was sent, was not written: something else
-answered, e.g. a login page in front of the server.
+answered, e.g. a login page in front of the server. The files beside the wiki, e.g. the
+backups, count as written or deleted with the same three answers.
 
 The backups, and the companion's list of unused files, need the list of a folder. The plugin
 asks for it as the loader gives it, then with `PROPFIND`, as a WebDAV server gives it. Where the

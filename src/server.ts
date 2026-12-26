@@ -4,7 +4,8 @@ type: application/javascript
 module-type: library
 
 What the web server that sent this page does: whether it takes PUT at the page's address, and
-whether it serves the wiki file, and so the folder it is in.
+whether it serves the wiki file, and so the folder it is in. Also what its answers say: whether
+it did what was asked, and why not.
 
 \*/
 import { logDebug } from "./config";
@@ -43,6 +44,44 @@ async function askTakesPut(): Promise<boolean> {
         return false;
     }
 }
+
+// The answers to a PUT or a DELETE that say it was done. Not 202, which only accepts it.
+const DONE = [200, 201, 204];
+
+// Whether `response` says that the file was written or deleted. An answer from another address,
+// e.g. a login page once the session ended, does not say so.
+export function answersDone(response: Response): boolean {
+    return DONE.includes(response.status) && !response.redirected;
+}
+
+export function statusOf(response: Response): string {
+    return `${response.status} ${response.statusText}`.trim();
+}
+
+// The server's answer to a request that failed: its text when it is short and plain, else the
+// status it gave.
+export async function serverAnswer(response: Response): Promise<string> {
+    const text = (await response.text().catch(() => "")).trim();
+    return text && text.length <= 300 && !/[<>]/.test(text) ? text : statusOf(response);
+}
+
+// The server sent a request on to another address, `url`.
+export class RedirectError extends Error {
+    constructor(what: string, public readonly url: string) {
+        super(`${what}: the server sent it to another address: ${url}`);
+        this.name = "RedirectError";
+    }
+}
+
+// The error of a request that was not done, `what`: with the status, once, and the server's text.
+export async function notDone(what: string, response: Response): Promise<Error> {
+    if (response.redirected) {
+        return new RedirectError(what, response.url);
+    }
+    const answer = await serverAnswer(response);
+    return new Error(`${what}: ${answer.startsWith(String(response.status)) ? answer : `${response.status} ${answer}`}`);
+}
+
 // How many times the server is asked, at most, while it does not serve the file: a website with
 // a copy of its own never does.
 const MAX_SERVER_CHECKS = 2;

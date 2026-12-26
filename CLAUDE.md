@@ -23,7 +23,8 @@ plugins have one version and are released together.
   - `config.ts`: settings, the debug log, what TiddlyWiki asks of a saver. `status.ts`: the
     status tiddler.
   - `page.ts`: what the page's address tells. `server.ts`: whether the page's web server takes
-    PUT, and whether it serves the wiki file, and so its folder, each asked once. `errors.ts`:
+    PUT, and whether it serves the wiki file, and so its folder, each asked once; and whether
+    an answer of it says that a file was written or deleted. `errors.ts`:
     `SaveError`, messages.
   - `files.ts`: reading, writing and permission through handles. `storage.ts`: the files
     beside the wiki by path (`WikiStorage`), through the folder's handle or by HTTP, for the
@@ -262,8 +263,9 @@ plugins have one version and are released together.
   it had, or none, and not the size of what was sent, e.g. a login page answered. A new ETag
   is a save whatever the size: Tiddlyhost answers a PUT with 204 and no ETag, and HEAD without
   the file's size (read in its source). The body does not tell: Apache's mod_dav answers a
-  real save with a page (201). A HEAD that fails leaves the save counted. The files beside the
-  wiki (`storage.ts`) still count any 2xx.
+  real save with a page (201). A HEAD that fails leaves the save counted.
+- The files beside the wiki (`storage.ts`) count as written or deleted by the same rule
+  (`answersDone` in `server.ts`), without the HEAD after.
 
 ## Things that bite
 

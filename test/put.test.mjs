@@ -250,6 +250,42 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.deepEqual(backups(world).map(name => world.content('notes/backups/notes/' + name)), [wikiPage('v2', 'r2'), wikiPage('v4', 'r4')]);
 	});
 
+	test('a backup that the server only accepts (202) is not kept: the save stops, and no older backup is deleted for it', async () => {
+		const { saver, wiki, world } = open({ settings: { ...BACKUPS, 'backups-to-keep': '2' } });
+		await saver.ready;
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
+		const kept = backups(world);
+		assert.equal(kept.length, 2);
+		world.answerWith = (method, path) => method === 'PUT' && path.startsWith('backups/') ? { status: 202, headers: {} } : null;
+		const result = await save(saver, wikiPage('v4', 'r4'));
+		assert.match(result.error, /Could not write "backups\/notes\/notes\..*\.html": 202 Accepted/);
+		assert.equal(status(wiki).state, 'error');
+		assert.deepEqual(backups(world), kept, 'both are still there');
+		assert.equal(world.content('notes/notes.html'), wikiPage('v3', 'r3'));
+		world.answerWith = null;
+		assert.equal((await save(saver, wikiPage('v5', 'r5'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('v5', 'r5'));
+		assert.equal(backups(world).length, 2);
+	});
+
+	test('a backup that the server sends to another address, e.g. its login page, stops the save as the save itself does: no alert, and the dialog shows once', async () => {
+		const { saver, wiki, world } = open({ settings: BACKUPS });
+		await saver.ready;
+		world.answerWith = method => method === 'PUT' ? { status: 200, headers: { 'content-type': 'text/html' }, body: '<!doctype html><p>Log in</p>', redirected: 'https://me.github.io/login' } : null;
+		for (const text of ['v2', 'v3']) {
+			const result = await save(saver, wikiPage(text, 'r2'), 'autosave');
+			assert.equal(result.reported, false, 'no alert');
+			assert.deepEqual([status(wiki).state, status(wiki).error], ['error', 'The server sent the save of "notes.html" to another address: https://me.github.io/login']);
+		}
+		assert.deepEqual(world.modals, [DIALOG], 'once');
+		assert.deepEqual(backups(world), []);
+		world.answerWith = null;
+		assert.equal((await save(saver, wikiPage('v4', 'r4'))).error, null);
+		assert.equal(world.content('notes/notes.html'), wikiPage('v4', 'r4'));
+		assert.equal(backups(world).length, 1);
+	});
+
 	test('a backup PUT is compressed as on disk, when that makes it smaller', async () => {
 		const { saver, world } = open({ settings: BACKUPS });
 		await saver.ready;
