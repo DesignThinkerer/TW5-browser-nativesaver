@@ -5,7 +5,7 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { SETTINGS, wikiPage, World } from './harness.mjs';
-import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, reopenFor, rigFor, sleep, until } from './tiddler-files-rig.mjs';
+import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, reopenFor, rigFor, sleep, storeOf, until } from './tiddler-files-rig.mjs';
 
 for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on ' + core.label, () => {
 	let $tw, bootFolder;
@@ -1007,6 +1007,87 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				} finally {
 					tab.close();
 				}
+			}
+		});
+
+		// The files of the wiki below, with what a power cut, a sync tool or Git left in them.
+		const DRAFT = { title: "Draft of 'Other'", text: 'being edited', 'draft.of': 'Other', 'draft.title': 'Other' };
+		const damagedWiki = async () => {
+			const tiddlers = [{ title: 'Text', text: 'some words' }, { title: 'Photo', type: 'image/png', text: 'iVBORw0KGgo=' }, { title: 'Other', text: 'o' }, DRAFT];
+			const { world, url } = await savedWiki(tiddlers);
+			const photo = world.content('folder/tiddlers/Photo.json');
+			const damaged = {
+				'folder/tiddlers/Text.tid': '',
+				'folder/tiddlers/Photo.json': `<<<<<<< HEAD\n${photo}\n=======\n${photo}\n>>>>>>> theirs\n`,
+				["folder/drafts/Draft of 'Other'.tid"]: ''
+			};
+			for (const [path, content] of Object.entries(damaged)) {
+				assert.ok(world.files.has(path), path);
+				world.writeFile(path, content);
+			}
+			return { world, url, tiddlers, damaged };
+		};
+
+		test('a file that cannot be read any more deletes no tiddler: the wiki keeps its version, and the file is left as it is', async () => {
+			const { world, url, tiddlers, damaged } = await damagedWiki();
+			for (const opening of ['the first opening', 'the second opening']) {
+				const tab = reopen(world, url);
+				try {
+					await tab.flushAndWait();
+					await saveByHand(tab);
+					for (const { title, text } of tiddlers) {
+						assert.equal(tab.wiki.getTiddlerText(title), text, `${title} in the page, ${opening}`);
+						assert.ok(storeOf(world.content('folder/wiki.html')).some(fields => fields.title === title && fields.text === text), `${title} in the wiki file, ${opening}`);
+					}
+					for (const [path, content] of Object.entries(damaged)) {
+						assert.equal(world.content(path), content, opening);
+						assert.equal(tab.logged.filter(line => line.includes(path.slice('folder/'.length))).length, 1, `${path} named in the console, ${opening}`);
+					}
+					assert.equal(tab.logged.length, 3);
+					assert.deepEqual(conflictCopies(tab), []);
+				} finally {
+					tab.close();
+				}
+			}
+
+			// Once the file can be read again, what it has comes in.
+			world.writeFile('folder/tiddlers/Text.tid', 'title: Text\n\nrepaired');
+			const again = reopen(world, url);
+			try {
+				await again.flushAndWait();
+				assert.equal(again.wiki.getTiddlerText('Text'), 'repaired');
+				assert.deepEqual(conflictCopies(again), []);
+			} finally {
+				again.close();
+			}
+		});
+
+		test('a file that cannot be read any more is not replaced by an edit saved in the wiki file elsewhere, which is kept as a conflict copy', async () => {
+			const { world, url, tiddlers, damaged } = await damagedWiki();
+			// As Firefox saves the wiki file: with the edit, and without a file for it.
+			const tab = reopen(world, url, { tiddlers: tiddlers.map(fields => (fields.title === 'Text' ? { ...fields, text: 'edited in Firefox' } : fields)) });
+			try {
+				await tab.flushAndWait();
+				assert.equal(world.content('folder/tiddlers/Text.tid'), damaged['folder/tiddlers/Text.tid']);
+				assert.deepEqual(conflictCopies(tab).map(title => tab.wiki.getTiddlerText(title)), ['edited in Firefox']);
+				assert.equal(tab.wiki.getTiddlerText('Photo'), 'iVBORw0KGgo=', 'the others stay');
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('a tiddler whose file cannot be read any more is taken from another file that has it', async () => {
+			const { world, url } = await damagedWiki();
+			world.writeFile('folder/tiddlers/Text.json', JSON.stringify([{ title: 'Text', text: 'written as .json elsewhere' }]));
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				assert.equal(tab.wiki.getTiddlerText('Text'), 'written as .json elsewhere');
+				assert.deepEqual(conflictCopies(tab), []);
+				assert.ok(world.files.has('folder/tiddlers/Text.json'));
+				assert.equal(world.content('folder/tiddlers/Text.tid'), '');
+			} finally {
+				tab.close();
 			}
 		});
 	});

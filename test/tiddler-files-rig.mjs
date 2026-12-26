@@ -107,6 +107,9 @@ export const rigFor = $tw => function openAdaptorTab({
 		delete win.showSaveFilePicker;
 		delete win.showOpenFilePicker;
 	}
+	// What the modules log as errors.
+	const logged = [];
+	win.console = { log() {}, debug() {}, warn() {}, error: (...parts) => logged.push(parts.join(' ')) };
 	const bodyClasses = new Set();
 	const syncBodyClassAttr = () => [...bodyClasses].join(' ');
 	win.document.body = {
@@ -407,6 +410,7 @@ export const rigFor = $tw => function openAdaptorTab({
 		getRenderCount: () => renderCount,
 		runUnloadTasks,
 		alerts,
+		logged,
 		renderHtml,
 		flushAndWait,
 		close

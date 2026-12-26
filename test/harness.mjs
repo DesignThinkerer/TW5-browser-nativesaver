@@ -1149,7 +1149,7 @@ export function moduleLoader(window, requireMap = {}) {
 				throw new Error('Unexpected require: ' + id);
 			};
 			new Function('module', 'exports', 'require', 'window', 'console', 'alert', 'AbortSignal', '$tw', code)(
-				module, module.exports, require, window, quietConsole, window.alert, window.AbortSignal ?? AbortSignal, window.$tw);
+				module, module.exports, require, window, window.console ?? quietConsole, window.alert, window.AbortSignal ?? AbortSignal, window.$tw);
 		}
 		return loaded.get(name).exports;
 	};

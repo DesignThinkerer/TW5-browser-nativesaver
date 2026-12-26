@@ -28,6 +28,28 @@ export function consumePrebootHandoff(tw?: any): PrebootHandoff | null {
     return handoff;
 }
 
+// For a draft in the wiki file: the version of its target that file had, before the script took the
+// folder's version in.
+export function prebootDraftBaseLookup(
+    preboot: PrebootHandoff | null
+): ((draftTitle: string, target: string) => { hash: string | null, tiddler: any | null, existed: boolean } | null) | undefined {
+    if (!preboot || !preboot.appliedInBoot) {
+        return undefined;
+    }
+    const mHashByTitle = new Map<string, string | null>();
+    for (const [title, , , hash] of Object.values(preboot.manifest.tiddlers)) {
+        mHashByTitle.set(title, hash);
+    }
+    const mDraftTitles = new Set<string>(Object.values(preboot.manifest.drafts).map(([draftTitle]) => draftTitle));
+    return (draftTitle, target) => mDraftTitles.has(draftTitle)
+        ? {
+            hash: mHashByTitle.has(target) ? (mHashByTitle.get(target) ?? null) : null,
+            tiddler: preboot.snapshotTiddlers.get(target) || null,
+            existed: mHashByTitle.has(target) || preboot.snapshotTiddlers.has(target)
+        }
+        : null;
+}
+
 // Self-contained browser entry point serialized into <head>. Must not reference outer module
 // bindings, require() calls, or for-await-of (__asyncValues in ES2017 output).
 function prebootMain(

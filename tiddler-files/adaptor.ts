@@ -11,8 +11,8 @@ the HTML snapshot, keeping code/settings in the snapshot and guarding against pe
 import { hasSaver, isSnapshotOnlyTiddler, isWikiEncrypted, NodeFolderError, TiddlerFilesManifest, tiddlerGroup, TiddlerGroup } from "./format";
 import { canAwaitFolderStorage, DraftRevisions, FallbackCoordinator, PendingBase, SAVER_SETTINGS, SAVER_STATUS } from "./conflicts";
 import { FolderChoice, openWithoutManifest, stopAsking } from "./adopt";
-import { consumePrebootHandoff, PrebootHandoff } from "./open";
-import { prebootDraftBaseLookup, reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
+import { consumePrebootHandoff, prebootDraftBaseLookup, PrebootHandoff } from "./open";
+import { reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
 import { deleteContentFile, FileContext, saveContentFile } from "./save";
 import { ENABLED_CONFIG, FilesState, hasOtherSyncAdaptor, isPluginEnabled, keepSelected, saveToFolder, writeState } from "./switch";
 import { getStore, getSyncer, readHeadManifest, setStore, storeIntoWiki, TiddlerFilesStore, WikiStorage } from "./store";

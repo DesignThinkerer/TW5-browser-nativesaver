@@ -610,6 +610,42 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 		}
 	});
 
+	test('pre-boot <head> script deletes no tiddler whose file cannot be read any more', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.served = 'folder';
+		world.putServer = { tiddlers: true, etags: true, listing: true };
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const url = 'https://me.github.io/loader/w/folder/wiki.html';
+
+		const s1 = await openFromHtml({ world, url });
+		let savedHtml;
+		try {
+			await s1.flushAndWait();
+			s1.wiki.addTiddler({ title: 'Text', text: 'some words' });
+			s1.wiki.addTiddler({ title: 'Other', text: 'o' });
+			await s1.flushAndWait();
+			savedHtml = s1.renderFullHtml();
+			world.writeFile('folder/wiki.html', savedHtml);
+		} finally {
+			s1.close();
+		}
+		world.writeFile('folder/tiddlers/Text.tid', '');
+		world.writeFile('folder/tiddlers/Other.tid', 'title: Other\n\nedited elsewhere');
+
+		const s2 = await openFromHtml({ world, url, html: savedHtml });
+		try {
+			assert.equal(s2.afterBootHook.texts.Text, 'some words');
+			await s2.flushAndWait();
+			assert.equal(s2.wiki.getTiddlerText('Text'), 'some words', 'nor does the check after boot');
+			assert.equal(s2.wiki.getTiddlerText('Other'), 'edited elsewhere');
+			assert.equal(world.content('folder/tiddlers/Text.tid'), '');
+			assert.equal(s2.alerts().length, 0);
+		} finally {
+			s2.close();
+		}
+	});
+
 	for (const through of ['a PUT server', 'a remembered folder handle']) {
 		test('pre-boot <head> script takes nothing in once TiddlyWiki on Node.js has written in tiddlers, through ' + through + ', and the plugin stops', async () => {
 			const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
