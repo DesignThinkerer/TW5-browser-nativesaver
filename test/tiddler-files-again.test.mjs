@@ -450,6 +450,37 @@ for (const core of CORES) describe('tiddler files, opened again, on ' + core.lab
 			}
 		});
 
+		// From disk, the folder is out of reach until the user allows access: the opening script does nothing.
+		test('a tiddler saved from its draft after the wiki file: the next opening shows it, and its next edit is no conflict', async () => {
+			const title = "Draft of 'Note'";
+			const draft = { title, text: 'typed', 'draft.of': 'Note', 'draft.title': 'Note' };
+			const { world, url } = await savedWiki([{ title: 'Note', text: 'first' }, draft]);
+			const file = world.content('folder/wiki.html');
+			const tab = reopen(world, url);
+			try {
+				await tab.flushAndWait();
+				tab.wiki.deleteTiddler(title);
+				tab.wiki.addTiddler({ title: 'Note', text: 'typed' });
+				await tab.flushAndWait();
+				assert.deepEqual(world.filesUnder('folder/drafts/'), []);
+			} finally {
+				tab.close();
+			}
+			world.writeFile('folder/wiki.html', file);
+			const again = reopen(world, url);
+			try {
+				await again.flushAndWait();
+				assert.equal(again.wiki.getTiddlerText('Note'), 'typed');
+				assert.equal(again.wiki.tiddlerExists(title), false);
+				again.wiki.addTiddler({ title: 'Note', text: 'edited again' });
+				await again.flushAndWait();
+				assert.deepEqual(conflictCopies(again), []);
+				assert.match(world.content('folder/tiddlers/Note.tid'), /edited again$/);
+			} finally {
+				again.close();
+			}
+		});
+
 		test('a file added elsewhere under the draft of a tiddler that does not exist yet is not in the manifest, and stays in the folder', async () => {
 			const draft = { title: "Draft of 'Idea'", text: 'my idea', 'draft.of': 'Idea', 'draft.title': 'Idea' };
 			const { world, url } = await savedWiki([{ title: 'Other', text: 'o' }, draft]);

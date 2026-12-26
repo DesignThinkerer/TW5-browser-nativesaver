@@ -45,7 +45,9 @@ Fixes from a review of the three plugins and of the loader.
   go back to them, with what they had kept in one file in `backups`, or load the newer ones.
   Backups made from this version on ask, since a backup runs the plugin it holds.
 - **Tiddlers, drafts**: in a folder without the wiki's own files, a draft replaced the wiki's of
-  the same title without a word. The wiki's is kept in a file in `backups` now.
+  the same title without a word. The wiki's is kept in a file in `backups` now. A tiddler saved
+  from its draft after the last save of the wiki file showed its older text at the next opening
+  from disk.
 - **A backup put back while a tab is still open** on the wiki: that tab could save over it
   without a question. That is a conflict now.
 - **Tiddlers, a wiki file edited without them**, e.g. in Firefox or on Android: a tab still open

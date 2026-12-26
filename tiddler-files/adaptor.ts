@@ -402,7 +402,7 @@ export class TiddlerFilesAdaptor {
             snapshotTiddlers: new Map(this.initialTiddlers), snapshotDrafts: new Map(this.initialDrafts),
             preboot: this.preboot, storeInWiki: fields => (this.draftRevisions.consumeForSave(fields.title), storeIntoWiki(this.wiki, fields)),
             deleteFromWiki: title => (this.draftRevisions.forget(title), this.wiki.deleteTiddler(title)),
-            hasOpenDraft: title => this.draftRevisions.hasActiveDraftFor(title)
+            hasOpenDraft: (title, except) => this.draftRevisions.hasActiveDraftFor(title, except)
         };
         const opened = options.manifest ? await openWithManifest(options, this.folderChoice) : null;
         if (options.manifest && !(opened && opened.withoutFiles)) {

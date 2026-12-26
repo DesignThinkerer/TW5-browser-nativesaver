@@ -247,9 +247,9 @@ export class DraftRevisions {
         }
     }
 
-    hasActiveDraftFor(targetTitle: string): boolean {
-        for (const entry of this.active.values()) {
-            if (entry.originalTarget === targetTitle || entry.currentTarget === targetTitle) {
+    hasActiveDraftFor(targetTitle: string, except?: Set<string>): boolean {
+        for (const [draftTitle, entry] of this.active) {
+            if ((entry.originalTarget === targetTitle || entry.currentTarget === targetTitle) && !(except && except.has(draftTitle))) {
                 return true;
             }
         }
