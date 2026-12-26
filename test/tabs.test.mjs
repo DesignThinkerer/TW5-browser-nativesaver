@@ -140,6 +140,47 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(tabA.saverHandler.numChanges, 1, 'Tab A retains its own unsaved dirty count');
 		});
 
+		// Gives `tab` a plugin with `shadows`, again at each call, and queues a change of each shadow
+		// tiddler as TiddlyWiki's startup/plugins.js does. The plugin is not in the page's story.
+		const givePlugin = (tab, shadows) => {
+			const tiddlers = Object.fromEntries(Object.entries(shadows).map(([title, text]) => [title, { title, text }]));
+			tab.wiki.addTiddler({ title: '$:/temp/info-plugin', type: 'application/json', 'plugin-type': 'info', text: JSON.stringify({ tiddlers }) });
+			tab.wiki.readPluginInfo(['$:/temp/info-plugin']);
+			tab.wiki.registerPluginTiddlers('info', ['$:/temp/info-plugin']);
+			tab.wiki.unpackPluginTiddlers();
+			Object.keys(shadows).forEach(title => tab.wiki.enqueueTiddlerEvent(title, false, true));
+		};
+
+		test('a plugin\'s shadow tiddlers stay in their tab, e.g. $:/info/ at each resize of the window, and one that is changed, then deleted, is as shipped in each tab', async () => {
+			const world = openServerWorld();
+			const tabA = openTab({ world });
+			const tabB = openTab({ world });
+			await Promise.all([tabA.saver.ready, tabB.saver.ready]);
+			givePlugin(tabA, { '$:/info/width': '1000', '$:/config/shipped': 'yes' });
+			givePlugin(tabB, { '$:/info/width': '800', '$:/config/shipped': 'yes' });
+			await settle();
+			givePlugin(tabA, { '$:/info/width': '640', '$:/config/shipped': 'yes' });
+			await settle();
+			assert.equal(tabB.wiki.getTiddlerText('$:/info/width'), '800');
+			assert.equal(tabB.wiki.tiddlerExists('$:/info/width'), false, 'or the next save writes it into the wiki file');
+
+			// The user's own version of a shadow tiddler is content.
+			tabA.wiki.addTiddler({ title: '$:/config/shipped', text: 'no' });
+			await settle();
+			assert.equal(tabB.wiki.getTiddlerText('$:/config/shipped'), 'no');
+			givePlugin(tabA, { '$:/info/width': '700', '$:/config/shipped': 'yes' });
+			await settle();
+			assert.equal(tabB.wiki.getTiddlerText('$:/config/shipped'), 'no', 'still the user\'s');
+			tabB.saverHandler.numChanges = 0;
+			tabA.wiki.deleteTiddler('$:/config/shipped');
+			await settle();
+			for (const tab of [tabA, tabB]) {
+				assert.equal(tab.wiki.getTiddlerText('$:/config/shipped'), 'yes');
+				assert.equal(tab.wiki.tiddlerExists('$:/config/shipped'), false);
+			}
+			assert.equal(tabB.saverHandler.numChanges, 0, 'a change of tab A only');
+		});
+
 		test('$:/isEncrypted stays in its tab: TiddlyWiki keeps it in step with the password of each tab', async () => {
 			const world = openServerWorld();
 			const tabA = openTab({ world, url: ADDRESS + '#TabA' });

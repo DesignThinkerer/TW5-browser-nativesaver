@@ -13,7 +13,7 @@ import { goneMessage, SaveError } from "./errors";
 import { folderExists, queryReadWrite } from "./files";
 import { onWebDav } from "./listing";
 import { givenWikiFileName, IsThisPage, knownWikiFileName, SaveLocation } from "./location";
-import { Baseline, isSavedTiddler, isSnapshotOnly, readSnapshotFile, snapshotCodeDiffers } from "./merge";
+import { Baseline, isSavedTiddler, isShadowChange, isSnapshotOnly, readSnapshotFile, snapshotCodeDiffers } from "./merge";
 import { readRememberedHandle } from "./remembered";
 import { ServerWiki } from "./put";
 import { pageIsIn } from "./server";
@@ -125,7 +125,7 @@ function flushPendingWikiChanges() {
     }
     let dirty = false;
     for (const title of Object.keys(queued)) {
-        if (isPeerChange(title)) {
+        if (isPeerChange(title) || isShadowChange(queued[title])) {
             continue;
         }
         const current = wiki.getTiddler(title);
@@ -170,7 +170,7 @@ export function provideWikiFolder(from: FolderSource) {
             }
             let dirty = false;
             for (const title of Object.keys(changes)) {
-                if (isPeerChange(title)) {
+                if (isPeerChange(title) || isShadowChange(changes[title])) {
                     continue;
                 }
                 const current = from.wiki.getTiddler(title);

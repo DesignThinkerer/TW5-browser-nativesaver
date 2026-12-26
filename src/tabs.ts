@@ -9,7 +9,7 @@ open drafts, and the file baseline after a save.
 \*/
 import { isBackupCopy } from "./backups";
 import { ENABLE_SAVER_FIELD, isEnabled, onSettingChange, PLUGIN_SETTINGS_DATA, setting, SYNC_TABS_FIELD, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
-import { Baseline, isCode, isContent, same } from "./merge";
+import { Baseline, isCode, isContent, isShadowChange, same } from "./merge";
 import { isServedFromWeb, pageAddress, pageOpened } from "./page";
 import { FilePassword, matchesPeerTarget, OwnSaves, OwnUnsent, passwordLock, PeerAcks, savedCodeChanged, unsentMarks } from "./peer-save";
 
@@ -252,12 +252,17 @@ export class TabSync {
         }
     }
 
+    // The wiki's own tiddler: a plugin's shadow tiddlers are not sent, each tab has them.
+    private ownTiddler(title: string) {
+        return this.wiki.tiddlerExists(title) ? this.wiki.getTiddler(title) : undefined;
+    }
+
     private isRemoteUnchanged(remote: Map<string, any>, title: string): boolean {
         if (!remote.has(title)) {
             return false;
         }
         const expected = remote.get(title);
-        const actual = this.wiki.getTiddler(title);
+        const actual = this.ownTiddler(title);
         return expected === undefined ? !actual : same(expected, actual);
     }
 
@@ -287,8 +292,7 @@ export class TabSync {
         if (remote.size > 0 && handler && typeof handler.filterFn === "function") {
             const countFor = (onlyRemote: boolean): number => handler.filterFn.call(this.wiki, (iterator: (tiddler: any, title: string) => void) => {
                 for (const [title, change] of Object.entries(changes)) {
-                    const entry = change as { shadow?: boolean, normal?: boolean } | null;
-                    if ((!onlyRemote || this.isRemoteUnchanged(remote, title)) && (!entry || !entry.shadow || entry.normal)) {
+                    if ((!onlyRemote || this.isRemoteUnchanged(remote, title)) && !isShadowChange(change)) {
                         iterator(this.wiki.getTiddler(title), title);
                     }
                 }
@@ -315,10 +319,10 @@ export class TabSync {
         let draftsTouched = false;
 
         for (const title of Object.keys(changes)) {
-            if (this.isRemoteUnchanged(remote, title) || title === PLUGIN_SETTINGS_DATA || !isContent(title, null)) {
+            if (this.isRemoteUnchanged(remote, title) || title === PLUGIN_SETTINGS_DATA || !isContent(title, null) || isShadowChange(changes[title])) {
                 continue;
             }
-            const tiddler = this.wiki.getTiddler(title);
+            const tiddler = this.ownTiddler(title);
             if (this.preFlushed.has(title)) {
                 const seen = this.preFlushed.get(title);
                 if (seen === undefined ? !tiddler : same(seen, tiddler)) {
@@ -395,7 +399,7 @@ export class TabSync {
             const incoming = new $tw.Tiddler(fields);
             if (incoming.fields["draft.of"] || isCode(incoming) || !isContent(fields.title, incoming)) continue;
             const existing = this.wiki.getTiddler(fields.title);
-            if (isCode(existing) || (existing && same(existing, incoming))) continue;
+            if (isCode(existing) || (this.wiki.tiddlerExists(fields.title) && same(existing, incoming))) continue;
             this.remoteTouched.set(fields.title, incoming);
             // Keeps the syncer's changeCount in step so the peer edit is not written again; the
             // adaptor records the new file revision once written.
@@ -408,7 +412,7 @@ export class TabSync {
         }
         for (const title of deletes) {
             if (!title || title === PLUGIN_SETTINGS_DATA || !isContent(title, null) || this.knownCodeTitles.has(title)) continue;
-            const existing = this.wiki.getTiddler(title);
+            const existing = this.ownTiddler(title);
             if (!existing || existing.fields["draft.of"] || isCode(existing)) continue;
             this.remoteTouched.set(title, undefined);
             if (syncer && syncer.tiddlerInfo) {

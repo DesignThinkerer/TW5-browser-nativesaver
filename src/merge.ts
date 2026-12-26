@@ -22,6 +22,13 @@ const NOT_CONTENT = /^\$:\/(temp\/|state\/|StoryList$|HistoryList$|Import$|isEnc
 export const isContent = (title: string, tiddler: any) => !NOT_CONTENT.test(title)
     && !(tiddler && tiddler.fields.type === "application/javascript" && tiddler.fields.library === "yes");
 
+// Whether a change event is only of a plugin's shadow tiddler, as TiddlyWiki tells since 5.4: no
+// save writes it.
+export function isShadowChange(change: unknown): boolean {
+    const entry = change as { shadow?: boolean, normal?: boolean } | null;
+    return !!entry && !!entry.shadow && !entry.normal;
+}
+
 // The template TiddlyWiki saves the wiki with, as its save button and autosaves take it.
 const SAVE_TEMPLATE = "$:/config/SaveWikiButton/Template";
 
