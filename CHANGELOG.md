@@ -60,6 +60,9 @@ Fixes from a review of the three plugins and of the loader.
 - **Tiddlers, typing in a new system tiddler** was slow in a wiki with many plugins.
 - **Loader**: a save that creates the wiki file and fails, e.g. on a full disk, no longer leaves
   an empty file.
+- **Loader, "Download"** of a wiki kept in the browser: the page says when the wiki has files
+  beside it, which only the ZIP has, and when the wiki file does not have the last changes, with
+  Native Saver Tiddlers.
 
 ## 0.54.5
 

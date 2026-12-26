@@ -432,6 +432,8 @@ plugins have one version and are released together.
 - After a failed save, only the saver's own timer and the hidden tab save in the background again.
   `saveSnapshot()` refuses: the tiddler files plugin calls it at each change of the status, and
   each failure changes the status.
+- A save right after an edit writes the wiki file before the tiddler's file: a newer tiddler file does
+  not say that the wiki file lacks the change. The loader compares the two (`changedSince`).
 - Tiddler files that cannot be read count as unchanged, and the console names them: a file emptied
   by a sync tool must not delete its tiddler.
 - Of two tiddler files whose names differ by case only, a folder on Windows or macOS has one. The

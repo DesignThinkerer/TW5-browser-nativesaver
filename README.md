@@ -79,8 +79,10 @@ a file of your computer or as a new empty wiki. Browsers without folders have on
 a new empty wiki has no plugin in them: Native Saver does not save there. The wiki then lives
 inside the browser: clearing the site's data deletes it, and "Download" is the way to take it
 out, as its file. When it has files beside it in `files`, "Download with files (ZIP)" gives a
-ZIP of both: unzip it, and keep `files` beside the wiki file. Its "Remove" deletes it, with its
-files and backups. Checked in Chrome only: see `TESTING.md`.
+ZIP of both: unzip it, and keep `files` beside the wiki file. "Download" gives the wiki file alone,
+and the page then says so. With Native Saver Tiddlers, it also says when the wiki file does not
+have the last changes: open the wiki, save it, then download it again. Its "Remove" deletes it,
+with its files and backups. Checked in Chrome only: see `TESTING.md`.
 
 Every wiki opened in the loader can read and change the folders of the others. Install only
 plugins you trust. Any page of the loader's site can too: for the loader above, every page of

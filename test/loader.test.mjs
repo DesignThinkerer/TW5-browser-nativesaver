@@ -1477,6 +1477,10 @@ describe('the loader, in Chrome', { skip }, () => {
 		const [alone] = await Promise.all([page.waitForEvent('download'), download.click()]);
 		assert.equal(alone.suggestedFilename(), 'Kept notes.html');
 		assert.match(readFileSync(await alone.path(), 'utf8'), /kept in the browser/);
+		// The page then says what is missing.
+		const message = text => waitFor(async () => await page.textContent('#message') === text, 'the message: ' + text);
+		const without = 'This is the wiki file alone, without its files, e.g. images. "Download with files (ZIP)" gives both.';
+		await message(without);
 		const withFiles = row.getByRole('button', { name: 'Download with files (ZIP)' });
 		// While the ZIP is made, which takes a while with large files, the page says so, and the
 		// button takes no other click.
@@ -1518,6 +1522,23 @@ describe('the loader, in Chrome', { skip }, () => {
 		await waitFor(() => withFiles.isEnabled(), 'the button');
 		assert.equal(await page.textContent('#message'), `${unzip}. Windows and macOS may see these names as one: "files/Photo.png", "files/photo.png".`);
 		await page.evaluate(async () => (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wikis')).getDirectoryHandle('kept')).getDirectoryHandle('files')).removeEntry('Photo.png'));
+		// A tiddler file written since the wiki file was saved, as Native Saver Tiddlers does at each
+		// change: neither download has the change, and the page says so, until the wiki is saved.
+		const later = 'The wiki file does not have the last changes. Open the wiki, save it, then download it again.';
+		// A tiddler that the wiki file has too is no such change, though its file is newer: a save
+		// right after an edit comes before the tiddler's file.
+		await writeFile('wikis/kept/tiddlers/Loader test.tid', 'title: Loader test\n\nkept in the browser');
+		await writeFile('wikis/kept/tiddlers/Loader test.json', JSON.stringify([{ title: 'Loader test', text: 'kept in the browser' }]));
+		await Promise.all([page.waitForEvent('download'), download.click()]);
+		await message(without);
+		await writeFile('wikis/kept/drafts/Draft of Note.tid', 'title: Draft of Note\n\ntyped since');
+		await Promise.all([page.waitForEvent('download'), download.click()]);
+		await message(`${without} ${later}`);
+		await Promise.all([page.waitForEvent('download'), withFiles.click()]);
+		await message(`${unzip}. ${later}`);
+		await writeFile('wikis/kept/Kept notes.html', await readFile('wikis/kept/Kept notes.html'));
+		await Promise.all([page.waitForEvent('download'), download.click()]);
+		await message(without);
 		// A file that cannot be read, e.g. replaced meanwhile: no ZIP, nor the wiki file in its
 		// place, which "Download" gives. The page says why, with the browser's reason, whose full
 		// stop the parentheses do without.
@@ -1562,6 +1583,9 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.reload();
 		await row.waitFor();
 		assert.deepEqual(await row.locator('button').allTextContents(), ['Download', 'Remove']);
+		await writeFile('wikis/kept/tiddlers/Loader test.json', JSON.stringify([{ title: 'Loader test', text: 'typed since' }]));
+		await Promise.all([page.waitForEvent('download'), download.click()]);
+		await message(later);
 		// A new empty wiki, downloaded from tiddlywiki.com into the storage.
 		const counted = await serveEmptyWiki(wikis.current);
 		try {
