@@ -521,23 +521,45 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(requests(world, 'PUT')[1].headers['if-match'], afterFirst, 'over the version of the first save');
 	});
 
-	test('on a server that answers a PUT without an ETag, a version that another device writes right after the save is not taken for this save: the next one is a conflict', async () => {
-		const { saver, wiki, world } = open({ server: { putEtags: false } });
-		await saver.ready;
-		let put = false;
-		world.beforeRequest = method => {
-			if (method === 'HEAD' && put) {
-				world.beforeRequest = null;
-				world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
-			}
-			put = put || method === 'PUT';
-		};
-		assert.equal((await save(saver, wikiPage('mine', 'r2'))).error, null);
-		assert.equal(world.beforeRequest, null, 'changed meanwhile');
-		await save(saver, wikiPage('mine again', 'r3'));
-		assert.equal(status(wiki).state, 'conflict');
-		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
-	});
+	for (const gzip of [false, true]) {
+		const where = 'on a server that answers a PUT without an ETag' + (gzip ? ' and compresses pages, so that HEAD gives no size' : '');
+
+		test(where + ', a version that another device writes right after the save is not taken for this save: the next one is a conflict', async () => {
+			const { saver, wiki, world } = open({ server: gzip ? { webDav: true, gzip } : { putEtags: false } });
+			await saver.ready;
+			let put = false;
+			world.beforeRequest = method => {
+				if (method === 'HEAD' && put) {
+					world.beforeRequest = null;
+					world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+				}
+				put = put || method === 'PUT';
+			};
+			assert.equal((await save(saver, wikiPage('mine', 'r2'))).error, null);
+			assert.equal(world.beforeRequest, null, 'changed meanwhile');
+			await save(saver, wikiPage('mine again', 'r3'));
+			assert.equal(status(wiki).state, 'conflict');
+			assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+		});
+
+		test(where + ', a file that a script changed after a save, and left with its mark, is a conflict', async () => {
+			const { saver, wiki, world } = open({ server: gzip ? { webDav: true, gzip } : { putEtags: false } });
+			await saver.ready;
+			assert.equal((await save(saver, wikiPage('mine', 'r2'))).error, null);
+			const changed = wikiPage('mine, and what a script added', 'r2');
+			world.writeFile('notes/notes.html', changed);
+			await save(saver, wikiPage('mine again', 'r3'));
+			assert.equal(status(wiki).state, 'conflict');
+			assert.equal(world.content('notes/notes.html'), changed);
+			// Rewritten as it was, e.g. by a sync tool, it is this tab's file still.
+			const other = open({ server: gzip ? { webDav: true, gzip } : { putEtags: false } });
+			await other.saver.ready;
+			assert.equal((await save(other.saver, wikiPage('mine', 'r2'))).error, null);
+			other.world.writeFile('notes/notes.html', wikiPage('mine', 'r2'));
+			assert.equal((await save(other.saver, wikiPage('mine again', 'r3'))).error, null);
+			assert.equal(other.world.content('notes/notes.html'), wikiPage('mine again', 'r3'));
+		});
+	}
 
 	test('on a server that answers a PUT without an ETag and alters what it stores, the next save goes over it: the file has the mark of the save', async () => {
 		const { saver, wiki, world } = open({ server: { putEtags: false } });
@@ -595,6 +617,20 @@ describe('on a server that takes PUT, such as the loader', () => {
 		await save(saver, wikiPage('v4', 'r4'));
 		assert.equal(status(wiki).state, 'conflict');
 		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+	});
+
+	test('a server without ETags that compresses the page and adds to it: saves go on, and the whole file is not read for each', async () => {
+		const { saver, wiki, world } = open({ server: { etags: false } });
+		world.answerWith = method => method === 'HEAD' || method === 'GET' ? {
+			status: 200, headers: { 'content-type': 'text/html', 'content-encoding': 'br' },
+			body: method === 'GET' ? world.content('notes/notes.html') + '<script src="/added.js"></script>' : null
+		} : null;
+		await saver.ready;
+		for (const text of ['v2', 'v3', 'v4']) {
+			assert.equal((await save(saver, wikiPage(text, text))).error, null, status(wiki).error);
+			assert.equal(status(wiki).state, 'ready');
+			assert.equal(world.content('notes/notes.html'), wikiPage(text, text));
+		}
 	});
 
 	test('a server that fails with a page of its own: the message gives the status once', async () => {

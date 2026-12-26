@@ -9,7 +9,7 @@ server takes PUT. One interface for the backups, and for other plugins.
 \*/
 import { hasFile, removeFile, writeFile } from "./files";
 import { folderLister } from "./listing";
-import { answersDone, notDone } from "./server";
+import { answersDone, etagOf, notDone, stripWeakEtag } from "./server";
 
 // A file or folder in a listing. A folder has no size, time or ETag.
 export interface StorageEntry {
@@ -68,18 +68,6 @@ export function namedError(name: string, message: string): Error {
     const error = new Error(message);
     error.name = name;
     return error;
-}
-
-// The ETag of the file that `response` gives, as If-Match takes it: without what Apache, or Caddy,
-// adds to it when it compresses the file, e.g. "-gzip".
-export function etagOf(response: Response): string | null {
-    const etag = stripWeakEtag(response.headers.get("etag"));
-    return etag && response.headers.get("content-encoding") ? etag.replace(/-(?:gzip|br|zstd|deflate)"$/, '"') : etag;
-}
-
-// Strips the leading W/ of a weak ETag so it can be compared and sent in If-Match.
-export function stripWeakEtag(etag: string | null | undefined): string | null {
-    return etag ? etag.replace(/^W\//, "") : null;
 }
 
 const notFound = (path: string) => namedError("NotFoundError", `There is no "${path}".`);
@@ -385,17 +373,22 @@ export function fetchStorage(address: string): WikiStorage {
         if (![404, 409, 500].includes(response.status) || names.length <= 1) {
             return response;
         }
-        // From the top: a folder is created only in one that exists. 405: it is there.
-        let created = false;
+        // From the top: a folder is created only in one that exists. 405: it is there. Apache
+        // answers 403 for one that another request creates at the same time.
+        let created = false, refused: Error | null = null;
         for (let depth = 1; depth < names.length; depth++) {
             const made = await window.fetch(urlOf(names.slice(0, depth), true), { method: "MKCOL" });
-            if (!made.ok && made.status !== 405) {
-                throw await notDone(`Could not create the folder "${names.slice(0, depth).join("/")}"`, made);
+            if (!made.ok && made.status !== 405 && !refused) {
+                refused = await notDone(`Could not create the folder "${names.slice(0, depth).join("/")}"`, made);
             }
             created = created || made.ok;
         }
         // Another write may have created them meanwhile. A 500 may have another reason.
-        return created || response.status !== 500 ? send() : response;
+        const again = created || refused || response.status !== 500 ? await send() : response;
+        if (refused && [404, 409, 500].includes(again.status)) {
+            throw refused;
+        }
+        return again;
     };
     const matchesServerEntry = async (path: string, checked: CheckedExpected): Promise<boolean> => {
         const current = await storage.entry(path);

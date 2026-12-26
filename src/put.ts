@@ -11,10 +11,10 @@ import { logDebug } from "./config";
 import { ConflictHelp, SaveError } from "./errors";
 import { pageAddress, pageName } from "./page";
 import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, startRevision, textRevision } from "./conflict";
-import { answersDone, RedirectError, serverAnswer, serverTakesPut, statusAnd, statusOf } from "./server";
+import { answersDone, etagOf, RedirectError, serverAnswer, serverTakesPut, statusAnd, statusOf } from "./server";
 import { SaverStatus } from "./status";
 import { BackupPlace, Backups } from "./backups";
-import { etagOf, fetchStorage, fileOf, WikiStorage } from "./storage";
+import { fetchStorage, fileOf, WikiStorage } from "./storage";
 
 // What the start of the file tells: the server's ETag for it, without the W/ of a weak one, or
 // null when it gives none; and the file's revision mark, or null.
@@ -139,8 +139,8 @@ export class ServerWiki {
     // the start of the file is read: a file with this page's mark, rewritten unchanged e.g. by a
     // sync tool, is known again; one with another mark is a conflict. After a save, another
     // size is another content, whatever the mark says: a text editor or a script leaves the mark
-    // as it was. An answer that is not the file's, such as an error or a compressed page, gives
-    // no size. A file that is gone has nothing to lose: the save creates it again. Gives
+    // as it was. A compressed page gives no size: then the whole file is read, where its ETag
+    // says that it changed. An answer that is not the file's, such as an error, gives none either. A file that is gone has nothing to lose: the save creates it again. Gives
     // whether the file is as this tab last wrote it.
     async check(conflicts: ConflictCheck): Promise<boolean> {
         const response = await window.fetch(this.address, { method: "HEAD", cache: "no-store" });
@@ -158,8 +158,10 @@ export class ServerWiki {
             this.etag = etag;
             return false;
         }
-        const size = response.ok && !response.headers.get("content-encoding") ? response.headers.get("content-length") : null;
-        if (this.size !== null && size && Number(size) !== this.size) {
+        const compressed = response.ok && response.headers.get("content-encoding");
+        const whole = compressed && etag !== null && this.size !== null ? await this.current() : null;
+        const size = whole ? whole.size : response.ok && !compressed ? Number(response.headers.get("content-length")) : 0;
+        if (this.size !== null && size && size !== this.size) {
             if (await this.acceptContentOnly(conflicts)) {
                 return false;
             }
@@ -206,14 +208,15 @@ export class ServerWiki {
             // whatever the size: Tiddlyhost gives none for HEAD.
             const head = await window.fetch(this.address, { method: "HEAD", cache: "no-store" }).catch(() => null);
             etag = head && head.ok ? etagOf(head) : null;
-            const length = head && head.ok && !head.headers.get("content-encoding") ? head.headers.get("content-length") : null;
+            const compressed = head && head.ok && head.headers.get("content-encoding");
+            const length = head && head.ok && !compressed ? head.headers.get("content-length") : null;
             if ((etag === null || etag === this.etag) && length && Number(length) !== size) {
                 logDebug("After the save, the wiki file has %o bytes, not the %o sent", length, size);
                 throw new SaveError(`The server did not save "${this.name}": the file there does not have the size of what was sent`, undefined, "ask");
             }
-            if (Number(length) && Number(length) !== size) {
-                // Another version may have come right after the save. Without its ETag, the next
-                // save finds another size, and stops as a conflict.
+            if (etag !== null && (compressed || (Number(length) && Number(length) !== size))) {
+                // Another version may have come right after the save: the file's mark tells. Without
+                // its ETag, the next save finds another size, and stops as a conflict.
                 const start = await this.start().catch(() => null);
                 etag = start && start.revision === textRevision(text) ? start.etag : null;
             }

@@ -347,13 +347,24 @@ describe('the wiki\'s storage on a server that takes PUT', () => {
 	});
 
 	test('on a WebDAV server, files written at the same time into a folder it lacks are all written, whichever creates the folder', async () => {
-		for (const missingFolder of [409, 404]) {
+		// What the server answers for a folder it lacks, and for the MKCOL of one that another
+		// request just created: Apache gives 403 when both run at once.
+		for (const [missingFolder, there] of [[409, 405], [404, 405], [409, 403]]) {
 			const world = new World();
 			world.dirs.add('notes');
 			const storage = serverOnly.make(world, { webDav: true, missingFolder });
+			world.answerWith = (method, path) => (method === 'MKCOL' && world.dirs.has('notes/' + path.replace(/\/$/, '')) ? { status: there, headers: {} } : null);
 			await Promise.all(['a', 'b', 'c'].map(name => storage.write(`files/new/${name}.txt`, name)));
 			assert.deepEqual(['a', 'b', 'c'].map(name => world.content(`notes/files/new/${name}.txt`)), ['a', 'b', 'c']);
 		}
+	});
+
+	test('on a WebDAV server, a folder that cannot be created is an error with the server\'s answer for it', async () => {
+		const world = new World();
+		world.dirs.add('notes');
+		const storage = serverOnly.make(world, { webDav: true });
+		world.answerWith = method => (method === 'MKCOL' ? { status: 403, headers: {} } : null);
+		await assert.rejects(storage.write('files/new/a.txt', 'a'), /Could not create the folder "files": 403/);
 	});
 
 	test('on Apache that compresses files (mod_deflate), whose ETags then end in "-gzip": put() and delete() take the ETag of an entry, a file and a listing', async () => {
