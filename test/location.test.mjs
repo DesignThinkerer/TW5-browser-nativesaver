@@ -692,6 +692,50 @@ describe('"Remember the wiki file between visits" turned off, for a wiki opened 
 		assert.equal(world.content('wiki.html'), 'v2');
 	});
 
+	for (const style of ['single-file', 'single-file-folder']) {
+		test(`turned on once the ${style === 'single-file' ? 'file' : 'folder'} is chosen: it is remembered at once, for the next visit`, async () => {
+			const first = await savedOnce('v1', { url: DISK, settings: { 'save-style': style } });
+			assert.equal(status(first.wiki).remembered, 'no');
+			first.wiki.changeSetting('allow-indexedDB?', 'yes');
+			await first.saver.idle();
+			assert.equal(status(first.wiki).remembered, 'yes');
+			const second = reopen(first, { url: DISK, settings: { 'save-style': style, ...remembering } });
+			await second.saver.ready;
+			assert.equal(status(second.wiki).state, 'ready');
+			assert.equal((await save(second.saver, 'v1')).error, null);
+			assert.equal(first.world.pickerCalls.length, 1, 'chosen once in all');
+		});
+	}
+
+	test('turned off, then on again: this visit\'s file is remembered again', async () => {
+		const { browser, wiki, saver } = await savedOnce('v1', { url: DISK, settings: remembering });
+		wiki.changeSetting('allow-indexedDB?', 'no');
+		wiki.changeSetting('allow-indexedDB?', 'yes');
+		await saver.idle();
+		assert.equal((await storedKeys(browser.indexedDB)).length, 1);
+		assert.equal(status(wiki).remembered, 'yes');
+	});
+
+	test('turned on, then "Forget the file": the file is not remembered', async () => {
+		const { browser, wiki, saver } = await savedOnce('v1', { url: DISK });
+		wiki.changeSetting('allow-indexedDB?', 'yes');
+		await new Promise(resolve => setTimeout(resolve, 0));
+		saver.reset();
+		await saver.idle();
+		assert.deepEqual(await storedKeys(browser.indexedDB), []);
+		assert.deepEqual([status(wiki).state, status(wiki).remembered], ['choose', 'no']);
+	});
+
+	test('turned on with no file chosen yet: nothing is remembered', async () => {
+		const browser = createBrowser({ url: DISK });
+		const wiki = createWiki();
+		const { saver } = startSaver(browser, wiki);
+		await saver.ready;
+		wiki.changeSetting('allow-indexedDB?', 'yes');
+		await saver.idle();
+		assert.equal(status(wiki).remembered, 'no');
+	});
+
 	test('turned off before the wiki opens: the file is forgotten when it opens', async () => {
 		const first = await savedOnce('v1', { url: DISK, settings: remembering });
 		const second = reopen(first, { url: DISK, settings: { 'allow-indexedDB?': 'no' } });

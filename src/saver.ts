@@ -14,7 +14,7 @@ import { SaveError } from "./errors";
 import { promptReadWrite, queryReadWrite } from "./files";
 import { canUseIndexedDB, forgetRememberedHandle } from "./remembered";
 import { finishFolderOrSave, FolderSource, inFilesBefore, isContentOnlySnapshot, onSaverPeerSaved, onSaverSaveDone, onSaverSaveStart, provideWikiFolder, tiddlerFilesActive } from "./folder";
-import { fileOfOtherStyle, fileToStartIn, findLocation, locationName, permissionHandleFor, pickerId, SaveLocation } from "./location";
+import { fileOfOtherStyle, fileToStartIn, findLocation, locationName, permissionHandleFor, pickerId, rememberIfAllowed, SaveLocation } from "./location";
 import { ServerWiki, serverWiki } from "./put";
 import { allowRefusedStatus, canSaveHere, clearSaverDirty, EMPTY_STATUS, failureOutcome, hasFilePickers, LeftLocation, pageStatus, readyStatus, savedStatus, SaverState, SaverStatus, shouldShowWelcome, statusAfterReset, statusOnStyleSwitch, tabSaverState, triggerSave, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
@@ -330,7 +330,7 @@ class FileSystemSaver implements TWSaver {
         this.tabs.attachAfterSaver();
         this.listenToButtons();
         onPageShown(() => this.lookAtFile());
-        onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.forgetIfNotAllowed());
+        onSettingChange(this.wiki, ALLOW_INDEXED_DB_FIELD, () => this.rememberIfAllowed());
         onSettingChange(this.wiki, SAVER_STYLE_FIELD, () => this.styleChanged());
         let state: SaverState = this.hasPickers ? "choose" : "unsupported";
         // Where to list the backups right away: on the server, or in the remembered folder.
@@ -479,12 +479,14 @@ class FileSystemSaver implements TWSaver {
         return silent ? null : outcome.alert;
     }
 
-    // Without "Remember the wiki file between visits", what is remembered is deleted: every page
-    // opened from disk could read it. This visit keeps its file.
-    private forgetIfNotAllowed() {
-        if (this.hasPickers && !canUseIndexedDB(this.wiki)) {
-            this.queue = this.queue.then(forgetRememberedHandle);
-            this.updateStatus({ remembered: "no" });
+    // "Remember the wiki file between visits" changed: the file in use is remembered or forgotten.
+    private rememberIfAllowed() {
+        if (this.hasPickers) {
+            this.enqueue(async () => {
+                const location = this.location, changes = await rememberIfAllowed(this.wiki, location);
+                // Unless it was forgotten meanwhile, by "Forget the file".
+                this.updateStatus(location === this.location ? changes : {});
+            });
         }
     }
 

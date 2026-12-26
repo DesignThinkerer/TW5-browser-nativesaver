@@ -10,7 +10,7 @@ import { logDebug, SaverStyle, setting, TWWiki, UNIQUE_PLUGIN_ID, usesFolder, wi
 import { getWikiFileName, isServedFromFS, pageFileName } from "./page";
 import { errorName, goneMessage, locationError, notAllowedMessage, SaveError } from "./errors";
 import { ensurePermission, folderExists, hasFile } from "./files";
-import { pageHash, readRememberedHandle, rememberHandle } from "./remembered";
+import { canUseIndexedDB, forgetRememberedHandle, pageHash, readRememberedHandle, rememberHandle } from "./remembered";
 import { handleStorage, WikiStorage } from "./storage";
 
 // The pickers' id. Chrome opens a picker in the folder chosen last with the same id on the same
@@ -371,6 +371,23 @@ export async function rememberedWikiFile(wiki: TWWiki, isThisPage: IsThisPage, f
     }
     const name = await knownWikiFileName(handle as FileSystemDirectoryHandle, wiki, isThisPage, found);
     return name ? await (handle as FileSystemDirectoryHandle).getFileHandle(name) : null;
+}
+
+// After a change of "Remember the wiki file between visits", with `location` in use, if any. With
+// it, that file or folder is remembered for the next visits. Without it, what is remembered is
+// deleted: every page opened from disk could read it. This visit keeps its file. Gives the status.
+export async function rememberIfAllowed(wiki: TWWiki, location: SaveLocation | null): Promise<{ remembered?: "yes" | "no" }> {
+    const allowed = canUseIndexedDB(wiki);
+    if (!allowed) {
+        await forgetRememberedHandle();
+    } else if (!location) {
+        return {};
+    }
+    const remembered = allowed && !!location && await rememberHandle(wiki, location.permissionHandle);
+    if (location) {
+        location.remembered = remembered;
+    }
+    return { remembered: remembered ? "yes" : "no" };
 }
 
 export function locationName(location: SaveLocation): string {
