@@ -50,6 +50,8 @@ Fixes from a review of the three plugins and of the loader.
 - **Tiddlers, drafts**: with two tabs, a draft could be deleted at the next opening, or come
   back without its last words. A tiddler changed elsewhere while its draft was open made the
   next opening ask what to do with the folder.
+- **Tiddlers, two tabs**: a tab opened just after an edit in another one put the older text back
+  there.
 - **Tiddlers, conflicts**: an edit made while the plugin wrote a conflict copy was lost, and a
   save tried again after a failure could replace the version of another tab.
 - **Tiddlers, "Load"** replaced code of the wiki, e.g. a startup action, with a file of the same

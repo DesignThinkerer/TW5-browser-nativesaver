@@ -283,8 +283,8 @@ plugins have one version and are released together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 597 of its 600 lines, `folder.ts` at 598, `tabs.ts` at 596, `storage.ts` at 591,
-  and in `tiddler-files/`, `store.ts` and `adaptor.ts` at 599 and `reconcile.ts` at 585:
+- `saver.ts`, `folder.ts` and `tabs.ts` are at 599 of their 600 lines, `storage.ts` at 591,
+  `conflict.ts` at 590, and in `tiddler-files/`, `store.ts` and `adaptor.ts` at 599 and `reconcile.ts` at 585:
   a new feature there starts by moving code out.
 - The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
   until the user selects its setting. That takes a save and a reload after installing it, and
@@ -379,7 +379,12 @@ plugins have one version and are released together.
   revision it went over, not the one at the time it was prepared: two saves can overlap.
 - Two tabs follow each other, or neither does. Where only one of them takes the "sync" of the
   other, its next edit of a tiddler replaces the other's, which is then nowhere. So a condition
-  on taking a "sync" has to give the same answer in both tabs, whichever message comes first.
+  on taking a "sync" has to give the same answer in both tabs, whichever message comes first. Two
+  tabs with no version of the file in common (`sharesVersion`) drop each other, and a tab that drops
+  another one greets the tabs again: that tab may just have been taking its save.
+- With tiddler files, a page can go on from a version of the wiki file whose changes are in the
+  files, but not in the page. It tells the other tabs the version before (`inPage` in
+  `conflict.ts`): with the file's, they took its older text as an edit made over it.
 - Chrome drops the access to a folder once no page or worker has a handle of it, and on
   Android a handle read from IndexedDB does not get it back without a click (Chromium's
   source, not tried). So `sw.js` keeps the folder last read for each wiki (`folders`), and its
