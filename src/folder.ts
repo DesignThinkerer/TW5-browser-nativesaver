@@ -119,7 +119,7 @@ function maybeScheduleSnapshot() {
 }
 
 function flushPendingWikiChanges() {
-    if (!source || !tiddlerFilesActive()) {
+    if (!source || !tiddlerFiles) {
         return;
     }
     const { wiki } = source;
@@ -169,7 +169,8 @@ export function provideWikiFolder(from: FolderSource) {
             return;
         }
         try {
-            if (!tiddlerFilesActive()) {
+            // Also while they are not active, e.g. in an encrypted wiki: see changedSinceSave().
+            if (!tiddlerFiles) {
                 return;
             }
             let dirty = false;
@@ -320,6 +321,12 @@ export async function isContentOnlySnapshot(baseline: Baseline, file: File): Pro
 export function markSnapshotDirty(): void {
     changeGen++;
     maybeScheduleSnapshot();
+}
+
+// For the tiddler files plugin: whether the wiki has changes that no save of its file had, e.g. what
+// was typed while one was written. TiddlyWiki counts none with a sync adaptor.
+export function changedSinceSave(): boolean {
+    return changeGen > savedGen;
 }
 
 // Renders and writes a snapshot via TiddlyWiki's saverHandler with method "autosave", so turning

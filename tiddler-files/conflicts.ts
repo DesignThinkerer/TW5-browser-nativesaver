@@ -388,7 +388,8 @@ export class FallbackCoordinator {
     constructor(
         private readonly wiki: any,
         private readonly isActive: () => boolean,
-        private readonly isDestroyed: () => boolean
+        private readonly isDestroyed: () => boolean,
+        private readonly changedSinceSave: () => boolean
     ) {
         const status = this.wiki.getTiddler(SAVER_STATUS);
         this.lastObservedSave = status && status.fields ? String(status.fields["last-saved"] || "") : "";
@@ -450,7 +451,7 @@ export class FallbackCoordinator {
             return false;
         }
         this.lastObservedSave = lastSaved;
-        this.fallbackDirty = false;
+        this.fallbackDirty = !this.isActive() && this.changedSinceSave();
         const handler = typeof $tw !== "undefined" && $tw.saverHandler;
         if (handler) {
             handler.numChanges = 0;

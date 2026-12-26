@@ -20,8 +20,8 @@ import { getStore, getSyncer, readHeadManifest, setStore, storeIntoWiki, Tiddler
 const folderApi = (() => {
     try { return hasSaver ? require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js") : null; } catch { return null; }
 })();
-const { isPeerChange, markSnapshotDirty, registerTiddlerFiles, saveSnapshot, wikiStorage, withWikiSaveLock, storageOnWebDav = async () => false } = folderApi || {
-    isPeerChange: () => false, markSnapshotDirty: () => {}, registerTiddlerFiles: () => () => {},
+const { changedSinceSave = () => false, isPeerChange, markSnapshotDirty, registerTiddlerFiles, saveSnapshot, wikiStorage, withWikiSaveLock, storageOnWebDav = async () => false } = folderApi || {
+    changedSinceSave: () => false, isPeerChange: () => false, markSnapshotDirty: () => {}, registerTiddlerFiles: () => () => {},
     saveSnapshot: async () => false, wikiStorage: async () => null, withWikiSaveLock: <T>(run: () => Promise<T>) => run()
 };
 
@@ -66,7 +66,7 @@ export class TiddlerFilesAdaptor {
         this.store = getStore(this.wiki) || new TiddlerFilesStore(this.wiki);
         setStore(this.wiki, this.store);
         this.store.setActiveCheck(() => this.isActive());
-        this.fallback = new FallbackCoordinator(this.wiki, () => this.isActive(), () => this.destroyed);
+        this.fallback = new FallbackCoordinator(this.wiki, () => this.isActive(), () => this.destroyed, changedSinceSave);
 
         this.preboot = consumePrebootHandoff();
         this.bootManifest = this.preboot ? this.preboot.manifest : readHeadManifest();
@@ -300,6 +300,8 @@ export class TiddlerFilesAdaptor {
         }
         if (!applicable) {
             this.flushSyncer();
+            // The syncer, with no task left, shows the wiki as saved.
+            this.fallback.preserveDirtyDom();
         }
     }
 

@@ -1398,6 +1398,39 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 		}
 	});
 
+	for (const encrypted of [false, true]) {
+		test('a wiki saved as one file, ' + (encrypted ? 'as it is encrypted' : 'on a server that takes no other') + ': asks before closing with what was typed while a save was written', async () => {
+			const world = new World();
+			world.dirs.add('folder');
+			world.served = 'folder';
+			world.putServer = { tiddlers: encrypted, etags: true, listing: true };
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			const tab = openAdaptorTab({ world, url: 'https://example.com/folder/wiki.html', encrypted });
+			try {
+				await tab.flushAndWait();
+				world.answerDelayMs = 60;
+				tab.wiki.addTiddler({ title: 'Other', text: 'edited' });
+				await until(() => tab.saveWikiCalls.length > 0, 'the automatic save');
+				await sleep(20);
+				tab.wiki.addTiddler({ title: "Draft of 'Note'", text: 'typed meanwhile', 'draft.of': 'Note', 'draft.title': 'Note' });
+				await tab.flushAndWait();
+				await sleep(150);
+				assert.doesNotMatch(world.content('folder/wiki.html'), /typed meanwhile/);
+				assert.equal(tab.body.classList.contains('tc-dirty'), true);
+				assert.equal(tab.runUnloadTasks().messages.length, 1);
+				// Once saved, there is nothing to ask.
+				world.answerDelayMs = 0;
+				await tab.tw.saverHandler.saveWiki();
+				await sleep(50);
+				await tab.flushAndWait();
+				assert.equal(tab.body.classList.contains('tc-dirty'), false);
+				assert.equal(tab.runUnloadTasks().messages.length, 0);
+			} finally {
+				tab.close();
+			}
+		});
+	}
+
 	test('TabSync over http(s): follower skips duplicate writes and adopts peer file revision so next edit saves without conflict', async () => {
 		const world = new World();
 		world.dirs.add('folder');
