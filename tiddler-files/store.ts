@@ -391,7 +391,9 @@ export class TiddlerFilesStore {
             }
             const { bytes, text } = await readBytesAndText(file);
             const tiddler = deserializeTiddlerFile(entry.name, text);
-            if (!tiddler || !canReadFromFolder(tiddler, "tiddlers")) {
+            const current = tiddler && this.wiki.tiddlerExists(tiddler.fields.title) ? this.wiki.getTiddler(tiddler.fields.title) : null;
+            // No file replaces code of the wiki.
+            if (!tiddler || !canReadFromFolder(tiddler, "tiddlers") || (current && tiddlerGroup(current) !== "content")) {
                 continue;
             }
             parsedList.push({

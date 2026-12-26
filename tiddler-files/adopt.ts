@@ -95,7 +95,11 @@ export async function scanFolder(wiki: any, storage: WikiStorage): Promise<Folde
     const scan: FolderScan = { same: [], differ: [] };
     for (const [title, found] of [...byTitle].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
         const current = wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null;
-        const same = current && tiddlerGroup(current, lookup, wiki) === "content" && sameContent(current, found.tiddler);
+        // No file replaces code of the wiki, as at any opening: it is left as it is.
+        if (current && tiddlerGroup(current, lookup, wiki) !== "content") {
+            continue;
+        }
+        const same = current && sameContent(current, found.tiddler);
         (same ? scan.same : scan.differ).push(found);
     }
     return scan;

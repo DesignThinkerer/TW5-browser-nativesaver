@@ -448,6 +448,40 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			}
 		});
 
+		test('"Load" replaces no code of the wiki by a file with the same title, and such a file is not counted', async () => {
+			const STARTUP = { title: 'Startup', tags: '$:/tags/StartupAction', text: '<$action-navigate $to="Home"/>' };
+			const seedStartup = w => {
+				w.dirs.add('folder/tiddlers');
+				w.writeFile('folder/tiddlers/Startup.tid', 'title: Startup\n\na note from another wiki');
+			};
+			const seedBoth = w => {
+				seedStartup(w);
+				w.writeFile('folder/tiddlers/Note.tid', 'title: Note\n\ndisk note');
+			};
+			// With the startup action's file alone, there is nothing to ask.
+			for (const [seed, count] of [[seedBoth, '1'], [seedStartup, null]]) {
+				const { world, url, onDisk } = backend.makeWorld(seed);
+				const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [STARTUP, { title: 'Local', text: 'local only' }] });
+				try {
+					await tab.flushAndWait();
+					const asked = tab.wiki.getTiddler(LOAD_FILES_STATE);
+					if (asked) {
+						await loadFolderFiles(tab);
+					}
+					await savedWithManifest(tab);
+					const startup = tab.wiki.getTiddler('Startup');
+					assert.deepEqual([startup.fields.text, startup.fields.tags], [STARTUP.text, [STARTUP.tags]], 'the startup action stays');
+					assert.equal(world.content('folder/tiddlers/Startup.tid'), 'title: Startup\n\na note from another wiki', 'and the file is left as it is');
+					assert.equal(asked ? asked.fields.count : null, count, 'the files that would change the wiki');
+					assert.equal(tab.wiki.getTiddlerText('Note'), count ? 'disk note' : undefined);
+					assert.deepEqual(titlesIn(tab.formatMod.extractManifest(lastSnapshot(tab)).tiddlers), count ? ['Local', 'Note'] : ['Local']);
+					assert.equal(tab.alerts().length, 0);
+				} finally {
+					tab.close();
+				}
+			}
+		});
+
 		test('"Keep the wiki\'s" writes nothing to the folder for this visit, and the next opening asks again', async () => {
 			const { world, url, onDisk } = backend.makeWorld(seedNodeFolder);
 			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: wikiTiddlers });
