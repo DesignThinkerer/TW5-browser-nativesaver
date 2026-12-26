@@ -138,7 +138,7 @@ class FileSystemSaver implements TWSaver {
     }
 
     private clearTarget() {
-        this.location = null;
+        this.location = this.left = null;
         this.askForLocation = true;
         this.rememberedPlace = null;
         this.backups.clear();

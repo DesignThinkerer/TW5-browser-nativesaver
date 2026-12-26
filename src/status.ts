@@ -85,7 +85,8 @@ export const EMPTY_STATUS: SaverStatus = {
 };
 
 export interface LeftLocation {
-    location: SaveLocation;
+    // Null for the remembered file or folder, not in use yet.
+    location: SaveLocation | null;
     status: Partial<SaverStatus>;
 }
 
@@ -161,11 +162,13 @@ export function statusOnStyleSwitch(status: SaverStatus, current: SaveLocation |
         return null;
     }
     const matching = current && usesFolder(current.style) === usesFolder(style) ? current : null;
-    const restored = left && left.location === matching ? left.status : { state: "ready" as SaverState };
+    const restored = matching && left && left.location === matching ? left.status : { state: "ready" as SaverState };
+    const back = !current && left && !left.location ? left.status : null;
     const { state, error, "can-reload": canReload, "website-version": websiteVersion } = status;
-    const nextLeft = matching || !current ? null : { location: current, status: { state, error, "can-reload": canReload, "website-version": websiteVersion } };
-    const changes = matching ? { ...restored, file: locationName(matching) }
-        : { state: "choose" as SaverState, file: "", error: "", "can-reload": "" as const, "website-version": "" as const };
+    const nextLeft = matching || back || !status.file ? null
+        : { location: current, status: { state, error, file: status.file, "can-reload": canReload, "website-version": websiteVersion } };
+    const changes = back || (matching ? { ...restored, file: locationName(matching) }
+        : { state: "choose" as SaverState, file: "", error: "", "can-reload": "" as const, "website-version": "" as const });
     return { left: nextLeft, changes };
 }
 

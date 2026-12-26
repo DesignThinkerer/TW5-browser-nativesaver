@@ -707,6 +707,26 @@ describe('"Remember the wiki file between visits" turned off, for a wiki opened 
 		});
 	}
 
+	for (const [url, permission, state] of [[undefined, 'granted', 'ready'], [DISK, 'prompt', 'allow']]) {
+		test(`"Save to" changed, then set back before the first save of a visit: the status is as it was, "${state}"`, async () => {
+			const first = await savedOnce('v1', { url, settings: remembering });
+			first.world.permission = permission;
+			const { saver, wiki } = reopen(first, { url, settings: remembering });
+			await saver.ready;
+			const shown = () => [status(wiki).state, status(wiki).file];
+			assert.deepEqual(shown(), [state, 'wiki.html']);
+			wiki.changeSetting('save-style', 'single-file-folder');
+			assert.deepEqual(shown(), ['choose', '']);
+			wiki.changeSetting('save-style', 'single-file');
+			assert.deepEqual(shown(), [state, 'wiki.html']);
+			wiki.changeSetting('save-style', 'single-file-folder');
+			saver.reset();
+			wiki.changeSetting('save-style', 'single-file');
+			assert.deepEqual(shown(), ['choose', ''], 'not after "Forget the file"');
+			await saver.idle();
+		});
+	}
+
 	test('turned on during a save, then another file chosen before it ends: that one is remembered', async () => {
 		const first = await savedOnce(wikiPage('v1', 'r1'), { url: DISK });
 		const { world, wiki, saver } = first;
