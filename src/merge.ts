@@ -148,12 +148,12 @@ export function same(a: any, b: any): boolean {
     return result;
 }
 
-// What each side added, changed or deleted since `baseline`, the file's version being `theirs`.
+// What each side added, changed or deleted since `baseline`, the file's version being `theirs`,
+// and this page's `ours`.
 // A change made alike on both sides is no difference. A tiddler open in edit mode on this page
 // counts as changed here: saving it there would replace the file's version.
-export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<string, any>): Changes {
+export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<string, any>, ours = baseline.snapshot(wiki) || new Map<string, any>()): Changes {
     const base = baseline.tiddlers || new Map<string, any>();
-    const ours = baseline.snapshot(wiki) || new Map<string, any>();
     const editing = new Set<string>();
     wiki.each(tiddler => {
         if (tiddler.fields["draft.of"]) {
@@ -392,7 +392,7 @@ export class ChangeReport {
             if (read.tiddlers) {
                 const base = this.baseline.tiddlers || new Map<string, any>();
                 const ours = this.baseline.snapshot(this.wiki) || new Map<string, any>();
-                const changes = changesSince(this.baseline, this.wiki, read.tiddlers);
+                const changes = changesSince(this.baseline, this.wiki, read.tiddlers, ours);
                 const draftOnly = changes.both.filter(title => same(base.get(title), ours.get(title)));
                 take = toCombine(changes, base, read.tiddlers);
                 const list = (titles: string[]) => $tw.utils.stringifyList(titles);

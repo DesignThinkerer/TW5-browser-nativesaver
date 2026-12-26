@@ -224,6 +224,21 @@ describe('the lists in the status, for a conflict', () => {
 		assert.deepEqual(lists(status), ['Kept [[New one]]', 'Here', '']);
 	});
 
+	test('at each edit during a conflict, the wiki\'s tiddlers are taken once: a big wiki stays quick to type in', async () => {
+		const wiki = new $tw.Wiki();
+		wiki.addTiddler({ title: 'A', text: 'a' });
+		const { status, report, help } = inConflict(wiki, () => file(store([{ title: 'A', text: 'elsewhere' }])));
+		report.describe(help);
+		await until(() => status.changes === 'read', 'the file read');
+		let taken = 0;
+		const snapshot = report.baseline.snapshot;
+		report.baseline.snapshot = function(of) { taken++; return snapshot.call(this, of); };
+		wiki.addTiddler({ title: 'B', text: 'typed' });
+		await until(() => taken > 0, 'the lists made again');
+		await settled();
+		assert.equal(taken, 1);
+	});
+
 	test('say which listed tiddlers are new, and which side deleted them', async () => {
 		const wiki = new $tw.Wiki();
 		wiki.addTiddler({ title: 'Kept', text: 'k' });

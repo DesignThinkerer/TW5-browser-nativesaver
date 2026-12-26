@@ -211,6 +211,21 @@ $tw.boot.boot(() => {
 		settingsTitle: clickInConflict('Delta', false),
 		dialogRest: clickInConflict('3 more and 2 system tiddlers', true)
 	};
+	// How many titles the filters of the conflict in the settings enlist, for a long list.
+	const enlisted = count => {
+		$tw.wiki.addTiddler(new $tw.Tiddler({ title: '$:/temp/plugins/slaymaker1907/browser-nativesaver/status', state: 'conflict', file: 'wiki.html', changes: 'read', 'changed-in-file': Array.from({ length: count }, (_, i) => 'T' + i).join(' '), 'changed-on-page': '', 'changed-on-both': '' }));
+		const operators = $tw.wiki.getFilterOperators();
+		const enlist = operators.enlist;
+		let titles = 0;
+		operators.enlist = function() { const list = enlist.apply(this, arguments); titles += list.length; return list; };
+		try {
+			$tw.wiki.renderText('text/html', 'text/vnd.tiddlywiki', '<$vars nativeSaverView="' + P + '/ui/conflict"><$transclude tiddler="' + P + '/ui/state" mode="inline"/></$vars>');
+		} finally {
+			operators.enlist = enlist;
+		}
+		return titles;
+	};
+	result.enlisted = [enlisted(50), enlisted(100)];
 	// Multi-tab draft notice (in ViewTemplate and EditTemplate) and reload banner (in AboveStory).
 	$tw.wiki.addTiddler({ title: 'Kept', text: 'hello' });
 	$tw.wiki.addTiddler({ title: 'Other', text: 'world' });
