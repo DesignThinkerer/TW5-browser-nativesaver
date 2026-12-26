@@ -353,6 +353,12 @@ describe('the files of the folder, in respond() of the service worker', () => {
 		assert.equal(await textAt(folder, 'notes.html'), 'again');
 	});
 
+	test('PUT at the wiki\'s address leaves no empty wiki file when it was gone and the write fails', async () => {
+		const folder = fakeFolder({}, { failing: 'write' });
+		await assert.rejects(servedFrom(folder)('notes.html', { method: 'PUT', body: 'back' }), /The write failed/);
+		assert.equal(folder.children.has('notes.html'), false);
+	});
+
 	test('PUT under files/ creates a file (201) or replaces it (204), checking If-Match and If-None-Match', async () => {
 		const folder = folderOf();
 		const serve = servedFrom(folder);

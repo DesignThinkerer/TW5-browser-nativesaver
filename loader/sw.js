@@ -456,7 +456,15 @@ function save(request, wiki, givenHandle) {
 				throw error;
 			}
 		}
-		await writeWhole(handle, body);
+		try {
+			await writeWhole(handle, body);
+		} catch (error) {
+			if (created) {
+				// The next save would find an empty file there, and stop as a conflict.
+				await removeFromFolder(wiki.folder, wiki.file).catch(() => {});
+			}
+			throw error;
+		}
 		// The new ETag: with the old one, the next save would find a false conflict.
 		return new Response(null, { status: created ? 201 : 204, headers: { etag: etagOf(await handle.getFile()) } });
 	});
