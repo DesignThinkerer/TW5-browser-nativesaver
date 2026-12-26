@@ -189,13 +189,20 @@ export function forgetFound() {
 // A note of `sentences`: a full stop after each when there are several.
 const note = (sentences: string[]) => sentences.length === 1 ? sentences[0] : sentences.map(sentence => sentence + ".").join(" ");
 
-// Whether a tiddler of `type` holds a file as base64. TiddlyWiki says so for the types it knows; any
-// other one, e.g. video/quicktime, is text only when its name says so.
-const isBinary = (type: string = "text/vnd.tiddlywiki") => {
+// Whether a tiddler of `type` holds a file as base64. TiddlyWiki says so for the types it knows. For
+// any other one, e.g. video/quicktime or application/x-yaml, undefined: the file tells.
+const isBinary = (type: string = "text/vnd.tiddlywiki"): boolean | undefined => {
     const info = $tw.config.contentTypeInfo[type];
-    return info ? info.encoding === "base64" : !/^text\//.test(type);
+    return info ? info.encoding === "base64" : /^text\//.test(type) ? false : undefined;
 };
 const isBinaryTiddler = (title: string) => isBinary(($tw.wiki.getTiddler(title) || { fields: {} }).fields.type || undefined);
+
+// The content of `file` for a tiddler, as `binary` says: base64, or text. Undefined: text, unless
+// it has what no text has, a zero byte or bytes that are not UTF-8.
+async function contentOf(file: File, binary: boolean | undefined): Promise<string> {
+    const text = binary ? "" : await file.text();
+    return binary || (binary === undefined && /[\0\ufffd]/.test(text)) ? base64Of(await file.arrayBuffer()) : text;
+}
 
 let puttingBack = false;
 
@@ -226,7 +233,7 @@ export async function putBack() {
             try {
                 const file = await storage.read(path);
                 for (const binary of new Set(titles.map(isBinaryTiddler))) {
-                    content[String(binary)] = binary ? base64Of(await file.arrayBuffer()) : await file.text();
+                    content[String(binary)] = await contentOf(file, binary);
                 }
             } catch (err) {
                 failed.push(path);

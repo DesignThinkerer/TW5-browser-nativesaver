@@ -622,15 +622,21 @@ describe('the files moved out, on ' + core, () => {
 		assert.equal(world.content('notes/files/used.png'), 'PNG\u00e9');
 	});
 
-	test('puts back as base64 a file of a type TiddlyWiki does not know, e.g. a QuickTime video, and as text one of a type that is text', async () => {
-		const world = moved();
-		world.writeFile('notes/files/clip.mov', 'MOV\u00e9');
-		world.writeFile('notes/files/notes.org', 'org\u00e9');
-		$tw.wiki.addTiddler({ title: 'Old', type: 'video/quicktime', text: '', _canonical_uri: 'files/clip.mov' });
-		$tw.wiki.addTiddler({ title: 'New', type: 'text/org', text: '', _canonical_uri: 'files/notes.org' });
+	test('puts back a file of a type TiddlyWiki does not know as text when it is text, else as base64, e.g. a QuickTime video', async () => {
+		moved();
+		const bytes = { 'clip.mov': [0x52, 0xff, 0xfb, 0x90], 'black.bmp': [0x42, 0x4d, 0, 0, 1], 'config.yaml': [...Buffer.from('a: \u00e9')], 'old.org': [0x6f, 0xe9] };
+		$tw.testWikiStorage = { read: async path => new Blob([Uint8Array.from(bytes[path.replace('files/', '')])]) };
+		const types = { 'clip.mov': 'video/quicktime', 'black.bmp': 'image/x-bmp', 'config.yaml': 'application/x-yaml', 'old.org': 'text/org' };
+		for (const [name, type] of Object.entries(types)) {
+			$tw.wiki.addTiddler({ title: name, type, text: '', _canonical_uri: 'files/' + name });
+		}
 		await files().putBack();
-		assert.equal($tw.wiki.getTiddlerText('Old'), Buffer.from('MOV\u00e9').toString('base64'));
-		assert.equal($tw.wiki.getTiddlerText('New'), 'org\u00e9');
+		for (const name of ['clip.mov', 'black.bmp']) {
+			assert.equal($tw.wiki.getTiddlerText(name), Buffer.from(bytes[name]).toString('base64'));
+		}
+		assert.equal($tw.wiki.getTiddlerText('config.yaml'), 'a: \u00e9');
+		assert.equal($tw.wiki.getTiddlerText('old.org'), 'o\ufffd', 'its type says that it is text');
+		Object.keys(types).forEach(name => $tw.wiki.deleteTiddler(name));
 	});
 
 	test('says when a file cannot be read, and keeps its tiddler as it is', async () => {
