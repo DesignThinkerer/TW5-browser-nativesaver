@@ -405,8 +405,9 @@ export class FallbackCoordinator {
         this.lastObservedSave = status && status.fields ? String(status.fields["last-saved"] || "") : "";
     }
 
-    unloadWarning(event: any): string | undefined {
-        if (!this.isDestroyed() && !this.isActive() && this.isDirty()) {
+    // `codeUnsaved`: while the tiddlers have their files, only an edit of code can be in none.
+    unloadWarning(event: any, codeUnsaved: boolean): string | undefined {
+        if (!this.isDestroyed() && (codeUnsaved || (!this.isActive() && this.isDirty()))) {
             const msg = typeof $tw !== "undefined" && $tw.language && typeof $tw.language.getString === "function"
                 ? $tw.language.getString("UnsavedChangesWarning")
                 : "You have unsaved changes";
@@ -452,18 +453,21 @@ export class FallbackCoordinator {
         }
     }
 
-    onStatusChange() {
+    // Returns whether the wiki file was saved since the last call.
+    onStatusChange(): boolean {
         const status = this.wiki.getTiddler(SAVER_STATUS);
         const lastSaved = status && status.fields ? String(status.fields["last-saved"] || "") : "";
-        if (lastSaved && lastSaved !== this.lastObservedSave) {
-            this.lastObservedSave = lastSaved;
-            this.fallbackDirty = false;
-            const handler = typeof $tw !== "undefined" && $tw.saverHandler;
-            if (handler) {
-                handler.numChanges = 0;
-            }
-            this.syncDirtyDom();
+        if (!lastSaved || lastSaved === this.lastObservedSave) {
+            return false;
         }
+        this.lastObservedSave = lastSaved;
+        this.fallbackDirty = false;
+        const handler = typeof $tw !== "undefined" && $tw.saverHandler;
+        if (handler) {
+            handler.numChanges = 0;
+        }
+        this.syncDirtyDom();
+        return true;
     }
 
     syncDirtyDom() {

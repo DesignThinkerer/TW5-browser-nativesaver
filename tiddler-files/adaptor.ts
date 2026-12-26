@@ -45,6 +45,7 @@ export class TiddlerFilesAdaptor {
     private storage: WikiStorage | null = null;
     private storageReady = false;
     private modeApplicable = true;
+    // Whether code was edited since the wiki file was last saved.
     private pendingSnapshot = false;
     private reconciledConflicts = false;
     private reconciledStorage: WikiStorage | null = null;
@@ -96,7 +97,7 @@ export class TiddlerFilesAdaptor {
         this.changeListener = changes => this.onWikiChange(changes);
         this.wiki.addEventListener("change", this.changeListener);
         if (typeof $tw !== "undefined" && typeof $tw.addUnloadTask === "function") {
-            $tw.addUnloadTask((event: any) => this.fallback.unloadWarning(event));
+            $tw.addUnloadTask((event: any) => this.fallback.unloadWarning(event, this.pendingSnapshot));
         }
         if (typeof $tw !== "undefined" && $tw.rootWidget && typeof $tw.rootWidget.addEventListener === "function") {
             $tw.rootWidget.addEventListener("nst-load-files", () => this.chooseFolderFiles("load"));
@@ -188,8 +189,8 @@ export class TiddlerFilesAdaptor {
                 this.peerDeletes.delete(title);
             }
         }
-        if (changes[SAVER_STATUS]) {
-            this.fallback.onStatusChange();
+        if (changes[SAVER_STATUS] && this.fallback.onStatusChange()) {
+            this.pendingSnapshot = false;
         }
         if (changes[SAVER_STATUS] || changes[SAVER_SETTINGS] || changes[ENABLED_CONFIG] || changes["$:/isEncrypted"]) {
             void this.refreshStorage();
@@ -405,6 +406,7 @@ export class TiddlerFilesAdaptor {
     }
 
     private triggerCodeSnapshot() {
+        this.pendingSnapshot = true;
         this.fallback.triggerCodeSnapshot(saveSnapshot, saved => {
             this.pendingSnapshot = !saved;
         });

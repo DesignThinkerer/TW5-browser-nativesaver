@@ -230,6 +230,69 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 			}
 		});
 
+		// Code is in the wiki file only: no file of its own has it.
+		const CODE = { title: 'MyStartup', tags: '$:/tags/StartupAction', text: '<$action-setfield $tiddler=a text=b/>' };
+
+		test('asks before closing with a code edit that is not in the wiki file, with automatic saving disabled', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: [{ title: '$:/config/AutoSave', text: 'no' }] });
+			const save = async () => {
+				tab.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+				await tab.flushAndWait();
+			};
+			const inWikiFile = () => world.content('folder/wiki.html').includes(CODE.title);
+			try {
+				await tab.flushAndWait();
+				await save();
+				tab.wiki.addTiddler({ title: 'Text', text: 'x' });
+				await tab.flushAndWait();
+				assert.equal(tab.runUnloadTasks().messages.length, 0, 'an edit of content is in its file');
+
+				tab.wiki.addTiddler(CODE);
+				await tab.flushAndWait();
+				assert.equal(inWikiFile(), false);
+				assert.equal(tab.runUnloadTasks().messages.length, 1);
+
+				await save();
+				assert.equal(inWikiFile(), true);
+				assert.equal(tab.runUnloadTasks().messages.length, 0, 'saved');
+
+				tab.wiki.deleteTiddler(CODE.title);
+				await tab.flushAndWait();
+				assert.equal(tab.runUnloadTasks().messages.length, 1, 'deleted, but still in the wiki file');
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('asks before closing with a code edit that no automatic save could write to the wiki file', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk });
+			try {
+				await tab.flushAndWait();
+				tab.wiki.addTiddler(CODE);
+				await until(() => world.content('folder/wiki.html').includes(CODE.title), 'the automatic save');
+				await tab.flushAndWait();
+				assert.equal(tab.runUnloadTasks().messages.length, 0, 'saved');
+
+				world.failWritesTo.add('folder/wiki.html');
+				world.answerWith = (method, path) => (method === 'PUT' && path === 'wiki.html' ? { status: 500, headers: {} } : null);
+				tab.wiki.addTiddler({ ...CODE, title: 'MyOther' });
+				await tab.flushAndWait();
+				assert.equal(world.content('folder/wiki.html').includes('MyOther'), false);
+				assert.equal(tab.runUnloadTasks().messages.length, 1);
+
+				world.failWritesTo.clear();
+				world.answerWith = null;
+				tab.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+				await tab.flushAndWait();
+				assert.equal(world.content('folder/wiki.html').includes('MyOther'), true);
+				assert.equal(tab.runUnloadTasks().messages.length, 0);
+			} finally {
+				tab.close();
+			}
+		});
+
 		// The page changes the tiddler again while its file is read and the copy is written, or
 		// while the save waits for the lock of the wiki file.
 		for (const { what, elsewhere, first, title, copies } of [
