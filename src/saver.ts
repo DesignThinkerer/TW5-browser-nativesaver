@@ -108,14 +108,12 @@ class FileSystemSaver implements TWSaver {
         const startIn = fileOfOtherStyle(this.location, style);
         if (startIn) {
             logDebug("Save style changed to %o, choosing a new location.", style);
-            this.location = null;
-            this.backups.clear();
-        }
-        if (this.location) {
+        } else if (this.location) {
             // With backups or not, in the same folder.
             this.location.style = style;
             return this.location;
         }
+        // Until another one is found, the location in use stays, for when "Save to" changes back.
         const location = await this.findLocation(style, this.askForLocation, startIn, interactive);
         this.useLocation(location);
         return location;
@@ -123,9 +121,9 @@ class FileSystemSaver implements TWSaver {
 
     // Saves go to `location` from now on.
     private useLocation(location: SaveLocation) {
-        // A remembered location keeps the list made when the wiki opened; one just chosen may be
-        // another folder.
-        if (location.picked) {
+        // A remembered location keeps the list made when the wiki opened; one just chosen, or one
+        // that takes the place of another, may be another folder.
+        if (location.picked || this.location) {
             this.backups.clear();
         }
         this.location = location;
