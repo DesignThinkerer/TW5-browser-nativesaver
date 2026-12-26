@@ -14,18 +14,17 @@ on Node.js reads is left as it is (refuseNodeFolder).
 import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, refuseNodeFolder, serializeTiddler, tiddlerFileName, tiddlerGroup } from "./format";
 import { isSyncToolConflictFile, sameContent, showConflictAlert } from "./conflicts";
 import { reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
-import { readBytesAndText, readOrNull, StorageEntry, TiddlerFilesStore, WikiStorage } from "./store";
+import { FolderSection, readBytesAndText, readOrNull, StorageEntry, TiddlerFilesStore, TrackedFile, WikiStorage } from "./store";
 
 export const LOAD_FILES_STATE = "$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files";
 
 export type FolderChoice = "ask" | "load" | "keep";
 
 // Asks once: the state the settings read, with their two buttons, and an alert that sends there.
-function ask(wiki: any, count: number) {
+export function ask(wiki: any, count: number, message: string, fields: Record<string, string> = {}) {
     stopAsking(wiki);
-    const files = count === 1 ? "1 tiddler file" : `${count} tiddler files`;
-    const alert = showConflictAlert(wiki, `The wiki's folder has ${files} that would change the wiki. See the settings of Native Saver Tiddlers.`);
-    wiki.addTiddler({ title: LOAD_FILES_STATE, count: String(count), text: "ask", alert });
+    const alert = showConflictAlert(wiki, message);
+    wiki.addTiddler({ title: LOAD_FILES_STATE, count: String(count), text: "ask", alert, ...fields });
 }
 
 export function stopAsking(wiki: any) {
@@ -39,7 +38,7 @@ export function stopAsking(wiki: any) {
 }
 
 export interface FolderFile { file: string; tiddler: any; hash: string; size: number; mtime: number; etag?: string; }
-export interface FolderScan { same: FolderFile[]; differ: FolderFile[]; }
+export interface FolderScan { same: FolderFile[]; differ: FolderFile[]; names: string[]; }
 
 const BATCH = 16;
 
@@ -59,30 +58,33 @@ function preferredFile(title: string, a: string, b: string): boolean {
 }
 
 // Reads every tiddler file a page may take in: `same` holds the wiki's content already, `differ`
-// would change or add a tiddler. Sync tools' conflicted copies are left to the store. Fails with
-// NodeFolderError, before it reads a file, in a folder with what only TiddlyWiki on Node.js reads.
-export async function scanFolder(wiki: any, storage: WikiStorage): Promise<FolderScan> {
+// would change or add a tiddler, `names` are those of all the files. Sync tools' conflicted copies
+// are left to the store. Fails with NodeFolderError, before it reads a file, in a folder with what
+// only TiddlyWiki on Node.js reads.
+export async function scanFolder(wiki: any, storage: WikiStorage, folder: FolderSection = "tiddlers"): Promise<FolderScan> {
     let entries: StorageEntry[];
     try {
-        entries = await storage.list("tiddlers");
+        entries = await storage.list(folder);
     } catch (err: any) {
         if (err && err.name === "NotFoundError") {
-            return { same: [], differ: [] };
+            return { same: [], differ: [], names: [] };
         }
         throw err;
     }
-    refuseNodeFolder(entries);
+    if (folder === "tiddlers") {
+        refuseNodeFolder(entries);
+    }
     const lookup = (name: string) => wiki.getTiddler(name);
     const files = entries.filter(e => e.kind === "file" && /\.(tid|json)$/i.test(e.name) && !isSyncToolConflictFile(e.name));
     const byTitle = new Map<string, FolderFile>();
     await inBatches(files, async entry => {
-        const file = await readOrNull(storage, `tiddlers/${entry.name}`);
+        const file = await readOrNull(storage, `${folder}/${entry.name}`);
         if (!file) {
             return;
         }
         const { bytes, text } = await readBytesAndText(file);
         const tiddler = deserializeTiddlerFile(entry.name, text);
-        if (!tiddler || !canReadFromFolder(tiddler, "tiddlers", lookup, wiki)) {
+        if (!tiddler || !canReadFromFolder(tiddler, folder, lookup, wiki)) {
             return;
         }
         const title = String(tiddler.fields.title);
@@ -92,11 +94,11 @@ export async function scanFolder(wiki: any, storage: WikiStorage): Promise<Folde
             byTitle.set(title, found);
         }
     });
-    const scan: FolderScan = { same: [], differ: [] };
+    const scan: FolderScan = { same: [], differ: [], names: entries.filter(e => e.kind === "file").map(e => e.name) };
     for (const [title, found] of [...byTitle].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
         const current = wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null;
         // No file replaces code of the wiki, as at any opening: it is left as it is.
-        if (current && tiddlerGroup(current, lookup, wiki) !== "content") {
+        if (current && tiddlerGroup(current, lookup, wiki) !== (folder === "tiddlers" ? "content" : "draft")) {
             continue;
         }
         const same = current && sameContent(current, found.tiddler);
@@ -105,7 +107,7 @@ export async function scanFolder(wiki: any, storage: WikiStorage): Promise<Folde
     return scan;
 }
 
-const tracked = (found: FolderFile) => ({
+export const tracked = (found: FolderFile): TrackedFile => ({
     file: found.file, title: String(found.tiddler.fields.title), size: found.size, mtime: found.mtime, hash: found.hash,
     ...(found.etag ? { etag: found.etag } : {})
 });
@@ -200,7 +202,8 @@ export async function openWithoutManifest(options: ReconcileOptions, choice: Fol
     }
     const scan = await scanFolder(wiki, storage);
     if (scan.differ.length > 0 && choice !== "load") {
-        ask(wiki, scan.differ.length);
+        const files = scan.differ.length === 1 ? "1 tiddler file" : `${scan.differ.length} tiddler files`;
+        ask(wiki, scan.differ.length, `The wiki's folder has ${files} that would change the wiki. See the settings of Native Saver Tiddlers.`);
         return null;
     }
     stopAsking(wiki);

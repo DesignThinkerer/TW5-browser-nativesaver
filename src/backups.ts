@@ -6,7 +6,7 @@ module-type: library
 The wiki's dated backups: their names, which ones to delete, and their list in the settings.
 
 \*/
-import { compressedPage, sizeOf } from "./compressed";
+import { compressedPage, markedAsBackup, sizeOf } from "./compressed";
 import { getSaverStyle, logDebug, SaverStyle, setting, TWWiki, YES } from "./config";
 import { errorName, errorText, SaveError } from "./errors";
 import { ensurePermission } from "./files";
@@ -111,7 +111,7 @@ export async function downloadReplaced(file: File): Promise<void> {
     const link = window.document.createElement("a");
     // A copy in memory: Chrome reads the address after the click, and cannot read a file from
     // getFile() once the save has replaced it. Freed after a minute, by when the download has it.
-    const copy = new window.Blob([await file.arrayBuffer()], { type: "text/html" });
+    const copy = await markedAsBackup(new window.Blob([await file.arrayBuffer()], { type: "text/html" })) as Blob;
     const address = window.URL.createObjectURL(copy);
     window.setTimeout(() => window.URL.revokeObjectURL(address), 60 * 1000);
     link.href = address;
@@ -327,10 +327,11 @@ export class Backups {
         return known && known.storage === storage && known.prefix === prefix ? known.entries : null;
     }
 
-    // A backup this page creates, compressed unless the settings say otherwise, from then on among
-    // those it knows.
+    // A backup this page creates, marked as one, and compressed unless the settings say otherwise,
+    // from then on among those it knows.
     private async create(folder: BackupFolder, name: string, content: string | Blob) {
-        const page = setting(this.wiki, COMPRESS_BACKUPS_FIELD) === YES ? await compressedPage(content, name) : content;
+        const backup = await markedAsBackup(content);
+        const page = setting(this.wiki, COMPRESS_BACKUPS_FIELD) === YES ? await compressedPage(backup, name) : backup;
         await folder.place.storage.write(pathIn(folder, name), page);
         const entries = this.knownIn(folder.place.storage, folder.prefix);
         if (entries) {

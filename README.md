@@ -378,6 +378,18 @@ saved with its tiddler files, as in a clone of the whole folder, just takes in w
 A wiki file opened in a folder without its tiddler files, e.g. a copy sent to someone, keeps
 its tiddlers and writes them there.
 
+A backup put back in place of the wiki file is older than the tiddler files, which would undo
+it. The plugin asks first, with an alert that sends to its settings:
+
+- "Keep the backup's tiddlers": the files go back to them, and those added since are deleted.
+  What they had is first kept in one file, `backups/replaced-tiddlers.<time>.json`: drag it into
+  the wiki to get a tiddler back.
+- "Load the newer tiddlers": the wiki takes the files in, as any older wiki file does.
+
+Until then, no tiddler file is written, and the wiki stays one file. A backup made before 0.55.0,
+or a copy of the wiki file that you made yourself, does not ask: move `tiddlers` and `drafts` out
+of the folder first, and the wiki writes its own there.
+
 ## Git and sync tools
 
 - Add `drafts/` to `.gitignore`.

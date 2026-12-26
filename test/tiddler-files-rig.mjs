@@ -99,7 +99,7 @@ export const rigFor = $tw => function openAdaptorTab({
 	pickers = true,
 	otherAdaptors = null
 } = {}) {
-	const browser = createBrowser({ world, url, revision, indexedDB });
+	const browser = createBrowser({ world, url, revision, indexedDB, backup: /<meta name="tw-nativesaver-backup"/.test(manifestHtml || '') });
 	const win = browser.window;
 	if (!pickers) {
 		// As in Firefox: no file or folder picker.

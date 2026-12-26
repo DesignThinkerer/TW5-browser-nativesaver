@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import vm from 'node:vm';
 import { gunzipSync } from 'node:zlib';
-import { World, createBrowser, createWiki, startSaver, save, wikiPage, status, savedOnce, reopen } from './harness.mjs';
+import { World, createBrowser, createWiki, startSaver, save, wikiPage, asBackup, status, savedOnce, reopen } from './harness.mjs';
 
 describe('versioned backups', () => {
 	// A backup at each save, as the tests below count them. `spaced`: as by default.
@@ -891,8 +891,8 @@ describe('versioned backups', () => {
 		assert.match(page, /^<!doctype html>\n/);
 		assert.ok(page.includes('<title>' + name + '</title>'), 'titled by its name until it opens');
 		assert.ok(!page.includes('Note 1'), 'the wiki is only in the data');
-		assert.equal(unzipped(page), text, 'gzip, as any tool unzips it');
-		assert.deepEqual(await opened(page), { written: ['open', text, 'close'], shown: [] }, 'the page writes the wiki in place of itself');
+		assert.equal(unzipped(page), asBackup(text), 'gzip, as any tool unzips it');
+		assert.deepEqual(await opened(page), { written: ['open', asBackup(text), 'close'], shown: [] }, 'the page writes the wiki in place of itself');
 		assert.equal(listed(wiki)[0].size, Math.round(page.length / 1e3) + ' kB', 'listed with its size on disk');
 	});
 
@@ -941,7 +941,7 @@ describe('versioned backups', () => {
 	test('with "Compress backups" disabled, a backup is the wiki as it is', async () => {
 		const text = bigWiki();
 		const { world } = await savedOnce(text, { settings: { ...settings, 'compress-backups?': 'no' } });
-		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), text);
+		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), asBackup(text));
 	});
 
 	test('...from the next backup, without reloading, and the backups already made stay as they are', async () => {
@@ -950,11 +950,11 @@ describe('versioned backups', () => {
 		const contents = () => backups(world).map(name => world.content('folder/backups/wiki/' + name));
 		wiki.changeSetting('compress-backups?', 'no');
 		assert.equal((await save(saver, texts[1])).error, null);
-		assert.equal(unzipped(contents()[0]), texts[0], 'the backup made before stays compressed');
-		assert.equal(contents()[1], texts[1], 'a plain copy');
+		assert.equal(unzipped(contents()[0]), asBackup(texts[0]), 'the backup made before stays compressed');
+		assert.equal(contents()[1], asBackup(texts[1]), 'a plain copy');
 		wiki.changeSetting('compress-backups?', 'yes');
 		assert.equal((await save(saver, texts[2])).error, null);
-		assert.equal(unzipped(contents()[2]), texts[2]);
+		assert.equal(unzipped(contents()[2]), asBackup(texts[2]));
 	});
 
 	test('in a browser without CompressionStream, a backup is the wiki as it is', async () => {
@@ -962,7 +962,7 @@ describe('versioned backups', () => {
 		world.compressionAvailable = false;
 		const text = bigWiki();
 		await savedOnce(text, { world, settings });
-		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), text);
+		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), asBackup(text));
 	});
 
 	test('in folder mode without backups, "Replace" on a remembered folder whose access is asked again prompts for the folder and downloads the file first', async () => {
@@ -975,7 +975,7 @@ describe('versioned backups', () => {
 		await second.saver.overwrite();
 		assert.equal(first.world.permissionRequests, 1);
 		assert.equal(first.world.downloads.length, 1);
-		assert.equal(first.world.downloads[0].content, wikiPage('changed elsewhere', 'r9'));
+		assert.equal(first.world.downloads[0].content, asBackup(wikiPage('changed elsewhere', 'r9')));
 	});
 
 	test('in folder mode without backups, "Replace" after access to the active folder is asked again asks on the folder handle, not the file handle', async () => {

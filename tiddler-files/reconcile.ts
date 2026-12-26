@@ -27,8 +27,9 @@ export interface ReconcileOptions {
     hasOpenDraft: (title: string) => boolean;
 }
 
-// `withoutFiles`: none of the manifest's files is in the folder, and nothing was done.
-export interface ReconcileResult { changedTitles: string[]; needsSnapshot: boolean; withoutFiles?: boolean; }
+// `withoutFiles`: none of the manifest's files is in the folder, and nothing was done. `restored`:
+// see openWithManifest.
+export interface ReconcileResult { changedTitles: string[]; needsSnapshot: boolean; withoutFiles?: boolean; restored?: boolean; }
 
 interface ParsedDiskItem { kind: "parsed"; diskEntry: StorageEntry; tiddler: any; title: string; hash: string; etag?: string; syncConflict: boolean; }
 interface UnchangedDiskItem { kind: "unchanged"; diskEntry: StorageEntry; mEntry: ManifestEntry; title: string; }

@@ -9,11 +9,18 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/settings
 <$list filter="[<state>match[yes]]" variable="ignore"><p>Tiddlers go into <code>tiddlers</code> beside the wiki file, and drafts into <code>drafts</code></p></$list>
 <$list filter="[<state>match[wait]]" variable="ignore"><p>Nothing is written yet: the wiki has to be saved to its folder, or by a server, and opened from there</p></$list>
 <$list filter="[<state>match[ask]]" variable="ignore">
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files]get[backup]match[yes]]" variable="ignore">
+<p>The wiki file is a backup. <$text text={{{ [<count>match[1]then[1 tiddler has]] ~[<count>addsuffix[ tiddlers have]] }}}/> changed since. No tiddler file is written until you choose.</p>
+<p><$button message="nst-keep-wiki">Keep the backup's tiddlers</$button> <$button message="nst-load-files">Load the newer tiddlers</$button></p>
+<p>With the backup's tiddlers, the files go back to them. What they had is kept in one file in <code>backups</code>. Import it to get a tiddler back.</p>
+</$list>
+<$list filter="[[$:/temp/plugins/theophile.dev/nativesaver-tiddlers/load-files]!has[backup]]" variable="ignore">
 <$vars files={{{ [<count>match[1]then[1 tiddler file]] ~[<count>addsuffix[ tiddler files]] }}}>
 <p>The folder has <$text text=<<files>>/> that would change the wiki. Nothing is written there until you choose.</p>
 <p><$button message="nst-load-files">Load <$text text=<<files>>/></$button> <$button message="nst-keep-wiki">Keep the wiki's</$button></p>
 <p>A file that is loaded replaces its tiddler in the wiki. The wiki's version is kept as a tiddler with "(conflict" and the date after its title. Otherwise the wiki stays one file, and asks again the next time it is opened.</p>
 </$vars>
+</$list>
 </$list>
 <$list filter="[<state>match[keep]]" variable="ignore"><p>The wiki is saved as one file until it is opened again</p></$list>
 <$list filter="[<state>match[password]]" variable="ignore"><p>The wiki has a password: it is saved as one file</p></$list>

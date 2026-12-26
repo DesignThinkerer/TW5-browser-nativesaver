@@ -9,7 +9,7 @@ the wiki file, saved elsewhere, has a version that no tiddler file has.
 
 \*/
 
-import { canReadFromFolder, deserializeTiddlerFile, extractManifest, hash128, ManifestEntry, manifestIndex, serializeTiddler, tiddlerExtension, tiddlerFileName, tiddlerGroup } from "./format";
+import { BACKUP_MARK, canReadFromFolder, deserializeTiddlerFile, extractManifest, hash128, ManifestEntry, manifestIndex, serializeTiddler, tiddlerExtension, tiddlerFileName, tiddlerGroup } from "./format";
 import { makeConflictCopy, matchesDiskBase, PendingBase, sameContent, showConflictAlert } from "./conflicts";
 import { clearSyncerEntry, expectedFromFile, readBytesAndText, readOrNull, storeIntoWiki, TiddlerFilesStore, WikiStorage } from "./store";
 
@@ -224,8 +224,11 @@ async function hasConflictCopy(storage: WikiStorage, tiddler: any): Promise<bool
 // a browser that cannot reach the folder, e.g. Firefox, saves its edits there only. `base`: the wiki
 // file as this page knew it. `theirs`: as it is now. "yet": the page that saved it writes the files
 // too, up to some seconds later, as TiddlyWiki's syncer waits. "files": all of it is in the files,
-// but this page does not have it all.
+// but this page does not have it all. A backup put back counts as such: the files have newer versions.
 export async function hasContentOfItsOwn({ wiki, store }: FileContext, storage: WikiStorage, { html, base, theirs }: { html: string, base: Map<string, any>, theirs: Map<string, any> }): Promise<boolean | "yet" | "files"> {
+    if (html.includes(BACKUP_MARK)) {
+        return true;
+    }
     const manifest = extractManifest(html);
     if (!manifest) {
         return false;

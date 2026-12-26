@@ -1,7 +1,7 @@
 // Choosing and remembering the file or the folder, and the wiki file in the folder.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, status, savedOnce, reopen } from './harness.mjs';
+import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, asBackup, status, savedOnce, reopen } from './harness.mjs';
 
 describe('remembering the chosen file between visits', () => {
 	test('over https, the file is remembered without ticking "Allow FS to use indexedDB?"', async () => {
@@ -401,7 +401,7 @@ describe('with backups, the wiki file in a folder just chosen is checked before 
 		await saver.overwrite(); // "Replace"
 		assert.equal((await save(saver, wikiPage('wiki B', 'rB2'))).error, null);
 		assert.equal(world.content('folder/wiki.html'), wikiPage('wiki B', 'rB2'));
-		assert.deepEqual(backupsIn(world).sort(), [wikiPage('wiki A', 'rA'), wikiPage('wiki B', 'rB2')].sort());
+		assert.deepEqual(backupsIn(world).sort(), [wikiPage('wiki A', 'rA'), wikiPage('wiki B', 'rB2')].map(asBackup).sort());
 	});
 
 	test('a page from a website does not replace a newer file saved from it', async () => {
@@ -895,7 +895,7 @@ describe('the wiki\'s folder without backups', () => {
 		await save(saver, wikiPage('v2', 'r2'));
 		assert.equal(status(wiki).state, 'conflict');
 		await saver.overwrite();
-		assert.deepEqual(world.downloads.map(download => download.content), [wikiPage('changed elsewhere', 'r9')]);
+		assert.deepEqual(world.downloads.map(download => download.content), [asBackup(wikiPage('changed elsewhere', 'r9'))]);
 		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
 		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 		assert.deepEqual(world.filesUnder('folder/backups/'), []);
@@ -910,7 +910,7 @@ describe('the wiki\'s folder without backups', () => {
 		await second.saver.ready;
 		assert.equal(status(second.wiki).state, 'conflict');
 		await second.saver.overwrite();
-		assert.deepEqual(first.world.downloads.map(download => download.content), [wikiPage('changed elsewhere', 'r9')]);
+		assert.deepEqual(first.world.downloads.map(download => download.content), [asBackup(wikiPage('changed elsewhere', 'r9'))]);
 		assert.equal((await save(second.saver, wikiPage('v2', 'r2'))).error, null);
 		assert.equal(first.world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 	});

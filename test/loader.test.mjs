@@ -2433,6 +2433,101 @@ describe('the loader, in Chrome', { skip }, () => {
 	});
 
 	// Last: it stops the server.
+	test('tiddler files: a backup put back in place of the wiki file asks before the newer files change it, and either answer holds', async () => {
+		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
+		const SETTINGS = '$:/plugins/theophile.dev/nativesaver-tiddlers/settings';
+		const SAVER = '$:/plugins/slaymaker1907/browser-nativesaver/settings-data';
+		const html = emptyWiki('tiddlywiki', { plugin: true, tiddlers: [
+			...tiddlerFilesSelected(), { title: 'Plan', text: 'the good version' }, { title: 'Gone', text: 'deleted later' },
+			{ title: SAVER, type: 'application/json', 'save-style': 'single-file-version-backup', 'minutes-between-backups': '0', 'show-welcome-modal?': 'no' }
+		] });
+		const address = loader + 'w/tidback/tidback.html';
+		const state = () => page.evaluate(STATE => $tw.wiki.getTiddlerText(STATE), STATE);
+		const text = title => page.evaluate(title => $tw.wiki.getTiddlerText(title, 'none'), title);
+		const names = folder => page.evaluate(async folder => {
+			let dir = await navigator.storage.getDirectory();
+			for (const part of folder.split('/')) {
+				dir = await dir.getDirectoryHandle(part);
+			}
+			return (await Array.fromAsync(dir.keys())).sort();
+		}, folder);
+		const backups = async () => (await names('tidback/backups/tidback').catch(() => [])).map(name => 'tidback/backups/tidback/' + name);
+		const quiet = () => page.waitForFunction(() => !$tw.syncer.isDirty() && !document.body.classList.contains('tc-dirty'));
+		const saveAs = async what => {
+			await quiet();
+			const before = (await backups()).length;
+			await page.evaluate(() => { $tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' }); });
+			return waitFor(async () => {
+				const now = await backups();
+				return now.length > before ? now.at(-1) : null;
+			}, what);
+		};
+		const settings = page.locator(`.tc-tiddler-frame[data-tiddler-title="${SETTINGS}"] .tc-tiddler-body`);
+		const asked = async () => {
+			await openWiki(address);
+			await waitFor(async () => (await state()) === 'ask', 'the question');
+			assert.deepEqual([await text('Plan'), await text('Later'), await text('Gone')], ['the good version', 'none', 'deleted later'], 'the wiki opens as the backup has it');
+			assert.equal(await readFile('tidback/tiddlers/Plan.tid'), 'title: Plan\n\nruined by mistake');
+			assert.match(await page.locator('.tc-alert').innerText(), /The wiki file is a backup\. 3 tiddlers have changed since\. See the settings of Native Saver Tiddlers\./);
+			await page.evaluate(SETTINGS => $tw.wiki.addTiddler({ title: '$:/StoryList', list: SETTINGS }), SETTINGS);
+			await waitFor(async () => /The wiki file is a backup\. 3 tiddlers have changed since\./.test(await settings.innerText()), 'the settings to ask');
+		};
+
+		await page.goto(loader);
+		await writeFile('tidback/tidback.html', html);
+		await addWiki('tidback', 'tidback.html', 'tidback');
+		await openWiki(address);
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start');
+		await fileContains('tidback/tidback.html', 'id="nativesaver-tiddlers-open"');
+		const good = await readFile(await saveAs('a backup of the good version'));
+		assert.match(good, /<script id="nativesaver-backup"/, 'compressed, as the plugin ships it');
+		await page.evaluate(() => {
+			$tw.wiki.addTiddler({ title: 'Plan', text: 'ruined by mistake' });
+			$tw.wiki.addTiddler({ title: 'Later', text: 'added since' });
+			$tw.wiki.deleteTiddler('Gone');
+		});
+		await fileContains('tidback/tiddlers/Later.tid', 'added since');
+		await saveAs('a save of the newer version');
+
+		// The newer tiddlers: the wiki is as it was before the backup came back.
+		await writeFile('tidback/tidback.html', good);
+		await asked();
+		await settings.getByRole('button', { name: 'Load the newer tiddlers' }).click();
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start again');
+		assert.deepEqual([await text('Plan'), await text('Later'), await text('Gone')], ['ruined by mistake', 'added since', 'none']);
+		await waitFor(async () => !/<(script id="|meta name="tw-)nativesaver-backup"/.test(await readFile('tidback/tidback.html')), 'the wiki file saved, no longer a backup');
+		await quiet();
+
+		// The backup's: the files go back to it.
+		await writeFile('tidback/tidback.html', good);
+		await asked();
+		await settings.getByRole('button', { name: 'Keep the backup\'s tiddlers' }).click();
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start again');
+		await waitFor(async () => !/<(script id="|meta name="tw-)nativesaver-backup"/.test(await readFile('tidback/tidback.html')), 'the wiki file saved, no longer a backup');
+		assert.match(await readFile('tidback/tiddlers/Plan.tid'), /\n\nthe good version$/);
+		const files = await names('tidback/tiddlers');
+		assert.ok(files.includes('Gone.tid') && !files.includes('Later.tid'), files.join());
+		const [kept] = (await names('tidback/backups')).filter(name => name.endsWith('.json'));
+		assert.deepEqual(JSON.parse(await readFile('tidback/backups/' + kept)).map(({ title, text }) => [title, text]).sort(), [['Later', 'added since'], ['Plan', 'ruined by mistake']]);
+		assert.match(await page.locator('.tc-alert').innerText(), new RegExp(`back at the backup's version\\. The 2 tiddlers that this replaced are in "backups/${kept.replace(/\./g, '\\.')}"`));
+		await quiet();
+		await openWiki(address);
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start, with no question');
+		assert.deepEqual([await text('Plan'), await text('Later'), await text('Gone')], ['the good version', 'none', 'deleted later']);
+		assert.equal(await page.locator('.tc-alert').count(), 0);
+		assert.deepEqual(browserDialogs, []);
+
+		await page.goto(loader);
+		acceptDialogs = true;
+		try {
+			await page.click('#wikis li:has(a[href="w/tidback/tidback.html"]) button:has-text("Remove")');
+			await page.waitForSelector('#wikis a[href="w/tidback/tidback.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		browserDialogs.pop();
+	});
+
 	test('tiddler files in two tabs: in sync, each saves on top of the other without a copy, and a tab that opens keeps a file changed elsewhere; apart, an edit of a tiddler the other tab saved is kept as a conflict copy', async () => {
 		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
 		const SAVER_SETTINGS = '$:/plugins/slaymaker1907/browser-nativesaver/settings-data';

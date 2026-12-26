@@ -285,6 +285,17 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '1' });
 			assert.match(settings(), /The folder has 1 tiddler file that would change the wiki\./);
 			assert.equal(buttons()[0].label, 'Load 1 tiddler file');
+			// A backup put back in place of the wiki file: the files are newer than the wiki.
+			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '3', backup: 'yes' });
+			assert.deepEqual(buttons(), [
+				{ message: 'nst-keep-wiki', label: 'Keep the backup\'s tiddlers' },
+				{ message: 'nst-load-files', label: 'Load the newer tiddlers' }
+			]);
+			assert.match(settings(), /The wiki file is a backup\. 3 tiddlers have changed since\. No tiddler file is written until you choose\./);
+			assert.match(settings(), /With the backup's tiddlers, the files go back to them\. What they had is kept in one file in backups ?\. Import it to get a tiddler back\./);
+			assert.doesNotMatch(settings(), /replaces its tiddler|Otherwise the wiki stays one file/);
+			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '1', backup: 'yes' });
+			assert.match(settings(), /The wiki file is a backup\. 1 tiddler has changed since\./);
 			// Answered, or disabled: no question.
 			$tw.wiki.addTiddler({ title: STATE, text: 'keep' });
 			assert.deepEqual(buttons(), []);

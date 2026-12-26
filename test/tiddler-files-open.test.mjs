@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';
-import { createBrowser, createWiki, FakeDirectoryHandle, moduleLoader, PLUGIN, SETTINGS, sha256Hex, startSaver, wikiPage, World } from './harness.mjs';
+import { asBackup, createBrowser, createWiki, FakeDirectoryHandle, moduleLoader, PLUGIN, SETTINGS, sha256Hex, startSaver, wikiPage, World } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -191,7 +191,7 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 	}) {
 		const revMatch = html && /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html);
 		const revision = revMatch ? revMatch[1] : 'r1';
-		const browser = createBrowser({ world, url, revision, indexedDB });
+		const browser = createBrowser({ world, url, revision, indexedDB, backup: /<meta name="tw-nativesaver-backup"/.test(html || '') });
 		const win = browser.window;
 		if (!hasPickers) {
 			delete win.showSaveFilePicker;
@@ -527,6 +527,43 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 			assert.equal(getUrls.some(p => p.endsWith('/Unchanged.tid')), false, 'unchanged file was not read');
 			assert.equal(getUrls.filter(p => p.endsWith('/tiddlers/')).length, 1, 'tiddlers/ listed once total');
 			assert.equal(getUrls.filter(p => p.endsWith('/drafts/')).length, 1, 'drafts/ listed once total');
+		} finally {
+			s2.close();
+		}
+	});
+
+	test('pre-boot <head> script leaves a backup put back in place of the wiki file as it is: the plugin asks', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.served = 'folder';
+		world.putServer = { tiddlers: true, etags: true, listing: true };
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const url = 'https://me.github.io/loader/w/folder/wiki.html';
+		const s1 = await openFromHtml({ world, url, tiddlers: [] });
+		let saved;
+		try {
+			await s1.flushAndWait();
+			s1.wiki.addTiddler({ title: 'Plan', text: 'the good version' });
+			await s1.flushAndWait();
+			saved = s1.renderFullHtml();
+		} finally {
+			s1.close();
+		}
+		const backup = asBackup(saved);
+		assert.notEqual(backup, saved);
+		world.writeFile('folder/wiki.html', backup);
+		world.writeFile('folder/tiddlers/Plan.tid', 'title: Plan\n\nruined by mistake');
+		const s2 = await openFromHtml({ world, url, html: backup });
+		try {
+			assert.equal(s2.suppressObservedInHead, false, 'TiddlyWiki starts at once');
+			assert.equal(s2.afterBootHook.texts.Plan, 'the good version');
+			await s2.flushAndWait();
+			assert.equal(s2.wiki.getTiddlerText('Plan'), 'the good version');
+			assert.deepEqual([...s2.alerts()], ['The wiki file is a backup. 1 tiddler has changed since. See the settings of Native Saver Tiddlers.']);
+			assert.equal(world.content('folder/tiddlers/Plan.tid'), 'title: Plan\n\nruined by mistake');
+			const asked = s2.renderFullHtml();
+			assert.ok(asked.includes('<meta name="tw-nativesaver-backup" content="yes">'), 'saved meanwhile, it is still a backup');
+			assert.ok(asked.indexOf('name="tw-nativesaver-backup"') < asked.indexOf('id="nativesaver-tiddlers-open"'), 'before the script that looks for it');
 		} finally {
 			s2.close();
 		}

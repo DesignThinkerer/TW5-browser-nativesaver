@@ -18,6 +18,12 @@ export { applyPrebootHook, PrebootHandoff, PrebootReadFile, PrebootScan };
 export const OPEN_SCRIPT_ID = "nativesaver-tiddlers-open";
 export const PREBOOT_KEY = "__nativesaverTiddlersPreboot";
 
+// BACKUP_MARK in the page, or null.
+export function backupMark(win: any): { remove(): void } | null {
+    const doc = win && win.document;
+    return doc && typeof doc.querySelector === "function" ? doc.querySelector('meta[name="tw-nativesaver-backup"]') : null;
+}
+
 export function consumePrebootHandoff(tw?: any): PrebootHandoff | null {
     const target = tw || (typeof $tw !== "undefined" ? $tw : null);
     if (!target || !target[PREBOOT_KEY]) {
@@ -64,6 +70,10 @@ function prebootMain(
         return undefined;
     }
     const doc = win.document;
+    // A backup put back: the adaptor asks before its newer files change it.
+    if (typeof doc.querySelector === "function" && doc.querySelector('meta[name="tw-nativesaver-backup"]')) {
+        return undefined;
+    }
     const el = typeof doc.getElementById === "function"
         ? doc.getElementById("nativesaver-tiddlers-manifest")
         : (typeof doc.querySelector === "function" ? doc.querySelector("#nativesaver-tiddlers-manifest") : null);

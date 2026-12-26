@@ -12,7 +12,8 @@ import { hasSaver, isSnapshotOnlyTiddler, isWikiEncrypted, NodeFolderError, Tidd
 import { canAwaitFolderStorage, DraftRevisions, FallbackCoordinator, PendingBase, SAVER_SETTINGS, SAVER_STATUS } from "./conflicts";
 import { FolderChoice, openWithoutManifest, stopAsking } from "./adopt";
 import { consumePrebootHandoff, prebootDraftBaseLookup, PrebootHandoff } from "./open";
-import { reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
+import { ReconcileOptions, ReconcileResult } from "./reconcile";
+import { openWithManifest } from "./restored";
 import { deleteContentFile, FileContext, hasContentOfItsOwn, saveContentFile } from "./save";
 import { ENABLED_CONFIG, FilesState, hasOtherSyncAdaptor, isPluginEnabled, keepSelected, saveToFolder, writeState } from "./switch";
 import { getStore, getSyncer, readHeadManifest, setStore, storeIntoWiki, TiddlerFilesStore, WikiStorage } from "./store";
@@ -116,6 +117,8 @@ export class TiddlerFilesAdaptor {
         }
         this.folderChoice = choice;
         this.askedStorage = null;
+        // What was edited while it asked is the wiki's.
+        this.reopenFromWiki = Boolean(this.bootManifest);
         stopAsking(this.wiki);
         void this.refreshStorage(true);
     }
@@ -363,9 +366,9 @@ export class TiddlerFilesAdaptor {
                 this.leaveStorage(false, this.folderChoice === "ask" ? "ask" : "keep");
                 return;
             }
-            exported = !this.bootManifest;
+            exported = !this.bootManifest || Boolean(reconciled.restored);
             this.preboot = this.bootManifest = null;
-            this.folderChoice = this.folderChoice === "load" ? "ask" : this.folderChoice;
+            this.folderChoice = this.folderChoice === "load" || reconciled.restored ? "ask" : this.folderChoice;
             this.draftRevisions.refreshBaseHashes(title => this.store.getHash("tiddlers", title));
             if (reconciled.changedTitles.length > 0 || reconciled.needsSnapshot) {
                 this.reconciledConflicts = true;
@@ -398,8 +401,8 @@ export class TiddlerFilesAdaptor {
             deleteFromWiki: title => this.wiki.deleteTiddler(title),
             hasOpenDraft: title => this.draftRevisions.hasActiveDraftFor(title)
         };
-        const opened = options.manifest ? await reconcileOpening(options) : null;
-        if (opened && !opened.withoutFiles) {
+        const opened = options.manifest ? await openWithManifest(options, this.folderChoice) : null;
+        if (options.manifest && !(opened && opened.withoutFiles)) {
             return opened;
         }
         if (opened) {
@@ -521,13 +524,7 @@ export class TiddlerFilesAdaptor {
             this.knownGroups.delete(title);
             return known;
         }
-        if (this.store.get("drafts", title)) {
-            return "draft";
-        }
-        if (this.store.get("tiddlers", title)) {
-            return "content";
-        }
-        return tiddlerGroup({ title });
+        return this.store.get("drafts", title) ? "draft" : this.store.get("tiddlers", title) ? "content" : tiddlerGroup({ title });
     }
 
     deleteTiddler(title: string, callback: (err: any) => void) {

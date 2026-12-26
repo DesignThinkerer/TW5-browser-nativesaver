@@ -223,6 +223,10 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
     the folder gets the files. Put it in a folder with other tiddler files, without its own:
     an alert sends to the plugin's settings, which ask. Load the files: each replaces its
     tiddler, and the wiki's version is beside it, with "(conflict" after its title.
+    With "Keep backups", edit a tiddler, save, and close the tab. Copy the backup before that
+    edit over the wiki file, and open it: once you allow access, an alert says that the wiki file
+    is a backup. In the plugin's settings, keep the backup's tiddlers: the tiddler's file goes
+    back, and `backups` gets a `replaced-tiddlers` file with the edit.
 44. Clear "Save each tiddler to a file of its own": the wiki file is saved at once, without
     `nativesaver-tiddlers-open` in its `<head>`. Edit a tiddler: the wiki file changes, its
     own file does not. Select the setting again: that edit is in its file.

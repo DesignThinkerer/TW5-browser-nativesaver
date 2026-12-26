@@ -483,6 +483,10 @@ class FakeBlob {
 	async arrayBuffer() {
 		return new TextEncoder().encode(this.content).buffer;
 	}
+
+	slice(start, end) {
+		return new FakeBlob([this.content.slice(start, end)]);
+	}
 }
 
 const STATUS_TEXTS = { 200: 'OK', 201: 'Created', 202: 'Accepted', 204: 'No Content', 207: 'Multi-Status', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 412: 'Precondition Failed', 500: 'Internal Server Error', 501: 'Not Implemented' };
@@ -833,8 +837,10 @@ async function serveRequest(world, location, address, options = {}) {
 }
 
 // One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
-// `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any.
-export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null } = {}) {
+// `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any, and
+// `backup` whether that HTML has the mark of a backup.
+export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null, backup = false } = {}) {
+	const backupMark = { remove: () => { backup = false; } };
 	const pick = async (kind, options) => {
 		world.pickerCalls.push({ kind, options });
 		if (!world.activation) {
@@ -1012,6 +1018,9 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 				}
 				if (selector === 'meta[name="tw-nativesaver-revision"]') {
 					return revision === null ? null : { content: revision, getAttribute: name => name === 'content' ? revision : null };
+				}
+				if (selector === 'meta[name="tw-nativesaver-backup"]') {
+					return backup ? backupMark : null;
 				}
 				if (selector === 'link[rel="manifest"]') {
 					return world.manifestLink ? {} : null;
@@ -1214,6 +1223,9 @@ export function wikiPage(body, revision = null) {
 	const mark = revision === null ? '' : '<meta name="tw-nativesaver-revision" content="' + revision + '">\n';
 	return '<!doctype html>\n<html lang="en">\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8" />\n' + mark + '<title>My Wiki</title>\n</head>\n<body>' + body + '</body>\n</html>\n';
 }
+
+// `page`, a wikiPage(), as the plugin keeps it as a backup: marked as one.
+export const asBackup = page => page.replace(/<meta name="tw-nativesaver-revision" [^>]*>/, '$&<meta name="tw-nativesaver-backup" content="yes">');
 
 // The status tiddler of `wiki`, as the saver last wrote it.
 export const status = wiki => wiki.tiddlers.get(STATUS) || {};

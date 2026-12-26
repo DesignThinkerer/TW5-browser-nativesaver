@@ -4,7 +4,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
-import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, status, savedOnce, reopen } from './harness.mjs';
+import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, asBackup, status, savedOnce, reopen } from './harness.mjs';
 
 const ADDRESS = 'https://me.github.io/loader/w/notes/notes.html';
 const LISTED = '$:/temp/plugins/slaymaker1907/browser-nativesaver/backups/';
@@ -215,7 +215,7 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.deepEqual(methods(world), ['OPTIONS', 'GET', 'GET']);
 		await saver.overwrite();
 		assert.ok(world.events.includes('tm-save-wiki'), 'then saves');
-		assert.deepEqual(world.downloads.map(download => download.content), [CHANGED_ELSEWHERE]);
+		assert.deepEqual(world.downloads.map(download => download.content), [asBackup(CHANGED_ELSEWHERE)]);
 		assert.equal(world.downloads[0].name, 'notes.replaced-' + stamp(world.files.get('notes/notes.html').mtime) + '.html');
 		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
 		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
@@ -247,7 +247,7 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.match(requests(world, 'DELETE')[0].url, /\/w\/notes\/backups\/notes\/notes\.\d{4}-[^/]*\.html$/);
 		assert.equal(listed(wiki).length, 2);
 		// The oldest and the newest stay.
-		assert.deepEqual(backups(world).map(name => world.content('notes/backups/notes/' + name)), [wikiPage('v2', 'r2'), wikiPage('v4', 'r4')]);
+		assert.deepEqual(backups(world).map(name => world.content('notes/backups/notes/' + name)), [wikiPage('v2', 'r2'), wikiPage('v4', 'r4')].map(asBackup));
 	});
 
 	test('a backup that the server only accepts (202) is not kept: the save stops, and no older backup is deleted for it', async () => {
@@ -295,7 +295,7 @@ describe('on a server that takes PUT, such as the loader', () => {
 		const page = world.content('notes/backups/notes/' + backups(world)[0]);
 		assert.ok(page.length < text.length / 3, `${page.length} bytes for a wiki of ${text.length}`);
 		const data = page.match(/<script id="nativesaver-backup" type="application\/octet-stream">([^<]*)<\/script>/)[1];
-		assert.equal(gunzipSync(Buffer.from(data, 'base64')).toString('utf8'), text);
+		assert.equal(gunzipSync(Buffer.from(data, 'base64')).toString('utf8'), asBackup(text));
 	});
 
 	test('...and with "Compress backups" disabled, PUT as it is', async () => {
@@ -303,7 +303,7 @@ describe('on a server that takes PUT, such as the loader', () => {
 		await saver.ready;
 		const text = wikiPage(Array.from({ length: 3000 }, (_, i) => `<div title="Note ${i}">note ${i}</div>`).join('\n'), 'r2');
 		assert.equal((await save(saver, text)).error, null);
-		assert.equal(world.content('notes/backups/notes/' + backups(world)[0]), text);
+		assert.equal(world.content('notes/backups/notes/' + backups(world)[0]), asBackup(text));
 	});
 
 	test('"Replace" with backups keeps the file\'s version as a backup, dated when it was changed', async () => {
@@ -317,7 +317,7 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.deepEqual(world.downloads, []);
 		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
 		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
-		assert.equal(world.content('notes/backups/notes/notes.' + stamp(changedAt) + '.html'), CHANGED_ELSEWHERE);
+		assert.equal(world.content('notes/backups/notes/notes.' + stamp(changedAt) + '.html'), asBackup(CHANGED_ELSEWHERE));
 		assert.equal(backups(world).length, 2, 'the replaced version, and the save');
 		assert.equal(status(wiki).state, 'ready');
 	});

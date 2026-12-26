@@ -7,13 +7,14 @@ Renders <script id="nativesaver-tiddlers-manifest"> and <script id="nativesaver-
 <head> when tiddler-files is active (or preserving the last disk manifest across saves made by
 another browser or saver such as Firefox or Timimi) and unencrypted. Turned off, or where another
 sync adaptor has the wiki, only the last manifest stays, so that turning on again checks the
-wiki's edits against the files. Without Native Saver, nothing.
+wiki's edits against the files. A backup keeps its mark until the user has chosen between its
+tiddlers and the newer files. Without Native Saver, nothing.
 
 \*/
 
 import { hasOtherSyncAdaptor, isPluginEnabled } from "./switch";
-import { hasSaver, isWikiEncrypted, renderManifestScript, snapshotFingerprint, TiddlerFilesManifest } from "./format";
-import { renderOpenScript } from "./open";
+import { BACKUP_MARK, hasSaver, isWikiEncrypted, renderManifestScript, snapshotFingerprint, TiddlerFilesManifest } from "./format";
+import { backupMark, renderOpenScript } from "./open";
 import { getStore, readHeadManifest } from "./store";
 
 export const name = "nativesaver-tiddlers-manifest";
@@ -39,5 +40,6 @@ export function run(this: any): string {
     if (!manifest) {
         return "";
     }
-    return enabled ? `${renderManifestScript(manifest, wiki)}\n${renderOpenScript(wiki)}` : renderManifestScript(manifest, wiki);
+    const mark = typeof window !== "undefined" && backupMark(window) ? `${BACKUP_MARK}\n` : "";
+    return mark + renderManifestScript(manifest, wiki) + (enabled ? `\n${renderOpenScript(wiki)}` : "");
 }

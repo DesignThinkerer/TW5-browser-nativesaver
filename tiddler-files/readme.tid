@@ -25,6 +25,7 @@ In a folder that already has other tiddler files, e.g. those of another wiki, th
 * As the wiki opens, it takes in the files changed elsewhere since it was saved, e.g. by Git: edited, added or deleted. Opened from disk, it does so once you allow access.
 * A file changed elsewhere is not replaced. Its version comes into the wiki, and this page's version is kept as a tiddler with "(conflict" and the date after its title.
 * A file that is loaded the first time replaces its tiddler in the wiki, and the wiki's version is kept as such a copy. With "Keep the wiki's", the wiki stays one file, and asks again the next time it is opened.
+* A backup of Native Saver, put back in place of the wiki file, is older than the files. The plugin asks which tiddlers to keep. With the backup's, the files go back to them, and what they had is kept in one file in `backups`, which you can import. A copy of the wiki file that you made yourself does not ask: move `tiddlers` and `drafts` out of the folder first.
 
 !! Disabling it
 

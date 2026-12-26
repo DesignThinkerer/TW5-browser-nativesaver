@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBrowser, createWiki, moduleLoader, save, SETTINGS, startSaver, STATUS, wikiPage, World } from './harness.mjs';
+import { asBackup, createBrowser, createWiki, moduleLoader, save, SETTINGS, startSaver, STATUS, wikiPage, World } from './harness.mjs';
 
 let $tw, merge;
 
@@ -495,7 +495,7 @@ describe('the saver, on a real wiki', () => {
 		await saver.ready;
 		const elsewhere = await conflictAt(page, 'wiki.html');
 		await saver.combine();
-		assert.deepEqual(world.downloads.map(download => download.content), [elsewhere], 'the file\'s version, first');
+		assert.deepEqual(world.downloads.map(download => download.content), [asBackup(elsewhere)], 'the file\'s version, first');
 		assert.equal(wiki.getTiddlerText('Added elsewhere'), 'x');
 		assert.equal(wiki.getTiddlerText('Edited here'), 'y');
 		assert.deepEqual(world.events, ['tm-save-wiki']);
@@ -602,7 +602,7 @@ describe('the saver, on a real wiki', () => {
 		assert.deepEqual(world.downloads, []);
 		assert.equal((await save(saver, wikiPage('combined', 'r4'))).error, null);
 		assert.equal(world.content(path), wikiPage('combined', 'r4'));
-		assert.ok(world.filesUnder('folder/backups/').some(backup => world.content(backup) === elsewhere), 'the file\'s version, kept');
+		assert.ok(world.filesUnder('folder/backups/').some(backup => world.content(backup) === asBackup(elsewhere)), 'the file\'s version, kept');
 		assert.equal(shown().state, 'ready');
 	});
 
@@ -618,7 +618,7 @@ describe('the saver, on a real wiki', () => {
 		const elsewhere = await conflictAt(page, 'notes/notes.html');
 		const read = world.etagOf('notes/notes.html');
 		await saver.combine();
-		assert.deepEqual(world.downloads.map(download => download.content), [elsewhere]);
+		assert.deepEqual(world.downloads.map(download => download.content), [asBackup(elsewhere)]);
 		assert.equal((await save(saver, wikiPage('combined', 'r4'))).error, null);
 		assert.equal(world.content('notes/notes.html'), wikiPage('combined', 'r4'));
 		assert.equal(world.fetches.filter(request => request.method === 'PUT').at(-1).headers['if-match'], read, 'over the version read');

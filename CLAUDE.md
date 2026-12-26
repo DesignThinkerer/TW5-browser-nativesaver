@@ -54,7 +54,8 @@ plugins have one version and are released together.
   - `backups.ts`: backup names, pruning, the list in the settings. `compressed.ts`: with
     "Compress backups" (`compress-backups?`), a backup as a page that holds the wiki compressed
     (`CompressionStream`, gzip in base64) and writes it in place of itself as it opens
-    (`DecompressionStream`, `document.write`).
+    (`DecompressionStream`, `document.write`). `markedAsBackup` puts a mark in each backup, and in
+    the version "Replace" keeps, for the tiddler files plugin: see `restored.ts` there.
   - `accessible-dialog.ts`: opens the dialog; keyboard and screen reader support for it.
     `install.ts`: "Install app", where the browser has `navigator.install()` and the page a
     manifest link, as the loader gives each wiki.
@@ -128,6 +129,11 @@ plugins have one version and are released together.
     opening goes through `refuseNodeFolder`: the first time, with a manifest, and in the
     opening script, which has its own copy of the test. The adaptor then forgets the manifest:
     the wiki is one file, as one that never had tiddler files.
+  - `restored.ts`: a backup put back in place of the wiki file (`BACKUP_MARK`, which the saver puts
+    in each backup, and `manifest-macro.ts` keeps until the user has chosen). The opening script
+    then does nothing, and the page asks, as `adopt.ts` does: the files go back to the backup's
+    tiddlers, with what they had in one file in `backups/`, or the wiki takes them in. A backup
+    runs the plugin it holds: one made before 0.55 does not ask.
   - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `no`: the
     user selects it), the state tiddler the settings read, and "Save to" set to the folder the
     first time. A wiki with a manifest in its page and no setting of its own, as 0.49 left it,
@@ -159,7 +165,8 @@ plugins have one version and are released together.
   workflow. The `tiddler-files*.test.mjs` run that plugin on both TiddlyWiki versions, with
   TiddlyWiki's own syncer in the fake page of `tiddler-files-rig.mjs`, over a folder handle and
   a PUT server: the formats (`tiddler-files`), the adaptor, with enabling and disabling it
-  (`-adaptor`), a wiki opened again, in several windows that are not in sync (`-again`), the
+  (`-adaptor`), a wiki opened again, in several windows that are not in sync (`-again`), a backup
+  put back in place of the wiki file (`-restored`), the
   opening script and check (`-open`), what the settings are told (`-switch`), two tabs of one
   wiki, in sync and not (`-tabs`), the plugin as built (`-plugin`), and Chrome with a folder handle, with TiddlyWiki on Node.js as the server, and beside the
   tiddlers that server wrote (`-browser`);
@@ -285,7 +292,7 @@ plugins have one version and are released together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
 - `saver.ts`, `folder.ts` and `tabs.ts` are at 599 of their 600 lines, `storage.ts` at 591,
-  `conflict.ts` at 590, and in `tiddler-files/`, `store.ts` and `adaptor.ts` at 599 and `reconcile.ts` at 585:
+  `conflict.ts` at 590, and in `tiddler-files/`, `store.ts` at 599, `adaptor.ts` at 596 and `reconcile.ts` at 586:
   a new feature there starts by moving code out.
 - The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
   until the user selects its setting. That takes a save and a reload after installing it, and

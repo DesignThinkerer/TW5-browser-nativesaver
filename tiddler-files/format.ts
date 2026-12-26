@@ -19,6 +19,10 @@ const { isCode, isContent } = hasSaver ? saverMerge : { isCode: () => false, isC
 
 export const MANIFEST_ID = "nativesaver-tiddlers-manifest";
 
+// What Native Saver puts in the backups it writes, and a save of the wiki does not have: the page is
+// a backup, opened from its own file or put back in place of the wiki file.
+export const BACKUP_MARK = '<meta name="tw-nativesaver-backup" content="yes">';
+
 export type TiddlerGroup = "ephemeral" | "code" | "draft-of-code" | "draft" | "content";
 
 export type TiddlerExtension = ".tid" | ".json";

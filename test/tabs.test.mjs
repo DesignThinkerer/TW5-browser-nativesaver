@@ -230,6 +230,28 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(diskB.wiki.getTiddler('DiskEdit'), undefined);
 		});
 
+		test('a backup put back in place of the wiki file is not changed by a tab that was open before', async () => {
+			const world = openServerWorld();
+			const before = openTab({ world });
+			await before.saver.ready;
+			before.wiki.addTiddler({ title: 'Kept', text: 'ruined by mistake' });
+			await settle();
+			assert.equal((await save(before.saver, wikiPage('ruined', 'r2'))).error, null);
+			before.wiki.addTiddler({ title: 'Later', text: 'not saved' });
+			await settle();
+			world.writeFile('notes/notes.html', wikiPage('as opened', 'r1'));
+			const restored = openTab({ world });
+			await restored.saver.ready;
+			await settle();
+			before.wiki.addTiddler({ title: 'Kept', text: 'edited once more' });
+			await settle();
+			assert.equal(restored.wiki.getTiddlerText('Kept'), 'k');
+			assert.equal(restored.wiki.getTiddlerText('Later'), undefined);
+			restored.wiki.addTiddler({ title: 'Mine', text: 'after the backup' });
+			await settle();
+			assert.equal(before.wiki.getTiddlerText('Mine'), undefined, 'nor does it change that tab');
+		});
+
 		test('announces open drafts without syncing draft keystrokes, and clears them on commit, cancel or tab close', async () => {
 			const world = openServerWorld();
 			const tabA = openTab({ world });
