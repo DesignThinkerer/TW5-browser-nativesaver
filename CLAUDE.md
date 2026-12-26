@@ -377,6 +377,9 @@ plugins have one version and are released together.
   "sync", not only the tab that said hello, and takes none that would replace an edit that
   the sender does not have (`wouldLose`). A save's `fromRevision` is the
   revision it went over, not the one at the time it was prepared: two saves can overlap.
+- Two tabs follow each other, or neither does. Where only one of them takes the "sync" of the
+  other, its next edit of a tiddler replaces the other's, which is then nowhere. So a condition
+  on taking a "sync" has to give the same answer in both tabs, whichever message comes first.
 - Chrome drops the access to a folder once no page or worker has a handle of it, and on
   Android a handle read from IndexedDB does not get it back without a click (Chromium's
   source, not tried). So `sw.js` keeps the folder last read for each wiki (`folders`), and its

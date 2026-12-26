@@ -22,6 +22,8 @@ Fixes from a review of the three plugins and of the loader.
   delete the draft, when another tab had saved while the draft was open.
 - **Open tabs, the shadow tiddlers of plugins**, e.g. the size of the window: they were sent to
   the other tabs, which then saved them in the wiki.
+- **Open tabs, with code that is not saved** in one, e.g. a new plugin: a tab opened or reloaded
+  then did not get its edits, and could replace them. The edits go both ways now.
 - **Open tabs, other fixes**: a tab whose closing was cancelled no longer followed the others,
   and a switch to another tab during a save could show a conflict that was not one.
 - **"Save to", changed and set back** with no other file chosen, keeps the wiki's file.
