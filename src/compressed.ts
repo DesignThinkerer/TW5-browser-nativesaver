@@ -41,7 +41,7 @@ const CHUNK = 3 * 8192;
 export const REVISION_META = "tw-nativesaver-revision";
 const REVISION_PATTERN = /<meta name="tw-nativesaver-revision" content="([^"]*)">/;
 // In a backup, after its revision mark. Put back in place of the wiki file, the page then knows
-// that it is one, until it is saved: see the tiddler files plugin, which reads it too.
+// that it is one: see the tiddler files plugin, which reads it too.
 const BACKUP_MARK = '<meta name="tw-nativesaver-backup" content="yes">';
 // How much of the file is read to find the mark; TiddlyWiki writes it near the top of <head>.
 export const REVISION_SEARCH_BYTES = 64 * 1024;
@@ -126,19 +126,23 @@ export async function uncompressedText(html: string): Promise<string> {
     return new Resp(stream).text();
 }
 
-// `content`, a wiki, with the mark of a backup when it has a revision mark.
+// `content`, a wiki, as a backup when it has a revision mark: with BACKUP_MARK, and as another
+// version than the save it is a copy of, so that a tab still open on that one does not take the
+// backup, once put back, for its own save. A backup that is compressed already stays as it is.
 export async function markedAsBackup(content: string | Blob): Promise<string | Blob> {
     // A file is taken as bytes, and read as one character for each: a place in the text is one in the file.
     const whole = typeof content === "string" ? content : new Uint8Array(await content.arrayBuffer());
     const start = typeof whole === "string" ? whole.slice(0, REVISION_SEARCH_BYTES)
         : new TextDecoder("latin1").decode(whole.subarray(0, REVISION_SEARCH_BYTES));
-    const match = start.includes(BACKUP_MARK) ? null : REVISION_PATTERN.exec(start);
+    const match = isBackupPage(start) ? null : REVISION_PATTERN.exec(start);
     if (!match) {
         return content;
     }
-    const at = match.index + match[0].length;
-    return typeof whole === "string" ? whole.slice(0, at) + BACKUP_MARK + whole.slice(at)
-        : new window.Blob([whole.subarray(0, at), BACKUP_MARK, whole.subarray(at)], { type: "text/html" });
+    const end = match.index + match[0].length;
+    const at = end - '">'.length;
+    const mark = ` backup">${start.includes(BACKUP_MARK) ? "" : BACKUP_MARK}`;
+    return typeof whole === "string" ? whole.slice(0, at) + mark + whole.slice(end)
+        : new window.Blob([whole.subarray(0, at), mark, whole.subarray(end)], { type: "text/html" });
 }
 
 // The size of `content` once written, in bytes.

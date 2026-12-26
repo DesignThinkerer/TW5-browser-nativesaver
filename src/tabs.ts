@@ -7,7 +7,7 @@ Keeps open tabs of the same wiki in sync over http(s) with BroadcastChannel: tid
 open drafts, and the file baseline after a save.
 
 \*/
-import { isBackupCopy } from "./backups";
+import { isBackupCopy, isUnansweredBackup, onceAnswered } from "./backups";
 import { ENABLE_SAVER_FIELD, isEnabled, onSettingChange, PLUGIN_SETTINGS_DATA, setting, SYNC_TABS_FIELD, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
 import { Baseline, isCode, isContent, isShadowChange, same } from "./merge";
 import { isServedFromWeb, pageAddress, pageOpened } from "./page";
@@ -99,6 +99,7 @@ export class TabSync {
             this.started = true;
             onSettingChange(this.wiki, SYNC_TABS_FIELD, () => this.refreshConnection());
             onSettingChange(this.wiki, ENABLE_SAVER_FIELD, () => this.refreshConnection());
+            onceAnswered(this.wiki, () => this.refreshConnection());
             window.addEventListener("pagehide", () => this.disconnect());
             // Not at "beforeunload": the user can still stay on the page. The browser can also bring
             // a page back that it has left.
@@ -112,7 +113,7 @@ export class TabSync {
     }
 
     private shouldSync(): boolean {
-        return canSyncTabs() && !isBackupCopy() && isEnabled(this.wiki) && setting(this.wiki, SYNC_TABS_FIELD) === YES;
+        return canSyncTabs() && !isBackupCopy() && !isUnansweredBackup() && isEnabled(this.wiki) && setting(this.wiki, SYNC_TABS_FIELD) === YES;
     }
 
     private scanWiki() {
@@ -253,8 +254,7 @@ export class TabSync {
         return expected === undefined ? !actual : same(expected, actual);
     }
 
-    // Flushes any local tiddler changes still queued in TiddlyWiki's nextTick event queue so a
-    // synchronous save records and broadcasts them before posting "saved".
+    // Takes the local changes TiddlyWiki has still queued, so that a save sends them before "saved".
     private flushQueuedChanges() {
         const queued = (this.wiki as unknown as { changedTiddlers?: Record<string, unknown> }).changedTiddlers;
         if (queued) {

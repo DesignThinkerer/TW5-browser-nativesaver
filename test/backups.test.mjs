@@ -1002,10 +1002,11 @@ describe('versioned backups', () => {
 		const [backupName] = backups(first.world);
 		const backupHtml = first.world.content('folder/backups/wiki/' + backupName);
 		assert.ok(backupHtml.length > 70 * 1024, `expected > 64 kB compressed backup, got ${backupHtml.length}`);
-		assert.match(backupHtml.slice(0, 512), /<meta name="tw-nativesaver-revision" content="r1">/, 'carries the revision mark in <head>');
-		// Restore the backup over wiki.html, and reopen from that restored file (whose inner mark is r1).
+		assert.match(backupHtml.slice(0, 512), /<meta name="tw-nativesaver-revision" content="r1 backup">/, 'carries the revision mark in <head>');
+		assert.match(unzipped(backupHtml).slice(0, 512), /<meta name="tw-nativesaver-revision" content="r1 backup">/, 'as the wiki in it does');
+		// Restore the backup over wiki.html, and reopen from that restored file, with the mark of the wiki in it.
 		first.world.writeFile('folder/wiki.html', backupHtml);
-		const restored = reopen(first, { url: 'file:///home/me/folder/wiki.html', revision: 'r1' });
+		const restored = reopen(first, { url: 'file:///home/me/folder/wiki.html', revision: 'r1 backup' });
 		await restored.saver.ready;
 		assert.equal(status(restored.wiki).state, 'ready', 'no false conflict on a restored backup');
 		// On Android without a filename in the address, the restored backup in the folder is matched by its mark.
@@ -1015,7 +1016,7 @@ describe('versioned backups', () => {
 			settings: { ...settings, 'allow-indexedDB?': 'yes' }
 		});
 		androidSaved.world.writeFile('folder/My Wiki.html', backupHtml);
-		const android = reopen(androidSaved, { url: androidUrl, revision: 'r1' });
+		const android = reopen(androidSaved, { url: androidUrl, revision: 'r1 backup' });
 		await android.saver.ready;
 		assert.equal(status(android.wiki).state, 'ready', 'matched on Android');
 		assert.equal(status(android.wiki).file, 'folder/My Wiki.html');
@@ -1050,7 +1051,7 @@ describe('versioned backups', () => {
 		assert.ok(legacyBackup.length > 70 * 1024, `expected > 64 kB legacy backup, got ${legacyBackup.length}`);
 		assert.doesNotMatch(legacyBackup.slice(0, 512), /tw-nativesaver-revision/);
 		first.world.writeFile('wiki.html', legacyBackup);
-		const restored = reopen(first, { url: 'file:///home/me/wiki.html', revision: 'r1' });
+		const restored = reopen(first, { url: 'file:///home/me/wiki.html', revision: 'r1 backup' });
 		await restored.saver.ready;
 		assert.equal(status(restored.wiki).state, 'ready', 'legacy compressed backup opens as ready');
 		assert.equal((await save(restored.saver, wikiPage('saved over legacy backup', 'r2'))).error, null);

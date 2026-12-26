@@ -1224,8 +1224,8 @@ export function wikiPage(body, revision = null) {
 	return '<!doctype html>\n<html lang="en">\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8" />\n' + mark + '<title>My Wiki</title>\n</head>\n<body>' + body + '</body>\n</html>\n';
 }
 
-// `page`, a wikiPage(), as the plugin keeps it as a backup: marked as one.
-export const asBackup = page => page.replace(/<meta name="tw-nativesaver-revision" [^>]*>/, '$&<meta name="tw-nativesaver-backup" content="yes">');
+// `page`, a wikiPage(), as the plugin keeps it as a backup: marked as one, and as another version.
+export const asBackup = page => page.replace(/(<meta name="tw-nativesaver-revision" content="[^"]*)">/, '$1 backup"><meta name="tw-nativesaver-backup" content="yes">');
 
 // The status tiddler of `wiki`, as the saver last wrote it.
 export const status = wiki => wiki.tiddlers.get(STATUS) || {};

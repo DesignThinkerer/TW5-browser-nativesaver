@@ -4,17 +4,17 @@ type: application/javascript
 module-type: library
 
 A backup put back in place of the wiki file: its tiddlers are older than their files, which would
-undo it as the wiki opens. Asks which ones to keep. With the backup's, the files get its tiddlers,
-and what they had is kept in one file, in backups/.
+undo it as the wiki opens. Asks which ones to keep. With the backup's, the files get its tiddlers.
+What the answer replaces is kept in one file, in backups/.
 
 \*/
 
 import { ask, exportWiki, FolderChoice, FolderFile, FolderScan, scanFolder, stopAsking, tracked } from "./adopt";
 import { showConflictAlert } from "./conflicts";
-import { fileNameKey, hash128, manifestIndex, serializeTiddler, tiddlerGroup } from "./format";
+import { fileNameKey, hash128, manifestIndex, NodeFolderError, serializeTiddler, tiddlerGroup } from "./format";
 import { backupMark } from "./open";
 import { reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
-import { ExpectedVersion, FolderSection } from "./store";
+import { ExpectedVersion, FolderSection, WikiStorage } from "./store";
 
 const FOLDERS: FolderSection[] = ["tiddlers", "drafts"];
 
@@ -48,14 +48,37 @@ const expectedFrom = (found: FolderFile): ExpectedVersion => ({
     size: found.size, lastModified: found.mtime, sha256: found.hash, ...(found.etag ? { etag: found.etag } : {})
 });
 
-// The backup wins: writes its tiddlers over their files, and deletes the files of the others. Cut
-// short, the wiki file is still the backup, and the next opening asks again.
-async function goBack({ wiki, store, storage }: ReconcileOptions, scans: Scans) {
+// Writes `tiddlers` to one file that the user can import, and gives its path.
+async function keepFirst(storage: WikiStorage, tiddlers: any[]): Promise<string> {
+    const path = `backups/replaced-tiddlers.${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    await storage.write(path, JSON.stringify(tiddlers.map(tiddler => tiddler.getFieldStrings()), null, 4));
+    return path;
+}
+
+// The backup wins: its tiddlers replace the newer files. Cut short, the wiki file is still the
+// backup, and the next opening asks again.
+async function goBack(options: ReconcileOptions, scans: Scans) {
+    const { wiki, storage } = options;
     const replaced = FOLDERS.reduce((all: FolderFile[], folder) => all.concat(scans[folder].differ), []);
-    const kept = `backups/replaced-tiddlers.${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
-    if (replaced.length > 0) {
-        await storage.write(kept, JSON.stringify(replaced.map(found => found.tiddler.getFieldStrings()), null, 4));
+    let kept = "";
+    try {
+        kept = replaced.length > 0 ? await keepFirst(storage, replaced.map(found => found.tiddler)) : "";
+        await writeBack(options, scans);
+    } catch (err: any) {
+        const reason = String((err && err.message) || err).replace(/\.$/, "");
+        showConflictAlert(wiki, kept ? `Not every file went back to the backup: ${reason}. What they had is in "${kept}". Reload the wiki to choose again.`
+            : `The files did not go back to the backup: ${reason}. Reload the wiki to choose again.`);
+        throw err;
     }
+    if (kept) {
+        const one = replaced.length === 1;
+        const tiddlers = one ? "The tiddler that this replaced is" : `The ${replaced.length} tiddlers that this replaced are`;
+        showConflictAlert(wiki, `The wiki is back at the backup's version. ${tiddlers} in "${kept}". Import that file to get ${one ? "it" : "one"} back.`);
+    }
+}
+
+// Writes the wiki's tiddlers over their files, and deletes the files of the others.
+async function writeBack({ wiki, store, storage }: ReconcileOptions, scans: Scans) {
     for (const folder of FOLDERS) {
         const { same, differ, names } = scans[folder];
         store.resetTracked(folder, [...same, ...differ].map(tracked), names);
@@ -77,10 +100,30 @@ async function goBack({ wiki, store, storage }: ReconcileOptions, scans: Scans) 
         }
     }
     await exportWiki(wiki, store, storage);
-    if (replaced.length > 0) {
-        const tiddlers = replaced.length === 1 ? "The tiddler that this replaced is" : `The ${replaced.length} tiddlers that this replaced are`;
-        showConflictAlert(wiki, `The wiki is back at the backup's version. ${tiddlers} in "${kept}". Import that file to get ${replaced.length === 1 ? "it" : "one"} back.`);
+}
+
+// The files win. A tiddler changed on both sides gets its conflict copy, as at any opening. A
+// draft gets none: one typed in since the backup is kept first. No draft keeps the older version
+// of its tiddler in the page: its own check finds the change once it is confirmed.
+async function loadNewer(options: ReconcileOptions): Promise<ReconcileResult> {
+    const { wiki, storage, manifest } = options;
+    const { differ } = await scanFolder(wiki, storage, "drafts");
+    const written = new Map([...manifestIndex(manifest!.drafts).values()].map(entry => [entry.title, entry]));
+    const typed: any[] = [];
+    for (const { tiddler: { fields: { title } } } of differ) {
+        const own = wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null;
+        const entry = written.get(String(title));
+        if (own && !(entry && await hash128(serializeTiddler(own, entry.file).text) === entry.hash)) {
+            typed.push(own);
+        }
     }
+    const kept = typed.length > 0 ? await keepFirst(storage, typed) : "";
+    const opened = await reconcileOpening({ ...options, hasOpenDraft: () => false });
+    if (kept) {
+        const one = typed.length === 1;
+        showConflictAlert(wiki, `${one ? "1 draft of the wiki was replaced by a newer one. It is" : `${typed.length} drafts of the wiki were replaced by newer ones. They are`} in "${kept}". Import that file to get ${one ? "it" : "one"} back.`);
+    }
+    return opened;
 }
 
 // From now on, the page is a wiki as any other, and its saves are.
@@ -99,7 +142,14 @@ export async function openWithManifest(options: ReconcileOptions, choice: Folder
     }
     const { wiki, storage, manifest } = options;
     if (choice !== "load") {
-        const scans: Scans = { tiddlers: await scanFolder(wiki, storage), drafts: await scanFolder(wiki, storage, "drafts") };
+        const tiddlers = await scanFolder(wiki, storage).catch(err => {
+            // The adaptor forgets the manifest: a wiki that is one file has nothing to ask.
+            if (err instanceof NodeFolderError) {
+                forgetMark();
+            }
+            throw err;
+        });
+        const scans: Scans = { tiddlers, drafts: await scanFolder(wiki, storage, "drafts") };
         const own = manifestIndex(manifest!.tiddlers);
         // None of the wiki's files is there: as for any wiki file that comes without them.
         const withFiles = own.size === 0 || scans.tiddlers.names.some(name => own.has(fileNameKey(name)));
@@ -116,7 +166,7 @@ export async function openWithManifest(options: ReconcileOptions, choice: Folder
         }
     }
     stopAsking(wiki);
-    const opened = await reconcileOpening(options);
+    const opened = await (choice === "load" ? loadNewer(options) : reconcileOpening(options));
     forgetMark();
     return { ...opened, needsSnapshot: true, restored: true };
 }

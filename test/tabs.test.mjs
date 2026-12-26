@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBrowser, createWiki, DIALOG, save, SETTINGS, startSaver, STATUS, wikiPage, World } from './harness.mjs';
+import { asBackup, createBrowser, createWiki, DIALOG, save, SETTINGS, startSaver, STATUS, wikiPage, World } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const ADDRESS = 'https://me.github.io/loader/w/notes/notes.html';
@@ -230,17 +230,19 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			assert.equal(diskB.wiki.getTiddler('DiskEdit'), undefined);
 		});
 
-		test('a backup put back in place of the wiki file is not changed by a tab that was open before', async () => {
+		for (const saved of [true, false]) test(`a backup put back in place of the wiki file is not changed by a tab that was open before, ${saved ? 'and saved since' : 'on the version of that backup'}`, async () => {
 			const world = openServerWorld();
 			const before = openTab({ world });
 			await before.saver.ready;
 			before.wiki.addTiddler({ title: 'Kept', text: 'ruined by mistake' });
 			await settle();
-			assert.equal((await save(before.saver, wikiPage('ruined', 'r2'))).error, null);
+			if (saved) {
+				assert.equal((await save(before.saver, wikiPage('ruined', 'r2'))).error, null);
+			}
 			before.wiki.addTiddler({ title: 'Later', text: 'not saved' });
 			await settle();
-			world.writeFile('notes/notes.html', wikiPage('as opened', 'r1'));
-			const restored = openTab({ world });
+			world.writeFile('notes/notes.html', asBackup(wikiPage('as opened', 'r1')));
+			const restored = openTab({ world, revision: 'r1 backup' });
 			await restored.saver.ready;
 			await settle();
 			before.wiki.addTiddler({ title: 'Kept', text: 'edited once more' });

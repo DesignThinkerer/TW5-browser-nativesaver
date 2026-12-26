@@ -55,7 +55,9 @@ plugins have one version and are released together.
     "Compress backups" (`compress-backups?`), a backup as a page that holds the wiki compressed
     (`CompressionStream`, gzip in base64) and writes it in place of itself as it opens
     (`DecompressionStream`, `document.write`). `markedAsBackup` puts a mark in each backup, and in
-    the version "Replace" keeps, for the tiddler files plugin: see `restored.ts` there.
+    the version "Replace" keeps, for the tiddler files plugin: see `restored.ts` there. It also
+    makes its revision another one, "<revision> backup": put back while a tab is open on that
+    very save, the backup is then a change made elsewhere.
   - `accessible-dialog.ts`: opens the dialog; keyboard and screen reader support for it.
     `install.ts`: "Install app", where the browser has `navigator.install()` and the page a
     manifest link, as the loader gives each wiki.
@@ -133,7 +135,10 @@ plugins have one version and are released together.
     in each backup, and `manifest-macro.ts` keeps until the user has chosen). The opening script
     then does nothing, and the page asks, as `adopt.ts` does: the files go back to the backup's
     tiddlers, with what they had in one file in `backups/`, or the wiki takes them in. A backup
-    runs the plugin it holds: one made before 0.55 does not ask.
+    runs the plugin it holds: one made before 0.55 does not ask. The page is an unanswered backup
+    while its `<head>` has both the mark and the opening script (`backupMark` in `open.ts`,
+    `isUnansweredBackup` in the saver's `backups.ts`): its saves keep the backup's own manifest,
+    not the store's, which has the files' state, and the page is not in sync with other tabs.
   - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `no`: the
     user selects it), the state tiddler the settings read, and "Save to" set to the folder the
     first time. A wiki with a manifest in its page and no setting of its own, as 0.49 left it,

@@ -18,10 +18,12 @@ export { applyPrebootHook, PrebootHandoff, PrebootReadFile, PrebootScan };
 export const OPEN_SCRIPT_ID = "nativesaver-tiddlers-open";
 export const PREBOOT_KEY = "__nativesaverTiddlersPreboot";
 
-// BACKUP_MARK in the page, or null.
+// BACKUP_MARK in the page while the user has not chosen between the backup's tiddlers and the newer
+// files, or null. A page without the opening script has no tiddler files to ask about.
 export function backupMark(win: any): { remove(): void } | null {
     const doc = win && win.document;
-    return doc && typeof doc.querySelector === "function" ? doc.querySelector('meta[name="tw-nativesaver-backup"]') : null;
+    return doc && typeof doc.querySelector === "function" && doc.querySelector(`#${OPEN_SCRIPT_ID}`)
+        ? doc.querySelector('meta[name="tw-nativesaver-backup"]') : null;
 }
 
 export function consumePrebootHandoff(tw?: any): PrebootHandoff | null {

@@ -81,6 +81,9 @@ export const BACKENDS = [
 	}
 ];
 
+// `ownRevisions`: each save has a revision mark of its own, as in a browser.
+let revisions = 0;
+
 export const rigFor = $tw => function openAdaptorTab({
 	world = new World(),
 	url = 'file:///home/me/folder/wiki.html',
@@ -97,7 +100,8 @@ export const rigFor = $tw => function openAdaptorTab({
 	attachSyncer = true,
 	autoPick = false,
 	pickers = true,
-	otherAdaptors = null
+	otherAdaptors = null,
+	ownRevisions = false
 } = {}) {
 	const browser = createBrowser({ world, url, revision, indexedDB, backup: /<meta name="tw-nativesaver-backup"/.test(manifestHtml || '') });
 	const win = browser.window;
@@ -140,6 +144,9 @@ export const rigFor = $tw => function openAdaptorTab({
 		if (sel === 'script#nativesaver-tiddlers-manifest' || sel === '#nativesaver-tiddlers-manifest') {
 			const m = manifestHtml && /<script\b[^>]*\bid=["']nativesaver-tiddlers-manifest["'][^>]*>([\s\S]*?)<\/script>/i.exec(manifestHtml);
 			return m ? { textContent: m[1] } : null;
+		}
+		if (sel === '#nativesaver-tiddlers-open') {
+			return /<script id="nativesaver-tiddlers-open"/.test(manifestHtml || '') ? {} : null;
 		}
 		return origQuery(sel);
 	};
@@ -257,7 +264,7 @@ export const rigFor = $tw => function openAdaptorTab({
 			}
 		});
 		const storeScript = '<script class="tiddlywiki-tiddler-store" type="application/json">' + JSON.stringify(tiddlersList).replace(/</g, '\\u003C') + '</script>';
-		return `<!doctype html>\n<html><head>\n<meta name="tw-nativesaver-revision" content="rev-snap">\n${manifestScript}\n</head><body>\n${storeScript}\n</body></html>`;
+		return `<!doctype html>\n<html><head>\n<meta name="tw-nativesaver-revision" content="${ownRevisions ? 'rev-' + ++revisions : 'rev-snap'}">\n${manifestScript}\n</head><body>\n${storeScript}\n</body></html>`;
 	};
 
 	let saverRef = null;

@@ -129,6 +129,24 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal(world.blobs.has(address), false, 'then freed');
 	});
 
+	test('a backup of this very version, put back while the page is open, is not replaced without asking', async () => {
+		for (const [url, settings, path] of [
+			['file:///home/me/wiki.html', { 'save-style': 'single-file' }, 'wiki.html'],
+			['file:///home/me/folder/wiki.html', backupMode, 'folder/wiki.html']
+		]) {
+			const first = await savedOnce(wikiPage('v1', 'r1'), { url, settings: { ...settings, 'allow-indexedDB?': 'yes' } });
+			// Opened from its file, and not saved since.
+			const tab = reopen(first, { url, revision: 'r1' });
+			await tab.saver.ready;
+			assert.equal(status(tab.wiki).state, 'ready');
+			const backup = asBackup(wikiPage('v1', 'r1'));
+			first.world.writeFile(path, backup);
+			await save(tab.saver, wikiPage('edited since', 'r2'));
+			assert.equal(status(tab.wiki).state, 'conflict', path);
+			assert.equal(first.world.content(path), backup);
+		}
+	});
+
 	test('a save after "Replace" that fails before writing: the next save is checked again', async () => {
 		const { saver, wiki, world, path } = await inConflict();
 		await saver.overwrite();

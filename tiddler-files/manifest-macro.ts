@@ -7,8 +7,8 @@ Renders <script id="nativesaver-tiddlers-manifest"> and <script id="nativesaver-
 <head> when tiddler-files is active (or preserving the last disk manifest across saves made by
 another browser or saver such as Firefox or Timimi) and unencrypted. Turned off, or where another
 sync adaptor has the wiki, only the last manifest stays, so that turning on again checks the
-wiki's edits against the files. A backup keeps its mark until the user has chosen between its
-tiddlers and the newer files. Without Native Saver, nothing.
+wiki's edits against the files. A backup keeps its mark and its manifest until the user has chosen
+between its tiddlers and the newer files. Without Native Saver, nothing.
 
 \*/
 
@@ -26,7 +26,8 @@ export function run(this: any): string {
         return "";
     }
     const enabled = isPluginEnabled(wiki) && !hasOtherSyncAdaptor();
-    const store = getStore(wiki);
+    const asks = enabled && typeof window !== "undefined" && backupMark(window) !== null;
+    const store = asks ? null : getStore(wiki);
     let manifest: TiddlerFilesManifest | null = null;
     if (enabled && store && store.isManifestActive()) {
         const base: TiddlerFilesManifest = { ...store.manifest(), ...(store.filesReached() ? { files: true } : {}) };
@@ -40,6 +41,5 @@ export function run(this: any): string {
     if (!manifest) {
         return "";
     }
-    const mark = typeof window !== "undefined" && backupMark(window) ? `${BACKUP_MARK}\n` : "";
-    return mark + renderManifestScript(manifest, wiki) + (enabled ? `\n${renderOpenScript(wiki)}` : "");
+    return (asks ? `${BACKUP_MARK}\n` : "") + renderManifestScript(manifest, wiki) + (enabled ? `\n${renderOpenScript(wiki)}` : "");
 }

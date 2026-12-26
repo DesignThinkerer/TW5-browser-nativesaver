@@ -384,9 +384,11 @@ it. The plugin asks first, with an alert that sends to its settings:
 - "Keep the backup's tiddlers": the files go back to them, and those added since are deleted.
   What they had is first kept in one file, `backups/replaced-tiddlers.<time>.json`: drag it into
   the wiki to get a tiddler back.
-- "Load the newer tiddlers": the wiki takes the files in, as any older wiki file does.
+- "Load the newer tiddlers": the wiki takes the files in, as any older wiki file does. A draft
+  you typed in meanwhile, and that a newer one replaces, is kept in such a file too.
 
-Until then, no tiddler file is written, and the wiki stays one file. A backup made before 0.55.0,
+Until then, no tiddler file is written, the wiki stays one file, and over http(s) its tab is not
+in sync with the others. A backup made before 0.55.0,
 or a copy of the wiki file that you made yourself, does not ask: move `tiddlers` and `drafts` out
 of the folder first, and the wiki writes its own there.
 

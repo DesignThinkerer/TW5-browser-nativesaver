@@ -212,6 +212,9 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 			if (sel === '#nativesaver-tiddlers-manifest' || sel === 'script#nativesaver-tiddlers-manifest') {
 				return manifestJson !== null ? { textContent: manifestJson } : null;
 			}
+			if (sel === '#nativesaver-tiddlers-open') {
+				return openJs !== null ? {} : null;
+			}
 			return origQuery(sel);
 		};
 		win.document.readyState = 'loading';

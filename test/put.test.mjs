@@ -819,7 +819,7 @@ describe('on a server that takes PUT, such as the loader', () => {
 			const world = new World();
 			world.dirs.add('notes');
 			world.writeFile('notes/notes.html', backupHtml);
-			const { saver, wiki } = open({ world, revision: 'r1' });
+			const { saver, wiki } = open({ world, revision: 'r1 backup' });
 			await saver.ready;
 			assert.equal(status(wiki).state, 'ready', label);
 			assert.ok(world.streamed < 100000, `${label}: streamed only ${world.streamed} bytes`);

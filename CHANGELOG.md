@@ -42,9 +42,10 @@ Fixes from a review of the three plugins and of the loader.
   file. The tab where it was added moves it.
 - **Tiddlers, a backup put back** in place of the wiki file: the newer tiddler files undid it as
   the wiki opened, without a word. The plugin asks now: keep the backup's tiddlers, and the files
-  go back to them, with what they had kept in one file in `backups`, or load the newer ones. A
-  tab still open replaced that backup too: that is a conflict now. Backups made from this
-  version on ask, since a backup runs the plugin it holds.
+  go back to them, with what they had kept in one file in `backups`, or load the newer ones.
+  Backups made from this version on ask, since a backup runs the plugin it holds.
+- **A backup put back while a tab is still open** on the wiki: that tab could save over it
+  without a question. That is a conflict now.
 - **Tiddlers, a wiki file edited without them**, e.g. in Firefox or on Android: a tab still open
   replaced it, and the edits were lost. That is a conflict now.
 - **Tiddlers, code and settings**: they are in the wiki file only. The tab now asks before it
