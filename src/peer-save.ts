@@ -40,6 +40,8 @@ export interface PeerSaveInfo {
 export interface PreparedTabSave {
     fromRevision: string | null;
     combinedFrom: string | null | undefined;
+    // For the tabs with the version that "Combine and save" took in.
+    sync: TabMessage | null;
     mark: number;
     seq: number;
     ack: Record<string, number>;
@@ -209,21 +211,37 @@ export class LastEdits {
         }
     }
 
+    // Whether taking the edits of `msg` would replace one that this page has, from any tab, and that
+    // their sender does not have, nor `base`, the file.
+    wouldLose(msg: { sender: string, seq: number, upserts: Record<string, string>[], deletes: string[], ack?: Record<string, number> }, base: Map<string, any> | null, own: (title: string) => any): boolean {
+        const loses = (title: string, incoming: any) => {
+            const edit = this.edits.get(title), now = own(title);
+            return edit !== undefined && edit.seq > (edit.tab === msg.sender ? msg.seq : (msg.ack || {})[edit.tab] ?? -1)
+                && !same(now, incoming) && !same(now, base && base.get(title));
+        };
+        return msg.upserts.some(fields => loses(fields.title, new $tw.Tiddler(fields))) || msg.deletes.some(title => loses(title, undefined));
+    }
+
     // The file's tiddlers, as far as this page can tell, once another tab wrote the save `msg` over
     // `before`: this page's own, `now`, without what the save lacks, i.e. an edit made since in any
-    // tab, and this tab's drafts and settings, which no tab is sent.
-    fileAfter(msg: { sender: string, seq: number, ack: Record<string, number> }, before: Map<string, any> | null, now: Map<string, any> | null): Map<string, any> | null {
+    // tab. This tab's drafts and settings, which no tab is sent, are there if the save has their mark.
+    fileAfter(msg: { sender: string, seq: number, ack: Record<string, number>, unsent?: Record<string, string> }, before: Map<string, any> | null, now: Map<string, any> | null): Map<string, any> | null {
         if (!before || !now) {
             return now;
         }
-        const lacks = (title: string) => {
+        const marks = msg.unsent || {};
+        const versionIn = (title: string) => {
+            const own = now.get(title), was = before.get(title);
+            if (isUnsent(title, own || was)) {
+                // With another mark, it is a version of the other tab, e.g. of the settings.
+                return marks[title] && ([own, was].find(tiddler => tiddler && mark(tiddler) === marks[title]) || was);
+            }
             const edit = this.edits.get(title);
-            return isUnsent(title, now.get(title) || before.get(title))
-                || (edit !== undefined && edit.seq > (edit.tab === msg.sender ? msg.seq : msg.ack[edit.tab] || 0));
+            return edit !== undefined && edit.seq > (edit.tab === msg.sender ? msg.seq : msg.ack[edit.tab] ?? -1) ? was : own;
         };
         const file = new Map<string, any>();
         for (const title of new Set([...before.keys(), ...now.keys()])) {
-            const tiddler = (lacks(title) ? before : now).get(title);
+            const tiddler = versionIn(title);
             if (tiddler) {
                 file.set(title, tiddler);
             }
@@ -232,18 +250,15 @@ export class LastEdits {
     }
 }
 
-// What each tab that this one follows had taken from the others when this tab began to follow
-// it: this tab took that too, from the file or with what that tab sent. So a save that holds
+// What each tab that this one follows had taken from the others at the last "sync" this tab took
+// from it: this tab took that too, from the file or with what that tab sent. So a save that holds
 // the edits of a tab this one never followed, e.g. one closed or reloaded before this one
 // opened, can still be this tab's version. Edits that came later cannot.
 export class PeerAcks {
     private readonly acks = new Map<string, Record<string, number>>();
 
-    // `first`: this tab did not follow `sender` until now.
-    synced(sender: string, ack: Record<string, number> | undefined, first: boolean) {
-        if (first) {
-            this.acks.set(sender, ack || {});
-        }
+    synced(sender: string, ack: Record<string, number> | undefined) {
+        this.acks.set(sender, ack || {});
     }
 
     // Without `sender`: every tab.

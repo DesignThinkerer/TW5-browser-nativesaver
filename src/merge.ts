@@ -85,6 +85,13 @@ export function fileTiddlers(html: string): Map<string, any> | null {
 // this page changed since.
 export class Baseline {
     tiddlers: Map<string, any> | null = null;
+    // The file's version that "Combine and save" took in, until the save over it.
+    combined: Map<string, any> | null = null;
+
+    // The file's tiddlers, as far as this page took them in.
+    inFile(): Map<string, any> | null {
+        return this.combined || this.tiddlers;
+    }
 
     // The wiki's content now, the tiddlers a save writes, or null when it cannot be told: no
     // save ever fails for it.
@@ -117,6 +124,7 @@ export class Baseline {
     // The tiddlers of a save, once it is written.
     use(tiddlers: Map<string, any> | null) {
         this.tiddlers = tiddlers;
+        this.combined = null;
     }
 }
 
@@ -470,6 +478,9 @@ export class ChangeReport {
         await keep(file);
         // This page may have changed meanwhile.
         const take = this.read === read ? this.refresh() : null;
+        if (take) {
+            this.baseline.combined = theirs;
+        }
         for (const title of take || []) {
             const tiddler = theirs.get(title);
             if (tiddler) {

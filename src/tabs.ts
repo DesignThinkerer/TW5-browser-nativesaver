@@ -144,22 +144,35 @@ export class TabSync {
     private connect() {
         this.flushQueuedChanges();
         this.scanWiki();
-        const delta = this.unsavedDelta();
-        const drafts = this.ownDraftTitles();
-        this.lastSentDrafts = drafts.join("\n");
+        this.lastSentDrafts = this.ownDraftTitles().join("\n");
         this.channel = new window.BroadcastChannel(CHANNEL_PREFIX + pageAddress());
         this.channel.onmessage = event => this.onMessage(event.data);
         this.post({ type: "hello", sender: this.tabId, opened: pageOpened() });
-        this.post({
+        this.postSync();
+    }
+
+    // Until "Combine and save" is saved, only the drafts: this tab has the edits of tabs that have
+    // another version than the file, and would be followed without following.
+    private postSync(opened?: unknown) {
+        this.post(this.state().combinedFrom === undefined ? this.syncMessage(opened)
+            : { type: "drafts", sender: this.tabId, titles: this.ownDraftTitles() });
+    }
+
+    // The edits that the file does not have, for the tabs with the same version of the file.
+    private syncMessage(opened?: unknown): TabMessage {
+        this.flushQueuedChanges();
+        const { upserts, deletes } = this.unsavedDelta(opened);
+        return {
             type: "sync",
             sender: this.tabId,
             seq: this.localSeq,
             revision: this.state().revision,
             hasUnsavedCode: this.codeSeq > this.savedCodeSeq,
-            upserts: delta.upserts,
-            deletes: delta.deletes,
-            drafts
-        });
+            upserts,
+            deletes,
+            drafts: this.ownDraftTitles(),
+            ack: ackRecord(this.peerSeq)
+        };
     }
 
     private disconnect() {
@@ -396,8 +409,10 @@ export class TabSync {
         if (touchedSyncer && typeof syncer.updateDirtyStatus === "function") syncer.updateDirtyStatus();
     }
 
+    // A tab that takes these edits has them from this one, whichever made them, and says so in its
+    // saves.
     private unsavedDelta(opened?: unknown): { upserts: Record<string, string>[], deletes: string[] } {
-        const base = this.baseline.tiddlers || new Map<string, any>();
+        const base = this.baseline.inFile() || new Map<string, any>();
         const now = this.baseline.snapshot(this.wiki) || new Map<string, any>();
         const upserts: Record<string, string>[] = [];
         const deletes: string[] = [];
@@ -405,16 +420,22 @@ export class TabSync {
             if (title === PLUGIN_SETTINGS_DATA || tiddler.fields["draft.of"] || isCode(tiddler) || isCode(base.get(title))) {
                 continue;
             }
-            if (!same(base.get(title), tiddler) && !this.inFilesBefore(title, tiddler, opened)) {
-                upserts.push(tiddler.getFieldStrings());
+            if (!same(base.get(title), tiddler)) {
+                this.lastEdits.note([title], this.tabId, this.localSeq);
+                if (!this.inFilesBefore(title, tiddler, opened)) {
+                    upserts.push(tiddler.getFieldStrings());
+                }
             }
         }
         for (const [title, was] of base) {
             if (title === PLUGIN_SETTINGS_DATA || was.fields["draft.of"] || isCode(was)) {
                 continue;
             }
-            if (!now.has(title) && !this.inFilesBefore(title, was, opened)) {
-                deletes.push(title);
+            if (!now.has(title)) {
+                this.lastEdits.note([title], this.tabId, this.localSeq);
+                if (!this.inFilesBefore(title, was, opened)) {
+                    deletes.push(title);
+                }
             }
         }
         return { upserts, deletes };
@@ -429,19 +450,7 @@ export class TabSync {
             return;
         }
         if (msg.type === "hello") {
-            this.flushQueuedChanges();
-            const delta = this.unsavedDelta(msg.opened);
-            this.post({
-                type: "sync",
-                sender: this.tabId,
-                seq: this.localSeq,
-                revision: this.state().revision,
-                hasUnsavedCode: this.codeSeq > this.savedCodeSeq,
-                upserts: delta.upserts,
-                deletes: delta.deletes,
-                drafts: this.ownDraftTitles(),
-                ack: ackRecord(this.peerSeq)
-            });
+            this.postSync(msg.opened);
             return;
         }
         if (msg.type === "bye") {
@@ -467,17 +476,25 @@ export class TabSync {
         if (msg.type === "sync") {
             this.setPeerDrafts(msg.sender, msg.drafts);
             const current = this.state();
-            const taken = !current.conflict && msg.revision === current.revision;
+            const prev = this.peerSeq.get(msg.sender);
+            // After "Combine and save", the tabs with the file's version are followed once it is saved.
+            // In a conflict, a tab that comes back is: it follows this one, and would lose edits.
+            const taken = (!current.conflict || prev === undefined) && msg.revision === current.revision && current.combinedFrom === undefined
+                && !this.lastEdits.wouldLose(msg, this.baseline.inFile(), title => this.ownTiddler(title));
             if (taken) {
                 this.applyRemoteChanges(msg);
             }
-            const prev = this.peerSeq.get(msg.sender);
+            if (!taken && !msg.hasUnsavedCode && prev !== undefined && prev >= msg.seq && (msg.revision === current.revision || (msg.ack && msg.ack[this.tabId] !== undefined))) {
+                // This tab has all its edits already, e.g. in a conflict as a third tab opens. Not when
+                // that tab has another version and no longer follows this one, e.g. brought back.
+                return;
+            }
             if (!taken || msg.hasUnsavedCode) {
                 this.peerSeq.delete(msg.sender);
                 this.peerAcks.forget(msg.sender);
             } else if (prev === undefined || msg.seq >= prev) {
                 this.peerSeq.set(msg.sender, msg.seq);
-                this.peerAcks.synced(msg.sender, msg.ack, prev === undefined);
+                this.peerAcks.synced(msg.sender, msg.ack);
             }
             return;
         }
@@ -489,10 +506,12 @@ export class TabSync {
     // Captures which local and peer edits are in `written`, as TiddlyWiki rendered the save.
     prepareSave(written: Map<string, any> | null): PreparedTabSave {
         this.flushQueuedChanges();
+        const { combinedFrom } = this.state();
         this.pendingSaves++;
         return {
             fromRevision: this.state().revision,
-            combinedFrom: this.state().combinedFrom,
+            combinedFrom,
+            sync: combinedFrom === undefined ? null : this.syncMessage(),
             mark: this.ownSaves.mark(),
             seq: this.localSeq,
             ack: ackRecord(this.peerSeq),
@@ -510,6 +529,11 @@ export class TabSync {
         }
         this.savedCodeSeq = Math.max(this.savedCodeSeq, prepared.codeSeqAtSave);
         this.password.saved(prepared.lock);
+        if (prepared.sync && prepared.mark === this.ownSaves.mark()) {
+            // A tab opened during a conflict has the version that "Combine and save" took in here, and
+            // did not follow this tab. It does with this, and takes the save. Once, if saves overlap.
+            this.post(prepared.sync);
+        }
         this.post({
             type: "saved",
             sender: this.tabId,
@@ -522,6 +546,11 @@ export class TabSync {
             unsent: prepared.unsent,
             ...info
         });
+        if (prepared.sync) {
+            // This tab follows it too, from the version both have now, and sends the edits made since.
+            this.post({ type: "hello", sender: this.tabId, opened: pageOpened() });
+            this.postSync();
+        }
     }
 
     private handlePeerSaved(msg: Extract<TabMessage, { type: "saved" }>) {
