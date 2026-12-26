@@ -229,8 +229,8 @@ class FileSystemSaver implements TWSaver {
             this.styleChanged();
         }
         // A save under way ends in the file it started with. From here on the status shows what
-        // was chosen, not what the startup check finds.
-        await this.enqueue(async () => this.useLocation(location));
+        // was chosen, not what the startup check finds. That save may have remembered its file.
+        await this.enqueue(() => { this.useLocation(location); return rememberIfAllowed(this.wiki, location); });
         this.saveSettled = true;
         await finishFolderOrSave(true, Boolean(location.dirHandle), triggerSave);
     }

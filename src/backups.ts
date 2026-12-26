@@ -291,7 +291,7 @@ export class Backups {
         // Between backups, only the wiki file is written, and backups/ is not opened: on Android,
         // opening a file or a folder by its name reads the whole folder.
         const found = this.prefixOf;
-        const known = found && found.storage === place.storage ? this.knownIn(place.storage, found.prefix) : null;
+        const known = found && found.storage === place.storage && found.wikiFileName === place.wikiFileName ? this.knownIn(place.storage, found.prefix) : null;
         if (!replaced && known && hasRecent(known.keys(), minutes)) {
             logDebug("No backup: one was made less than %o minutes ago", minutes);
             await write();

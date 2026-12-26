@@ -707,6 +707,24 @@ describe('"Remember the wiki file between visits" turned off, for a wiki opened 
 		});
 	}
 
+	test('turned on during a save, then another file chosen before it ends: that one is remembered', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'), { url: DISK });
+		const { world, wiki, saver } = first;
+		world.writeDelayMs = 50;
+		const saving = save(saver, wikiPage('v2', 'r2'), 'autosave');
+		await new Promise(resolve => setTimeout(resolve, 10));
+		wiki.changeSetting('allow-indexedDB?', 'yes');
+		world.nextPicks = ['new.html'];
+		await saver.chooseFile();
+		await saving;
+		await saver.idle();
+		world.writeDelayMs = 0;
+		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
+		const second = reopen(first, { url: DISK, revision: 'r3', settings: remembering });
+		await second.saver.ready;
+		assert.deepEqual([status(second.wiki).state, status(second.wiki).file], ['ready', 'new.html']);
+	});
+
 	test('turned off, then on again: this visit\'s file is remembered again', async () => {
 		const { browser, wiki, saver } = await savedOnce('v1', { url: DISK, settings: remembering });
 		wiki.changeSetting('allow-indexedDB?', 'no');

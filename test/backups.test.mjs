@@ -643,7 +643,7 @@ describe('versioned backups', () => {
 		assert.deepEqual(world.confirms, []);
 	});
 
-	test('...nor replaces it when it was changed elsewhere meanwhile: a conflict', async () => {
+	test('...unless it was changed elsewhere meanwhile: then it asks, as for any other file there', async () => {
 		for (const style of ['single-file-folder', 'single-file-version-backup']) {
 			const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'save-style': style } });
 			wiki.settings['wiki-file-name'] = 'updated.html';
@@ -651,9 +651,62 @@ describe('versioned backups', () => {
 			world.writeFile('folder/wiki.html', 'from another computer');
 			wiki.settings['wiki-file-name'] = '';
 			await save(saver, 'v3', 'autosave');
-			assert.equal(status(wiki).state, 'conflict', style);
+			assert.deepEqual([status(wiki).state, status(wiki).error, world.confirms], ['error', '"folder" already has "wiki.html".', []], style + ': no question for an autosave');
+			world.confirmAnswer = false;
+			await save(saver, 'v3');
+			assert.equal(world.confirms.length, 1);
+			assert.equal(world.content('folder/wiki.html'), 'from another computer');
+			world.confirmAnswer = true;
+			assert.equal((await save(saver, 'v3')).error, null);
+			assert.equal(world.content('folder/wiki.html'), 'v3');
+		}
+	});
+
+	test('...also when the first save back to it fails: a change made since is a conflict', async () => {
+		for (const style of ['single-file-folder', 'single-file-version-backup']) {
+			const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'save-style': style } });
+			wiki.settings['wiki-file-name'] = 'updated.html';
+			await save(saver, 'v2');
+			wiki.settings['wiki-file-name'] = '';
+			world.failNextWrite = true;
+			assert.match((await save(saver, 'v3', 'autosave')).error, /Disk full/, style);
+			assert.equal(world.content('folder/wiki.html'), 'v1');
+			world.writeFile('folder/wiki.html', 'from another computer');
+			await save(saver, 'v4', 'autosave');
+			assert.deepEqual([status(wiki).state, world.confirms], ['conflict', []], style);
 			assert.equal(world.content('folder/wiki.html'), 'from another computer');
 		}
+	});
+
+	test('...nor for the same file under a name in another case, where the file system does not tell case apart', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings });
+		// "Wiki.html" is "wiki.html", as on Windows and macOS.
+		for (const name of ['get', 'has', 'set', 'delete']) {
+			const own = world.files[name].bind(world.files);
+			world.files[name] = (path, ...value) => own(path.replace(/Wiki\.html$/, 'wiki.html'), ...value);
+		}
+		wiki.settings['wiki-file-name'] = 'Wiki.html';
+		assert.equal((await save(saver, 'v2')).error, null);
+		const asked = world.confirms.length;
+		wiki.settings['wiki-file-name'] = '';
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.equal(world.confirms.length, asked);
+		assert.equal(world.content('folder/wiki.html'), 'v3');
+	});
+
+	test('switching back to a file whose last backup is old makes a new one, and lists those of that file', async () => {
+		await withClock(async advance => {
+			const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'minutes-between-backups': '10' } });
+			advance(20 * MINUTE);
+			wiki.settings['wiki-file-name'] = 'updated.html';
+			await save(saver, 'v2');
+			assert.deepEqual([backups(world).length, backups(world, 'folder/backups/updated/').length], [1, 1]);
+			advance(MINUTE);
+			wiki.settings['wiki-file-name'] = '';
+			await save(saver, 'v3');
+			assert.equal(backups(world).length, 2);
+			assert.equal(status(wiki)['backup-folder'], 'folder/backups/wiki');
+		});
 	});
 
 	test('saves into the file the page was opened from, not one named after the wiki title', async () => {

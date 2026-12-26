@@ -252,7 +252,7 @@ export interface SaveLocation {
     unverified: boolean;
     stamp: FileStamp | null;
     // In the folder: the files in the folder this page has written, which it may go back to
-    // without asking, each with its stamp, for the check when it does.
+    // without asking while they have the stamp it left, or it recorded none.
     writtenFiles: Map<string, FileStamp | null>;
     // In the folder: the files beside the wiki, through the folder's handle.
     storage?: WikiStorage;
@@ -286,15 +286,29 @@ export async function fileToStartIn(wiki: TWWiki, location: SaveLocation | null,
     }
 }
 
+const hasStamp = (file: File, stamp: FileStamp | null) => !!stamp && stamp.size === file.size && stamp.lastModified === file.lastModified;
+
 // Whether `file`, read from the location, is as this page last wrote it.
 export function isOwnWrite(location: SaveLocation, file: File): boolean {
-    return !!location.stamp && location.stamp.size === file.size && location.stamp.lastModified === file.lastModified;
+    return hasStamp(file, location.stamp);
+}
+
+// The stamp of the file `name` in the folder of `location`, when it is as this page left it: null
+// where none was recorded. Else undefined. The one in use can have that name too, in another case,
+// where the file system does not tell case apart.
+async function stampLeft(location: SaveLocation, name: string): Promise<FileStamp | null | undefined> {
+    const left = location.writtenFiles.get(name);
+    if (left === null) {
+        return null;
+    }
+    const file = await (await location.dirHandle!.getFileHandle(name)).getFile();
+    return [location.stamp, left].find(stamp => !!stamp && hasStamp(file, stamp));
 }
 
 // In the folder, follows a change of "Wiki filename" made while the page is open:
 // gives the location for the next save, which goes to the new file. Nothing else moves the
-// saves, such as a new title of the wiki. Asks before replacing a file this page has not
-// written; autosaves stop instead, for a save to ask.
+// saves, such as a new title of the wiki. Asks before replacing a file that is not as this page
+// left it; autosaves stop instead, for a save to ask.
 export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, isThisPage: IsThisPage, interactive: boolean): Promise<SaveLocation> {
     const nameSetting = wikiFileNameSetting(wiki);
     if (location.style === SaverStyle.SingleFile || nameSetting === location.nameSetting) {
@@ -306,7 +320,8 @@ export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, i
     if (name === location.fileHandle.name) {
         return { ...location, nameSetting };
     }
-    if (!location.writtenFiles.has(name) && await hasFile(dir, name)) {
+    const stamp = await hasFile(dir, name) ? await stampLeft(location, name) : null;
+    if (stamp === undefined) {
         if (!interactive) {
             throw new SaveError(`"${dir.name}" already has "${name}".`, undefined, "ask");
         }
@@ -320,9 +335,8 @@ export async function followWikiFileName(location: SaveLocation, wiki: TWWiki, i
     if (location.writtenFiles.has(location.fileHandle.name)) {
         location.writtenFiles.set(location.fileHandle.name, location.stamp);
     }
-    // Named by the user, so not checked against this page: only against what this page last
-    // wrote to it.
-    return { ...location, fileHandle, unverified: false, stamp: location.writtenFiles.get(name) || null, nameSetting };
+    // Named by the user, so not checked against this page, but against what it left in the file.
+    return { ...location, fileHandle, unverified: false, stamp: stamp || null, nameSetting };
 }
 
 // The location remembered for `style`, or, with `skipRemembered` or none remembered, one the
