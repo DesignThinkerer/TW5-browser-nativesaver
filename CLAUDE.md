@@ -157,10 +157,9 @@ plugins have one version and are released together.
   workflow. The `tiddler-files*.test.mjs` run that plugin on both TiddlyWiki versions, with
   TiddlyWiki's own syncer in the fake page of `tiddler-files-rig.mjs`, over a folder handle and
   a PUT server: the formats (`tiddler-files`), the adaptor, with enabling and disabling it
-  (`-adaptor`), the opening script and check (`-open`), what the settings are told
-  (`-switch`), two tabs of one wiki, in sync and not (`-tabs`), the plugin as built
-  (`-plugin`), and
-  Chrome with a folder handle, with TiddlyWiki on Node.js as the server, and beside the
+  (`-adaptor`), a wiki opened again, in several windows that are not in sync (`-again`), the
+  opening script and check (`-open`), what the settings are told (`-switch`), two tabs of one
+  wiki, in sync and not (`-tabs`), the plugin as built (`-plugin`), and Chrome with a folder handle, with TiddlyWiki on Node.js as the server, and beside the
   tiddlers that server wrote (`-browser`);
   `loader.test.mjs` has it in the loader.
   `browser.test.mjs` (saving), `webdav-browser.test.mjs` (the demo on a small WebDAV server),
