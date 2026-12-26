@@ -1251,10 +1251,10 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				tab.tw.crypto.clearPassword();
 				await tab.flushAndWait();
 				assert.equal(tab.adaptor.isActive(), true);
-				const imported = tab.wiki.allTitles().find(t => t.startsWith('Note (conflict '));
-				assert.ok(imported, 'sync-tool conflict imported when returning from encryption');
-				assert.equal(tab.wiki.getTiddlerText(imported), 'from dropbox while encrypted');
-				assert.equal(world.files.has("folder/tiddlers/Note (someone's conflicted copy 2026-12-11).tid"), false);
+				const imported = () => tab.wiki.allTitles().find(t => t.startsWith('Note (conflict '));
+				await until(imported, 'sync-tool conflict imported when returning from encryption');
+				assert.equal(tab.wiki.getTiddlerText(imported()), 'from dropbox while encrypted');
+				await until(() => !world.files.has("folder/tiddlers/Note (someone's conflicted copy 2026-12-11).tid"), 'the sync tool\'s file is deleted');
 			} finally {
 				tab.close();
 			}
