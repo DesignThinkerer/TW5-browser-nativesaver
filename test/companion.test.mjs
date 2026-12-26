@@ -490,6 +490,37 @@ describe('starting the uploads, on ' + core, () => {
 		}
 	});
 
+	test('tells once that the files beside the wiki are not encrypted, while it has a password', async () => {
+		await start();
+		const TOLD = `The files beside the wiki are not encrypted: they open without its password. To put them back into the wiki, see the settings of [[Native Saver Companion|${P}]].`;
+		const MARK = '$:/config/nativesaver-files/told-not-encrypted';
+		const told = change => alertsOf(async () => { change(); await settle(); });
+		const point = (title, _canonical_uri, fields = {}) => $tw.wiki.addTiddler({ title, type: 'image/png', text: '', _canonical_uri, ...fields });
+		const DRAFT = "Draft of 'web.png'";
+		try {
+			assert.deepEqual(await told(() => point('photo.png', 'files/photo.png')), [], 'no password');
+			assert.equal($tw.wiki.tiddlerExists(MARK), false);
+			assert.deepEqual(await told(() => $tw.crypto.setPassword('secret')), [TOLD], 'a password, with a file already there');
+			assert.deepEqual(await told(() => point('other.png', 'files/other.png')), [], 'told already');
+			// The wiki keeps that it was told, for the next openings. One that had both before this version was not.
+			assert.equal($tw.wiki.getTiddlerText(MARK), 'yes');
+			assert.deepEqual(await told(() => $tw.wiki.deleteTiddler(MARK)), [TOLD], 'a wiki that had both already');
+			// Without the password, that stays: an open tab that has none yet would undo it in the others.
+			await told(() => { $tw.crypto.setPassword(null); $tw.wiki.deleteTiddler('photo.png'); $tw.wiki.deleteTiddler('other.png'); });
+			assert.equal($tw.wiki.getTiddlerText(MARK), 'yes');
+			// Another wiki, with a password and no file but one on the web, whose address is being typed:
+			// nothing to tell.
+			$tw.wiki.deleteTiddler(MARK);
+			assert.deepEqual(await told(() => { point('web.png', 'https://example.com/web.png'); point(DRAFT, 'htt', { 'draft.of': 'web.png', 'draft.title': 'web.png' }); $tw.crypto.setPassword('secret'); }), []);
+			assert.deepEqual(await told(() => point('photo.png', 'files/photo.png')), [TOLD], 'its first file');
+		} finally {
+			$tw.crypto.setPassword(null);
+			$tw.wiki.deleteTiddler(DRAFT);
+			$tw.wiki.deleteTiddler(MARK);
+			await settle();
+		}
+	});
+
 	test('sends nothing while File Uploads is busy, and then sends', async () => {
 		await start();
 		busy = true;
@@ -664,6 +695,21 @@ describe('the files moved out, on ' + core, () => {
 		await files().putBack();
 		assert.equal($tw.wiki.getTiddler('Used').fields._canonical_uri, 'files/used.png');
 		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 1 file back into its tiddler. It stays beside the wiki. Could not read: files/used.png. Moving files out is now disabled.');
+	});
+
+	test('in a wiki with a password, says that the files left beside it are not encrypted', async () => {
+		$tw.crypto.setPassword('secret');
+		try {
+			moved();
+			await files().putBack();
+			assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 2 files back into their tiddlers. They stay beside the wiki, not encrypted. Moving files out is now disabled.');
+			const world = moved();
+			world.files.delete('notes/files/used.png');
+			await files().putBack();
+			assert.match($tw.wiki.getTiddlerText(T + 'put-back'), /^Put 1 file back into its tiddler\. It stays beside the wiki, not encrypted\. /);
+		} finally {
+			$tw.crypto.setPassword(null);
+		}
 	});
 
 	test('puts back the files of another folder beside the wiki too, e.g. the one set before', async () => {
@@ -907,6 +953,19 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 			before ? $tw.wiki.addTiddler(before) : $tw.wiki.deleteTiddler(CAN_MOVE);
 			$tw.wiki.deleteTiddler(NOT_MOVED);
 		}
+	});
+
+	test('its settings say that the files are not encrypted, while the wiki has a password', () => {
+		const text = () => render(P + '/settings').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+		const note = /The wiki has a password, but the files moved out are not encrypted: they open without it(?! ?\.)/;
+		assert.doesNotMatch(text(), note);
+		$tw.crypto.setPassword('secret');
+		try {
+			assert.match(text(), note);
+		} finally {
+			$tw.crypto.setPassword(null);
+		}
+		assert.doesNotMatch(text(), note);
 	});
 
 	test('adds the library that has File Uploads to "Get more plugins", as the tiddler its site gives', () => {

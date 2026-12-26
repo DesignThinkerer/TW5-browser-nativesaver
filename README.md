@@ -300,6 +300,8 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 
 - The wiki has to be opened from disk on a computer, served from its folder by a web server,
   or opened in the loader. Elsewhere, such as on Android, nothing is moved.
+- The files are not encrypted, also when the wiki has a password: they open without it. An alert
+  says so once, and the settings do too.
 - The `files` folder has to move with the wiki file.
 - Backups do not hold the files. A backup opened from the `backups` folder does not show them,
   but one opened in the loader shows those in `files`.
@@ -416,7 +418,7 @@ was disabled needs a save and a reload first.
   or opened in the loader. Elsewhere it stays one file, and the settings say so: on Android, on
   [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), which takes PUT at the wiki's
   address only, and on a WebDAV server, where the plugin has not been tried.
-- A wiki with a password stays one file.
+- A wiki with a password stays one file. Files written before it had a password are not encrypted.
 - The `tiddlers` and `drafts` folders have to move with the wiki file.
 - Backups are copies of the wiki file: they do not hold the edits made since it was last saved.
 - Opening reads the size and the time of each file: about 2 s for 5,000 files from disk.

@@ -22,6 +22,7 @@ title: $:/plugins/theophile.dev/nativesaver-tiddlers/settings
 <$list filter="[<state>match[none]]" variable="ignore"><p>Save and reload the wiki to start</p></$list>
 </$vars>
 </$list>
+<$list filter="[[$:/isEncrypted]get[text]match[yes]]" variable="ignore"><p>Files already in <code>tiddlers</code> and <code>drafts</code> are not encrypted</p></$list>
 </$list>
 
 <$list filter="[[$:/plugins/slaymaker1907/browser-nativesaver/ui/folder]is[shadow]]" variable="ignore" emptyMessage="<p>Needs the Native Saver plugin</p>">

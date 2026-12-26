@@ -77,8 +77,10 @@ plugins have one version and are released together.
   tiddler's file into `files` beside the wiki, through the storage `wikiStorage()` gives (the
   folder's handle, or PUT on the server that saves the wiki: it does not know which).
   `startup.ts` sends File Uploads its tiddlers (`tm-upload-tiddlers`) when that storage can be
-  written, and tells the settings whether it can. `files.ts` lists the files no tiddler points
-  to, and puts the files back into their tiddlers once the user confirms, for the settings'
+  written, and tells the settings whether it can. It also tells the user, once in a wiki with a
+  password, that these files are not encrypted (`told-not-encrypted`, never deleted: with two open
+  tabs, one that has no password yet would undo it in the other). `files.ts` lists the files no
+  tiddler points to, and puts the files back into their tiddlers once the user confirms, for the settings'
   buttons (`nsf-list-unused`, `nsf-ask-put-back`, `nsf-put-back`, `nsf-try-again`, heard by
   `startup.ts`, which
   forgets what they found when the wiki file or the files' folder changes). Neither deletes a

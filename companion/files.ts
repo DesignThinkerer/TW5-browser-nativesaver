@@ -3,8 +3,8 @@ title: $:/plugins/theophile.dev/nativesaver-files/files.js
 type: application/javascript
 module-type: library
 
-The files moved out of the wiki: those no tiddler points to any more, and putting them back into
-their tiddlers.
+The files moved out of the wiki: those no tiddler points to any more, putting them back into their
+tiddlers, and whether there are some in a wiki with a password.
 
 \*/
 import { filesFolderName, wikiStorage } from "./uploader";
@@ -58,11 +58,10 @@ function pathIn(uri: string): string | null {
 // The files the system makes in a folder, which no wiki uses: hidden ones, Thumbs.db, desktop.ini.
 const isSystemFile = (name: string) => /^\.|^(thumbs\.db|desktop\.ini)$/i.test(name);
 
-// The tiddlers that point to a file beside the wiki, by the file's path; the shadow tiddlers too
-// with `shadows`.
-function pointedTo(shadows: boolean): Map<string, string[]> {
+// The tiddlers that point to a file beside the wiki, by the file's path, among those `filter` gives.
+function pointedTo(filter = "[has[_canonical_uri]]"): Map<string, string[]> {
     const found = new Map<string, string[]>();
-    for (const title of $tw.wiki.filterTiddlers(shadows ? "[all[tiddlers+shadows]has[_canonical_uri]]" : "[has[_canonical_uri]]") as string[]) {
+    for (const title of $tw.wiki.filterTiddlers(filter) as string[]) {
         const path = pathIn($tw.wiki.getTiddler(title).fields._canonical_uri);
         if (path) {
             found.set(path, (found.get(path) || []).concat(title));
@@ -70,6 +69,11 @@ function pointedTo(shadows: boolean): Map<string, string[]> {
     }
     return found;
 }
+
+// Whether the wiki has a password: TiddlyWiki encrypts the wiki file with it, not the files beside it.
+export const hasPassword = (): boolean => $tw.wiki.getTiddlerText("$:/isEncrypted") === "yes";
+// Whether a tiddler points to a file beside the wiki. In a draft, the address may be half typed.
+export const hasFiles = (): boolean => pointedTo("[has[_canonical_uri]!is[draft]]").size > 0;
 
 // A file size as file managers show it, as the saver's list of backups does.
 function formatSize(bytes: number): string {
@@ -112,7 +116,7 @@ export async function listUnused() {
         }
         // In any letter case, as Windows and macOS find a file: a file is listed only when no
         // tiddler can point to it.
-        const used = new Set(Array.from(pointedTo(true).keys(), path => path.toLowerCase()));
+        const used = new Set(Array.from(pointedTo("[all[tiddlers+shadows]has[_canonical_uri]]").keys(), path => path.toLowerCase()));
         const unused = (await filesUnder(storage, filesFolderName())).filter(file => !used.has(file.path.toLowerCase()))
             .sort((one, other) => one.path < other.path ? -1 : one.path > other.path ? 1 : 0);
         fields = {
@@ -168,7 +172,7 @@ export async function askPutBack() {
     $tw.wiki.deleteTiddler(ASK);
     $tw.wiki.deleteTiddler(PUT_BACK);
     const storage = await wikiStorage() as Storage | null;
-    const paths = Array.from(pointedTo(false).keys());
+    const paths = Array.from(pointedTo().keys());
     if (!storage || !paths.length) {
         $tw.wiki.addTiddler({ title: PUT_BACK, text: storage ? NOTHING : NO_STORAGE });
         return;
@@ -227,7 +231,7 @@ export async function putBack() {
         }
         let count = 0;
         const failed: string[] = [];
-        for (const [path, titles] of pointedTo(false)) {
+        for (const [path, titles] of pointedTo()) {
             // The file's content, once for each encoding its tiddlers need.
             const content: Record<string, string> = {};
             try {
@@ -251,7 +255,8 @@ export async function putBack() {
             }
             count += put ? 1 : 0;
         }
-        const told: string[] = count === 0 ? (failed.length ? [] : [NOTHING]) : count === 1 ? ["Put 1 file back into its tiddler", "It stays beside the wiki"] : [`Put ${count} files back into their tiddlers`, "They stay beside the wiki"];
+        const plain = hasPassword() ? ", not encrypted" : "";
+        const told: string[] = count === 0 ? (failed.length ? [] : [NOTHING]) : count === 1 ? ["Put 1 file back into its tiddler", `It stays beside the wiki${plain}`] : [`Put ${count} files back into their tiddlers`, `They stay beside the wiki${plain}`];
         if (failed.length) {
             told.push(`Could not read: ${failed.join(", ")}`);
         }

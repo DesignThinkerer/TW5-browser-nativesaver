@@ -182,6 +182,25 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 		assert.match(settings(), /Save each tiddler to a file of its own/);
 	});
 
+	test('its settings say that the files are not encrypted, while the wiki has a password, selected or not', () => {
+		const note = /Files already in tiddlers and drafts are not encrypted(?! ?\.)/;
+		assert.doesNotMatch(settings(), note);
+		$tw.crypto.setPassword('secret');
+		try {
+			assert.match(settings(), note, 'not selected');
+			$tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+			$tw.wiki.addTiddler({ title: STATE, text: 'password' });
+			assert.match(settings(), note, 'selected');
+			// Where the wiki syncs with a server, the plugin writes no file.
+			$tw.wiki.addTiddler({ title: STATE, text: 'server' });
+			assert.doesNotMatch(settings(), note);
+		} finally {
+			$tw.crypto.setPassword(null);
+			$tw.wiki.deleteTiddler(STATE);
+			$tw.wiki.deleteTiddler(ENABLED_CONFIG);
+		}
+	});
+
 	test('its settings say what happens to the tiddlers, for each state of the page', () => {
 		const SENTENCES = {
 			yes: /Tiddlers go into tiddlers beside the wiki file, and drafts into drafts(?! ?\.)/,

@@ -4,11 +4,12 @@ type: application/javascript
 module-type: startup
 
 Starts File Uploads when the files beside the wiki can be written, in the folder of the settings,
-and tells the settings whether they can.
+and tells the settings whether they can. Tells the user that these files are not encrypted, in a
+wiki with a password.
 
 \*/
 import { canMove, forgetNotMoved, isPeerChange, name as UPLOADER } from "./uploader";
-import { askPutBack, forgetFound, listUnused, putBack } from "./files";
+import { askPutBack, forgetFound, hasFiles, hasPassword, listUnused, putBack } from "./files";
 
 export const name = "nativesaver-files";
 export const platforms = ["browser"];
@@ -22,6 +23,9 @@ const SAVER_STATUS = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
 // What canMove() gives: "yes", "no", or "folder". The settings say so.
 const CAN_MOVE = "$:/temp/plugins/theophile.dev/nativesaver-files/can-move";
 const FOLDER_CONFIG = "$:/config/nativesaver-files/folder";
+const NOT_ENCRYPTED = "The files beside the wiki are not encrypted: they open without its password. To put them back into the wiki, see the settings of [[Native Saver Companion|$:/plugins/theophile.dev/nativesaver-files]].";
+// In a wiki that was told so: not told again at its next opening.
+const TOLD_NOT_ENCRYPTED = "$:/config/nativesaver-files/told-not-encrypted";
 // A filter that gives `titles`: File Uploads runs what it is sent as one. A title with both kinds
 // of quotes and a "]" cannot be written in a filter, and is left out: it would stop the others.
 const filterOf = (titles: string[]) => titles
@@ -91,6 +95,13 @@ export function startup() {
         }
     };
 
+    const tellNotEncrypted = () => {
+        if (hasPassword() && !$tw.wiki.tiddlerExists(TOLD_NOT_ENCRYPTED) && hasFiles()) {
+            $tw.wiki.addTiddler({ title: TOLD_NOT_ENCRYPTED, text: "yes" });
+            new $tw.utils.Logger(name).alert(NOT_ENCRYPTED);
+        }
+    };
+
     // The wiki file, from the saver's status. What the settings show about the files beside it is
     // forgotten when it changes, or the files' folder does: not at each save.
     const wikiFile = () => ($tw.wiki.getTiddler(SAVER_STATUS) || { fields: {} }).fields.file || "";
@@ -130,6 +141,9 @@ export function startup() {
             sent.set(title, $tw.wiki.getChangeCount(title));
         }
         clearTimeout(timer);
-        timer = setTimeout(look, DELAY_MS);
+        timer = setTimeout(() => {
+            tellNotEncrypted();
+            look();
+        }, DELAY_MS);
     });
 }
