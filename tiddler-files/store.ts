@@ -126,6 +126,7 @@ export class TiddlerFilesStore {
     private readonly drafts = new Map<string, TrackedFile>();
     private readonly knownDiskFiles: Record<FolderSection, Set<string>> = { tiddlers: new Set(), drafts: new Set() };
     private activeCheck: () => boolean = () => false;
+    filesReached: () => boolean = () => false;
     private seededManifestPresent = false;
     // The revision of a version of a tiddler this page has: one written here, or come from another tab.
     private readonly revisions = new WeakMap<object, string>();

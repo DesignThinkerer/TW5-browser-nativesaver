@@ -9,7 +9,7 @@ local tab edits (L), and disk files in tiddlers/ and drafts/ (D).
 
 \*/
 
-import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, ManifestEntry, manifestEntry, manifestIndex, refuseNodeFolder, serializeTiddler, snapshotFingerprintFromTiddlers, tiddlerFileName, TiddlerFilesManifest, tiddlerGroup } from "./format";
+import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, ManifestEntry, manifestEntry, manifestIndex, manifestTitles, refuseNodeFolder, serializeTiddler, snapshotFingerprintFromTiddlers, tiddlerFileName, TiddlerFilesManifest, tiddlerGroup } from "./format";
 import { isSyncToolConflictFile, sameContent, showConflictAlert } from "./conflicts";
 import { PrebootHandoff, PrebootReadFile, PrebootScan } from "./open";
 import { clearSyncerEntry, expectedFromEntry, expectedFromFile, hasUnsyncedLocalChange, readBytesAndText, readOrNull, StorageEntry, TiddlerFilesStore, WikiStorage } from "./store";
@@ -180,12 +180,6 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     }
     const snapshotClean = Boolean(manifest.snapshot && manifest.snapshot === snapshotFingerprintFromTiddlers([...snapshotTiddlers.values(), ...snapshotDrafts.values()]));
 
-    const mTidByKey = manifestIndex(manifest.tiddlers, scan.tiddlers);
-    const mTidByTitle = new Map<string, ManifestEntry>();
-    for (const entry of mTidByKey.values()) {
-        mTidByTitle.set(entry.title, entry);
-    }
-
     const candidatesByTitle = new Map<string, DiskCandidate[]>();
     const addCandidate = (title: string, cand: DiskCandidate) => {
         const list = candidatesByTitle.get(title) || [];
@@ -194,7 +188,7 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     };
     const unreadable = new Map<string, UnchangedDiskItem>();
     for (const diskEntry of scan.tiddlers) {
-        const mEntry = manifestEntry(mTidByKey, diskEntry.name);
+        const mEntry = manifestEntry(ownFiles, diskEntry.name);
         const rf = scan.readTiddlers[diskEntry.name];
         if (!rf) {
             if (mEntry && mEntry.hash !== null) {
@@ -215,6 +209,7 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
         addCandidate(title, { kind: "parsed", diskEntry: rf.entry, tiddler: parsed, title, hash: rf.hash, etag: rf.etag, syncConflict: isSyncToolConflictFile(rf.entry.name) });
     }
 
+    const mTidByTitle = manifestTitles(manifest.tiddlers, scan.tiddlers, candidatesByTitle);
     const canonicalByTitle = new Map<string, DiskCandidate>();
     const extraDiskItems: ParsedDiskItem[] = [];
     for (const [title, group] of candidatesByTitle) {
@@ -510,11 +505,7 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     }
 
     // Reconcile drafts/ without conflict copies: the conflict check runs when a draft is committed.
-    const mDraftByKey = manifestIndex(manifest.drafts, scan.drafts);
-    const mDraftByTitle = new Map<string, ManifestEntry>();
-    for (const entry of mDraftByKey.values()) {
-        mDraftByTitle.set(entry.title, entry);
-    }
+    const mDraftByKey = manifestIndex(manifest.drafts);
     const diskDraftByTitle = new Map<string, { diskEntry: StorageEntry, parsed?: any, hash: string | null, etag?: string }>();
     for (const diskEntry of scan.drafts) {
         const mEntry = manifestEntry(mDraftByKey, diskEntry.name);
@@ -535,6 +526,7 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
         }
     }
 
+    const mDraftByTitle = manifestTitles(manifest.drafts, scan.drafts, diskDraftByTitle);
     store.resetTracked("drafts", [], scan.drafts.map(e => e.name));
     for (const [title, item] of diskDraftByTitle) {
         store.recordWritten("drafts", { file: item.diskEntry.name, title, size: item.diskEntry.size, mtime: item.diskEntry.lastModified, hash: item.hash, etag: item.etag }, false);

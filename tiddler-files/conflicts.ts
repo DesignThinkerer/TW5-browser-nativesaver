@@ -380,17 +380,25 @@ export function matchesDiskBase(
 
 export class FallbackCoordinator {
     private codeSnapshotQueued = false;
+    private codeEdited = false;
     private fallbackSaveQueued = false;
     private fallbackAutosaveWanted = false;
     private fallbackPendingCount = 0;
     private fallbackDirty = false;
     private lastObservedSave = "";
+    // The last change of the wiki as the syncer handed over code: that code came no later.
+    private codeChange = 0;
+    // The last change before the tiddlers were first written to files, or the one before it when no
+    // save had that one. Until the wiki file is saved with the files' manifest, the next opening
+    // does not read what changed in them since.
+    changeBeforeExport = Infinity;
 
     constructor(
         private readonly wiki: any,
         private readonly isActive: () => boolean,
         private readonly isDestroyed: () => boolean,
-        private readonly changedSinceSave: () => boolean
+        private readonly changedSinceSave: (change?: number) => boolean,
+        private readonly lastChange: () => number
     ) {
         const status = this.wiki.getTiddler(SAVER_STATUS);
         this.lastObservedSave = status && status.fields ? String(status.fields["last-saved"] || "") : "";
@@ -410,18 +418,31 @@ export class FallbackCoordinator {
         return undefined;
     }
 
-    triggerCodeSnapshot(saveSnapshot: () => Promise<boolean>, onResult: (saved: boolean) => void) {
+    // `edited`: for code, not for the files' manifest alone.
+    triggerCodeSnapshot(edited: boolean, saveSnapshot: () => Promise<boolean>, onResult: (saved: boolean) => void) {
+        this.codeEdited = this.codeEdited || edited;
         if (this.codeSnapshotQueued) {
             return;
         }
         this.codeSnapshotQueued = true;
         Promise.resolve().then(() => {
             this.codeSnapshotQueued = false;
+            // Now that the saver has counted it.
+            this.codeChange = this.codeEdited ? this.lastChange() : this.codeChange;
+            this.codeEdited = false;
             if (this.isDestroyed() || !this.isActive()) {
                 return;
             }
             void saveSnapshot().then(onResult);
         });
+    }
+
+    // Whether no save of the wiki file has the code that the syncer handed over last, or the first
+    // manifest once something changed.
+    codeUnsaved(): boolean {
+        // Writing the files counted a change itself.
+        const exported = this.changeBeforeExport + 1;
+        return this.changedSinceSave(this.codeChange) || (this.changedSinceSave(exported) && this.lastChange() > exported);
     }
 
     isDirty(): boolean {

@@ -193,8 +193,9 @@ export async function deleteContentFile(ctx: FileContext, storage: WikiStorage, 
 
 // Whether the wiki file, as saved elsewhere, has a tiddler or a deletion that is in no tiddler file:
 // a browser that cannot reach the folder, e.g. Firefox, saves its edits there only. `base`: the wiki
-// file as this page knew it. `theirs`: as it is now.
-export async function hasContentOfItsOwn({ wiki, store }: FileContext, storage: WikiStorage, { html, base, theirs }: { html: string, base: Map<string, any>, theirs: Map<string, any> }): Promise<boolean> {
+// file as this page knew it. `theirs`: as it is now. "yet": the page that saved it writes the files
+// too, up to some seconds later, as TiddlyWiki's syncer waits.
+export async function hasContentOfItsOwn({ wiki, store }: FileContext, storage: WikiStorage, { html, base, theirs }: { html: string, base: Map<string, any>, theirs: Map<string, any> }): Promise<boolean | "yet"> {
     const manifest = extractManifest(html);
     // With `snapshot`, the files had it all.
     if (!manifest || manifest.snapshot) {
@@ -221,11 +222,16 @@ export async function hasContentOfItsOwn({ wiki, store }: FileContext, storage: 
         if (now && known && known.hash === await hash128(serializeTiddler(now, known.file).text)) {
             continue;
         }
-        const tracked = store.get(folder, title);
-        const name = tracked ? tracked.file : known ? known.file : tiddlerFileName(title, tiddlerExtension(now));
+        const filed = (manifest.files && known) || store.get(folder, title) || known;
+        const name = filed ? filed.file : tiddlerFileName(title, tiddlerExtension(now));
         const file = await readOrNull(storage, `${folder}/${name}`);
-        if (!sameContent(now, file && deserializeTiddlerFile(name, (await readBytesAndText(file)).text))) {
-            return true;
+        const read = file && await readBytesAndText(file);
+        // A file written since by the page that saved the wiki file has that version, or a later one.
+        if (manifest.files && (read ? await hash128(read.bytes) : null) !== (known ? known.hash : null)) {
+            continue;
+        }
+        if (!sameContent(now, read && deserializeTiddlerFile(name, read.text))) {
+            return manifest.files ? "yet" : true;
         }
     }
     return false;

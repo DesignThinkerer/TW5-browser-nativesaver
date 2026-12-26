@@ -376,7 +376,7 @@ class FileSystemSaver implements TWSaver {
     async saveToDisk(text: string, interactive = true, overwrite: Overwrite = null) {
         const server = await this.server;
         if (server) {
-            await server.checkAndWrite(text, overwrite, this.conflicts, this.backups, getSaverStyle(this.wiki) === SaverStyle.SingleFileVersionBackup);
+            await this.conflicts.onceFilesWritten(() => server.checkAndWrite(text, overwrite, this.conflicts, this.backups, getSaverStyle(this.wiki) === SaverStyle.SingleFileVersionBackup));
             this.updateStatus({ server: server.checksStatus() });
             return;
         }

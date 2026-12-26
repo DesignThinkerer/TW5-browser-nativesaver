@@ -20,8 +20,8 @@ import { getStore, getSyncer, readHeadManifest, setStore, storeIntoWiki, Tiddler
 const folderApi = (() => {
     try { return hasSaver ? require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js") : null; } catch { return null; }
 })();
-const { changedSinceSave = () => false, isPeerChange, markSnapshotDirty, registerTiddlerFiles, saveSnapshot, wikiStorage, withWikiSaveLock, storageOnWebDav = async () => false } = folderApi || {
-    changedSinceSave: () => false, isPeerChange: () => false, markSnapshotDirty: () => {}, registerTiddlerFiles: () => () => {},
+const { changedSinceSave = () => false, lastChange = () => 0, isPeerChange, markSnapshotDirty, registerTiddlerFiles, saveSnapshot, wikiStorage, withWikiSaveLock, storageOnWebDav = async () => false } = folderApi || {
+    changedSinceSave: () => false, lastChange: () => 0, isPeerChange: () => false, markSnapshotDirty: () => {}, registerTiddlerFiles: () => () => {},
     saveSnapshot: async () => false, wikiStorage: async () => null, withWikiSaveLock: <T>(run: () => Promise<T>) => run()
 };
 
@@ -66,7 +66,8 @@ export class TiddlerFilesAdaptor {
         this.store = getStore(this.wiki) || new TiddlerFilesStore(this.wiki);
         setStore(this.wiki, this.store);
         this.store.setActiveCheck(() => this.isActive());
-        this.fallback = new FallbackCoordinator(this.wiki, () => this.isActive(), () => this.destroyed, changedSinceSave);
+        this.store.filesReached = () => this.storage !== null;
+        this.fallback = new FallbackCoordinator(this.wiki, () => this.isActive(), () => this.destroyed, changedSinceSave, lastChange);
 
         this.preboot = consumePrebootHandoff();
         this.bootManifest = this.preboot ? this.preboot.manifest : readHeadManifest();
@@ -100,7 +101,7 @@ export class TiddlerFilesAdaptor {
         this.changeListener = changes => this.onWikiChange(changes);
         this.wiki.addEventListener("change", this.changeListener);
         if (typeof $tw !== "undefined" && typeof $tw.addUnloadTask === "function") {
-            $tw.addUnloadTask((event: any) => this.fallback.unloadWarning(event, this.pendingSnapshot));
+            $tw.addUnloadTask((event: any) => this.fallback.unloadWarning(event, this.pendingSnapshot && this.fallback.codeUnsaved()));
         }
         if (typeof $tw !== "undefined" && $tw.rootWidget && typeof $tw.rootWidget.addEventListener === "function") {
             $tw.rootWidget.addEventListener("nst-load-files", () => this.chooseFolderFiles("load"));
@@ -195,7 +196,7 @@ export class TiddlerFilesAdaptor {
             }
         }
         if (changes[SAVER_STATUS] && this.fallback.onStatusChange()) {
-            this.pendingSnapshot = false;
+            this.pendingSnapshot = this.pendingSnapshot && this.fallback.codeUnsaved();
         }
         if (changes[SAVER_STATUS] || changes[SAVER_SETTINGS] || changes[ENABLED_CONFIG] || changes["$:/isEncrypted"]) {
             void this.refreshStorage();
@@ -340,6 +341,7 @@ export class TiddlerFilesAdaptor {
             }
             this.lastStorage = null;
             let reconciled: ReconcileResult | null;
+            const change = changedSinceSave() ? lastChange() - 1 : lastChange();
             try {
                 reconciled = await withWikiSaveLock(() => this.openFolder(nextStorage));
             } catch (err) {
@@ -361,9 +363,8 @@ export class TiddlerFilesAdaptor {
                 this.leaveStorage(false, this.folderChoice === "ask" ? "ask" : "keep");
                 return;
             }
-            const firstOpening = !this.bootManifest;
-            this.preboot = null;
-            this.bootManifest = null;
+            exported = !this.bootManifest;
+            this.preboot = this.bootManifest = null;
             this.folderChoice = this.folderChoice === "load" ? "ask" : this.folderChoice;
             this.draftRevisions.refreshBaseHashes(title => this.store.getHash("tiddlers", title));
             if (reconciled.changedTitles.length > 0 || reconciled.needsSnapshot) {
@@ -371,7 +372,7 @@ export class TiddlerFilesAdaptor {
                 markSnapshotDirty();
             }
             this.reconciledStorage = this.lastStorage = nextStorage;
-            exported = firstOpening;
+            this.fallback.changeBeforeExport = exported ? change : this.fallback.changeBeforeExport;
         }
         this.storage = nextStorage;
         this.storageReady = true;
@@ -379,7 +380,7 @@ export class TiddlerFilesAdaptor {
         this.fallback.clearDirty();
         this.flushSyncer();
         if (exported || this.pendingSnapshot) {
-            this.triggerCodeSnapshot();
+            this.triggerCodeSnapshot(false);
         }
     }
 
@@ -417,9 +418,9 @@ export class TiddlerFilesAdaptor {
         }
     }
 
-    private triggerCodeSnapshot() {
+    private triggerCodeSnapshot(edited = true) {
         this.pendingSnapshot = true;
-        this.fallback.triggerCodeSnapshot(saveSnapshot, saved => {
+        this.fallback.triggerCodeSnapshot(edited, saveSnapshot, saved => {
             this.pendingSnapshot = !saved;
         });
     }

@@ -611,7 +611,8 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 	});
 
 	test('...and deletes no tiddler where the folder has one of the two, as on Windows', async () => {
-		for (const gone of ['Paris', 'paris']) {
+		// The file left there has one of the two names, and either tiddler.
+		for (const [name, gone, other] of [['paris', 'Paris', 'paris'], ['Paris', 'paris', 'Paris'], ['Paris', 'Paris', 'paris'], ['paris', 'paris', 'Paris']]) {
 			const world = new World();
 			world.dirs.add('folder');
 			world.served = 'folder';
@@ -632,13 +633,14 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 				}
 				world.writeFile('folder/tiddlers/paris.tid', 'title: paris\n\nthe name');
 			}
-			world.files.delete(`folder/tiddlers/${gone}.tid`);
+			const left = world.content(`folder/tiddlers/${other}.tid`);
+			world.filesUnder('folder/tiddlers/').forEach(path => world.files.delete(path));
+			world.writeFile(`folder/tiddlers/${name}.tid`, left);
 			const s2 = await openFromHtml({ world, url, html: savedHtml });
 			try {
 				await s2.flushAndWait();
-				const other = gone === 'Paris' ? 'paris' : 'Paris';
 				assert.deepEqual(['Paris', 'paris'].map(title => s2.wiki.getTiddlerText(title)), ['the city', 'the name']);
-				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), [`folder/tiddlers/${other}.tid`, `folder/tiddlers/${gone}_1.tid`].sort());
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), [`folder/tiddlers/${name}.tid`, `folder/tiddlers/${gone}_1.tid`].sort());
 			} finally {
 				s2.close();
 			}

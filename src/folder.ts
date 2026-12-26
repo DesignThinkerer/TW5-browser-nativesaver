@@ -32,8 +32,8 @@ export interface TiddlerFilesBridge {
     // Optional: custom snapshot conflict check once the file on disk is parsed.
     hasSnapshotConflict?(info: { html: string, base: Map<string, any>, theirs: Map<string, any> }): boolean;
     // Optional: whether the wiki file on disk, changed elsewhere, has content that no tiddler file
-    // has. A snapshot would lose it, so that is a conflict too.
-    hasContentOfItsOwn?(info: { html: string, base: Map<string, any>, theirs: Map<string, any> }): Promise<boolean>;
+    // has. A snapshot would lose it, so that is a conflict too. "yet": its page may still write it.
+    hasContentOfItsOwn?(info: { html: string, base: Map<string, any>, theirs: Map<string, any> }): Promise<boolean | "yet">;
     // Optional: runs after a user click grants permission on or picks the wiki's folder, before
     // the snapshot is rendered. Returning `false` skips rewriting a non-empty snapshot.
     onFolderReady?(info: { picked: boolean }): Promise<boolean | void>;
@@ -297,7 +297,7 @@ export async function finishFolderOrSave(picked: boolean, isDir: boolean, save: 
     save();
 }
 
-export async function isContentOnlySnapshot(baseline: Baseline, file: File): Promise<boolean> {
+export async function isContentOnlySnapshot(baseline: Baseline, file: File): Promise<boolean | "not yet"> {
     const bridge = tiddlerFiles;
     if (!bridge || !bridge.isActive() || !baseline.tiddlers || !(await wikiStorage())) {
         return false;
@@ -313,8 +313,11 @@ export async function isContentOnlySnapshot(baseline: Baseline, file: File): Pro
     const check = typeof bridge.isSnapshotOnly === "function"
         ? (tiddler: any, lookup?: (title: string) => any) => Boolean(bridge.isSnapshotOnly!(tiddler, lookup))
         : isSnapshotOnly;
-    return !snapshotCodeDiffers(info.base, info.theirs, check)
-        && !(typeof bridge.hasContentOfItsOwn === "function" && await bridge.hasContentOfItsOwn(info));
+    if (snapshotCodeDiffers(info.base, info.theirs, check)) {
+        return false;
+    }
+    const own = typeof bridge.hasContentOfItsOwn === "function" && await bridge.hasContentOfItsOwn(info);
+    return own === "yet" ? "not yet" : !own;
 }
 
 // Marks content changed since the last HTML snapshot and starts the periodic snapshot timer.
@@ -324,10 +327,13 @@ export function markSnapshotDirty(): void {
 }
 
 // For the tiddler files plugin: whether the wiki has changes that no save of its file had, e.g. what
-// was typed while one was written. TiddlyWiki counts none with a sync adaptor.
-export function changedSinceSave(): boolean {
-    return changeGen > savedGen;
+// was typed while one was written. TiddlyWiki counts none with a sync adaptor. With `change`, a
+// number that lastChange() gave: whether that one is not saved.
+export function changedSinceSave(change = changeGen): boolean {
+    return change > savedGen;
 }
+
+export const lastChange = (): number => changeGen;
 
 // Renders and writes a snapshot via TiddlyWiki's saverHandler with method "autosave", so turning
 // $:/config/AutoSave off also disables background snapshots until a manual save.

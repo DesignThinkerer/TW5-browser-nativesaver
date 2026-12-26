@@ -28,7 +28,7 @@ export function run(this: any): string {
     const store = getStore(wiki);
     let manifest: TiddlerFilesManifest | null = null;
     if (enabled && store && store.isManifestActive()) {
-        const base = store.manifest();
+        const base: TiddlerFilesManifest = { ...store.manifest(), ...(store.filesReached() ? { files: true } : {}) };
         manifest = store.isWikiSynced() ? { ...base, snapshot: snapshotFingerprint(wiki) } : base;
     } else if (store && store.hasPreservedManifest()) {
         manifest = store.manifest();

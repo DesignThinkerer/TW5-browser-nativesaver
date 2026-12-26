@@ -70,6 +70,9 @@ const SAVE_LOCK_WAIT_MS = 30 * 1000;
 // How long another tab may take, once the file has its save, to tell of it: it can first ask the
 // server for the file's ETag, and delete old backups.
 const SAVE_TOLD_MS = 1000;
+// How long a page may take, once it saved the wiki file, to write the tiddler files: TiddlyWiki
+// hands an edit over after a second, and a background tab's timers wait up to a second more.
+const FILES_WRITTEN_MS = 3000;
 
 // Runs `save` once no other tab is checking or writing the wiki file named `fileName`. Chrome
 // frees the lock when `save` is over, or its tab is closed. Where the browser has no locks, or
@@ -148,11 +151,13 @@ export class ConflictCheck {
     // After "Combine and save" took the file's version in, and until the save: the revision this
     // page had before, which the other tabs still have.
     combinedFrom: string | null | undefined = undefined;
+    // Whether the page that saved the wiki file may still write what makes it a conflict.
+    private filesDue = false;
 
     constructor(
         private wiki: TWWiki,
         private canIgnoreContent: () => boolean = () => false,
-        private contentOnlyInFile: (file: File) => Promise<boolean> = async () => false
+        private contentOnlyInFile: (file: File) => Promise<boolean | "not yet"> = async () => false
     ) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
         this.revision = pageRevision();
@@ -162,8 +167,25 @@ export class ConflictCheck {
         return this.canIgnoreContent();
     }
 
-    isContentOnlyChange(file: File): Promise<boolean> {
-        return this.canIgnoreContent() ? this.contentOnlyInFile(file) : Promise.resolve(false);
+    async isContentOnlyChange(file: File): Promise<boolean> {
+        const only = this.canIgnoreContent() && await this.contentOnlyInFile(file);
+        this.filesDue = only === "not yet";
+        return only === true;
+    }
+
+    // Runs `run`, which checks the wiki file, and once more when that found a conflict that the
+    // tiddler files may settle soon. Outside the lock: the other page needs it to write them.
+    async onceFilesWritten<T>(run: () => Promise<T>): Promise<T> {
+        this.filesDue = false;
+        try {
+            return await run();
+        } catch (err) {
+            if (!this.filesDue) {
+                throw err;
+            }
+        }
+        await new Promise(resolve => window.setTimeout(resolve, FILES_WRITTEN_MS));
+        return run();
     }
 
     async adoptVerifiedFile(file: File, location?: SaveLocation | null): Promise<void> {
@@ -370,10 +392,10 @@ export class ConflictCheck {
     private async lookForChange({ server, location, useRemembered, wikiFile, isThisPage }: SavesTo): Promise<SaveError | null> {
         try {
             if (server) {
-                await server.check(this);
+                await this.onceFilesWritten(() => server.check(this));
             } else if (location) {
                 if (await location.permissionHandle.queryPermission({ mode: "readwrite" }) === "granted") {
-                    await this.check(location);
+                    await this.onceFilesWritten(() => this.check(location));
                 }
             } else if (useRemembered) {
                 const style = getSaverStyle(this.wiki);
@@ -523,7 +545,7 @@ export class ConflictCheck {
                 onRename(followed);
             }
             await ensurePermission(location.permissionHandle, interactive);
-            await withSaveLock(location, () => this.checkAndWrite(location, text, overwrite, backups));
+            await this.onceFilesWritten(() => withSaveLock(location, () => this.checkAndWrite(location, text, overwrite, backups)));
         } catch (err) {
             if (errorName(err) !== "NotFoundError") {
                 throw err;

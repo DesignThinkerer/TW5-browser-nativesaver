@@ -51,6 +51,8 @@ export interface TiddlerFilesManifest {
     tiddlers: Record<string, ManifestTuple>;
     drafts: Record<string, ManifestTuple>;
     snapshot?: string;
+    // The page that saved the wiki file writes the tiddler files too.
+    files?: true;
 }
 
 export interface ManifestEntry {
@@ -451,9 +453,10 @@ export function parseManifest(jsonText: string): TiddlerFilesManifest | null {
     const snapshot = typeof candidate.snapshot === "string" && /^[0-9a-f]{16}$/.test(candidate.snapshot)
         ? candidate.snapshot
         : undefined;
-    return snapshot
-        ? { version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts, snapshot }
-        : { version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts };
+    return {
+        version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts,
+        ...(snapshot ? { snapshot } : {}), ...(candidate.files === true ? { files: true } : {})
+    };
 }
 
 const MANIFEST_SCRIPT_RE = /<script\b[^>]*\bid=["']nativesaver-tiddlers-manifest["'][^>]*>([\s\S]*?)<\/script>/i;
@@ -466,15 +469,24 @@ export function extractManifest(html: string): TiddlerFilesManifest | null {
 // Index a manifest section ("tiddlers" or "drafts") by NFC + lowercase filename so folder
 // listings from case-insensitive or NFD filesystems match their manifest entry, and by the name
 // itself: Linux allows two that differ by case only. Look a file up with manifestEntry().
-// `listing`: the folder's files. On Windows and macOS, it has one of two such files, and the other
-// is left out: it was not deleted, and its tiddler is written to a file again.
-export function manifestIndex(section: Record<string, ManifestTuple>, listing: { name: string }[] = []): Map<string, ManifestEntry> {
+export function manifestIndex(section: Record<string, ManifestTuple>): Map<string, ManifestEntry> {
     const entries = Object.entries(section).map(([file, [title, size, mtime, hash]]) => ({ file, title, size, mtime, hash }));
-    const indexOf = (list: ManifestEntry[]) => new Map<string, ManifestEntry>([...list.map(e => [fileNameKey(e.file), e] as const), ...list.map(e => [e.file, e] as const)]);
-    const index = indexOf(entries);
-    const listed = new Set(listing.map(({ name }) => manifestEntry(index, name)));
-    const names = new Set(listing.map(({ name }) => fileNameKey(name)));
-    return indexOf(entries.filter(e => listed.has(e) || !names.has(fileNameKey(e.file))));
+    return new Map<string, ManifestEntry>([...entries.map(e => [fileNameKey(e.file), e] as const), ...entries.map(e => [e.file, e] as const)]);
+}
+
+// The entries of a manifest section by title. On Windows and macOS, a folder has one of two files
+// whose names differ by case only, with what either held. The tiddler that is in no file then
+// (`held`: the titles in the files) was not deleted: it is left out, and is written to a file again.
+export function manifestTitles(section: Record<string, ManifestTuple>, listing: { name: string }[], held: Map<string, unknown>): Map<string, ManifestEntry> {
+    const listed = new Map<string, number>(), expected = new Map<string, number>();
+    const count = (counts: Map<string, number>, file: string) => counts.set(fileNameKey(file), (counts.get(fileNameKey(file)) || 0) + 1);
+    listing.forEach(({ name }) => count(listed, name));
+    Object.keys(section).forEach(file => count(expected, file));
+    const isLeftOut = ({ file, title }: ManifestEntry) => {
+        const found = listed.get(fileNameKey(file)) || 0;
+        return !held.has(title) && found > 0 && found < expected.get(fileNameKey(file))!;
+    };
+    return new Map([...manifestIndex(section).values()].filter(entry => !isLeftOut(entry)).map(entry => [entry.title, entry] as const));
 }
 
 export function manifestEntry(index: Map<string, ManifestEntry>, file: string): ManifestEntry | undefined {

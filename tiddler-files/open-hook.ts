@@ -379,14 +379,19 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         }
 
         const deletes: string[] = [];
-        const names = new Set(listing.map(e => e.name));
-        const keys = new Set(listing.map(e => nameKey(e.name)));
+        const countByKey = (files: string[]) => {
+            const counts = new Map<string, number>();
+            files.forEach(file => counts.set(nameKey(file), (counts.get(nameKey(file)) || 0) + 1));
+            return counts;
+        };
+        const listed = countByKey(listing.map(e => e.name)), expected = countByKey(Object.keys(mSection));
         for (const mEntry of mEntries) {
             if (!survivingTitles.has(mEntry.title) && !claimedTitles.has(mEntry.title)
                 && wiki.tiddlerExists(mEntry.title)
                 && classify(wiki.getTiddler(mEntry.title), fullLookup) === expectedGroup) {
-                // Only the other of two such names is there, as on Windows: not a deletion.
-                if (keys.has(nameKey(mEntry.file)) && !names.has(mEntry.file)) {
+                // The folder has one of two such names, as on Windows: not a deletion.
+                const found = listed.get(nameKey(mEntry.file)) || 0;
+                if (found > 0 && found < expected.get(nameKey(mEntry.file))!) {
                     return null;
                 }
                 deletes.push(mEntry.title);
