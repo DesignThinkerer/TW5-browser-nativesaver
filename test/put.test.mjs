@@ -521,6 +521,42 @@ describe('on a server that takes PUT, such as the loader', () => {
 		assert.equal(requests(world, 'PUT')[1].headers['if-match'], afterFirst, 'over the version of the first save');
 	});
 
+	test('on a server that answers a PUT without an ETag, a version that another device writes right after the save is not taken for this save: the next one is a conflict', async () => {
+		const { saver, wiki, world } = open({ server: { putEtags: false } });
+		await saver.ready;
+		let put = false;
+		world.beforeRequest = method => {
+			if (method === 'HEAD' && put) {
+				world.beforeRequest = null;
+				world.writeFile('notes/notes.html', CHANGED_ELSEWHERE);
+			}
+			put = put || method === 'PUT';
+		};
+		assert.equal((await save(saver, wikiPage('mine', 'r2'))).error, null);
+		assert.equal(world.beforeRequest, null, 'changed meanwhile');
+		await save(saver, wikiPage('mine again', 'r3'));
+		assert.equal(status(wiki).state, 'conflict');
+		assert.equal(world.content('notes/notes.html'), CHANGED_ELSEWHERE);
+	});
+
+	test('on a server that answers a PUT without an ETag and alters what it stores, the next save goes over it: the file has the mark of the save', async () => {
+		const { saver, wiki, world } = open({ server: { putEtags: false } });
+		await saver.ready;
+		let put = false;
+		world.beforeRequest = method => {
+			if (method === 'HEAD' && put) {
+				put = false;
+				world.writeFile('notes/notes.html', world.content('notes/notes.html') + '<!-- served by me -->');
+			}
+			put = put || method === 'PUT';
+		};
+		for (const text of ['v2', 'v3', 'v4']) {
+			assert.equal((await save(saver, wikiPage(text, text))).error, null);
+			assert.equal(status(wiki).state, 'ready', text);
+			assert.match(world.content('notes/notes.html'), new RegExp(text));
+		}
+	});
+
 	test('on a server without ETags, a save counts where the file\'s size cannot be asked for after it: no HEAD, or no answer', async () => {
 		const { saver, wiki, world } = open({ server: { etags: false } });
 		await saver.ready;

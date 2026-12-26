@@ -10,7 +10,7 @@ server. The server holds the wiki's folder: the files beside the wiki go by HTTP
 import { logDebug } from "./config";
 import { ConflictHelp, SaveError } from "./errors";
 import { pageAddress, pageName } from "./page";
-import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, startRevision } from "./conflict";
+import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, startRevision, textRevision } from "./conflict";
 import { answersDone, RedirectError, serverAnswer, serverTakesPut, statusAnd, statusOf } from "./server";
 import { SaverStatus } from "./status";
 import { BackupPlace, Backups } from "./backups";
@@ -210,6 +210,12 @@ export class ServerWiki {
             if ((etag === null || etag === this.etag) && length && Number(length) !== size) {
                 logDebug("After the save, the wiki file has %o bytes, not the %o sent", length, size);
                 throw new SaveError(`The server did not save "${this.name}": the file there does not have the size of what was sent`, undefined, "ask");
+            }
+            if (Number(length) && Number(length) !== size) {
+                // Another version may have come right after the save. Without its ETag, the next
+                // save finds another size, and stops as a conflict.
+                const start = await this.start().catch(() => null);
+                etag = start && start.revision === textRevision(text) ? start.etag : null;
             }
         }
         this.saved = true;

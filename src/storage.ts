@@ -71,10 +71,10 @@ export function namedError(name: string, message: string): Error {
 }
 
 // The ETag of the file that `response` gives, as If-Match takes it: without what Apache, or Caddy,
-// adds to it when it compresses the file.
+// adds to it when it compresses the file, e.g. "-gzip".
 export function etagOf(response: Response): string | null {
     const etag = stripWeakEtag(response.headers.get("etag"));
-    return etag && response.headers.get("content-encoding") ? etag.replace(/-(?:gzip|br|zstd)"$/, '"') : etag;
+    return etag && response.headers.get("content-encoding") ? etag.replace(/-(?:gzip|br|zstd|deflate)"$/, '"') : etag;
 }
 
 // Strips the leading W/ of a weak ETag so it can be compared and sent in If-Match.
