@@ -49,6 +49,8 @@ export class TiddlerFilesAdaptor {
     private pendingSnapshot = false;
     private reconciledConflicts = false;
     private reconciledStorage: WikiStorage | null = null;
+    // The folder the store's files are in, also once it is out of reach.
+    private lastStorage: WikiStorage | null = null;
     private refreshPromise: Promise<void> | null = null;
     private refreshQueued = false;
     private folderChoice: FolderChoice = "ask";
@@ -303,10 +305,6 @@ export class TiddlerFilesAdaptor {
 
     private async probeStorage() {
         if (!isPluginEnabled(this.wiki) || isWikiEncrypted(this.wiki)) {
-            if (this.reconciledStorage) {
-                this.bootManifest = this.store.manifest();
-                this.reopenFromWiki = true;
-            }
             this.askedStorage = null;
             this.nodeFolder = null;
             stopAsking(this.wiki);
@@ -328,6 +326,15 @@ export class TiddlerFilesAdaptor {
         this.modeApplicable = true;
         let exported = false;
         if (this.reconciledStorage !== nextStorage) {
+            if (this.lastStorage === nextStorage) {
+                // Back in the folder it left: the edits made meanwhile are checked against its files.
+                this.bootManifest = this.store.manifest();
+                this.reopenFromWiki = true;
+            } else if (this.lastStorage) {
+                // Another folder has none of these files: each tiddler is written there.
+                this.store.forgetManifest();
+            }
+            this.lastStorage = null;
             let reconciled: ReconcileResult | null;
             try {
                 reconciled = await withWikiSaveLock(() => this.openFolder(nextStorage));
@@ -359,7 +366,7 @@ export class TiddlerFilesAdaptor {
                 this.reconciledConflicts = true;
                 markSnapshotDirty();
             }
-            this.reconciledStorage = nextStorage;
+            this.reconciledStorage = this.lastStorage = nextStorage;
             exported = firstOpening;
         }
         this.storage = nextStorage;
