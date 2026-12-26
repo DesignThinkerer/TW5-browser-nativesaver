@@ -554,7 +554,7 @@ class FileSystemSaver implements TWSaver {
             markFolderReady: () => this.markFolderReady(),
             failAction: err => this.failAction(err),
             saveNow: triggerSave,
-            canTakeSnapshot: () => isEnabled(this.wiki) && (this.hasPickers || !!this.serverKnown) && this.status.state === "ready",
+            canTakeSnapshot: again => isEnabled(this.wiki) && (this.hasPickers || !!this.serverKnown) && (this.status.state === "ready" || (again && this.status.state === "error")),
             armSnapshot: done => {
                 this.pendingSnapshot = done;
             },

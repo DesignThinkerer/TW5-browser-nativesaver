@@ -726,13 +726,14 @@ folder is chosen (leaving "Save to" and the current file untouched if the picker
 prompts for permission on a remembered folder or opens the folder picker when none is remembered
 (or when the current folder does not hold this page), and returns whether `wikiStorage()` is
 ready. A plugin that stores content tiddlers in files beside the HTML snapshot registers with
-`registerTiddlerFiles({ isActive, isSnapshotOnly?, hasSnapshotConflict?, onFolderReady?, snapshotIntervalMs?, writtenBefore? })`
+`registerTiddlerFiles({ isActive, isSnapshotOnly?, hasSnapshotConflict?, hasContentOfItsOwn?, onFolderReady?, snapshotIntervalMs?, writtenBefore? })`
 (returning an unregister function), marks external file changes with `markSnapshotDirty()`, and
 writes silent background snapshots with `saveSnapshot()` (`$tw.saverHandler.saveWiki({ method: "autosave" })`,
 every 10 minutes by default and whenever the tab is hidden, respecting `$:/config/AutoSave` so
 turning automatic saving off pauses background snapshots until a manual save, and never opening a
 picker, prompt, dialog or alert; snapshot conflicts then count only when code or snapshot-only
-tiddlers differ). `writtenBefore(title, tiddler, time)` says whether the tiddler's file had this
+tiddlers differ, or when `hasContentOfItsOwn()` says that the wiki file has content that no
+tiddler file has). `writtenBefore(title, tiddler, time)` says whether the tiddler's file had this
 page's version of it before `time` (as `Date.now()`), or was deleted by then when `tiddler` is
 the last saved version of a tiddler deleted in this page: "Keep open tabs in sync" does not send
 those to a tab that opened at `time`, which has read the files itself.

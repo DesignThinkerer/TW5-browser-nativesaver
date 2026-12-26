@@ -281,6 +281,11 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				await tab.flushAndWait();
 				assert.equal(world.content('folder/wiki.html').includes('MyOther'), false);
 				assert.equal(tab.runUnloadTasks().messages.length, 1);
+				const tried = tab.autosaves.length;
+				tab.browser.hidePage();
+				await tab.flushAndWait();
+				assert.equal(tab.autosaves.length, tried + 1, 'tried once as the tab is hidden, not without end');
+				tab.browser.showPage();
 
 				world.failWritesTo.clear();
 				world.answerWith = null;
@@ -288,6 +293,119 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 				await tab.flushAndWait();
 				assert.equal(world.content('folder/wiki.html').includes('MyOther'), true);
 				assert.equal(tab.runUnloadTasks().messages.length, 0);
+			} finally {
+				tab.close();
+			}
+		});
+
+		// A tab with the notes in their files and in the wiki file, and the wiki file as saved from
+		// it by `edit` in another browser, on another computer.
+		const savedElsewhere = async (edit, { pickers = false } = {}) => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers: ['Edited', 'Deleted', 'Here', 'Other'].map(title => ({ title, text: 'first' })) });
+			await tab.flushAndWait();
+			assert.equal(await tab.folderMod.saveSnapshot(), true);
+			await tab.flushAndWait();
+			const html = world.content('folder/wiki.html');
+			assert.ok(tab.formatMod.extractManifest(html).snapshot, 'the wiki file and the files agree');
+			const elsewhere = openAdaptorTab({ world: new World(), url: 'file:///home/me/folder/wiki.html', pickers, tiddlers: storeOf(html), manifestHtml: html });
+			try {
+				await sleep(20);
+				edit(elsewhere.wiki, world);
+				await sleep(20);
+				assert.equal(elsewhere.adaptor.isActive(), false);
+				const saved = elsewhere.renderHtml().replace('content="rev-snap"', 'content="rev-elsewhere"');
+				const manifest = elsewhere.formatMod.extractManifest(saved);
+				assert.ok(manifest && !manifest.snapshot, 'saved without the files');
+				world.writeFile('folder/wiki.html', saved);
+				return { world, tab, saved };
+			} finally {
+				elsewhere.close();
+			}
+		};
+		const snapshotAfterEdit = async tab => {
+			tab.wiki.addTiddler({ title: 'Here', text: 'edited here' });
+			await tab.flushAndWait();
+			tab.browser.hidePage();
+			await tab.flushAndWait();
+		};
+		const saverState = tab => tab.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields.state;
+
+		for (const [what, edit] of [
+			['an edit', wiki => wiki.addTiddler({ title: 'Edited', text: 'in Firefox' })],
+			['a new tiddler', wiki => wiki.addTiddler({ title: 'New', text: 'in Firefox' })],
+			['a deletion', wiki => wiki.deleteTiddler('Deleted')]
+		]) {
+			test('a background save does not replace a wiki file saved elsewhere, without the files, with ' + what, async () => {
+				const { world, tab, saved } = await savedElsewhere(edit);
+				try {
+					await snapshotAfterEdit(tab);
+					assert.ok(world.content('folder/wiki.html') === saved, 'the wiki file is as it was saved elsewhere');
+					assert.equal(saverState(tab), 'conflict');
+					assert.deepEqual(world.modals, [], 'nothing opens for a background save');
+
+					await until(() => tab.wiki.getTiddler('$:/temp/plugins/slaymaker1907/browser-nativesaver/status').fields['can-combine'] === 'yes', 'the lists');
+					await tab.saver.combine();
+					await tab.flushAndWait();
+					assert.equal(saverState(tab), 'ready');
+					assert.equal(tab.wiki.getTiddlerText('Here'), 'edited here');
+					assert.deepEqual([tab.wiki.getTiddlerText('Edited'), tab.wiki.getTiddlerText('New'), tab.wiki.tiddlerExists('Deleted')], [
+						what === 'an edit' ? 'in Firefox' : 'first', what === 'a new tiddler' ? 'in Firefox' : undefined, what !== 'a deletion'
+					]);
+					assert.equal(world.files.has('folder/tiddlers/Deleted.tid'), what !== 'a deletion');
+					assert.equal(world.files.has('folder/tiddlers/New.tid'), what === 'a new tiddler');
+				} finally {
+					tab.close();
+				}
+			});
+		}
+
+		test('a background save replaces a wiki file saved elsewhere whose changes are all in the tiddler files', async () => {
+			const { world, tab } = await savedElsewhere((wiki, folder) => {
+				// As another computer does, whose files come with the wiki file by a sync tool.
+				wiki.addTiddler({ title: 'Edited', text: 'on a laptop' });
+				folder.writeFile('folder/tiddlers/Edited.tid', 'title: Edited\n\non a laptop');
+				wiki.addTiddler({ title: 'New', text: 'on a laptop' });
+				folder.writeFile('folder/tiddlers/New.tid', 'title: New\n\non a laptop');
+				wiki.deleteTiddler('Deleted');
+				folder.files.delete('folder/tiddlers/Deleted.tid');
+			});
+			try {
+				await snapshotAfterEdit(tab);
+				assert.equal(saverState(tab), 'ready');
+				assert.match(world.content('folder/wiki.html'), /edited here/);
+				assert.match(world.content('folder/tiddlers/Edited.tid'), /on a laptop/);
+			} finally {
+				tab.close();
+			}
+		});
+
+		test('a background save that failed does not stop the later ones', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk });
+			try {
+				await tab.flushAndWait();
+				world.failWritesTo.add('folder/wiki.html');
+				world.answerWith = (method, path) => (method === 'PUT' && path === 'wiki.html' ? { status: 500, headers: {} } : null);
+				tab.wiki.addTiddler({ title: 'Here', text: 'edited' });
+				await tab.flushAndWait();
+				assert.equal(await tab.folderMod.saveSnapshot(), false);
+				assert.equal(saverState(tab), 'error');
+
+				tab.browser.hidePage();
+				await tab.flushAndWait();
+				assert.equal(saverState(tab), 'error');
+				const tried = tab.autosaves.length;
+				await sleep(60);
+				assert.equal(tab.autosaves.length, tried, 'not tried without end');
+
+				world.failWritesTo.clear();
+				world.answerWith = null;
+				tab.browser.hidePage();
+				await tab.flushAndWait();
+				assert.equal(saverState(tab), 'ready');
+				assert.match(world.content('folder/wiki.html'), /edited/);
+				assert.deepEqual(world.modals, []);
 			} finally {
 				tab.close();
 			}

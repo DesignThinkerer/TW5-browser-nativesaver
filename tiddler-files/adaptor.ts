@@ -13,7 +13,7 @@ import { canAwaitFolderStorage, DraftRevisions, FallbackCoordinator, PendingBase
 import { FolderChoice, openWithoutManifest, stopAsking } from "./adopt";
 import { consumePrebootHandoff, prebootDraftBaseLookup, PrebootHandoff } from "./open";
 import { reconcileOpening, ReconcileOptions, ReconcileResult } from "./reconcile";
-import { deleteContentFile, FileContext, saveContentFile } from "./save";
+import { deleteContentFile, FileContext, hasContentOfItsOwn, saveContentFile } from "./save";
 import { ENABLED_CONFIG, FilesState, hasOtherSyncAdaptor, isPluginEnabled, keepSelected, saveToFolder, writeState } from "./switch";
 import { getStore, getSyncer, readHeadManifest, setStore, storeIntoWiki, TiddlerFilesStore, WikiStorage } from "./store";
 
@@ -91,6 +91,7 @@ export class TiddlerFilesAdaptor {
             isActive: () => this.isActive(),
             isSnapshotOnly: (tiddler: any, lookup?: (title: string) => any) =>
                 isSnapshotOnlyTiddler(tiddler, lookup || ((name: string) => this.wiki.getTiddler(name))),
+            hasContentOfItsOwn: (info: { html: string, base: Map<string, any>, theirs: Map<string, any> }) => this.storage ? hasContentOfItsOwn(this.fileContext(), this.storage, info) : Promise.resolve(false),
             onFolderReady: () => this.onStorageGranted(),
             writtenBefore: (title: string, tiddler: any, time: number) => this.writtenBefore(title, tiddler, time)
         });

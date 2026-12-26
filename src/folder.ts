@@ -31,6 +31,9 @@ export interface TiddlerFilesBridge {
     isSnapshotOnly?(tiddler: any, lookup?: (title: string) => any): boolean;
     // Optional: custom snapshot conflict check once the file on disk is parsed.
     hasSnapshotConflict?(info: { html: string, base: Map<string, any>, theirs: Map<string, any> }): boolean;
+    // Optional: whether the wiki file on disk, changed elsewhere, has content that no tiddler file
+    // has. A snapshot would lose it, so that is a conflict too.
+    hasContentOfItsOwn?(info: { html: string, base: Map<string, any>, theirs: Map<string, any> }): Promise<boolean>;
     // Optional: runs after a user click grants permission on or picks the wiki's folder, before
     // the snapshot is rendered. Returning `false` skips rewriting a non-empty snapshot.
     onFolderReady?(info: { picked: boolean }): Promise<boolean | void>;
@@ -67,7 +70,8 @@ export interface FolderSource {
     markFolderReady?(): Promise<void>;
     failAction?(err: unknown): void;
     saveNow?(): void;
-    canTakeSnapshot?(): boolean;
+    // `again`: also after a save that failed.
+    canTakeSnapshot?(again: boolean): boolean;
     armSnapshot?(done: (ok: boolean) => void): void;
     clearArmedSnapshot?(done: (ok: boolean) => void): void;
 }
@@ -109,7 +113,7 @@ function maybeScheduleSnapshot() {
     snapshotTimer = window.setTimeout(() => {
         snapshotTimer = null;
         if (tiddlerFilesActive() && changeGen > savedGen) {
-            void saveSnapshot();
+            void takeSnapshot(true);
         }
     }, ms);
 }
@@ -195,7 +199,7 @@ export function provideWikiFolder(from: FolderSource) {
         if (source === from && window.document && window.document.visibilityState === "hidden" && tiddlerFilesActive()) {
             flushPendingWikiChanges();
             if (changeGen > savedGen) {
-                void saveSnapshot();
+                void takeSnapshot(true);
             }
         }
     };
@@ -301,13 +305,15 @@ export async function isContentOnlySnapshot(baseline: Baseline, file: File): Pro
     if (!parsed) {
         return false;
     }
+    const info = { html: parsed.html, base: baseline.tiddlers, theirs: parsed.tiddlers };
     if (typeof bridge.hasSnapshotConflict === "function") {
-        return !bridge.hasSnapshotConflict({ html: parsed.html, base: baseline.tiddlers, theirs: parsed.tiddlers });
+        return !bridge.hasSnapshotConflict(info);
     }
     const check = typeof bridge.isSnapshotOnly === "function"
         ? (tiddler: any, lookup?: (title: string) => any) => Boolean(bridge.isSnapshotOnly!(tiddler, lookup))
         : isSnapshotOnly;
-    return !snapshotCodeDiffers(baseline.tiddlers, parsed.tiddlers, check);
+    return !snapshotCodeDiffers(info.base, info.theirs, check)
+        && !(typeof bridge.hasContentOfItsOwn === "function" && await bridge.hasContentOfItsOwn(info));
 }
 
 // Marks content changed since the last HTML snapshot and starts the periodic snapshot timer.
@@ -342,14 +348,21 @@ async function runSilentSnapshot(current: FolderSource): Promise<boolean> {
 }
 
 // Writes a background HTML snapshot now without ever opening a picker, prompt, modal or alert.
+// Not after a save that failed: a plugin that calls this at each change of the saver's status
+// would then try without end.
 export function saveSnapshot(): Promise<boolean> {
+    return takeSnapshot(false);
+}
+
+// `again`: also after a save that failed, on the timer and as the tab is hidden.
+function takeSnapshot(again: boolean): Promise<boolean> {
     const current = source;
     const canTakeSnapshot = current && current.canTakeSnapshot;
     if (!current || !canTakeSnapshot || reconcilingFolder > 0) {
         return Promise.resolve(false);
     }
     flushPendingWikiChanges();
-    if (!canTakeSnapshot()) {
+    if (!canTakeSnapshot(again)) {
         return Promise.resolve(false);
     }
     if (snapshotInFlight && changeGen <= renderingGen) {

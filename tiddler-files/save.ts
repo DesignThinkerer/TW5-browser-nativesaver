@@ -4,11 +4,12 @@ type: application/javascript
 module-type: library
 
 Writes and deletes one content tiddler's file in tiddlers/ at the revision expected, keeping the
-page's version as a conflict copy when the file changed or was removed elsewhere.
+page's version as a conflict copy when the file changed or was removed elsewhere. Also whether
+the wiki file, saved elsewhere, has a version that no tiddler file has.
 
 \*/
 
-import { canReadFromFolder, deserializeTiddlerFile, hash128, serializeTiddler } from "./format";
+import { canReadFromFolder, deserializeTiddlerFile, extractManifest, hash128, ManifestEntry, manifestIndex, serializeTiddler, tiddlerExtension, tiddlerFileName, tiddlerGroup } from "./format";
 import { makeConflictCopy, matchesDiskBase, PendingBase, sameContent, showConflictAlert } from "./conflicts";
 import { clearSyncerEntry, expectedFromFile, readBytesAndText, readOrNull, storeIntoWiki, TiddlerFilesStore, WikiStorage } from "./store";
 
@@ -184,4 +185,44 @@ export async function deleteContentFile(ctx: FileContext, storage: WikiStorage, 
         };
     }
     return null;
+}
+
+// Whether the wiki file, as saved elsewhere, has a tiddler or a deletion that is in no tiddler file:
+// a browser that cannot reach the folder, e.g. Firefox, saves its edits there only. `base`: the wiki
+// file as this page knew it. `theirs`: as it is now.
+export async function hasContentOfItsOwn({ wiki, store }: FileContext, storage: WikiStorage, { html, base, theirs }: { html: string, base: Map<string, any>, theirs: Map<string, any> }): Promise<boolean> {
+    const manifest = extractManifest(html);
+    // With `snapshot`, the files had it all.
+    if (!manifest || manifest.snapshot) {
+        return false;
+    }
+    const lookup = (title: string) => theirs.get(title) || base.get(title);
+    const listed = { tiddlers: new Map<string, ManifestEntry>(), drafts: new Map<string, ManifestEntry>() };
+    for (const folder of ["tiddlers", "drafts"] as const) {
+        for (const entry of manifestIndex(manifest[folder]).values()) {
+            listed[folder].set(entry.title, entry);
+        }
+    }
+    for (const title of new Set([...base.keys(), ...theirs.keys()])) {
+        const now = theirs.get(title) || null;
+        const group = tiddlerGroup(now || base.get(title), lookup, wiki);
+        // A draft that is gone counts for nothing.
+        if ((group !== "content" && !(group === "draft" && now))
+            || sameContent(now, base.get(title)) || sameContent(now, wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null)) {
+            continue;
+        }
+        const folder = group === "draft" ? "drafts" : "tiddlers";
+        const known = listed[folder].get(title);
+        // As its file was when the wiki was opened there: not edited since.
+        if (now && known && known.hash === await hash128(serializeTiddler(now, known.file).text)) {
+            continue;
+        }
+        const tracked = store.get(folder, title);
+        const name = tracked ? tracked.file : known ? known.file : tiddlerFileName(title, tiddlerExtension(now));
+        const file = await readOrNull(storage, `${folder}/${name}`);
+        if (!sameContent(now, file && deserializeTiddlerFile(name, (await readBytesAndText(file)).text))) {
+            return true;
+        }
+    }
+    return false;
 }
