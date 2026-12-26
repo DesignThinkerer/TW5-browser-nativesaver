@@ -914,6 +914,7 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 
 	for (const backend of BACKENDS) describe('opened again, over ' + backend.name, () => {
 		const manifestOf = (tab, world) => tab.formatMod.extractManifest(world.content('folder/wiki.html'));
+		const conflictCopies = tab => [...tab.wiki.filterTiddlers('[has[conflict-of]]')];
 		const fileNames = world => world.filesUnder('folder/tiddlers/').map(path => path.slice('folder/tiddlers/'.length)).sort();
 
 		// A wiki with these tiddlers, closed once each has its file and the wiki file agrees with them.
@@ -946,6 +947,63 @@ for (const core of CORES) describe('tiddler-files sync adaptor and conflicts, on
 					assert.equal(tab.wiki.getTiddlerText('paris'), 'the name', opening);
 					assert.equal(tab.alerts().length, 0);
 					await saveByHand(tab);
+				} finally {
+					tab.close();
+				}
+			}
+		});
+
+		test('a file changed elsewhere under an open draft leaves the manifest valid: the next opening takes in what changed, and the draft still conflicts', async () => {
+			const draft = { title: "Draft of 'Page'", text: 'v1 and a new line', 'draft.of': 'Page', 'draft.title': 'Page' };
+			const { world, url } = await savedWiki([{ title: 'Page', text: 'v1' }, { title: 'Gone', text: 'g' }, { title: 'Other', text: 'o' }, draft]);
+			world.writeFile('folder/tiddlers/Page.tid', 'title: Page\n\nv2 from Git');
+			const next = reopen(world, url);
+			try {
+				await next.flushAndWait();
+				assert.equal(next.wiki.getTiddlerText('Page'), 'v1', 'the page keeps its version while the draft is open');
+				await saveByHand(next);
+				const manifest = manifestOf(next, world);
+				assert.ok(manifest, 'a manifest the next opening can read');
+				const hash = await next.formatMod.hash128(next.formatMod.serializeTiddler({ title: 'Page', text: 'v1' }).text);
+				assert.equal(manifest.tiddlers['Page.tid'][3], hash, 'it says which version the page has');
+			} finally {
+				next.close();
+			}
+
+			world.files.delete('folder/tiddlers/Gone.tid');
+			const again = reopen(world, url);
+			try {
+				await again.flushAndWait();
+				assert.equal(again.wiki.tiddlerExists(LOAD_FILES_STATE), false, 'the folder is not taken for that of another wiki');
+				assert.equal(again.adaptor.isActive(), true);
+				assert.equal(again.wiki.tiddlerExists('Gone'), false, 'a deletion elsewhere comes in');
+				assert.deepEqual(conflictCopies(again), []);
+
+				again.wiki.addTiddler({ title: 'Page', text: draft.text });
+				again.wiki.deleteTiddler(draft.title);
+				await again.flushAndWait();
+				assert.equal(again.wiki.getTiddlerText('Page'), 'v2 from Git');
+				assert.deepEqual(conflictCopies(again).map(title => again.wiki.getTiddlerText(title)), [draft.text]);
+				assert.equal(world.content('folder/tiddlers/Page.tid'), 'title: Page\n\nv2 from Git');
+			} finally {
+				again.close();
+			}
+		});
+
+		test('a file added elsewhere under the draft of a tiddler that does not exist yet is not in the manifest, and stays in the folder', async () => {
+			const draft = { title: "Draft of 'Idea'", text: 'my idea', 'draft.of': 'Idea', 'draft.title': 'Idea' };
+			const { world, url } = await savedWiki([{ title: 'Other', text: 'o' }, draft]);
+			world.writeFile('folder/tiddlers/Idea.tid', 'title: Idea\n\nfrom Git');
+			for (const opening of ['the first opening', 'the second opening']) {
+				const tab = reopen(world, url);
+				try {
+					await tab.flushAndWait();
+					assert.equal(tab.adaptor.isActive(), true, opening);
+					assert.equal(world.content('folder/tiddlers/Idea.tid'), 'title: Idea\n\nfrom Git', opening);
+					assert.equal(tab.wiki.getTiddlerText(draft.title), 'my idea', opening);
+					await saveByHand(tab);
+					// Listed without its tiddler in the wiki file, it would count as deleted in the wiki.
+					assert.deepEqual(Object.keys(manifestOf(tab, world)?.tiddlers || {}), ['Other.tid'], opening);
 				} finally {
 					tab.close();
 				}

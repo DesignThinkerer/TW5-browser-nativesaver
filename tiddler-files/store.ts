@@ -298,7 +298,9 @@ export class TiddlerFilesStore {
         const serializeSection = (map: Map<string, TrackedFile>): Record<string, ManifestTuple> => {
             const out: Record<string, ManifestTuple> = {};
             const sorted = [...map.values()].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-            for (const item of sorted) {
+            // A file whose version this page has not taken in (size -1) is left out: the next opening
+            // reads it as a new file. In the manifest, it would count as deleted in the wiki.
+            for (const item of sorted.filter(entry => entry.size >= 0)) {
                 out[item.file] = [item.title, item.size, item.mtime, item.hash];
             }
             return out;

@@ -396,7 +396,9 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
                 continue;
             }
             if (!(l && sameContent(l, dp.tiddler)) && hasOpenDraft(title)) {
-                store.recordWritten("tiddlers", { file: dp.diskEntry.name, title, size: -1, mtime: -1, hash: null }, false);
+                // The page keeps the version it has, the manifest's, for the draft to be checked against.
+                const { size, mtime, hash } = m && m.hash !== null ? m : { size: -1, mtime: -1, hash: null };
+                store.recordWritten("tiddlers", { file: dp.diskEntry.name, title, size, mtime, hash }, false);
                 continue;
             }
             store.recordWritten("tiddlers", { file: dp.diskEntry.name, title, size: dp.diskEntry.size, mtime: dp.diskEntry.lastModified, hash: dp.hash, etag: dp.etag });
