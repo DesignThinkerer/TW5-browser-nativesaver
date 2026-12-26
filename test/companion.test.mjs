@@ -54,7 +54,8 @@ before(async () => {
 	writeFileSync(join(folder, 'tiddlers', 'file-uploads.json'), readFileSync(new URL('../demo/tiddlers/file-uploads.json', import.meta.url)));
 	writeFileSync(join(folder, 'tiddlers', 'saver-folder.js'), [
 		'/*\\', 'title: ' + SAVER_FOLDER, 'type: application/javascript', 'module-type: library', '\\*/',
-		'exports.wikiStorage = function() { return Promise.resolve($tw.testWikiStorage || null); };', ''
+		'exports.wikiStorage = function() { return Promise.resolve($tw.testWikiStorage || null); };',
+		'exports.isPeerChange = function(title) { return title === $tw.testPeerChange; };', ''
 	].join('\n'));
 	$tw = require(core + '/boot/boot.js').TiddlyWiki();
 	$tw.boot.argv = [folder];
@@ -343,6 +344,24 @@ describe('starting the uploads, on ' + core, () => {
 		await settle();
 		assert.equal(sent.length, 1);
 		assert.deepEqual(titles(sent[0]).sort(), names.sort());
+	});
+
+	test('leaves an image added in another tab to that tab, until it changes here', async () => {
+		await start();
+		$tw.testPeerChange = 'photo.png';
+		try {
+			image('photo.png');
+			image('mine.png');
+			await settle();
+		} finally {
+			$tw.testPeerChange = null;
+		}
+		$tw.wiki.addTiddler({ title: 'Other', text: 'x' });
+		await settle();
+		assert.deepEqual(sent.map(titles), [['mine.png']]);
+		image('photo.png', 'B'.repeat(120000));
+		await settle();
+		assert.deepEqual(titles(sent[1]), ['photo.png']);
 	});
 
 	test('waits while they cannot be written, and sends once the saver says they can', async () => {

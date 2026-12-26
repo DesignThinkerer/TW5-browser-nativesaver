@@ -85,6 +85,16 @@ export async function wikiStorage(): Promise<WikiStorage | null> {
     }
 }
 
+// Whether "Keep open tabs in sync" is bringing in the change of `title` from another tab.
+export function isPeerChange(title: string): boolean {
+    try {
+        return require("$:/plugins/slaymaker1907/browser-nativesaver/folder.js").isPeerChange(title) === true;
+    } catch (err) {
+        // No saver, or one from before this.
+        return false;
+    }
+}
+
 // A name that is one part of a path: nothing a file system takes for a separator or refuses.
 const onePart = (text: string) => text.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^[. ]+|[. ]+$/g, "");
 

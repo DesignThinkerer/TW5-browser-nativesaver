@@ -7,7 +7,7 @@ Starts File Uploads when the files beside the wiki can be written, in the folder
 and tells the settings whether they can.
 
 \*/
-import { canMove, forgetNotMoved, name as UPLOADER } from "./uploader";
+import { canMove, forgetNotMoved, isPeerChange, name as UPLOADER } from "./uploader";
 import { askPutBack, forgetFound, listUnused, putBack } from "./files";
 
 export const name = "nativesaver-files";
@@ -124,6 +124,10 @@ export function startup() {
             forgetFound();
             sent.clear();
             forgetNotMoved();
+        }
+        // The tab where the image was added moves it: two would write two files, or fail.
+        for (const title of Object.keys(changes).filter(isPeerChange)) {
+            sent.set(title, $tw.wiki.getChangeCount(title));
         }
         clearTimeout(timer);
         timer = setTimeout(look, DELAY_MS);
