@@ -3,6 +3,60 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.54.6
+
+Fixes from a review of the three plugins and of the loader.
+
+- **Apache that compresses pages**, as Debian and Ubuntu set it up: every save stopped as a
+  conflict.
+- **Another device that saves at the same moment**: on a server whose answer to a save has no
+  ETag, e.g. Apache or nginx, its version could be replaced without a question.
+- **Backups and moved files, by PUT**: they count as written or deleted only with 200, 201 or
+  204, as the wiki does since 0.54.2 (#344).
+- **An edit made while a save is written** counted as saved, and the tab closed without a
+  question. It counts as a change now.
+- **Open tabs, after a conflict**: "Combine and save" in one tab showed the others a conflict
+  that was not one, and could replace an edit made there meanwhile. After a conflict in two
+  tabs, each save of one could be a conflict in the other from then on.
+- **Open tabs, with a draft**: "Combine and save" could undo what another device changed, or
+  delete the draft, when another tab had saved while the draft was open.
+- **Open tabs, the shadow tiddlers of plugins**, e.g. the size of the window: they were sent to
+  the other tabs, which then saved them in the wiki.
+- **Open tabs, other fixes**: a tab whose closing was cancelled no longer followed the others,
+  and a switch to another tab during a save could show a conflict that was not one.
+- **"Save to", changed and set back** with no other file chosen, keeps the wiki's file.
+- **An earlier "Wiki filename"**: going back to it replaced that file, also when it was changed
+  elsewhere meanwhile. The plugin asks first now, as for any other file there.
+- **"Remember the wiki file between visits"**, enabled once the file is chosen, remembers it.
+- **A conflict with many changed tiddlers**: the settings took 7 seconds to show 2000 of them.
+- **Companion, square brackets in a title**, e.g. `photo [1].png`: such an image kept all the
+  files sent with it in the wiki.
+- **Companion, "Put the files back"** damaged a video or an audio file of a type that TiddlyWiki
+  does not list, e.g. `video/quicktime`.
+- **Companion, two tabs in sync**: both moved a new image, which gave a false alert or a second
+  file. The tab where it was added moves it.
+- **Tiddlers, a wiki file edited without them**, e.g. in Firefox or on Android: a tab still open
+  replaced it, and the edits were lost. That is a conflict now.
+- **Tiddlers, code and settings**: they are in the wiki file only. The tab now asks before it
+  closes when one is not saved, also in a wiki that keeps no tiddler files, e.g. one with a
+  password. A background save that failed no longer stops the later ones.
+- **Tiddlers, another folder** chosen in an open wiki: the tiddlers that had a file were not
+  written there, and left the wiki at the next opening. The same folder back, e.g. after Chrome
+  asked for access again, no longer asks what to do with it.
+- **Tiddlers, a file that cannot be read**, e.g. emptied by a sync tool: its tiddler was deleted
+  from the wiki. It stays now, and the file is left as it is.
+- **Tiddlers, drafts**: with two tabs, a draft could be deleted at the next opening, or come
+  back without its last words. A tiddler changed elsewhere while its draft was open made the
+  next opening ask what to do with the folder.
+- **Tiddlers, conflicts**: an edit made while the plugin wrote a conflict copy was lost, and a
+  save tried again after a failure could replace the version of another tab.
+- **Tiddlers, "Load"** replaced code of the wiki, e.g. a startup action, with a file of the same
+  title. It leaves the code as it is.
+- **Tiddlers, filenames that differ by case only**, on Linux: one of the two files was deleted.
+- **Tiddlers, typing in a new system tiddler** was slow in a wiki with many plugins.
+- **Loader**: a save that creates the wiki file and fails, e.g. on a full disk, no longer leaves
+  an empty file.
+
 ## 0.54.5
 
 - **"Choose the wiki folder", cancelled**: the button in the settings of Native Saver Companion
