@@ -177,9 +177,10 @@ export function triggerSave() {
     $tw.rootWidget.dispatchEvent({ type: "tm-save-wiki" });
 }
 
-export function tabSaverState(revision: string | null, status: SaverStatus, onServer: boolean, location: SaveLocation | null) {
+export function tabSaverState(conflicts: { currentRevision(): string | null, combinedFrom?: string | null }, status: SaverStatus, onServer: boolean, location: SaveLocation | null) {
     return {
-        revision,
+        revision: conflicts.currentRevision(),
+        combinedFrom: conflicts.combinedFrom,
         conflict: status.state === "conflict",
         onServer,
         locationFile: location ? locationName(location) : null,

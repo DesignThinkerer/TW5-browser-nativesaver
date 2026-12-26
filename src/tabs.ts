@@ -11,7 +11,7 @@ import { isBackupCopy } from "./backups";
 import { ENABLE_SAVER_FIELD, isEnabled, onSettingChange, PLUGIN_SETTINGS_DATA, setting, SYNC_TABS_FIELD, TWWiki, UNIQUE_PLUGIN_ID, YES } from "./config";
 import { Baseline, isCode, isContent, isShadowChange, same } from "./merge";
 import { isServedFromWeb, pageAddress, pageOpened } from "./page";
-import { FilePassword, matchesPeerTarget, OwnSaves, OwnUnsent, passwordLock, PeerAcks, savedCodeChanged, unsentMarks } from "./peer-save";
+import { FilePassword, LastEdits, matchesPeerTarget, OwnSaves, OwnUnsent, passwordLock, PeerAcks, PeerSaveInfo, PreparedTabSave, savedCodeChanged, TabMessage, TabSaverState, unsentMarks } from "./peer-save";
 
 declare const $tw: any;
 
@@ -19,44 +19,6 @@ export const EDITING_ELSEWHERE_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-
 export const RELOAD_NEEDED_TIDDLER = "$:/temp/plugins/slaymaker1907/browser-nativesaver/reload-needed";
 
 const CHANNEL_PREFIX = `browser-nativesaver-tabs:${UNIQUE_PLUGIN_ID}:`;
-
-export interface TabSaverState {
-    revision: string | null;
-    conflict: boolean;
-    onServer: boolean;
-    locationFile: string | null;
-    statusFile: string;
-    remembered: boolean;
-}
-
-export interface PeerSaveInfo {
-    revision: string | null;
-    stamp: { lastModified: number, size: number } | null;
-    serverVersion: { etag: string | null, size: number | null } | null;
-    file: string;
-    remembered: boolean;
-    canReload: boolean;
-    savedAt: string;
-}
-
-export interface PreparedTabSave {
-    fromRevision: string | null;
-    mark: number;
-    seq: number;
-    ack: Record<string, number>;
-    codeChanged: boolean;
-    codeSeqAtSave: number;
-    lock: string | null | undefined;
-    unsent: Record<string, string> | undefined;
-}
-
-type TabMessage =
-    | { type: "hello", sender: string, opened?: number }
-    | { type: "bye", sender: string }
-    | { type: "drafts", sender: string, titles: string[] }
-    | { type: "changes", sender: string, prevSeq: number, seq: number, upserts: Record<string, string>[], deletes: string[] }
-    | { type: "sync", sender: string, seq: number, revision: string | null, hasUnsavedCode: boolean, upserts: Record<string, string>[], deletes: string[], drafts: string[], ack?: Record<string, number> }
-    | ({ type: "saved", sender: string, fromRevision: string | null, seq: number, ack: Record<string, number>, codeChanged: boolean, lock?: string | null, unsent?: Record<string, string> } & PeerSaveInfo);
 
 function canSyncTabs(): boolean {
     return isServedFromWeb()
@@ -100,6 +62,10 @@ export class TabSync {
     private readonly unsent = new OwnUnsent();
     private readonly peerAcks = new PeerAcks();
     private readonly ownSaves = new OwnSaves();
+    private readonly lastEdits = new LastEdits();
+    // Whether this tab left out what another one sent, e.g. during a conflict. It asks for it once
+    // it has saved.
+    private missed = false;
     private afterSaverAttached = false;
     private started = false;
     private readonly peerSeq = new Map<string, number>();
@@ -112,7 +78,7 @@ export class TabSync {
         private readonly wiki: TWWiki,
         private readonly baseline: Baseline,
         private readonly state: () => TabSaverState,
-        private readonly onPeerSaved: (info: PeerSaveInfo, allLocalSaved: boolean) => void,
+        private readonly onPeerSaved: (info: PeerSaveInfo, allLocalSaved: boolean, file: Map<string, any> | null) => void,
         private readonly inFilesBefore: (title: string, tiddler: any, time: unknown) => boolean = () => false
     ) {
         this.scanWiki();
@@ -373,6 +339,7 @@ export class TabSync {
         if (upserts.length > 0 || deletes.length > 0) {
             const prevSeq = this.localSeq;
             const seq = ++this.localSeq;
+            this.lastEdits.note([...upserts.map(fields => fields.title), ...deletes], this.tabId, seq);
             this.post({ type: "changes", sender: this.tabId, prevSeq, seq, upserts, deletes });
         }
         if (draftsTouched) {
@@ -393,7 +360,7 @@ export class TabSync {
         }
     }
 
-    private applyRemoteChanges(upserts: Record<string, string>[], deletes: string[]) {
+    private applyRemoteChanges({ sender, seq, upserts, deletes }: { sender: string, seq: number, upserts: Record<string, string>[], deletes: string[] }) {
         const syncer = typeof $tw !== "undefined" && $tw.syncer && $tw.syncer.wiki === this.wiki ? $tw.syncer : null;
         let touchedSyncer = false;
         for (const fields of upserts) {
@@ -403,6 +370,7 @@ export class TabSync {
             const existing = this.wiki.getTiddler(fields.title);
             if (isCode(existing) || (this.wiki.tiddlerExists(fields.title) && same(existing, incoming))) continue;
             this.remoteTouched.set(fields.title, incoming);
+            this.lastEdits.note([fields.title], sender, seq);
             // Keeps the syncer's changeCount in step so the peer edit is not written again; the
             // adaptor records the new file revision once written.
             if (syncer && syncer.syncadaptor && typeof syncer.storeTiddler === "function") {
@@ -417,6 +385,7 @@ export class TabSync {
             const existing = this.ownTiddler(title);
             if (!existing || existing.fields["draft.of"] || isCode(existing)) continue;
             this.remoteTouched.set(title, undefined);
+            this.lastEdits.note([title], sender, seq);
             if (syncer && syncer.tiddlerInfo) {
                 delete syncer.tiddlerInfo[title];
                 touchedSyncer = true;
@@ -485,9 +454,10 @@ export class TabSync {
             return;
         }
         if (msg.type === "changes") {
-            const current = this.state();
-            if (!current.conflict && this.peerSeq.has(msg.sender)) {
-                this.applyRemoteChanges(msg.upserts, msg.deletes);
+            if (this.state().conflict) {
+                this.missed = true;
+            } else if (this.peerSeq.has(msg.sender)) {
+                this.applyRemoteChanges(msg);
                 if (this.peerSeq.get(msg.sender) === msg.prevSeq) {
                     this.peerSeq.set(msg.sender, msg.seq);
                 }
@@ -499,7 +469,9 @@ export class TabSync {
             const current = this.state();
             const taken = !current.conflict && msg.revision === current.revision;
             if (taken) {
-                this.applyRemoteChanges(msg.upserts, msg.deletes);
+                this.applyRemoteChanges(msg);
+            } else {
+                this.missed = true;
             }
             const prev = this.peerSeq.get(msg.sender);
             if (!taken || msg.hasUnsavedCode) {
@@ -522,6 +494,7 @@ export class TabSync {
         this.pendingSaves++;
         return {
             fromRevision: this.state().revision,
+            combinedFrom: this.state().combinedFrom,
             mark: this.ownSaves.mark(),
             seq: this.localSeq,
             ack: ackRecord(this.peerSeq),
@@ -543,6 +516,7 @@ export class TabSync {
             type: "saved",
             sender: this.tabId,
             fromRevision: this.ownSaves.wentOver(prepared.mark, prepared.fromRevision, info.revision),
+            combinedFrom: prepared.combinedFrom,
             seq: prepared.seq,
             ack: prepared.ack,
             codeChanged: prepared.codeChanged,
@@ -550,6 +524,10 @@ export class TabSync {
             unsent: prepared.unsent,
             ...info
         });
+        if (this.missed) {
+            this.missed = false;
+            this.post({ type: "hello", sender: this.tabId });
+        }
     }
 
     private handlePeerSaved(msg: Extract<TabMessage, { type: "saved" }>) {
@@ -575,7 +553,9 @@ export class TabSync {
         if (this.reloadNeeded || current.conflict || this.pendingSaves > 0 || this.codeSeq > this.savedCodeSeq) {
             return;
         }
-        if (msg.fromRevision !== current.revision) {
+        // "Combine and save" goes over the version it took in, which this tab does not know: it was
+        // sent what that version changed as edits, over the version before.
+        if (msg.fromRevision !== current.revision && (msg.combinedFrom === undefined || msg.combinedFrom !== current.revision)) {
             return;
         }
         const seen = this.peerSeq.get(msg.sender);
@@ -587,6 +567,7 @@ export class TabSync {
                 return;
             }
         }
-        this.onPeerSaved(msg, !lost && (msg.ack[this.tabId] || 0) >= this.localSeq);
+        this.onPeerSaved(msg, !lost && (msg.ack[this.tabId] || 0) >= this.localSeq,
+            this.lastEdits.fileAfter(msg, this.baseline.tiddlers, this.baseline.snapshot(this.wiki)));
     }
 }

@@ -18,7 +18,8 @@ import { BackupPlace, Backups, fileToReplace, keepFirst, placeIn, placeOf, repla
 import { handleStorage } from "./storage";
 import { SaverState, SaverStatus } from "./status";
 import { ChangeReport } from "./merge";
-import { PreparedTabSave, TabSync } from "./tabs";
+import type { PreparedTabSave } from "./peer-save";
+import { TabSync } from "./tabs";
 import { REVISION_META, REVISION_SEARCH_BYTES, startRevision, textRevision } from "./compressed";
 export { REVISION_SEARCH_BYTES, startRevision, textRevision };
 
@@ -140,6 +141,9 @@ export class ConflictCheck {
     private revision: string | null;
     // The file stamp adopted by "Combine and save" (or a verified content-only snapshot) before a write.
     private adopted: { lastModified: number, size: number } | null = null;
+    // After "Combine and save" took the file's version in, and until the save: the revision this
+    // page had before, which the other tabs still have.
+    combinedFrom: string | null | undefined = undefined;
 
     constructor(
         private wiki: TWWiki,
@@ -176,6 +180,7 @@ export class ConflictCheck {
     saved(text: string) {
         this.revision = textRevision(text);
         this.adopted = null;
+        this.combinedFrom = undefined;
     }
 
     currentRevision(): string | null {
@@ -193,6 +198,7 @@ export class ConflictCheck {
     ) {
         this.revision = revision;
         this.adopted = null;
+        this.combinedFrom = undefined;
         if (server && serverVersion) {
             server.adoptPeer(serverVersion.etag, serverVersion.size);
         } else if (location && stamp) {
@@ -268,7 +274,9 @@ export class ConflictCheck {
     // After "Combine and save" took `file`, the wiki file as read, into this page: this page has
     // its content, so the next save goes over that version only, on `server` or at `location`.
     async adopt(file: File, server: ServerWiki | null, location: SaveLocation | null) {
-        this.revision = await fileRevision(file);
+        const revision = await fileRevision(file);
+        this.combinedFrom = this.combinedFrom === undefined ? this.revision : this.combinedFrom;
+        this.revision = revision;
         const stamp = { lastModified: file.lastModified, size: file.size };
         this.adopted = null;
         if (server) {

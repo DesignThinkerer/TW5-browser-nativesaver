@@ -407,6 +407,118 @@ for (const pkg of ['tiddlywiki', 'tiddlywiki-oldest']) {
 			return tab.shown().state;
 		};
 
+		// The wiki's tiddlers, as a save writes them, and the page that holds them.
+		const contentOf = wiki => {
+			const tiddlers = [];
+			wiki.each((tiddler, title) => /^\$:\/(temp|state)\//.test(title) || tiddlers.push(tiddler.getFieldStrings()));
+			return tiddlers.sort((a, b) => a.title < b.title ? -1 : 1);
+		};
+		const storePage = (tiddlers, mark) => wikiPage('<script class="tiddlywiki-tiddler-store" type="application/json">'
+			+ JSON.stringify(tiddlers).replace(/</g, '\\u003C') + '</script>', mark);
+		const saveContent = async (tab, mark) => {
+			const result = await save(tab.saver, storePage(contentOf(tab.wiki), mark));
+			await settle();
+			return result;
+		};
+		const until = async (done, what) => {
+			for (let i = 0; i < 200 && !done(); i++) {
+				await settle(1);
+			}
+			assert.ok(done(), what);
+		};
+		// Two tabs of a wiki with `tiddlers`.
+		const twoTabs = async (tiddlers = [{ title: 'Kept', text: 'k' }]) => {
+			const world = openServerWorld();
+			const tabs = [openTab({ world, initialTiddlers: tiddlers }), openTab({ world, initialTiddlers: tiddlers })];
+			await Promise.all(tabs.map(tab => tab.saver.ready));
+			await settle();
+			world.writeFile('notes/notes.html', storePage(contentOf(tabs[0].wiki), 'r1'));
+			tabs.forEach(tab => { tab.saverHandler.numChanges = 0; });
+			return { world, tabA: tabs[0], tabB: tabs[1] };
+		};
+
+		test('after "Combine and save" in a tab, the other tab has what was combined and takes the save: no conflict there', async () => {
+			const { world, tabA, tabB } = await twoTabs();
+			assert.equal((await saveContent(tabB, 'r2')).error, null);
+			world.writeFile('notes/notes.html', storePage([...contentOf(tabB.wiki), { title: 'External', text: 'from the phone' }], 'x1'));
+			assert.equal(await backInView(tabB), 'conflict');
+			await until(() => tabB.shown()['can-combine'] === 'yes', 'the lists');
+			await tabB.saver.combine();
+			assert.equal((await saveContent(tabB, 'r3')).error, null);
+			assert.deepEqual(contentOf(tabA.wiki), contentOf(tabB.wiki));
+			assert.equal(await backInView(tabA), 'ready');
+			tabA.wiki.addTiddler({ title: 'FromA', text: 'a' });
+			await settle();
+			assert.equal((await saveContent(tabA, 'r4')).error, null);
+			assert.equal(await backInView(tabB), 'ready');
+		});
+
+		test('two tabs that each resolved a conflict over the file follow each other again', async () => {
+			const { world, tabA, tabB } = await twoTabs();
+			world.writeFile('notes/notes.html', storePage([...contentOf(tabB.wiki), { title: 'External', text: 'from the phone' }], 'x1'));
+			assert.deepEqual([await backInView(tabB), await backInView(tabA)], ['conflict', 'conflict']);
+			await until(() => tabB.shown()['can-combine'] === 'yes' && tabA.shown()['can-combine'] === 'yes', 'the lists');
+			await tabB.saver.combine();
+			assert.equal((await saveContent(tabB, 'r2')).error, null);
+			await tabA.saver.combine();
+			assert.equal((await saveContent(tabA, 'r3')).error, null);
+			let mark = 4;
+			for (const [from, to] of [[tabA, tabB], [tabB, tabA], [tabA, tabB], [tabB, tabA]]) {
+				from.wiki.addTiddler({ title: 'Edit ' + mark, text: 'e' });
+				await settle();
+				assert.equal((await saveContent(from, 'r' + mark++)).reported, true, 'saved');
+				assert.equal(await backInView(to), 'ready');
+				assert.deepEqual(contentOf(to.wiki), contentOf(from.wiki));
+			}
+		});
+
+		for (const draft of [false, true]) {
+			test('what another tab saved is the file\'s, not a change of this page' + (draft ? ', also with a draft open here' : ''), async () => {
+				const { world, tabA, tabB } = await twoTabs([{ title: 'Kept', text: 'k' }, { title: 'Note', text: 'first' }]);
+				if (draft) {
+					tabB.wiki.addTiddler({ title: "Draft of 'Kept'", text: 'typing', 'draft.of': 'Kept', 'draft.title': 'Kept' });
+				}
+				tabA.wiki.addTiddler({ title: 'Note', text: 'second' });
+				tabA.wiki.addTiddler({ title: 'Temporary', text: 't' });
+				await settle();
+				assert.equal((await saveContent(tabA, 'r2')).error, null);
+				// Another device then brings "Note" back to its first text, and deletes "Temporary".
+				world.writeFile('notes/notes.html', storePage(contentOf(tabA.wiki).filter(({ title }) => title !== 'Temporary')
+					.map(fields => fields.title === 'Note' ? { ...fields, text: 'first' } : fields), 'x1'));
+				assert.equal(await backInView(tabB), 'conflict');
+				await until(() => tabB.shown().changes === 'read', 'the lists');
+				const { 'changed-in-file': inFile, 'changed-on-page': onPage, 'deleted-in-file': deleted } = tabB.shown();
+				assert.deepEqual([inFile, onPage, deleted], ['Note Temporary', draft ? "[[Draft of 'Kept']]" : '', 'Temporary']);
+				await tabB.saver.combine();
+				assert.equal(tabB.wiki.getTiddlerText('Note'), 'first');
+				assert.equal(tabB.wiki.getTiddler('Temporary'), undefined);
+			});
+		}
+
+		for (const [whose, pick] of [['this page', (tabB, tabC) => tabB], ['a third tab', (tabB, tabC) => tabC]]) {
+			test('an edit of ' + whose + ' that another tab\'s save lacks stays a change of the page', async () => {
+				const tiddlers = [{ title: 'Kept', text: 'k' }, { title: 'Note', text: 'first' }];
+				const { world, tabA, tabB } = await twoTabs(tiddlers);
+				const tabC = openTab({ world, initialTiddlers: tiddlers });
+				await tabC.saver.ready;
+				await settle();
+				tabA.wiki.addTiddler({ title: 'FromA', text: 'a' });
+				await settle();
+				world.answerDelayMs = 30;
+				const saving = saveContent(tabA, 'r2');
+				await settle(1);
+				pick(tabB, tabC).wiki.addTiddler({ title: 'Note', text: 'edited while tab A saves' });
+				await saving;
+				world.answerDelayMs = 0;
+				await settle();
+				world.writeFile('notes/notes.html', storePage([...contentOf(tabA.wiki).map(fields => fields.title === 'Note' ? { ...fields, text: 'first' } : fields),
+					{ title: 'External', text: 'x' }], 'x1'));
+				assert.equal(await backInView(tabB), 'conflict');
+				await until(() => tabB.shown().changes === 'read', 'the lists');
+				assert.deepEqual([tabB.shown()['changed-in-file'], tabB.shown()['changed-on-page']], ['External', 'Note']);
+			});
+		}
+
 		test('a tab that was reloaded takes the saves of the other tab: an edit of the page it replaced does not hold it back', async () => {
 			const world = openServerWorld();
 			const tabA = openTab({ world });

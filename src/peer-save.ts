@@ -3,19 +3,60 @@ title: $:/plugins/slaymaker1907/browser-nativesaver/peer-save.js
 type: application/javascript
 module-type: library
 
-What a tab makes of another tab's save: whether it went to this page's file, whether it
-was made with this page's password, and whether it has this page's drafts. TiddlyWiki keeps
-the password to itself: a tab tells the others a mark encrypted with its own, which only a tab
-with the same one can read.
+What the tabs tell each other, and what a tab makes of another tab's save: whether it went to
+this page's file, whether it was made with this page's password, whether it has this page's
+drafts, and what the file holds after it. TiddlyWiki keeps the password to itself: a tab tells
+the others a mark encrypted with its own, which only a tab with the same one can read.
 
 \*/
 import { logDebug, PLUGIN_SETTINGS_DATA, TWWiki } from "./config";
 import { tiddlerFilesActive } from "./folder";
 import { isCode, same } from "./merge";
 import { markSaverDirty } from "./status";
-import type { PeerSaveInfo, TabSaverState } from "./tabs";
 
 declare const $tw: any;
+
+export interface TabSaverState {
+    revision: string | null;
+    // After "Combine and save" took the file's version in, the revision this page had before.
+    combinedFrom?: string | null;
+    conflict: boolean;
+    onServer: boolean;
+    locationFile: string | null;
+    statusFile: string;
+    remembered: boolean;
+}
+
+export interface PeerSaveInfo {
+    revision: string | null;
+    stamp: { lastModified: number, size: number } | null;
+    serverVersion: { etag: string | null, size: number | null } | null;
+    file: string;
+    remembered: boolean;
+    canReload: boolean;
+    savedAt: string;
+}
+
+export interface PreparedTabSave {
+    fromRevision: string | null;
+    combinedFrom: string | null | undefined;
+    mark: number;
+    seq: number;
+    ack: Record<string, number>;
+    codeChanged: boolean;
+    codeSeqAtSave: number;
+    lock: string | null | undefined;
+    unsent: Record<string, string> | undefined;
+}
+
+// What the tabs tell each other.
+export type TabMessage =
+    | { type: "hello", sender: string, opened?: number }
+    | { type: "bye", sender: string }
+    | { type: "drafts", sender: string, titles: string[] }
+    | { type: "changes", sender: string, prevSeq: number, seq: number, upserts: Record<string, string>[], deletes: string[] }
+    | { type: "sync", sender: string, seq: number, revision: string | null, hasUnsavedCode: boolean, upserts: Record<string, string>[], deletes: string[], drafts: string[], ack?: Record<string, number> }
+    | ({ type: "saved", sender: string, fromRevision: string | null, combinedFrom?: string | null, seq: number, ack: Record<string, number>, codeChanged: boolean, lock?: string | null, unsent?: Record<string, string> } & PeerSaveInfo);
 
 const MARK = "nativesaver";
 const ownCrypto = () => typeof $tw !== "undefined" && $tw.crypto && typeof $tw.crypto.hasPassword === "function" ? $tw.crypto : null;
@@ -154,6 +195,40 @@ export class OwnUnsent {
             logDebug("Could not compare the drafts with the save of another tab: %o", err);
             return false;
         }
+    }
+}
+
+// The tab that made the last edit of each tiddler edited during this visit, and the number of that
+// edit there.
+export class LastEdits {
+    private readonly edits = new Map<string, { tab: string, seq: number }>();
+
+    note(titles: string[], tab: string, seq: number) {
+        for (const title of titles) {
+            this.edits.set(title, { tab, seq });
+        }
+    }
+
+    // The file's tiddlers, as far as this page can tell, once another tab wrote the save `msg` over
+    // `before`: this page's own, `now`, without what the save lacks, i.e. an edit made since in any
+    // tab, and this tab's drafts and settings, which no tab is sent.
+    fileAfter(msg: { sender: string, seq: number, ack: Record<string, number> }, before: Map<string, any> | null, now: Map<string, any> | null): Map<string, any> | null {
+        if (!before || !now) {
+            return now;
+        }
+        const lacks = (title: string) => {
+            const edit = this.edits.get(title);
+            return isUnsent(title, now.get(title) || before.get(title))
+                || (edit !== undefined && edit.seq > (edit.tab === msg.sender ? msg.seq : msg.ack[edit.tab] || 0));
+        };
+        const file = new Map<string, any>();
+        for (const title of new Set([...before.keys(), ...now.keys()])) {
+            const tiddler = (lacks(title) ? before : now).get(title);
+            if (tiddler) {
+                file.set(title, tiddler);
+            }
+        }
+        return file;
     }
 }
 

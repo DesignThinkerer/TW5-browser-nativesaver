@@ -22,7 +22,8 @@ import { installApp } from "./install";
 import { ConflictCheck, onPageShown, Overwrite } from "./conflict";
 import { BackupPlace, Backups } from "./backups";
 import { ChangeReport } from "./merge";
-import { PeerSaveInfo, TabSync } from "./tabs";
+import type { PeerSaveInfo } from "./peer-save";
+import { TabSync } from "./tabs";
 
 // TiddlyWiki gives every module its $tw object.
 declare const $tw: any;
@@ -89,8 +90,8 @@ class FileSystemSaver implements TWSaver {
         this.conflicts = new ConflictCheck(wiki, tiddlerFilesActive, file => isContentOnlySnapshot(this.changes.baseline, file));
         this.changes.opened();
         this.tabs = new TabSync(wiki, this.changes.baseline, () =>
-            tabSaverState(this.conflicts.currentRevision(), this.status, !!this.serverKnown, this.location),
-            (info, allLocalSaved) => this.onPeerSaved(info, allLocalSaved), inFilesBefore
+            tabSaverState(this.conflicts, this.status, !!this.serverKnown, this.location),
+            (...saved) => this.onPeerSaved(...saved), inFilesBefore
         );
         provideWikiFolder(this.folderSource());
         setupLogging(wiki);
@@ -445,14 +446,15 @@ class FileSystemSaver implements TWSaver {
         return true;
     }
 
-    private onPeerSaved(info: PeerSaveInfo, allLocalSaved: boolean) {
+    // Another tab saved: the file now holds `file`, with all of this tab's edits or not.
+    private onPeerSaved(info: PeerSaveInfo, allLocalSaved: boolean, file: Map<string, any> | null) {
         this.conflicts.adoptPeerSave(info.revision, info.stamp, this.serverKnown, this.location, info.serverVersion);
         this.backups.invalidateKnown();
         onSaverPeerSaved(allLocalSaved);
+        this.changes.saved(file);
         if (!allLocalSaved) {
             return;
         }
-        this.changes.saved(this.changes.rendered());
         if (this.status.state === "ready") {
             this.updateStatus({ "last-saved": info.savedAt });
         }
