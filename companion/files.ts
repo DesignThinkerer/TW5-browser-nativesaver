@@ -189,6 +189,14 @@ export function forgetFound() {
 // A note of `sentences`: a full stop after each when there are several.
 const note = (sentences: string[]) => sentences.length === 1 ? sentences[0] : sentences.map(sentence => sentence + ".").join(" ");
 
+// Whether a tiddler of `type` holds a file as base64. TiddlyWiki says so for the types it knows; any
+// other one, e.g. video/quicktime, is text only when its name says so.
+const isBinary = (type: string = "text/vnd.tiddlywiki") => {
+    const info = $tw.config.contentTypeInfo[type];
+    return info ? info.encoding === "base64" : !/^text\//.test(type);
+};
+const isBinaryTiddler = (title: string) => isBinary(($tw.wiki.getTiddler(title) || { fields: {} }).fields.type || undefined);
+
 let puttingBack = false;
 
 // Puts the files beside the wiki back into the tiddlers that point to them, after disabling moving
@@ -217,7 +225,7 @@ export async function putBack() {
             const content: Record<string, string> = {};
             try {
                 const file = await storage.read(path);
-                for (const binary of new Set(titles.map(title => !!$tw.wiki.isBinaryTiddler(title)))) {
+                for (const binary of new Set(titles.map(isBinaryTiddler))) {
                     content[String(binary)] = binary ? base64Of(await file.arrayBuffer()) : await file.text();
                 }
             } catch (err) {
@@ -228,7 +236,7 @@ export async function putBack() {
             let put = false;
             for (const title of titles) {
                 const tiddler = $tw.wiki.getTiddler(title);
-                const text = tiddler && pathIn(tiddler.fields._canonical_uri || "") === path ? content[String(!!$tw.wiki.isBinaryTiddler(title))] : undefined;
+                const text = tiddler && pathIn(tiddler.fields._canonical_uri || "") === path ? content[String(isBinaryTiddler(title))] : undefined;
                 if (text !== undefined) {
                     $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, { text, _canonical_uri: undefined }));
                     put = true;

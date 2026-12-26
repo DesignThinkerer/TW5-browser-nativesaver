@@ -22,6 +22,11 @@ const SAVER_STATUS = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
 // What canMove() gives: "yes", "no", or "folder". The settings say so.
 const CAN_MOVE = "$:/temp/plugins/theophile.dev/nativesaver-files/can-move";
 const FOLDER_CONFIG = "$:/config/nativesaver-files/folder";
+// A filter that gives `titles`: File Uploads runs what it is sent as one. A title with both kinds
+// of quotes and a "]" cannot be written in a filter, and is left out: it would stop the others.
+const filterOf = (titles: string[]) => titles
+    .map(title => title.indexOf('"') < 0 ? `"${title}"` : title.indexOf("'") < 0 ? `'${title}'` : title.indexOf("]") < 0 ? `[[${title}]]` : "")
+    .filter(Boolean).join(" ");
 // How long the wiki is left alone before a look: changes come in bursts, e.g. while typing.
 const DELAY_MS = 300;
 
@@ -62,7 +67,7 @@ export function startup() {
                 for (const title of waiting) {
                     sent.set(title, $tw.wiki.getChangeCount(title));
                 }
-                $tw.rootWidget.dispatchEvent({ type: "tm-upload-tiddlers", param: $tw.utils.stringifyList(waiting) });
+                $tw.rootWidget.dispatchEvent({ type: "tm-upload-tiddlers", param: filterOf(waiting) });
             }
         } finally {
             looking = false;

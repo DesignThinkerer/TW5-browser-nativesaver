@@ -334,6 +334,17 @@ describe('starting the uploads, on ' + core, () => {
 		assert.deepEqual(titles(sent[0]), ['my photo.png'], 'the tiddlers that File Uploads\' filter gives');
 	});
 
+	test('sends every title, whatever is in it: File Uploads takes a filter, where brackets, quotes, "+" and "-" have a meaning', async () => {
+		await start();
+		const names = ['a.png', 'my photo [1].png', 'image[2].png', '-1.png', '+1.png', '~x.png', 'it\'s "one".png', 'say "hi" [3].png', 'it\'s [4].png', '{b}.png', 'z.png'];
+		names.forEach(name => image(name));
+		// No filter can name this one: it does not hold back the others.
+		image('it\'s "both" [5].png');
+		await settle();
+		assert.equal(sent.length, 1);
+		assert.deepEqual(titles(sent[0]).sort(), names.sort());
+	});
+
 	test('waits while they cannot be written, and sends once the saver says they can', async () => {
 		await start();
 		$tw.testWikiStorage = null;
@@ -609,6 +620,17 @@ describe('the files moved out, on ' + core, () => {
 		assert.equal($tw.wiki.getTiddler('Elsewhere').fields._canonical_uri, 'https://example.com/files/x.png');
 		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 2 files back into their tiddlers. They stay beside the wiki. Moving files out is now disabled.');
 		assert.equal(world.content('notes/files/used.png'), 'PNG\u00e9');
+	});
+
+	test('puts back as base64 a file of a type TiddlyWiki does not know, e.g. a QuickTime video, and as text one of a type that is text', async () => {
+		const world = moved();
+		world.writeFile('notes/files/clip.mov', 'MOV\u00e9');
+		world.writeFile('notes/files/notes.org', 'org\u00e9');
+		$tw.wiki.addTiddler({ title: 'Old', type: 'video/quicktime', text: '', _canonical_uri: 'files/clip.mov' });
+		$tw.wiki.addTiddler({ title: 'New', type: 'text/org', text: '', _canonical_uri: 'files/notes.org' });
+		await files().putBack();
+		assert.equal($tw.wiki.getTiddlerText('Old'), Buffer.from('MOV\u00e9').toString('base64'));
+		assert.equal($tw.wiki.getTiddlerText('New'), 'org\u00e9');
 	});
 
 	test('says when a file cannot be read, and keeps its tiddler as it is', async () => {
