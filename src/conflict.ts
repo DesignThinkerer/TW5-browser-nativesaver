@@ -140,12 +140,19 @@ export interface SavesTo {
 // file's version as a backup, where backups are kept.
 export type Overwrite = "replace" | "combine" | null;
 
+// Whether all that the wiki file has is in the tiddler files too. "not yet": its page may still write
+// them. "not in page": it is, and this page does not have it all.
+export type ContentOnly = boolean | "not yet" | "not in page";
+
 // Compares the wiki file with what this page knows of it.
 export class ConflictCheck {
     // When this page was opened, and the revision of its content (the opened page's mark, then
     // each save's): a remembered file is compared with these before its first save.
     private pageOpenedAt: number;
     private revision: string | null;
+    // The last version whose tiddlers this page has, for the other tabs: they take its edits as made
+    // over that one.
+    private inPage: string | null;
     // The file stamp adopted by "Combine and save" (or a verified content-only snapshot) before a write.
     private adopted: { lastModified: number, size: number } | null = null;
     // After "Combine and save" took the file's version in, and until the save: the revision this
@@ -157,20 +164,34 @@ export class ConflictCheck {
     constructor(
         private wiki: TWWiki,
         private canIgnoreContent: () => boolean = () => false,
-        private contentOnlyInFile: (file: File) => Promise<boolean | "not yet"> = async () => false
+        private contentOnlyInFile: (file: File) => Promise<ContentOnly> = async () => false
     ) {
         this.pageOpenedAt = (window.performance && window.performance.timeOrigin) || Date.now();
-        this.revision = pageRevision();
+        this.revision = this.inPage = pageRevision();
     }
 
     canIgnoreContentChanges(): boolean {
         return this.canIgnoreContent();
     }
 
-    async isContentOnlyChange(file: File): Promise<boolean> {
+    // Whether all that the wiki file, changed elsewhere, has is in the tiddler files too: this page
+    // then goes on from that version.
+    async acceptContentOnly(file: File, location?: SaveLocation): Promise<boolean> {
         const only = this.canIgnoreContent() && await this.contentOnlyInFile(file);
         this.filesDue = only === "not yet";
-        return only === true;
+        if (!only || this.filesDue) {
+            return false;
+        }
+        this.revision = await fileRevision(file);
+        if (only !== "not in page") {
+            this.inPage = this.revision;
+        }
+        this.adopted = { lastModified: file.lastModified, size: file.size };
+        if (location) {
+            location.stamp = null;
+            location.unverified = false;
+        }
+        return true;
     }
 
     // Runs `run`, which checks the wiki file, and once more when that found a conflict that the
@@ -188,15 +209,6 @@ export class ConflictCheck {
         return run();
     }
 
-    async adoptVerifiedFile(file: File, location?: SaveLocation | null): Promise<void> {
-        this.revision = await fileRevision(file);
-        this.adopted = { lastModified: file.lastModified, size: file.size };
-        if (location) {
-            location.stamp = null;
-            location.unverified = false;
-        }
-    }
-
     shouldCheck() {
         // On unless explicitly turned off, matching the checkbox default.
         return setting(this.wiki, CHECK_CONSISTENCY_FIELD) !== "no";
@@ -204,13 +216,13 @@ export class ConflictCheck {
 
     // After a save of `text`: the file now holds this revision.
     saved(text: string) {
-        this.revision = textRevision(text);
+        this.revision = this.inPage = textRevision(text);
         this.adopted = null;
         this.combinedFrom = undefined;
     }
 
     currentRevision(): string | null {
-        return this.revision;
+        return this.inPage;
     }
 
     // After another synced tab saved: this tab already received its tiddler edits, so the saved
@@ -222,7 +234,7 @@ export class ConflictCheck {
         location: SaveLocation | null,
         serverVersion: { etag: string | null, size: number | null } | null
     ) {
-        this.revision = revision;
+        this.revision = this.inPage = revision;
         this.adopted = null;
         this.combinedFrom = undefined;
         if (server && serverVersion) {
@@ -260,8 +272,7 @@ export class ConflictCheck {
             const sameSize = file.size === stamp.size;
             const sameTime = file.lastModified === stamp.lastModified;
             if (!sameSize || (!sameTime && !(await this.hasSameRevision(file)))) {
-                if (location.dirHandle && await this.isContentOnlyChange(file)) {
-                    await this.adoptVerifiedFile(file, location);
+                if (location.dirHandle && await this.acceptContentOnly(file, location)) {
                     return false;
                 }
                 logDebug("Expected file stamp %o but found %o", stamp, { lastModified: file.lastModified, size: file.size });
@@ -277,15 +288,13 @@ export class ConflictCheck {
             }
             const conflict = this.revisionConflict(location.fileHandle.name, saved);
             if (conflict) {
-                if (location.dirHandle && await this.isContentOnlyChange(file)) {
-                    await this.adoptVerifiedFile(file, location);
+                if (location.dirHandle && await this.acceptContentOnly(file, location)) {
                     return false;
                 }
                 throw new SaveError(conflict, undefined, "conflict", await this.conflictHelp(file, location, true));
             }
             if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
-                if (location.dirHandle && await this.isContentOnlyChange(file)) {
-                    await this.adoptVerifiedFile(file, location);
+                if (location.dirHandle && await this.acceptContentOnly(file, location)) {
                     return false;
                 }
                 logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
@@ -301,8 +310,8 @@ export class ConflictCheck {
     // its content, so the next save goes over that version only, on `server` or at `location`.
     async adopt(file: File, server: ServerWiki | null, location: SaveLocation | null) {
         const revision = await fileRevision(file);
-        this.combinedFrom = this.combinedFrom === undefined ? this.revision : this.combinedFrom;
-        this.revision = revision;
+        this.combinedFrom = this.combinedFrom === undefined ? this.inPage : this.combinedFrom;
+        this.revision = this.inPage = revision;
         const stamp = { lastModified: file.lastModified, size: file.size };
         this.adopted = null;
         if (server) {
@@ -436,8 +445,7 @@ export class ConflictCheck {
             const file = await fileHandle.getFile();
             // An empty file has no changes to lose.
             const message = file.size === 0 ? null : this.revisionConflict(fileHandle.name, await fileRevision(file));
-            if (message && dirHandle && await this.isContentOnlyChange(file)) {
-                await this.adoptVerifiedFile(file);
+            if (message && dirHandle && await this.acceptContentOnly(file)) {
                 return null;
             }
             return message ? { message, help: await this.conflictHelp(file, { fileHandle, dirHandle }, true) } : null;
@@ -471,7 +479,7 @@ export class ConflictCheck {
             backupsIn = style === SaverStyle.SingleFileVersionBackup ? rememberedPlace : null;
         }
         const found = checkNow && !gone && this.shouldCheck() ? await this.openingConflict(handle, style, wikiFile) : null;
-        // One that the tiddler files may settle soon is left to the check before the first save.
+        // One that the tiddler files may settle soon: the saver looks again once they are written.
         const conflict = this.filesDue ? null : found;
         if (!canCheckNow()) {
             rememberedPlace = null;

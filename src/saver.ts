@@ -354,6 +354,8 @@ class FileSystemSaver implements TWSaver {
                     this.changes.describe(found.help);
                 }
             }
+            // Once the tiddler files are written, and before the other tabs are told what this one has.
+            await (this.conflicts.filesDue && this.lookAtFile());
         } catch (err) {
             logDebug("Could not check the remembered file: %o", err);
         }

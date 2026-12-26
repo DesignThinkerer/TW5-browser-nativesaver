@@ -94,7 +94,7 @@ export class TiddlerFilesAdaptor {
             isActive: () => this.isActive(),
             isSnapshotOnly: (tiddler: any, lookup?: (title: string) => any) =>
                 isSnapshotOnlyTiddler(tiddler, lookup || ((name: string) => this.wiki.getTiddler(name))),
-            hasContentOfItsOwn: (info: { html: string, base: Map<string, any>, theirs: Map<string, any> }) => this.storage ? hasContentOfItsOwn(this.fileContext(), this.storage, info) : Promise.resolve(false),
+            hasContentOfItsOwn: (info: { html: string, base: Map<string, any>, theirs: Map<string, any> }) => this.storage ? hasContentOfItsOwn(this.fileContext(), this.storage, info) : Promise.resolve("yet"),
             onFolderReady: () => this.onStorageGranted(),
             writtenBefore: (title: string, tiddler: any, time: number) => this.writtenBefore(title, tiddler, time)
         });

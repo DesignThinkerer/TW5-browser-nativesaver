@@ -87,12 +87,11 @@ export class ServerWiki {
             return false;
         }
         const file = await this.current();
-        if (!file || !(await conflicts.isContentOnlyChange(file))) {
+        if (!file || !(await conflicts.acceptContentOnly(file))) {
             return false;
         }
         this.adopt(file);
         this.verifiedEtag = this.etag;
-        await conflicts.adoptVerifiedFile(file);
         return true;
     }
 
@@ -109,7 +108,7 @@ export class ServerWiki {
         if (!conflict && this.etag === null) {
             this.etag = start.etag;
         }
-        // One that the tiddler files may settle soon is left to the check before the first save.
+        // One that the tiddler files may settle soon: the saver looks again once they are written.
         const shown = conflicts.filesDue ? null : conflict;
         return {
             state: shown ? "conflict" : "ready", file: this.name, remembered: "no", permission: "granted", server: this.checksStatus(),

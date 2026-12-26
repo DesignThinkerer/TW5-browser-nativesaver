@@ -21,13 +21,15 @@ export interface FileContext {
     leftUnreadable?: boolean;
 }
 
-// The versions of each tiddler's file that this page replaced or deleted: hashes, null for no file.
-const replaced = new WeakMap<TiddlerFilesStore, Map<string, Set<string | null>>>();
+// The versions of each tiddler's file that this page replaced or deleted, and the one it left: hashes,
+// null for no file.
+const replaced = new WeakMap<TiddlerFilesStore, Map<string, { versions: Set<string | null>, left: string | null }>>();
 
-function noteReplaced(store: TiddlerFilesStore, title: string, hash: string | null) {
-    const titles = replaced.get(store) || new Map<string, Set<string | null>>();
+function noteReplaced(store: TiddlerFilesStore, title: string, hash: string | null, left: string | null) {
+    const titles = replaced.get(store) || new Map<string, { versions: Set<string | null>, left: string | null }>();
     replaced.set(store, titles);
-    titles.set(title, (titles.get(title) || new Set<string | null>()).add(hash));
+    const known = titles.get(title);
+    titles.set(title, { versions: (known ? known.versions : new Set<string | null>()).add(hash), left });
 }
 
 export interface SaveOutcome {
@@ -82,7 +84,7 @@ export async function saveContentFile(ctx: FileContext, storage: WikiStorage, ti
             try {
                 const created = await storage.put(`tiddlers/${file}`, text, null);
                 store.recordWritten("tiddlers", { file, title, size: created.size, mtime: created.lastModified, hash, etag: created.etag });
-                noteReplaced(store, title, null);
+                noteReplaced(store, title, null, hash);
                 return { info: { file }, revision: hash, finish: null };
             } catch (err: any) {
                 if (err && err.name === "ConflictError") {
@@ -125,7 +127,7 @@ export async function saveContentFile(ctx: FileContext, storage: WikiStorage, ti
                     store.recordWritten("tiddlers", { file, title, size: updated.size, mtime: updated.lastModified, hash, etag: updated.etag });
                 }
                 if (diskHash !== hash) {
-                    noteReplaced(store, title, diskHash);
+                    noteReplaced(store, title, diskHash, hash);
                 }
                 return { info: { file }, revision: hash, finish: null };
             } catch (err: any) {
@@ -182,7 +184,7 @@ export async function deleteContentFile(ctx: FileContext, storage: WikiStorage, 
             try {
                 await storage.delete(`tiddlers/${tracked.file}`, expectedFromFile(diskFile, diskHash));
                 store.recordDeleted("tiddlers", title);
-                noteReplaced(store, title, diskHash);
+                noteReplaced(store, title, diskHash, null);
                 return null;
             } catch (err: any) {
                 if (err && err.name === "NotFoundError") {
@@ -207,10 +209,11 @@ export async function deleteContentFile(ctx: FileContext, storage: WikiStorage, 
 
 // Whether a page that found the file of `tiddler` changed kept this version as a conflict copy.
 async function hasConflictCopy(storage: WikiStorage, tiddler: any): Promise<boolean> {
+    const expected = makeConflictCopy(tiddler, () => false).getFieldStrings();
     for (const { name } of await storage.list("tiddlers")) {
         const file = name.includes(" (conflict ") ? await readOrNull(storage, `tiddlers/${name}`) : null;
         const copy = file && deserializeTiddlerFile(name, (await readBytesAndText(file)).text);
-        if (copy && copy.fields["conflict-of"] === tiddler.fields.title && copy.fields.text === tiddler.fields.text) {
+        if (copy && sameContent(copy, { ...expected, title: copy.fields.title })) {
             return true;
         }
     }
@@ -220,13 +223,14 @@ async function hasConflictCopy(storage: WikiStorage, tiddler: any): Promise<bool
 // Whether the wiki file, as saved elsewhere, has a tiddler or a deletion that is in no tiddler file:
 // a browser that cannot reach the folder, e.g. Firefox, saves its edits there only. `base`: the wiki
 // file as this page knew it. `theirs`: as it is now. "yet": the page that saved it writes the files
-// too, up to some seconds later, as TiddlyWiki's syncer waits.
-export async function hasContentOfItsOwn({ wiki, store }: FileContext, storage: WikiStorage, { html, base, theirs }: { html: string, base: Map<string, any>, theirs: Map<string, any> }): Promise<boolean | "yet"> {
+// too, up to some seconds later, as TiddlyWiki's syncer waits. "files": all of it is in the files,
+// but this page does not have it all.
+export async function hasContentOfItsOwn({ wiki, store }: FileContext, storage: WikiStorage, { html, base, theirs }: { html: string, base: Map<string, any>, theirs: Map<string, any> }): Promise<boolean | "yet" | "files"> {
     const manifest = extractManifest(html);
-    // With `snapshot`, the files had it all.
-    if (!manifest || manifest.snapshot) {
+    if (!manifest) {
         return false;
     }
+    let inPage = true;
     const lookup = (title: string) => theirs.get(title) || base.get(title);
     const listed = { tiddlers: new Map<string, ManifestEntry>(), drafts: new Map<string, ManifestEntry>() };
     for (const folder of ["tiddlers", "drafts"] as const) {
@@ -243,6 +247,11 @@ export async function hasContentOfItsOwn({ wiki, store }: FileContext, storage: 
             continue;
         }
         const folder = group === "draft" ? "drafts" : "tiddlers";
+        inPage = inPage && folder === "drafts";
+        // With `snapshot`, the files had it all.
+        if (manifest.snapshot) {
+            continue;
+        }
         const known = listed[folder].get(title);
         // As its file was when the wiki was opened there: not edited since.
         if (now && known && known.hash === await hash128(serializeTiddler(now, known.file).text)) {
@@ -251,18 +260,19 @@ export async function hasContentOfItsOwn({ wiki, store }: FileContext, storage: 
         const listedHash = known ? known.hash : null;
         // Once this page replaced the version listed, the page that saved the wiki file could write
         // its own as a conflict copy only. Its deletion then did nothing: the file won.
-        const wonHere = Boolean(manifest.files) && folder === "tiddlers" && Boolean(replaced.get(store)?.get(title)?.has(listedHash));
+        const ours = manifest.files && folder === "tiddlers" ? replaced.get(store)?.get(title) : undefined;
+        const wonHere = Boolean(ours && ours.versions.has(listedHash));
         const filed = (manifest.files && !wonHere && known) || store.get(folder, title) || known;
         const name = filed ? filed.file : tiddlerFileName(title, tiddlerExtension(now));
         const file = await readOrNull(storage, `${folder}/${name}`);
         const read = file && await readBytesAndText(file);
         // A file written since by the page that saved the wiki file has that version, or a later one.
-        if (manifest.files && !wonHere && (read ? await hash128(read.bytes) : null) !== listedHash) {
+        if (manifest.files && (read ? await hash128(read.bytes) : null) !== (wonHere ? ours!.left : listedHash)) {
             continue;
         }
         if (!sameContent(now, read && deserializeTiddlerFile(name, read.text)) && !(wonHere && (!now || await hasConflictCopy(storage, now)))) {
             return manifest.files ? "yet" : true;
         }
     }
-    return false;
+    return inPage ? false : "files";
 }

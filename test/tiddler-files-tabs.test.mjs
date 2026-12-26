@@ -4,7 +4,7 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { wikiPage, World } from './harness.mjs';
-import { bootCore, CORES, reopenFor, rigFor, sleep, until } from './tiddler-files-rig.mjs';
+import { bootCore, CORES, reopenFor, rigFor, sleep, storeOf, until } from './tiddler-files-rig.mjs';
 
 const ADDRESS = 'https://me.github.io/loader/w/folder/wiki.html';
 const SYNCED = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'yes' };
@@ -45,8 +45,9 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 		const html = world.content('folder/wiki.html');
 		return {
 			world, tabA,
-			open: () => {
-				const tab = rigFor($tw)({ ...options, manifestHtml: html, revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html)[1] });
+			// `page`: the wiki file it gets.
+			open: (page = html) => {
+				const tab = rigFor($tw)({ ...options, ...(page === html ? {} : { tiddlers: storeOf(page).filter(({ title }) => title === 'Shared') }), manifestHtml: page, revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(page)[1] });
 				tabs.push(tab);
 				return tab;
 			},
@@ -614,6 +615,51 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 			await sleep(5);
 			assert.equal(inFilesBefore(written, beforeTheDeletion), false);
 			assert.equal(inFilesBefore(written, Date.now()), true);
+		} finally {
+			close();
+		}
+	});
+
+	// Tab B gets the wiki file as it was just before tab A, hidden by it, saves it: `typed` is an
+	// edit that waits for its file then, as TiddlyWiki's syncer waits a second.
+	for (const typed of [false, true]) test(`in sync: a tab opened while the other one, hidden, saves ${typed ? 'an edit that is not in its file yet does not put the older version back' : 'edits that are in their files follows it, and is followed'}`, async () => {
+		const { world, tabA, open, file, close } = await oneTab(SYNCED);
+		let saves = 0;
+		// The rig gives each save the same revision mark.
+		const { save } = tabA.saver;
+		tabA.saver.save = function(text, ...rest) { return save.call(this, text.replace('content="rev-snap"', `content="rev-${++saves}"`), ...rest); };
+		try {
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'v2' });
+			await tabA.flushAndWait();
+			tabA.syncer.throttleInterval = tabA.syncer.taskTimerInterval = 150;
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'v2, an' });
+			await until(() => file().endsWith('\n\nv2, an'), 'the first words');
+			if (typed) {
+				tabA.wiki.addTiddler({ title: 'Shared', text: 'v2, an hour of work' });
+				await sleep(5);
+			}
+			const written = typed ? 'v2, an hour of work' : 'v2, an';
+			tabA.browser.hidePage();
+			await until(() => saves === 1 && world.content('folder/wiki.html').includes('rev-1'), 'the save');
+			world.hidden = false;
+			world.longestWait = 400;
+			const tabB = open();
+			await tabB.flushAndWait();
+			await tabA.flushAndWait();
+			assert.ok(file().endsWith('\n\n' + written), file());
+			tabB.browser.showPage();
+			await tabB.flushAndWait();
+			assert.equal(tabA.wiki.getTiddlerText('Shared'), written, 'tab A keeps its words');
+			const tabC = open(world.content('folder/wiki.html'));
+			await tabC.flushAndWait();
+			assert.equal(tabC.wiki.getTiddlerText('Shared'), written, 'and a tab opened then has them');
+			if (!typed) {
+				for (const [from, to] of [[tabA, tabB], [tabB, tabA]]) {
+					from.wiki.addTiddler({ title: 'Shared', text: from.wiki.getTiddlerText('Shared') + ', more' });
+					await until(() => to.wiki.getTiddlerText('Shared') === from.wiki.getTiddlerText('Shared'), 'the edit comes to the other tab');
+				}
+			}
+			assert.equal(tabA.alerts().length, 0);
 		} finally {
 			close();
 		}
