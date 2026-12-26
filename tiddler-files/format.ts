@@ -87,7 +87,7 @@ export function isSnapshotOnlyTitle(title: string): boolean {
 }
 
 // Wraps plain field objects in $tw.Tiddler so tags are parsed and field helpers exist.
-function asTiddler(value: any): any | null {
+export function asTiddler(value: any): any | null {
     if (!value || typeof value !== "object") {
         return null;
     }

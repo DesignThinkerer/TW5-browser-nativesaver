@@ -8,20 +8,9 @@ filename detection, alert notices, and draft base-revision tracking.
 
 \*/
 
-let alertCounter = 0;
+import { asTiddler } from "./format";
 
-function asTiddler(value: any): any | null {
-    if (!value || typeof value !== "object") {
-        return null;
-    }
-    if (value.fields && typeof value.getFieldStrings === "function") {
-        return typeof value.fields.title === "string" && value.fields.title.length > 0 ? value : null;
-    }
-    if (typeof value.title !== "string" || value.title.length === 0) {
-        return null;
-    }
-    return new $tw.Tiddler(value);
-}
+let alertCounter = 0;
 
 // Compares tiddler fields excluding bookkeeping metadata so modified-time/revision noise alone
 // does not trigger false conflict copies.
