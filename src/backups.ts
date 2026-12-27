@@ -8,9 +8,8 @@ The wiki's dated backups: their names, which ones to delete, and their list in t
 \*/
 import { compressedPage, markedAsBackup, sizeOf } from "./compressed";
 import { getSaverStyle, logDebug, SaverStyle, setting, TWWiki, YES } from "./config";
-import { errorName, errorText, SaveError } from "./errors";
-import { ensurePermission } from "./files";
-import { IsThisPage, isOwnWrite, rememberedWikiFile, SaveLocation } from "./location";
+import { errorName, SaveError } from "./errors";
+import { SaveLocation } from "./location";
 import { SaverStatus } from "./status";
 import { forgetServerAnswers, pageIsIn } from "./server";
 import { StorageEntry, WikiStorage } from "./storage";
@@ -55,68 +54,8 @@ function backupName(time: number, prefix: string): string {
     return `${prefix}.${timeInName(time)}.html`;
 }
 
-function timeInName(time: number): string {
+export function timeInName(time: number): string {
     return new Date(time).toISOString().replace(/:/g, "-").replace(".", "-");
-}
-
-// The wiki file `handle`, about to be replaced, when it has a version to keep: null when it is
-// gone, empty, or as this page last wrote it to `location`.
-export async function replacedFile(handle: FileSystemFileHandle, location: SaveLocation | null): Promise<File | null> {
-    let file: File;
-    try {
-        file = await handle.getFile();
-    } catch (err) {
-        if (errorName(err) === "NotFoundError") {
-            return null;
-        }
-        throw err;
-    }
-    return file.size === 0 || (location && isOwnWrite(location, file)) ? null : file;
-}
-
-// For "Replace": the wiki file in use or remembered, as it is, when it has a version to keep.
-// `found`: its name in the remembered folder, as found when the wiki opened. Asks for Chrome's
-// permission if needed: this runs on the click.
-export async function fileToReplace(wiki: TWWiki, location: SaveLocation | null, isThisPage: IsThisPage, found: string | null = null): Promise<File | null> {
-    if (location) {
-        await ensurePermission(location.permissionHandle, true);
-    }
-    const handle = location ? location.fileHandle : await rememberedWikiFile(wiki, isThisPage, found, true);
-    return handle ? replacedFile(handle, location) : null;
-}
-
-// "Replace" and "Combine and save", on the click: the file's version is kept first. With backups,
-// the save keeps it; without, or where the server does not list its files (`noBackups`), `file`
-// gives it, or null when it has none, and it is downloaded now. If it cannot be, nothing is
-// replaced: this throws.
-export async function keepFirst(wiki: TWWiki, noBackups: boolean, file: () => Promise<File | null>): Promise<void> {
-    if (getSaverStyle(wiki) === SaverStyle.SingleFileVersionBackup && !noBackups) {
-        return;
-    }
-    try {
-        const version = await file();
-        if (version) {
-            await downloadReplaced(version);
-        }
-    } catch (err) {
-        throw err instanceof SaveError && err.needs ? err
-            : new SaveError(`Not replaced: the file's version could not be downloaded first (${errorText(err)}).`, err);
-    }
-}
-
-// "Replace" without backups, where the plugin writes no other file: downloads `file`, the wiki
-// file as it is now, about to be replaced, as notes.replaced-<when it was changed>.html. This
-// runs on the click.
-export async function downloadReplaced(file: File): Promise<void> {
-    const link = window.document.createElement("a");
-    // A copy in memory: Chrome reads the address after the click, and cannot read a file from
-    // getFile() once the save has replaced it. Freed after a minute, by when the download has it.
-    const copy = await markedAsBackup(new window.Blob([await file.arrayBuffer()], { type: "text/html" })) as Blob;
-    const address = window.URL.createObjectURL(copy);
-    window.setTimeout(() => window.URL.revokeObjectURL(address), 60 * 1000);
-    link.href = address;
-    link.download = `${file.name.replace(/\.html?$/i, "")}.replaced-${timeInName(file.lastModified)}.html`;
-    link.click();
 }
 
 // The time of a dated backup, from its name.
@@ -269,6 +208,8 @@ async function datedBackups(folder: BackupFolder): Promise<StorageEntry[]> {
 
 // Writes the wiki's backups beside it, and lists them in the settings.
 export class Backups {
+    // The versions that "Replace" kept, with the names of their backups.
+    private keptAs = new WeakMap<File, string>();
     // Time used for the last backup name; names only ever increase within a session.
     private lastBackupTime = 0;
     // The backups listed in the settings: for the tiddler of each, its size and the address that
@@ -303,8 +244,9 @@ export class Backups {
     // "Minutes between backups" ago, then prunes and lists the backups. `replaced`: for
     // "Replace", gives the file's version to keep first, or null. `untouched`: the file is as
     // this tab last wrote it, so the backups are as this page knows them. Where the storage
-    // does not list its files, only the wiki file is written, and the status says so.
-    async saveWith(place: BackupPlace, text: string, replaced: (() => Promise<File | null>) | null, untouched: boolean, write: () => Promise<void>) {
+    // does not list its files, only the wiki file is written, and the status says so. `write` is
+    // told when the backups came first: the file can have changed meanwhile.
+    async saveWith(place: BackupPlace, text: string, replaced: (() => Promise<File | null>) | null, untouched: boolean, write: (afterBackups?: boolean) => Promise<void>) {
         if (this.unsupported === place.storage) {
             await write();
             return;
@@ -341,7 +283,7 @@ export class Backups {
             await write();
             return;
         }
-        await write();
+        await write(true);
         await this.saved(folder, kept);
     }
 
@@ -383,10 +325,15 @@ export class Backups {
     }
 
     // Before "Replace" writes over the wiki file: keeps `file`, the file's version, as a backup,
-    // dated when it was changed, and gives its name. Nothing to keep without one.
+    // dated when it was changed, and gives its name. Nothing to keep without one, nor when the save
+    // runs again: it is kept already.
     private async keepReplaced(folder: BackupFolder, file: File | null): Promise<string | undefined> {
         if (!file) {
             return undefined;
+        }
+        const already = this.keptAs.get(file);
+        if (already) {
+            return already;
         }
         const entries = await this.entriesIn(folder);
         let time = file.lastModified;
@@ -396,6 +343,7 @@ export class Backups {
         const name = backupName(time, folder.prefix);
         logDebug("Keeping the replaced version as %o", name);
         await this.create(folder, name, file);
+        this.keptAs.set(file, name);
         return name;
     }
 

@@ -51,6 +51,8 @@ plugins have one version and are released together.
     conflict, and again at a save the user starts; this page's side follows its edits.
     "Combine and save" (`combine`) reads it again and takes its changes into the page, when no
     tiddler changed on both sides, and no code or settings of the saver in the file.
+  - `replace.ts`: the version that "Replace" keeps first, as a backup or a download, and whether the
+    file still is that one.
   - `backups.ts`: backup names, pruning, the list in the settings. `compressed.ts`: with
     "Compress backups" (`compress-backups?`), a backup as a page that holds the wiki compressed
     (`CompressionStream`, gzip in base64) and writes it in place of itself as it opens
@@ -259,7 +261,9 @@ plugins have one version and are released together.
 ## Rules of the saver
 
 - Never replace a file that was changed elsewhere without asking. "Replace" keeps its version
-  first, as a backup or a download, or replaces nothing.
+  first, as a backup or a download, and saves over that version only (`replace.ts`), or replaces
+  nothing: a file changed again meanwhile is a conflict again. A save that writes a backup first
+  looks at the file again after it.
 - The saves TiddlyWiki makes after edits never open a picker, a permission prompt or a
   question. They stop, and the dialog shows once for that situation.
 - Chrome opens pickers and prompts only within a few seconds of a click, so buttons ask on
@@ -278,8 +282,9 @@ plugins have one version and are released together.
   PUT too, through `WikiStorage`.
 - There, a save counts only with 200, 201 or 204, not redirected (`ServerWiki.save`). Where
   that answer has no ETag, a HEAD follows: the save does not count when the file has the ETag
-  it had, or none, and not the size of what was sent, e.g. a login page answered. A new ETag
-  is a save whatever the size: Tiddlyhost answers a PUT with 204 and no ETag, and HEAD without
+  it had, or none, and not the size of what was sent, e.g. a login page answered. With the ETag it
+  had, or with neither ETag nor size, the start of the file is read: it has the mark of the save, or
+  the save does not count. A new ETag is a save whatever the size: Tiddlyhost answers a PUT with 204 and no ETag, and HEAD without
   the file's size (read in its source). The body does not tell: Apache's mod_dav answers a
   real save with a page (201). A HEAD that fails leaves the save counted.
 - The files beside the wiki (`storage.ts`) count as written or deleted by the same rule
@@ -351,8 +356,12 @@ plugins have one version and are released together.
   that changed one, and has it otherwise than the file, counts a change (`markSaverDirty`),
   also when TiddlyWiki counted none. A draft that is gone counts for nothing. Not with tiddler
   files: a draft has its own file there.
-- Apache's ETag is weak for a second after a write, and `If-Match` then fails (412): a save
-  within a second of the last one stops as a conflict. Not fixed.
+- Apache's ETag is weak for a second after a write, or as long as the file is dated ahead of its
+  clock, and `If-Match` then fails (412). So a 412 is a conflict only when the file's ETag is another
+  one; else the save goes without `If-Match`. nginx ignores `If-Match` for a PUT: the check just
+  before is all there is.
+- Chrome cannot read what `getFile()` gave once the file has changed (`NotReadableError`): what is
+  needed of a version later, e.g. its mark, is read at once. The fake does the same.
 - `docs/index.html` is at its limit of words (a test): a new line there replaces another.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.

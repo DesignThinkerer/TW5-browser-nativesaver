@@ -10,17 +10,26 @@ server. The server holds the wiki's folder: the files beside the wiki go by HTTP
 import { logDebug } from "./config";
 import { ConflictHelp, SaveError } from "./errors";
 import { pageAddress, pageName } from "./page";
-import { ConflictCheck, Overwrite, REVISION_SEARCH_BYTES, startRevision, textRevision } from "./conflict";
+import { ConflictCheck, REVISION_SEARCH_BYTES, startRevision, textRevision } from "./conflict";
 import { answersDone, etagOf, RedirectError, serverAnswer, serverTakesPut, statusAnd, statusOf } from "./server";
 import { SaverStatus } from "./status";
 import { BackupPlace, Backups } from "./backups";
+import { Overwrite, Replace, versionToKeep } from "./replace";
 import { fetchStorage, fileOf, WikiStorage } from "./storage";
 
 // What the start of the file tells: the server's ETag for it, without the W/ of a weak one, or
-// null when it gives none; and the file's revision mark, or null.
+// null when it gives none; the file's revision mark, or null; and its size, or null when the answer
+// does not tell.
 interface FileStart {
     etag: string | null;
     revision: string | null;
+    size: number | null;
+}
+
+// The size of the file that `response` gives, or null: that of a compressed answer is not the file's.
+function sizeIn(response: Response): number | null {
+    const length = response.headers.get("content-encoding") ? null : response.headers.get("content-length");
+    return length === null ? null : Number(length);
 }
 
 // On such a server, reloading the page shows the file's version.
@@ -126,14 +135,14 @@ export class ServerWiki {
     async start(): Promise<FileStart> {
         const response = await window.fetch(this.address, { cache: "no-store" });
         if (response.status === 404) {
-            return { etag: null, revision: null };
+            return { etag: null, revision: null, size: null };
         }
         if (!response.ok) {
             throw await this.refused(response);
         }
         const etag = etagOf(response);
         this.checks = etag !== null;
-        return { etag, revision: await startRevision(await readStart(response)) };
+        return { etag, revision: await startRevision(await readStart(response)), size: sizeIn(response) };
     }
 
     // Before a save: whether the file is as this page knows it, by its ETag. When it is not,
@@ -171,7 +180,9 @@ export class ServerWiki {
             throw this.conflict();
         }
         const start = await this.start();
-        if (!conflicts.sameRevision(start.revision) && (this.saved || conflicts.revisionConflict(this.name, start.revision))) {
+        // Without a mark, another ETag than the one this page knows is another version.
+        const other = start.revision === null && start.etag !== null && this.etag !== null && start.etag !== this.etag;
+        if (!conflicts.sameRevision(start.revision) && (this.saved || other || conflicts.revisionConflict(this.name, start.revision))) {
             if (await this.acceptContentOnly(conflicts)) {
                 return false;
             }
@@ -181,14 +192,17 @@ export class ServerWiki {
         return false;
     }
 
-    // Saves `text` over the file. `ifKnown`: only over the version this page knows, where the
-    // server gives ETags; a save that another tab beat to the file is a conflict.
-    async save(text: string, ifKnown: boolean): Promise<void> {
-        const headers: Record<string, string> = { "content-type": "text/html;charset=UTF-8" };
-        if (ifKnown && this.etag !== null) {
-            headers["if-match"] = this.etag;
+    // Saves `text` over the file, whose ETag is `over`, or null. `ifKnown`: only over that version,
+    // where the server gives ETags; a save that another tab beat to the file is a conflict.
+    async save(text: string, ifKnown: boolean, over = this.etag): Promise<void> {
+        const put = (ifMatch: Record<string, string>) => window.fetch(this.address, { method: "PUT", headers: { "content-type": "text/html;charset=UTF-8", ...ifMatch }, body: text });
+        let response = await put(ifKnown && over !== null ? { "if-match": over } : {});
+        if (response.status === 412 && ifKnown && over !== null) {
+            // Apache refuses the ETag it gives while it is a weak one: for a second after a write, and
+            // for a file dated ahead of its clock. The file has not changed.
+            const start = await this.start().catch(() => null);
+            response = start && start.etag === over ? await put({}) : response;
         }
-        const response = await window.fetch(this.address, { method: "PUT", headers, body: text });
         if (response.status === 412) {
             throw this.conflict();
         }
@@ -211,16 +225,20 @@ export class ServerWiki {
             const head = await window.fetch(this.address, { method: "HEAD", cache: "no-store" }).catch(() => null);
             etag = head && head.ok ? etagOf(head) : null;
             const compressed = head && head.ok && head.headers.get("content-encoding");
-            const length = head && head.ok && !compressed ? head.headers.get("content-length") : null;
-            if ((etag === null || etag === this.etag) && length && Number(length) !== size) {
+            const length = head && head.ok ? sizeIn(head) : null;
+            if ((etag === null || etag === over) && length !== null && length !== size) {
                 logDebug("After the save, the wiki file has %o bytes, not the %o sent", length, size);
                 throw new SaveError(`The server did not save "${this.name}": the file there does not have the size of what was sent`, undefined, "ask");
             }
-            if (etag !== null && (compressed || (Number(length) && Number(length) !== size))) {
-                // Another version may have come right after the save: the file's mark tells. Without
-                // its ETag, the next save finds another size, and stops as a conflict.
+            if (head && head.ok && (etag === null ? length === null : etag === over || compressed || (length && length !== size))) {
+                // The file's mark tells whether it is this save. It can also be another version, come
+                // right after: without its ETag, the next save finds another size, and stops as a conflict.
                 const start = await this.start().catch(() => null);
-                etag = start && start.revision === textRevision(text) ? start.etag : null;
+                const isThisSave = start !== null && start.revision === textRevision(text);
+                if (start && !isThisSave && (start.etag === null || start.etag === over)) {
+                    throw new SaveError(`The server did not save "${this.name}": the file there is not what was sent`, undefined, "ask");
+                }
+                etag = isThisSave ? start!.etag : null;
             }
         }
         this.saved = true;
@@ -231,13 +249,19 @@ export class ServerWiki {
 
     // Checks and writes `text` on the server, keeping backups beside the wiki when `keepBackups`.
     async checkAndWrite(text: string, overwrite: Overwrite, conflicts: ConflictCheck, backups: Backups, keepBackups: boolean): Promise<void> {
-        const check = conflicts.shouldCheck() && overwrite !== "replace";
-        const untouched = check && await this.check(conflicts) && !overwrite;
-        const write = async () => {
+        const check = conflicts.shouldCheck();
+        const replace = overwrite === "combine" ? null : overwrite;
+        const untouched = check && !replace && await this.check(conflicts) && !overwrite;
+        const write = async (afterBackups?: boolean) => {
             try {
-                await this.save(text, check);
+                // Looked at again, also for a server that ignores If-Match, such as nginx.
+                if (check && afterBackups && !replace) {
+                    await this.check(conflicts);
+                }
+                await this.save(text, check, replace ? await this.etagOfKept(replace, check) : this.etag);
             } catch (err) {
-                if (check && err instanceof SaveError && err.needs === "conflict" && conflicts.canIgnoreContentChanges()) {
+                // Changed again since "Replace" kept its version: checked as at any save.
+                if (check && err instanceof SaveError && err.needs === "conflict" && (replace || conflicts.canIgnoreContentChanges())) {
                     backups.invalidateKnown();
                     await this.check(conflicts);
                     await this.save(text, check);
@@ -248,7 +272,7 @@ export class ServerWiki {
         };
         if (keepBackups) {
             try {
-                await backups.saveWith(this.backupPlace, text, overwrite ? () => this.current() : null, untouched, write);
+                await backups.saveWith(this.backupPlace, text, overwrite ? () => versionToKeep(replace, () => this.current()) : null, untouched, write);
             } catch (err) {
                 // The backup goes first: the user is told of the save.
                 throw err instanceof RedirectError ? this.sentElsewhere(err.url) : err;
@@ -257,6 +281,21 @@ export class ServerWiki {
             await write();
         }
         conflicts.saved(text);
+    }
+
+    // Before "Replace" saves: the ETag of the version it kept, or null. `check`: fails when the file is
+    // another version by now, or has content where there was none to keep.
+    private async etagOfKept({ kept, mark }: Replace, check: boolean): Promise<string | null> {
+        const version = kept ? this.versions.get(kept)! : null;
+        if (check) {
+            const start = version ? await this.start() : null;
+            const isAsKept = !version || !start ? kept === null && !(await this.current())
+                : version.etag !== null ? start.etag === version.etag : start.revision === mark && start.size === version.size;
+            if (!isAsKept) {
+                throw this.conflict();
+            }
+        }
+        return version && version.etag;
     }
 
     // The file as it is, to keep its version before "Replace": null when it is gone or empty.
@@ -271,8 +310,7 @@ export class ServerWiki {
         const content = await response.blob();
         const file = content.size ? fileOf(response, this.name, content) : null;
         if (file) {
-            const length = !response.headers.get("content-encoding") ? response.headers.get("content-length") : null;
-            this.versions.set(file, { etag: etagOf(response), size: length !== null ? Number(length) : null });
+            this.versions.set(file, { etag: etagOf(response), size: sizeIn(response) });
         }
         return file;
     }

@@ -215,8 +215,9 @@ shows where it is. For a wiki from a website, the backup is read from the folder
   tiddler open for editing counts as changed on the page. A plugin, a module or the settings of
   Native Saver changed in the file need a reload instead. It and "Replace" first keep the
   file's version: as a backup, or without backups as a download named
-  `wiki.replaced-<time>.html`. Each save puts a `<meta name="tw-nativesaver-revision">` mark at
-  the top of the file to tell versions apart.
+  `wiki.replaced-<time>.html`. If the file changes again before it is written, nothing is
+  replaced, and the dialog shows again. Each save puts a `<meta name="tw-nativesaver-revision">`
+  mark at the top of the file to tell versions apart.
 - **Two tabs** of the same wiki over http(s) stay in sync while "Keep open tabs in sync" is
   enabled (by default): tiddler creations, edits and deletions appear in the other tabs without
   marking them dirty, open tiddlers and UI state stay separate, a tiddler open for editing shows

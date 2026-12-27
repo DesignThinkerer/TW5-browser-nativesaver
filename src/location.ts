@@ -286,7 +286,7 @@ export async function fileToStartIn(wiki: TWWiki, location: SaveLocation | null,
     }
 }
 
-const hasStamp = (file: File, stamp: FileStamp | null) => !!stamp && stamp.size === file.size && stamp.lastModified === file.lastModified;
+export const hasStamp = (file: File, stamp: FileStamp | null) => !!stamp && stamp.size === file.size && stamp.lastModified === file.lastModified;
 
 // Whether `file`, read from the location, is as this page last wrote it.
 export function isOwnWrite(location: SaveLocation, file: File): boolean {

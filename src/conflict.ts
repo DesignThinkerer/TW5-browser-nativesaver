@@ -14,13 +14,14 @@ import { FileStamp, followWikiFileName, IsThisPage, isOwnWrite, knownWikiFileNam
 import { readRememberedHandle } from "./remembered";
 import { ServerWiki } from "./put";
 import { ensurePermission, stillExists, writeFile } from "./files";
-import { BackupPlace, Backups, fileToReplace, keepFirst, placeIn, placeOf, replacedFile } from "./backups";
+import { BackupPlace, Backups, placeIn, placeOf } from "./backups";
+import { isAsKept, keepFirst, Overwrite, replacedFile, versionToKeep } from "./replace";
 import { handleStorage } from "./storage";
 import { SaverState, SaverStatus } from "./status";
 import { ChangeReport } from "./merge";
 import type { PreparedTabSave } from "./peer-save";
 import { TabSync } from "./tabs";
-import { REVISION_META, REVISION_SEARCH_BYTES, startRevision, textRevision } from "./compressed";
+import { fileRevision, REVISION_META, REVISION_SEARCH_BYTES, startRevision, textRevision } from "./compressed";
 export { REVISION_SEARCH_BYTES, startRevision, textRevision };
 
 // Leeway for file times that are rounded or come from a slightly different clock.
@@ -40,11 +41,6 @@ const CLOCK_TOLERANCE_MS = 2000;
 function pageRevision(): string | null {
     const meta = window.document && window.document.querySelector(`meta[name="${REVISION_META}"]`);
     return meta ? meta.getAttribute("content") : null;
-}
-
-// The revision mark at the start of a file, or null if it has none.
-async function fileRevision(file: File): Promise<string | null> {
-    return startRevision(await file.slice(0, REVISION_SEARCH_BYTES).text());
 }
 
 // The message when the file's mark differs from the page's, or null when they match. Without a
@@ -134,11 +130,6 @@ export interface SavesTo {
     wikiFile: string | null;
     isThisPage: IsThisPage;
 }
-
-// How the next save treats a wiki file changed elsewhere. "replace": it saves over it, unchecked.
-// "combine": over the version "Combine and save" took into this page, only. Either keeps the
-// file's version as a backup, where backups are kept.
-export type Overwrite = "replace" | "combine" | null;
 
 // Whether all that the wiki file has is in the tiddler files too. "not yet": its page may still write
 // them. "not in page": it is, and this page does not have it all.
@@ -281,6 +272,7 @@ export class ConflictCheck {
                     await this.conflictHelp(file, location, false));
             }
         } else if (location.unverified) {
+            const fresh = !location.writtenFiles.has(location.fileHandle.name);
             const saved = await fileRevision(file);
             if (this.sameRevision(saved)) {
                 logDebug("The wiki file has this page's revision, so saving is safe");
@@ -291,7 +283,7 @@ export class ConflictCheck {
                 if (location.dirHandle && await this.acceptContentOnly(file, location)) {
                     return false;
                 }
-                throw new SaveError(conflict, undefined, "conflict", await this.conflictHelp(file, location, true));
+                throw new SaveError(conflict, undefined, "conflict", await this.conflictHelp(file, location, fresh));
             }
             if (file.lastModified > this.pageOpenedAt + CLOCK_TOLERANCE_MS) {
                 if (location.dirHandle && await this.acceptContentOnly(file, location)) {
@@ -299,7 +291,7 @@ export class ConflictCheck {
                 }
                 logDebug("File modified at %o, page opened at %o", file.lastModified, this.pageOpenedAt);
                 throw new SaveError(`"${location.fileHandle.name}" was changed after this page was opened.`, undefined, "conflict",
-                    await this.conflictHelp(file, location, true));
+                    await this.conflictHelp(file, location, fresh));
             }
         }
         logDebug("The wiki file is as expected, so saving is safe");
@@ -327,23 +319,35 @@ export class ConflictCheck {
     // prompt, question or picker in here.
     async checkAndWrite(location: SaveLocation, text: string, overwrite: Overwrite, backups: Backups) {
         const checkConsistency = this.shouldCheck();
-        const untouched = checkConsistency && overwrite !== "replace" && await this.check(location) && !overwrite;
-        const write = () => writeFile(location.fileHandle, text);
+        const replace = overwrite === "combine" ? null : overwrite;
+        const untouched = checkConsistency && !replace && await this.check(location) && !overwrite;
+        const write = async (afterBackups?: boolean) => {
+            // Changed again since "Replace" kept its version, it is checked as at any save. The
+            // others look again when the backups came first, which can take seconds.
+            if (checkConsistency && (replace ? !(await isAsKept(location, replace)) : afterBackups)) {
+                await this.check(location);
+            }
+            await writeFile(location.fileHandle, text);
+        };
         if (location.style === SaverStyle.SingleFileVersionBackup) {
             // The version "Combine and save" took in is this page's own now, and is kept still.
-            const replaced = overwrite ? () => replacedFile(location.fileHandle, overwrite === "replace" ? location : null) : null;
-            await backups.saveWith(placeOf(location), text, replaced, untouched, write);
+            const file = () => replacedFile(location.fileHandle, replace ? location : null);
+            await backups.saveWith(placeOf(location), text, overwrite ? () => versionToKeep(replace, file) : null, untouched, write);
         } else {
             await write();
         }
-        // Only remember what the file looks like once the new content is actually on disk.
-        location.unverified = false;
+        // Only remember what the file looks like once the new content is actually on disk. Without a
+        // stamp, the next check goes by the mark.
         this.saved(text);
+        location.stamp = null;
+        location.unverified = this.revision !== null;
         if (checkConsistency) {
             const written = await location.fileHandle.getFile();
-            location.stamp = { lastModified: written.lastModified, size: written.size };
-        } else {
-            location.stamp = null;
+            // Another version may have come right after the write.
+            if (this.revision === null || await this.hasSameRevision(written).catch(() => false)) {
+                location.stamp = { lastModified: written.lastModified, size: written.size };
+                location.unverified = false;
+            }
         }
         location.writtenFiles.set(location.fileHandle.name, location.stamp);
     }
@@ -526,15 +530,11 @@ export class ConflictCheck {
         return { state: hasPickers ? "choose" : "unsupported", gone: false, rememberedPlace: null, backupsIn: null };
     }
 
-    async prepareReplace(noBackups: boolean, server: ServerWiki | null, location: SaveLocation | null, isThisPage: IsThisPage, found: string | null): Promise<void> {
-        await keepFirst(this.wiki, noBackups, () => server ? server.current() : fileToReplace(this.wiki, location, isThisPage, found));
-    }
-
     async prepareCombine(changes: ChangeReport, noBackups: boolean, server: ServerWiki | null, location: SaveLocation | null, handle: FileSystemHandle | null): Promise<boolean> {
         if (handle) {
             await ensurePermission(handle, true);
         }
-        const file = await changes.combine(version => keepFirst(this.wiki, noBackups, async () => version));
+        const file = await changes.combine(async version => { await keepFirst(this.wiki, noBackups, async () => version); });
         if (!file) {
             return false;
         }

@@ -11,6 +11,15 @@ Fixes from a review of the three plugins and of the loader.
   conflict.
 - **Another device that saves at the same moment**: on a server whose answer to a save has no
   ETag, e.g. Apache or nginx, its version could be replaced without a question.
+- **"Replace", when the file changes once more** before it is written, e.g. by another device: that
+  version was lost. Nothing is replaced now, and the dialog shows again.
+- **A file changed elsewhere while a backup is written**, or right after a save: the version of the
+  other device could be replaced without a question. So could the first one that came after "Ask
+  before replacing a file changed elsewhere" was enabled again.
+- **A server that answers a save with its login page**, once the session ended: the save counted in
+  some cases, e.g. with "Replace", or where pages are compressed.
+- **Apache, two saves within a second**: the second stopped as a conflict that was not one. So did
+  every save of a file dated ahead of the server's clock.
 - **Backups and moved files, by PUT**: they count as written or deleted only with 200, 201 or
   204, as the wiki does since 0.54.2 (#344).
 - **An edit made while a save is written** counted as saved, and the tab closed without a

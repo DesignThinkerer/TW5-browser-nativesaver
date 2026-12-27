@@ -19,7 +19,8 @@ import { ServerWiki, serverWiki } from "./put";
 import { allowRefusedStatus, canSaveHere, clearSaverDirty, EMPTY_STATUS, failureOutcome, hasFilePickers, LeftLocation, pageStatus, readyStatus, savedStatus, SaverState, SaverStatus, shouldShowWelcome, statusAfterReset, statusOnStyleSwitch, tabSaverState, triggerSave, writeStatus } from "./status";
 import { openDialog } from "./accessible-dialog";
 import { installApp } from "./install";
-import { ConflictCheck, onPageShown, Overwrite } from "./conflict";
+import { ConflictCheck, onPageShown } from "./conflict";
+import { Overwrite, prepareReplace } from "./replace";
 import { BackupPlace, Backups } from "./backups";
 import { ChangeReport } from "./merge";
 import type { PeerSaveInfo } from "./peer-save";
@@ -235,20 +236,19 @@ class FileSystemSaver implements TWSaver {
         await finishFolderOrSave(true, Boolean(location.dirHandle), triggerSave);
     }
 
-    // "Replace": the next save skips the consistency check once. The file's version is kept: as a
-    // backup, by that save, or without backups downloaded now, on the click. If it cannot be,
-    // nothing is replaced.
+    // "Replace": the next save goes over the file's version, which is kept: as a backup, by that
+    // save, or without backups downloaded now, on the click. If it cannot be, or if the file has
+    // changed again by the time it is written, nothing is replaced.
     async overwrite() {
         const server = await this.currentServer();
         const found = this.rememberedPlace && this.rememberedPlace.wikiFileName;
         const noBackups = !!server && this.status["no-backups"] === "yes";
         try {
-            await this.conflicts.prepareReplace(noBackups, server, this.location, this.isThisPage, found);
+            this.overwriteNext = await prepareReplace(this.wiki, noBackups, server, this.location, this.isThisPage, found);
         } catch (err) {
             this.failed(err);
             return;
         }
-        this.overwriteNext = "replace";
         triggerSave();
     }
 

@@ -114,6 +114,11 @@ export async function startRevision(start: string): Promise<string | null> {
     return textRevision(text);
 }
 
+// The revision mark at the start of `file`, or null if it has none.
+export async function fileRevision(file: File): Promise<string | null> {
+    return startRevision(await file.slice(0, REVISION_SEARCH_BYTES).text());
+}
+
 // `html` unzipped when it is a compressed backup page, else `html` itself.
 export async function uncompressedText(html: string): Promise<string> {
     const Decompress = isBackupPage(html) ? decompression() : undefined;

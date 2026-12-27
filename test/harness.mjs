@@ -75,7 +75,9 @@ export class World {
 		// If-Match, as TiddlyStow; `listing: false` opens the wiki at a folder's address instead of
 		// listing it, as the loader did before 0.41.0; `tiddlers` enables PUT/DELETE and SHA-256
 		// ETags under tiddlers/ and drafts/, and defaults to Boolean(listing). `webDav: true` is a
-		// WebDAV server instead, with rules of its own (serveWebDav).
+		// WebDAV server instead, with rules of its own (serveWebDav). `ifMatch: 'ignored'`: a PUT
+		// replaces the file whatever its If-Match says, as nginx; 'refused': no If-Match matches, as
+		// Apache with a file dated ahead of its clock, whose ETag is weak.
 		this.putServer = null;
 		this.fetches = []; // requests the page made to its server: { url, method, headers? }, and the body of a PROPFIND
 		this.offline = false;
@@ -283,6 +285,13 @@ export class FakeFileHandle extends FakeHandle {
 			world.failNextRead = false;
 			throw domError('NotReadableError', 'The file could not be read.');
 		}
+		// As Chrome: once the file has changed, what getFile() gave before cannot be read any more.
+		const content = () => {
+			if (world.files.get(this.path) !== file) {
+				throw domError('NotReadableError', 'The requested file could not be read.');
+			}
+			return file.content;
+		};
 		return {
 			path: this.path,
 			name: this.name,
@@ -290,13 +299,13 @@ export class FakeFileHandle extends FakeHandle {
 			lastModified: file.mtime,
 			text: async () => {
 				world.textReads++;
-				return file.content;
+				return content();
 			},
-			arrayBuffer: async () => new TextEncoder().encode(file.content).buffer,
+			arrayBuffer: async () => new TextEncoder().encode(content()).buffer,
 			slice: (start = 0, end = file.content.length) => ({
 				text: async () => {
 					world.headReads++;
-					return file.content.slice(start, end);
+					return content().slice(start, end);
 				}
 			})
 		};
@@ -652,7 +661,7 @@ async function serveRequest(world, location, address, options = {}) {
 	}
 	const asked = { url: url.href, method };
 	if (Object.keys(headers).length) {
-		asked.headers = headers;
+		asked.headers = { ...headers };
 	}
 	if (method === 'PROPFIND') {
 		asked.body = options.body;
@@ -695,6 +704,12 @@ async function serveRequest(world, location, address, options = {}) {
 		return answer(405, { allow: 'GET, HEAD' }, 'Method Not Allowed');
 	}
 	const server = world.putServer;
+	if (server && server.ifMatch && method === 'PUT' && headers['if-match']) {
+		if (server.ifMatch === 'refused') {
+			return answer(412, {}, 'Precondition Failed');
+		}
+		delete headers['if-match'];
+	}
 	const hasTiddlers = Boolean(server && (server.tiddlers ?? server.listing));
 	const pathOf = parts => (world.served ? world.served + '/' : '') + parts.join('/');
 	const path = pathOf(parts);

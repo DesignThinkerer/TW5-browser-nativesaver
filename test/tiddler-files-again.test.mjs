@@ -4,6 +4,7 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
+import { STATUS } from './harness.mjs';
 import { BACKENDS, bootCore, CORES, LOAD_FILES_STATE, reopenFor, rigFor, sleep, storeOf, until } from './tiddler-files-rig.mjs';
 
 for (const core of CORES) describe('tiddler files, opened again, on ' + core.label, () => {
@@ -30,9 +31,9 @@ for (const core of CORES) describe('tiddler files, opened again, on ' + core.lab
 		const fileNames = world => world.filesUnder('folder/tiddlers/').map(path => path.slice('folder/tiddlers/'.length)).sort();
 
 		// A wiki with these tiddlers, closed once each has its file and the wiki file agrees with them.
-		async function savedWiki(tiddlers) {
+		async function savedWiki(tiddlers, settings) {
 			const { world, url, onDisk } = backend.makeWorld();
-			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers });
+			const tab = openAdaptorTab({ world, url, autoPick: onDisk, tiddlers, ...(settings ? { settings } : {}) });
 			try {
 				await tab.flushAndWait();
 				await until(() => manifestOf(tab, world)?.snapshot, 'the wiki file saved with its files');
@@ -447,6 +448,45 @@ for (const core of CORES) describe('tiddler files, opened again, on ' + core.lab
 				assert.equal(world.content('folder/tiddlers/Page.tid'), 'title: Page\n\nv2 from Git');
 			} finally {
 				again.close();
+			}
+		});
+
+		test('"Replace", then another page saves, and writes its tiddler files a moment later: the version of "Replace" is kept once, and this page saves', async () => {
+			const settings = { 'allow-indexedDB?': 'yes', 'save-style': 'single-file-version-backup', 'backups-to-keep': '0', 'minutes-between-backups': '0', 'compress-backups?': 'no', 'sync-tabs?': 'no' };
+			const { world, url } = await savedWiki([{ title: 'Note', text: 'first' }], settings);
+			const tab = reopen(world, url, { settings });
+			try {
+				await tab.flushAndWait();
+				const html = world.content('folder/wiki.html');
+				// The wiki file as another page saved it: its tiddlers, its manifest, its mark.
+				const savedBy = (mark, tiddlers, manifest) => html
+					.replace(/(<script class="tiddlywiki-tiddler-store" type="application\/json">)[\s\S]*?(<\/script>)/, (_, start, end) => start + JSON.stringify(tiddlers(storeOf(html))).replace(/</g, '\\u003C') + end)
+					.replace(/(<script\b[^>]*\bid=["']nativesaver-tiddlers-manifest["'][^>]*>)[\s\S]*?(<\/script>)/i, (_, start, end) => start + JSON.stringify({ ...tab.formatMod.extractManifest(html), snapshot: undefined, files: undefined, ...manifest }).replace(/</g, '\\u003C') + end)
+					.replace(/(<meta name="tw-nativesaver-revision" content=")[^"]*/, (_, start) => start + mark);
+				// One without the folder: a conflict.
+				const elsewhere = savedBy('elsewhere', all => [...all, { title: 'Only', text: 'in the wiki file only' }]);
+				// One with the folder: its edit goes to its file after the wiki file.
+				const again = savedBy('again', all => all.map(tiddler => tiddler.title === 'Note' ? { ...tiddler, text: 'typed elsewhere' } : tiddler), { files: true });
+				world.longestWait = 300;
+				world.writeFile('folder/wiki.html', elsewhere);
+				tab.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+				await until(() => tab.wiki.getTiddler(STATUS)?.fields.state === 'conflict', 'the conflict');
+				const { writeFile } = world;
+				world.writeFile = function(path, content) {
+					writeFile.call(this, path, content);
+					if (path.startsWith('folder/backups/') && content.includes('in the wiki file only')) {
+						world.writeFile = writeFile;
+						world.writeFile('folder/wiki.html', again);
+						setTimeout(() => world.writeFile('folder/tiddlers/Note.tid', world.content('folder/tiddlers/Note.tid').replace(/first$/, 'typed elsewhere')), 60);
+					}
+				};
+				await tab.saver.overwrite();
+				await until(() => tab.wiki.getTiddler(STATUS)?.fields.state !== 'conflict', 'the save');
+				assert.equal(tab.wiki.getTiddler(STATUS).fields.state, 'ready', tab.wiki.getTiddler(STATUS).fields.error);
+				assert.ok(!world.content('folder/wiki.html').includes('content="again"'), 'saved');
+				assert.equal(world.filesUnder('folder/backups/').filter(path => world.content(path).includes('in the wiki file only')).length, 1);
+			} finally {
+				tab.close();
 			}
 		});
 
