@@ -163,6 +163,37 @@ for (const core of CORES) describe('tiddler-files format module, on ' + core.lab
 		assert.equal(format.canReadFromFolder({ title: 'HelloThere', text: 'not a draft' }, 'drafts', lookup), false);
 	});
 
+	test('tells the draft of a module packed in a plugin, and parses no plugin again for the draft of a new system tiddler', () => {
+		// The plugin gives the tiddlers it packs no title, and TiddlyWiki has not unpacked it.
+		const PACKED = '$:/plugins/me/packed';
+		const draftOf = target => new $tw.Tiddler({ title: `Draft of '${target}'`, 'draft.of': target, 'draft.title': target, text: 'wip' });
+		$tw.wiki.addTiddler({
+			title: PACKED, type: 'application/json', 'plugin-type': 'plugin',
+			text: JSON.stringify({ tiddlers: {
+				[PACKED + '/startup.js']: { type: 'application/javascript', 'module-type': 'startup', text: '' },
+				[PACKED + '/note']: { text: 'x'.repeat(10000) }
+			} })
+		});
+		const parse = JSON.parse;
+		let parsed = 0;
+		try {
+			assert.equal(format.tiddlerGroup(draftOf(PACKED + '/startup.js')), 'draft-of-code');
+			assert.equal(format.tiddlerGroup(draftOf(PACKED + '/note')), 'draft');
+			// A group is asked for at each key typed in a draft, several times.
+			JSON.parse = (text, ...rest) => {
+				parsed += text.length > 5000 ? 1 : 0;
+				return parse(text, ...rest);
+			};
+			for (let i = 0; i < 5; i++) {
+				assert.equal(format.tiddlerGroup(draftOf('$:/my/new')), 'draft');
+			}
+			assert.equal(parsed, 0, 'the plugins are not parsed again');
+		} finally {
+			JSON.parse = parse;
+			$tw.wiki.deleteTiddler(PACKED);
+		}
+	});
+
 	test('chooses .tid or .json without data loss and round-trips every tiddler identically', async () => {
 		const tidCases = [
 			{ title: 'Plain note', text: 'Line 1\n\nLine 2', tags: '[[tag one]] two', custom: 'value' },
@@ -522,7 +553,7 @@ describe('tiddler-files module source conventions', () => {
 			const header = /^\/\*\\\n([\s\S]*?)\n\n[\s\S]*?\n\\\*\/\n/.exec(source);
 			assert.ok(header, file + ' has /*\\ ... \\*/ header');
 			assert.match(header[1], new RegExp('^title: \\$:\\/plugins\\/theophile\\.dev\\/nativesaver-tiddlers\\/' + modName.replace('.', '\\.') + '$', 'm'));
-			assert.match(header[1], /^module-type: (library|syncadaptor|macro)$/m);
+			assert.match(header[1], /^module-type: (library|syncadaptor|macro|startup)$/m);
 
 			const compiled = readFileSync(new URL('../build/tiddler-files/' + modName, import.meta.url), 'utf8');
 			const comments = compiled.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));

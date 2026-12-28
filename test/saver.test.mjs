@@ -742,6 +742,24 @@ describe("the buttons' messages, heard at TiddlyWiki's root widget", () => {
 		});
 	}
 
+	for (const [from, to, file] of [['single-file', 'single-file-folder', 'wiki.html'], ['single-file-folder', 'single-file', 'folder/wiki.html']]) {
+		for (const [what, method] of [['a cancelled picker', 'save'], ['an autosave', 'autosave']]) {
+			test(`"Save to" changed from ${from}, then back after ${what}: the wiki still saves to its file`, async () => {
+				const { saver, wiki, world } = await savedOnce('v1', { settings: { 'save-style': from } });
+				wiki.changeSetting('save-style', to);
+				world.nextPicks = ['cancel'];
+				assert.equal((await save(saver, 'v2', method)).reported, false);
+				assert.deepEqual([status(wiki).state, status(wiki).file], ['choose', '']);
+				const asked = world.pickerCalls.length;
+				wiki.changeSetting('save-style', from);
+				assert.deepEqual([status(wiki).state, status(wiki).file, status(wiki).error], ['ready', file, '']);
+				assert.equal((await save(saver, 'v3', 'autosave')).error, null);
+				assert.equal(world.content(file), 'v3');
+				assert.equal(world.pickerCalls.length, asked, 'nothing to choose again');
+			});
+		}
+	}
+
 	test('"ns-choose-folder" turns "Save to" to the folder once it is chosen, then saves there', async () => {
 		const { browser, saver, wiki, world } = await savedOnce('v1');
 		const before = world.events.filter(event => event === 'tm-save-wiki').length;

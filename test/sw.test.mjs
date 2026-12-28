@@ -353,6 +353,35 @@ describe('the files of the folder, in respond() of the service worker', () => {
 		assert.equal(await textAt(folder, 'notes.html'), 'again');
 	});
 
+	test('PUT at the wiki\'s address leaves no empty wiki file when it was gone and the write fails', async () => {
+		const folder = fakeFolder({}, { failing: 'write' });
+		await assert.rejects(servedFrom(folder)('notes.html', { method: 'PUT', body: 'back' }), /The write failed/);
+		assert.equal(folder.children.has('notes.html'), false);
+	});
+
+	test('...and says why the write failed, also when the file is gone again', async () => {
+		const folder = fakeFolder({}, { failing: 'write' });
+		const { getFileHandle } = folder;
+		folder.getFileHandle = async (name, options = {}) => {
+			const handle = await getFileHandle(name, options);
+			return !options.create ? handle : { ...handle, getFile: async () => { throw new DOMException('Gone', 'NotFoundError'); } };
+		};
+		await assert.rejects(servedFrom(folder)('notes.html', { method: 'PUT', body: 'back' }), /The write failed/);
+	});
+
+	test('...but keeps a version that a sync tool put there meanwhile', async () => {
+		const folder = fakeFolder({}, { failing: 'write' });
+		const { getFileHandle } = folder;
+		folder.getFileHandle = async (name, options = {}) => {
+			if (options.create) {
+				folder.children.set(name, fakeHandle(fakeFile('synced'), 'write'));
+			}
+			return getFileHandle(name, options);
+		};
+		await assert.rejects(servedFrom(folder)('notes.html', { method: 'PUT', body: 'back' }), /The write failed/);
+		assert.equal(await textAt(folder, 'notes.html'), 'synced');
+	});
+
 	test('PUT under files/ creates a file (201) or replaces it (204), checking If-Match and If-None-Match', async () => {
 		const folder = folderOf();
 		const serve = servedFrom(folder);

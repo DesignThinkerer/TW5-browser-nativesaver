@@ -319,14 +319,11 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         listing: StorageEntry[],
         readMap: Record<string, PrebootReadFile>
     ): { deletes: string[], adds: any[], tracked: TrackedFile[] } | null => {
-        const mByKey = new Map<string, { file: string, title: string, size: number, mtime: number, hash: string | null }>();
-        for (const [file, [title, size, mtime, hash]] of Object.entries(mSection)) {
-            mByKey.set(nameKey(file), { file, title, size, mtime, hash });
-        }
-        const readByKey = new Map<string, PrebootReadFile>();
-        for (const rf of Object.values(readMap)) {
-            readByKey.set(nameKey(rf.entry.name), rf);
-        }
+        const mEntries = Object.entries(mSection).map(([file, [title, size, mtime, hash]]) => ({ file, title, size, mtime, hash }));
+        // By the name itself too: Linux allows two that differ by case only.
+        const mByKey = new Map<string, typeof mEntries[0]>();
+        mEntries.forEach(e => mByKey.set(nameKey(e.file), e));
+        mEntries.forEach(e => mByKey.set(e.file, e));
 
         const tracked: TrackedFile[] = [];
         const adds: any[] = [];
@@ -334,9 +331,8 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         const claimedTitles = new Set<string>();
 
         for (const diskEntry of listing) {
-            const key = nameKey(diskEntry.name);
-            const mEntry = mByKey.get(key);
-            const rf = readByKey.get(key);
+            const mEntry = mByKey.get(diskEntry.name) || mByKey.get(nameKey(diskEntry.name));
+            const rf = readMap[diskEntry.name];
             if (!rf) {
                 if (!mEntry || mEntry.hash === null || claimedTitles.has(mEntry.title)) {
                     return null;
@@ -383,10 +379,21 @@ export function applyPrebootHook(win: any, manifest: TiddlerFilesManifest, scan:
         }
 
         const deletes: string[] = [];
-        for (const mEntry of mByKey.values()) {
+        const countByKey = (files: string[]) => {
+            const counts = new Map<string, number>();
+            files.forEach(file => counts.set(nameKey(file), (counts.get(nameKey(file)) || 0) + 1));
+            return counts;
+        };
+        const listed = countByKey(listing.map(e => e.name)), expected = countByKey(Object.keys(mSection));
+        for (const mEntry of mEntries) {
             if (!survivingTitles.has(mEntry.title) && !claimedTitles.has(mEntry.title)
                 && wiki.tiddlerExists(mEntry.title)
                 && classify(wiki.getTiddler(mEntry.title), fullLookup) === expectedGroup) {
+                // The folder has one of two such names, as on Windows: not a deletion.
+                const found = listed.get(nameKey(mEntry.file)) || 0;
+                if (found > 0 && found < expected.get(nameKey(mEntry.file))!) {
+                    return null;
+                }
                 deletes.push(mEntry.title);
             }
         }

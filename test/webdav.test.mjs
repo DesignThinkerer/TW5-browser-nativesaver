@@ -3,7 +3,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { World, FakeDirectoryHandle, createBrowser, createWiki, loadModule, moduleLoader, startSaver, save, wikiPage, status } from './harness.mjs';
+import { World, FakeDirectoryHandle, createBrowser, createWiki, loadModule, moduleLoader, startSaver, save, wikiPage, asBackup, status } from './harness.mjs';
 
 const ADDRESS = 'https://dav.example/notes/notes.html';
 const FOLDER = 'https://dav.example/notes/';
@@ -400,7 +400,7 @@ describe('backups on a WebDAV server', () => {
 			assert.equal(requests(world, 'DELETE').length, 1);
 			assert.match(requests(world, 'DELETE')[0], /^backups\/notes\/notes\.\d{4}-[^/]*\.html$/);
 			assert.equal(listed(wiki).length, 2);
-			assert.deepEqual(backups(world).map(backup => world.content('notes/backups/notes/' + backup)), [wikiPage('v2', 'r2'), wikiPage('v4', 'r4')], 'the oldest and the newest');
+			assert.deepEqual(backups(world).map(backup => world.content('notes/backups/notes/' + backup)), [wikiPage('v2', 'r2'), wikiPage('v4', 'r4')].map(asBackup), 'the oldest and the newest');
 			assert.equal(status(wiki)['no-backups'], '');
 		});
 	}
@@ -449,7 +449,7 @@ describe('backups on a WebDAV server', () => {
 		assert.equal((await save(saver, wikiPage('saved', 'r2'))).error, null);
 		assert.equal(world.content('notes/notes.html'), wikiPage('saved', 'r2'));
 		const stamp = new Date(changedAt).toISOString().replace(/:/g, '-').replace('.', '-');
-		assert.equal(world.content(`notes/backups/notes/notes.${stamp}.html`), elsewhere);
+		assert.equal(world.content(`notes/backups/notes/notes.${stamp}.html`), asBackup(elsewhere));
 		assert.equal(backups(world).length, 2, 'the replaced version, and the save');
 		assert.equal(status(wiki).state, 'ready');
 	});

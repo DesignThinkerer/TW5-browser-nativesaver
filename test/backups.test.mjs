@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import vm from 'node:vm';
 import { gunzipSync } from 'node:zlib';
-import { World, createBrowser, createWiki, startSaver, save, wikiPage, status, savedOnce, reopen } from './harness.mjs';
+import { World, createBrowser, createWiki, startSaver, save, wikiPage, asBackup, status, savedOnce, reopen } from './harness.mjs';
 
 describe('versioned backups', () => {
 	// A backup at each save, as the tests below count them. `spaced`: as by default.
@@ -643,6 +643,72 @@ describe('versioned backups', () => {
 		assert.deepEqual(world.confirms, []);
 	});
 
+	test('...unless it was changed elsewhere meanwhile: then it asks, as for any other file there', async () => {
+		for (const style of ['single-file-folder', 'single-file-version-backup']) {
+			const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'save-style': style } });
+			wiki.settings['wiki-file-name'] = 'updated.html';
+			await save(saver, 'v2');
+			world.writeFile('folder/wiki.html', 'from another computer');
+			wiki.settings['wiki-file-name'] = '';
+			await save(saver, 'v3', 'autosave');
+			assert.deepEqual([status(wiki).state, status(wiki).error, world.confirms], ['error', '"folder" already has "wiki.html".', []], style + ': no question for an autosave');
+			world.confirmAnswer = false;
+			await save(saver, 'v3');
+			assert.equal(world.confirms.length, 1);
+			assert.equal(world.content('folder/wiki.html'), 'from another computer');
+			world.confirmAnswer = true;
+			assert.equal((await save(saver, 'v3')).error, null);
+			assert.equal(world.content('folder/wiki.html'), 'v3');
+		}
+	});
+
+	test('...also when the first save back to it fails: a change made since is a conflict', async () => {
+		for (const style of ['single-file-folder', 'single-file-version-backup']) {
+			const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'save-style': style } });
+			wiki.settings['wiki-file-name'] = 'updated.html';
+			await save(saver, 'v2');
+			wiki.settings['wiki-file-name'] = '';
+			world.failNextWrite = true;
+			assert.match((await save(saver, 'v3', 'autosave')).error, /Disk full/, style);
+			assert.equal(world.content('folder/wiki.html'), 'v1');
+			world.writeFile('folder/wiki.html', 'from another computer');
+			await save(saver, 'v4', 'autosave');
+			assert.deepEqual([status(wiki).state, world.confirms], ['conflict', []], style);
+			assert.equal(world.content('folder/wiki.html'), 'from another computer');
+		}
+	});
+
+	test('...nor for the same file under a name in another case, where the file system does not tell case apart', async () => {
+		const { saver, wiki, world } = await savedOnce('v1', { settings });
+		// "Wiki.html" is "wiki.html", as on Windows and macOS.
+		for (const name of ['get', 'has', 'set', 'delete']) {
+			const own = world.files[name].bind(world.files);
+			world.files[name] = (path, ...value) => own(path.replace(/Wiki\.html$/, 'wiki.html'), ...value);
+		}
+		wiki.settings['wiki-file-name'] = 'Wiki.html';
+		assert.equal((await save(saver, 'v2')).error, null);
+		const asked = world.confirms.length;
+		wiki.settings['wiki-file-name'] = '';
+		assert.equal((await save(saver, 'v3')).error, null);
+		assert.equal(world.confirms.length, asked);
+		assert.equal(world.content('folder/wiki.html'), 'v3');
+	});
+
+	test('switching back to a file whose last backup is old makes a new one, and lists those of that file', async () => {
+		await withClock(async advance => {
+			const { saver, wiki, world } = await savedOnce('v1', { settings: { ...settings, 'minutes-between-backups': '10' } });
+			advance(20 * MINUTE);
+			wiki.settings['wiki-file-name'] = 'updated.html';
+			await save(saver, 'v2');
+			assert.deepEqual([backups(world).length, backups(world, 'folder/backups/updated/').length], [1, 1]);
+			advance(MINUTE);
+			wiki.settings['wiki-file-name'] = '';
+			await save(saver, 'v3');
+			assert.equal(backups(world).length, 2);
+			assert.equal(status(wiki)['backup-folder'], 'folder/backups/wiki');
+		});
+	});
+
 	test('saves into the file the page was opened from, not one named after the wiki title', async () => {
 		const world = new World();
 		world.dirs.add('folder');
@@ -825,8 +891,8 @@ describe('versioned backups', () => {
 		assert.match(page, /^<!doctype html>\n/);
 		assert.ok(page.includes('<title>' + name + '</title>'), 'titled by its name until it opens');
 		assert.ok(!page.includes('Note 1'), 'the wiki is only in the data');
-		assert.equal(unzipped(page), text, 'gzip, as any tool unzips it');
-		assert.deepEqual(await opened(page), { written: ['open', text, 'close'], shown: [] }, 'the page writes the wiki in place of itself');
+		assert.equal(unzipped(page), asBackup(text), 'gzip, as any tool unzips it');
+		assert.deepEqual(await opened(page), { written: ['open', asBackup(text), 'close'], shown: [] }, 'the page writes the wiki in place of itself');
 		assert.equal(listed(wiki)[0].size, Math.round(page.length / 1e3) + ' kB', 'listed with its size on disk');
 	});
 
@@ -875,7 +941,7 @@ describe('versioned backups', () => {
 	test('with "Compress backups" disabled, a backup is the wiki as it is', async () => {
 		const text = bigWiki();
 		const { world } = await savedOnce(text, { settings: { ...settings, 'compress-backups?': 'no' } });
-		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), text);
+		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), asBackup(text));
 	});
 
 	test('...from the next backup, without reloading, and the backups already made stay as they are', async () => {
@@ -884,11 +950,11 @@ describe('versioned backups', () => {
 		const contents = () => backups(world).map(name => world.content('folder/backups/wiki/' + name));
 		wiki.changeSetting('compress-backups?', 'no');
 		assert.equal((await save(saver, texts[1])).error, null);
-		assert.equal(unzipped(contents()[0]), texts[0], 'the backup made before stays compressed');
-		assert.equal(contents()[1], texts[1], 'a plain copy');
+		assert.equal(unzipped(contents()[0]), asBackup(texts[0]), 'the backup made before stays compressed');
+		assert.equal(contents()[1], asBackup(texts[1]), 'a plain copy');
 		wiki.changeSetting('compress-backups?', 'yes');
 		assert.equal((await save(saver, texts[2])).error, null);
-		assert.equal(unzipped(contents()[2]), texts[2]);
+		assert.equal(unzipped(contents()[2]), asBackup(texts[2]));
 	});
 
 	test('in a browser without CompressionStream, a backup is the wiki as it is', async () => {
@@ -896,7 +962,7 @@ describe('versioned backups', () => {
 		world.compressionAvailable = false;
 		const text = bigWiki();
 		await savedOnce(text, { world, settings });
-		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), text);
+		assert.equal(world.content('folder/backups/wiki/' + backups(world)[0]), asBackup(text));
 	});
 
 	test('in folder mode without backups, "Replace" on a remembered folder whose access is asked again prompts for the folder and downloads the file first', async () => {
@@ -909,7 +975,7 @@ describe('versioned backups', () => {
 		await second.saver.overwrite();
 		assert.equal(first.world.permissionRequests, 1);
 		assert.equal(first.world.downloads.length, 1);
-		assert.equal(first.world.downloads[0].content, wikiPage('changed elsewhere', 'r9'));
+		assert.equal(first.world.downloads[0].content, asBackup(wikiPage('changed elsewhere', 'r9')));
 	});
 
 	test('in folder mode without backups, "Replace" after access to the active folder is asked again asks on the folder handle, not the file handle', async () => {
@@ -936,10 +1002,11 @@ describe('versioned backups', () => {
 		const [backupName] = backups(first.world);
 		const backupHtml = first.world.content('folder/backups/wiki/' + backupName);
 		assert.ok(backupHtml.length > 70 * 1024, `expected > 64 kB compressed backup, got ${backupHtml.length}`);
-		assert.match(backupHtml.slice(0, 512), /<meta name="tw-nativesaver-revision" content="r1">/, 'carries the revision mark in <head>');
-		// Restore the backup over wiki.html, and reopen from that restored file (whose inner mark is r1).
+		assert.match(backupHtml.slice(0, 512), /<meta name="tw-nativesaver-revision" content="r1 backup">/, 'carries the revision mark in <head>');
+		assert.match(unzipped(backupHtml).slice(0, 512), /<meta name="tw-nativesaver-revision" content="r1 backup">/, 'as the wiki in it does');
+		// Restore the backup over wiki.html, and reopen from that restored file, with the mark of the wiki in it.
 		first.world.writeFile('folder/wiki.html', backupHtml);
-		const restored = reopen(first, { url: 'file:///home/me/folder/wiki.html', revision: 'r1' });
+		const restored = reopen(first, { url: 'file:///home/me/folder/wiki.html', revision: 'r1 backup' });
 		await restored.saver.ready;
 		assert.equal(status(restored.wiki).state, 'ready', 'no false conflict on a restored backup');
 		// On Android without a filename in the address, the restored backup in the folder is matched by its mark.
@@ -949,7 +1016,7 @@ describe('versioned backups', () => {
 			settings: { ...settings, 'allow-indexedDB?': 'yes' }
 		});
 		androidSaved.world.writeFile('folder/My Wiki.html', backupHtml);
-		const android = reopen(androidSaved, { url: androidUrl, revision: 'r1' });
+		const android = reopen(androidSaved, { url: androidUrl, revision: 'r1 backup' });
 		await android.saver.ready;
 		assert.equal(status(android.wiki).state, 'ready', 'matched on Android');
 		assert.equal(status(android.wiki).file, 'folder/My Wiki.html');
@@ -984,7 +1051,7 @@ describe('versioned backups', () => {
 		assert.ok(legacyBackup.length > 70 * 1024, `expected > 64 kB legacy backup, got ${legacyBackup.length}`);
 		assert.doesNotMatch(legacyBackup.slice(0, 512), /tw-nativesaver-revision/);
 		first.world.writeFile('wiki.html', legacyBackup);
-		const restored = reopen(first, { url: 'file:///home/me/wiki.html', revision: 'r1' });
+		const restored = reopen(first, { url: 'file:///home/me/wiki.html', revision: 'r1 backup' });
 		await restored.saver.ready;
 		assert.equal(status(restored.wiki).state, 'ready', 'legacy compressed backup opens as ready');
 		assert.equal((await save(restored.saver, wikiPage('saved over legacy backup', 'r2'))).error, null);

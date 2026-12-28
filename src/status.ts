@@ -85,7 +85,8 @@ export const EMPTY_STATUS: SaverStatus = {
 };
 
 export interface LeftLocation {
-    location: SaveLocation;
+    // Null for the remembered file or folder, not in use yet.
+    location: SaveLocation | null;
     status: Partial<SaverStatus>;
 }
 
@@ -117,9 +118,16 @@ export function clearSaverDirty(): void {
     }
 }
 
-// The page has changes that are in no file, where TiddlyWiki counts none.
-export function markSaverDirty(): void {
+// The page has changes that are in no file, where TiddlyWiki counts none. With `titles`, only if
+// TiddlyWiki would count one of them: it has a filter for it where it counts changes.
+export function markSaverDirty(titles?: string[]): void {
     const handler = typeof $tw !== "undefined" && $tw.saverHandler;
+    if (titles) {
+        const each = (add: (tiddler: any, title: string) => void) => titles.forEach(title => add($tw.wiki.getTiddler(title), title));
+        if (!handler || !handler.filterFn || handler.filterFn.call($tw.wiki, each).length === 0) {
+            return;
+        }
+    }
     if (handler && typeof handler.updateDirtyStatus === "function" && !(handler.numChanges > 0)) {
         handler.numChanges = 1;
         handler.updateDirtyStatus();
@@ -154,11 +162,13 @@ export function statusOnStyleSwitch(status: SaverStatus, current: SaveLocation |
         return null;
     }
     const matching = current && usesFolder(current.style) === usesFolder(style) ? current : null;
-    const restored = left && left.location === matching ? left.status : { state: "ready" as SaverState };
+    const restored = matching && left && left.location === matching ? left.status : { state: "ready" as SaverState };
+    const back = !current && left && !left.location ? left.status : null;
     const { state, error, "can-reload": canReload, "website-version": websiteVersion } = status;
-    const nextLeft = matching || !current ? null : { location: current, status: { state, error, "can-reload": canReload, "website-version": websiteVersion } };
-    const changes = matching ? { ...restored, file: locationName(matching) }
-        : { state: "choose" as SaverState, file: "", error: "", "can-reload": "" as const, "website-version": "" as const };
+    const nextLeft = matching || back || !status.file ? null
+        : { location: current, status: { state, error, file: status.file, "can-reload": canReload, "website-version": websiteVersion } };
+    const changes = back || (matching ? { ...restored, file: locationName(matching) }
+        : { state: "choose" as SaverState, file: "", error: "", "can-reload": "" as const, "website-version": "" as const });
     return { left: nextLeft, changes };
 }
 
@@ -170,9 +180,10 @@ export function triggerSave() {
     $tw.rootWidget.dispatchEvent({ type: "tm-save-wiki" });
 }
 
-export function tabSaverState(revision: string | null, status: SaverStatus, onServer: boolean, location: SaveLocation | null) {
+export function tabSaverState(conflicts: { currentRevision(): string | null, combinedFrom?: string | null }, status: SaverStatus, onServer: boolean, location: SaveLocation | null) {
     return {
-        revision,
+        revision: conflicts.currentRevision(),
+        combinedFrom: conflicts.combinedFrom,
         conflict: status.state === "conflict",
         onServer,
         locationFile: location ? locationName(location) : null,

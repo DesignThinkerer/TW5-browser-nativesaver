@@ -3,6 +3,89 @@
 What each version of Native Saver and its companion changed, newest first. The release
 notes of a version are made from its section: see "Releasing" in the README.
 
+## 0.55.0
+
+Fixes from a review of the three plugins and of the loader.
+
+- **Apache that compresses pages**, as Debian and Ubuntu set it up: every save stopped as a
+  conflict.
+- **Another device that saves at the same moment**: on a server whose answer to a save has no
+  ETag, e.g. Apache or nginx, its version could be replaced without a question.
+- **"Replace", when the file changes once more** before it is written, e.g. by another device: that
+  version was lost. Nothing is replaced now, and the dialog shows again.
+- **A file changed elsewhere while a backup is written**, or right after a save: the version of the
+  other device could be replaced without a question. So could the first one that came after "Ask
+  before replacing a file changed elsewhere" was enabled again.
+- **A server that answers a save with its login page**, once the session ended: the save counted in
+  some cases, e.g. with "Replace", or where pages are compressed.
+- **Apache, two saves within a second**: the second stopped as a conflict that was not one. So did
+  every save of a file dated ahead of the server's clock.
+- **Backups and moved files, by PUT**: they count as written or deleted only with 200, 201 or
+  204, as the wiki does since 0.54.2 (#344).
+- **An edit made while a save is written** counted as saved, and the tab closed without a
+  question. It counts as a change now.
+- **Open tabs, after a conflict**: "Combine and save" in one tab showed the others a conflict
+  that was not one, and could replace an edit made there meanwhile. After a conflict in two
+  tabs, each save of one could be a conflict in the other from then on.
+- **Open tabs, with a draft**: "Combine and save" could undo what another device changed, or
+  delete the draft, when another tab had saved while the draft was open.
+- **Open tabs, the shadow tiddlers of plugins**, e.g. the size of the window: they were sent to
+  the other tabs, which then saved them in the wiki.
+- **Open tabs, with code that is not saved** in one, e.g. a new plugin: a tab opened or reloaded
+  then did not get its edits, and could replace them. The edits go both ways now.
+- **Open tabs, other fixes**: a tab whose closing was cancelled no longer followed the others,
+  and a switch to another tab during a save could show a conflict that was not one.
+- **"Save to", changed and set back** with no other file chosen, keeps the wiki's file.
+- **An earlier "Wiki filename"**: going back to it replaced that file, also when it was changed
+  elsewhere meanwhile. The plugin asks first now, as for any other file there.
+- **"Remember the wiki file between visits"**, enabled once the file is chosen, remembers it.
+- **A conflict with many changed tiddlers**: the settings took 7 seconds to show 2000 of them.
+- **Companion, a wiki with a password**: the files moved out are not encrypted, and nothing said
+  so. An alert says it once, and the settings do too.
+- **Tiddlers, a wiki that gets a password**: the same alert, for the files written before.
+- **Companion, square brackets in a title**, e.g. `photo [1].png`: such an image kept all the
+  files sent with it in the wiki.
+- **Companion, "Put the files back"** damaged a video or an audio file of a type that TiddlyWiki
+  does not list, e.g. `video/quicktime`.
+- **Companion, two tabs in sync**: both moved a new image, which gave a false alert or a second
+  file. The tab where it was added moves it.
+- **Tiddlers, a backup put back** in place of the wiki file: the newer tiddler files undid it as
+  the wiki opened, without a word. The plugin asks now: keep the backup's tiddlers, and the files
+  go back to them, with what they had kept in one file in `backups`, or load the newer ones.
+  Backups made from this version on ask, since a backup runs the plugin it holds.
+- **Tiddlers, drafts**: in a folder without the wiki's own files, a draft replaced the wiki's of
+  the same title without a word. The wiki's is kept in a file in `backups` now. A tiddler saved
+  from its draft after the last save of the wiki file showed its older text at the next opening
+  from disk.
+- **A backup put back while a tab is still open** on the wiki: that tab could save over it
+  without a question. That is a conflict now.
+- **Tiddlers, a wiki file edited without them**, e.g. in Firefox or on Android: a tab still open
+  replaced it, and the edits were lost. That is a conflict now.
+- **Tiddlers, code and settings**: they are in the wiki file only. The tab now asks before it
+  closes when one is not saved, also in a wiki that keeps no tiddler files, e.g. one with a
+  password. A background save that failed no longer stops the later ones.
+- **Tiddlers, another folder** chosen in an open wiki: the tiddlers that had a file were not
+  written there, and left the wiki at the next opening. The same folder back, e.g. after Chrome
+  asked for access again, no longer asks what to do with it.
+- **Tiddlers, a file that cannot be read**, e.g. emptied by a sync tool: its tiddler was deleted
+  from the wiki. It stays now, and the file is left as it is.
+- **Tiddlers, drafts**: with two tabs, a draft could be deleted at the next opening, or come
+  back without its last words. A tiddler changed elsewhere while its draft was open made the
+  next opening ask what to do with the folder.
+- **Tiddlers, two tabs**: a tab opened just after an edit in another one put the older text back
+  there.
+- **Tiddlers, conflicts**: an edit made while the plugin wrote a conflict copy was lost, and a
+  save tried again after a failure could replace the version of another tab.
+- **Tiddlers, "Load"** replaced code of the wiki, e.g. a startup action, with a file of the same
+  title. It leaves the code as it is.
+- **Tiddlers, filenames that differ by case only**, on Linux: one of the two files was deleted.
+- **Tiddlers, typing in a new system tiddler** was slow in a wiki with many plugins.
+- **Loader**: a save that creates the wiki file and fails, e.g. on a full disk, no longer leaves
+  an empty file.
+- **Loader, "Download"** of a wiki kept in the browser: the page says when the wiki has files
+  beside it, which only the ZIP has, and when the wiki file does not have the last changes, with
+  Native Saver Tiddlers.
+
 ## 0.54.5
 
 - **"Choose the wiki folder", cancelled**: the button in the settings of Native Saver Companion

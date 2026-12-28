@@ -9,6 +9,7 @@ server takes PUT. One interface for the backups, and for other plugins.
 \*/
 import { hasFile, removeFile, writeFile } from "./files";
 import { folderLister } from "./listing";
+import { answersDone, etagOf, notDone, stripWeakEtag } from "./server";
 
 // A file or folder in a listing. A folder has no size, time or ETag.
 export interface StorageEntry {
@@ -39,6 +40,7 @@ export interface ExpectedVersion {
 // - ExistsError: write() would replace a file, which it never does;
 // - ConflictError: put() or delete() found a version other than `expected`;
 // - NotSupportedError: the server does not list its files;
+// - RedirectError: the server sent the request to another address, e.g. a login page;
 // - TypeError: a path that is not a list of names, or an empty/invalid `expected`.
 export interface WikiStorage {
     // The entries of the folder at `path` ("" for the wiki's own): folders first, then files,
@@ -66,11 +68,6 @@ export function namedError(name: string, message: string): Error {
     const error = new Error(message);
     error.name = name;
     return error;
-}
-
-// Strips the leading W/ of a weak ETag so it can be compared and sent in If-Match.
-export function stripWeakEtag(etag: string | null | undefined): string | null {
-    return etag ? etag.replace(/^W\//, "") : null;
 }
 
 const notFound = (path: string) => namedError("NotFoundError", `There is no "${path}".`);
@@ -354,13 +351,6 @@ export function handleStorage(folder: FileSystemDirectoryHandle): WikiStorage {
     };
 }
 
-// The server's answer to a request that failed: its text when it is short and plain, else the
-// status it gave.
-export async function serverAnswer(response: Response): Promise<string> {
-    const text = (await response.text().catch(() => "")).trim();
-    return text && text.length <= 300 && !/[<>]/.test(text) ? text : `${response.status} ${response.statusText}`.trim();
-}
-
 function byteSize(content: Blob | string): number {
     return typeof content === "string" ? new TextEncoder().encode(content).length : content.size;
 }
@@ -375,7 +365,6 @@ function byteSize(content: Blob | string): number {
 export function fetchStorage(address: string): WikiStorage {
     const urlOf = (names: string[], folder: boolean) =>
         new URL(names.length ? names.map(encodeURIComponent).join("/") + (folder ? "/" : "") : "./", address).href;
-    const failure = async (what: string, response: Response) => new Error(`${what}: ${response.status} ${await serverAnswer(response)}`);
     const putWithFolders = async (names: string[], headers: Record<string, string>, content: Blob | string): Promise<Response> => {
         const url = urlOf(names, false);
         const send = () => window.fetch(url, { method: "PUT", headers, body: content });
@@ -384,16 +373,22 @@ export function fetchStorage(address: string): WikiStorage {
         if (![404, 409, 500].includes(response.status) || names.length <= 1) {
             return response;
         }
-        // From the top: a folder is created only in one that exists. 405: it is there.
-        let created = false;
+        // From the top: a folder is created only in one that exists. 405: it is there. Apache
+        // answers 403 for one that another request creates at the same time.
+        let created = false, refused: Error | null = null;
         for (let depth = 1; depth < names.length; depth++) {
             const made = await window.fetch(urlOf(names.slice(0, depth), true), { method: "MKCOL" });
-            if (!made.ok && made.status !== 405) {
-                throw await failure(`Could not create the folder "${names.slice(0, depth).join("/")}"`, made);
+            if (!made.ok && made.status !== 405 && !refused) {
+                refused = await notDone(`Could not create the folder "${names.slice(0, depth).join("/")}"`, made);
             }
             created = created || made.ok;
         }
-        return created ? send() : response;
+        // Another write may have created them meanwhile. A 500 may have another reason.
+        const again = created || refused || response.status !== 500 ? await send() : response;
+        if (refused && [404, 409, 500].includes(again.status)) {
+            throw refused;
+        }
+        return again;
     };
     const matchesServerEntry = async (path: string, checked: CheckedExpected): Promise<boolean> => {
         const current = await storage.entry(path);
@@ -405,9 +400,9 @@ export function fetchStorage(address: string): WikiStorage {
             throw missing(path);
         }
         if (!head.ok) {
-            throw await failure(`Could not read "${path}"`, head);
+            throw await notDone(`Could not read "${path}"`, head);
         }
-        const currentEtag = stripWeakEtag(head.headers.get("etag"));
+        const currentEtag = etagOf(head);
         if (currentEtag !== null) {
             if (currentEtag !== checked.etag) {
                 throw conflict(path);
@@ -431,7 +426,7 @@ export function fetchStorage(address: string): WikiStorage {
                 throw namedError("NotSupportedError", "The server does not list its files.");
             }
             if (!Array.isArray(entries)) {
-                throw await failure(names.length ? `Could not list "${path}"` : "Could not list the wiki's folder", entries.refused);
+                throw await notDone(names.length ? `Could not list "${path}"` : "Could not list the wiki's folder", entries.refused);
             }
             return entries.sort(byKindAndName);
         },
@@ -442,7 +437,7 @@ export function fetchStorage(address: string): WikiStorage {
                 throw notFound(path);
             }
             if (!response.ok) {
-                throw await failure(`Could not read "${path}"`, response);
+                throw await notDone(`Could not read "${path}"`, response);
             }
             return fileOf(response, names[names.length - 1], await response.blob());
         },
@@ -454,13 +449,13 @@ export function fetchStorage(address: string): WikiStorage {
                 throw notFound(path);
             }
             if (!response.ok) {
-                throw await failure(`Could not read "${path}"`, response);
+                throw await notDone(`Could not read "${path}"`, response);
             }
             const length = response.headers.get("content-length");
             const encoding = (response.headers.get("content-encoding") || "identity").trim().toLowerCase();
             const file = length !== null && encoding === "identity" ? null : await storage.read(path);
             const parsedTime = Date.parse(response.headers.get("last-modified") || "");
-            const etag = (file && file.etag) || stripWeakEtag(response.headers.get("etag"));
+            const etag = (file && file.etag) || etagOf(response);
             return {
                 kind: "file", name: names[names.length - 1], size: file ? file.size : Number(length),
                 lastModified: isNaN(parsedTime) ? 0 : parsedTime,
@@ -477,8 +472,8 @@ export function fetchStorage(address: string): WikiStorage {
             if (response.status === 412) {
                 throw exists(path);
             }
-            if (!response.ok) {
-                throw await failure(`Could not write "${path}"`, response);
+            if (!answersDone(response)) {
+                throw await notDone(`Could not write "${path}"`, response);
             }
         },
         async put(path, content, expected) {
@@ -519,10 +514,10 @@ export function fetchStorage(address: string): WikiStorage {
             if (response.status === 412) {
                 throw conflict(path);
             }
-            if (!response.ok) {
-                throw await failure(`Could not write "${path}"`, response);
+            if (!answersDone(response)) {
+                throw await notDone(`Could not write "${path}"`, response);
             }
-            const etag = stripWeakEtag(response.headers.get("etag"));
+            const etag = etagOf(response);
             const modified = Date.parse(response.headers.get("last-modified") || "");
             if (!etag && isNaN(modified)) {
                 return storage.entry(path).catch((): StorageEntry => ({
@@ -557,7 +552,7 @@ export function fetchStorage(address: string): WikiStorage {
                 if (head.ok) {
                     throw conflict(path);
                 }
-                throw await failure(`Could not delete "${path}"`, head);
+                throw await notDone(`Could not delete "${path}"`, head);
             }
             if (expected !== undefined) {
                 const checked = checkExpected(expected);
@@ -575,8 +570,8 @@ export function fetchStorage(address: string): WikiStorage {
             if (response.status === 412) {
                 throw conflict(path);
             }
-            if (!response.ok) {
-                throw await failure(`Could not delete "${path}"`, response);
+            if (!answersDone(response)) {
+                throw await notDone(`Could not delete "${path}"`, response);
             }
         }
     };
@@ -588,7 +583,7 @@ export function fetchStorage(address: string): WikiStorage {
 export function fileOf(response: Response, name: string, content: Blob): StorageFile {
     const modified = Date.parse(response.headers.get("last-modified") || "");
     const file = new File([content], name, { lastModified: isNaN(modified) ? Date.now() : modified }) as StorageFile;
-    const etag = stripWeakEtag(response.headers.get("etag"));
+    const etag = etagOf(response);
     if (etag) {
         Object.defineProperty(file, "etag", { value: etag, enumerable: true });
     }

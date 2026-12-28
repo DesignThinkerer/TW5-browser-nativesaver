@@ -75,7 +75,9 @@ export class World {
 		// If-Match, as TiddlyStow; `listing: false` opens the wiki at a folder's address instead of
 		// listing it, as the loader did before 0.41.0; `tiddlers` enables PUT/DELETE and SHA-256
 		// ETags under tiddlers/ and drafts/, and defaults to Boolean(listing). `webDav: true` is a
-		// WebDAV server instead, with rules of its own (serveWebDav).
+		// WebDAV server instead, with rules of its own (serveWebDav). `ifMatch: 'ignored'`: a PUT
+		// replaces the file whatever its If-Match says, as nginx; 'refused': no If-Match matches, as
+		// Apache with a file dated ahead of its clock, whose ETag is weak.
 		this.putServer = null;
 		this.fetches = []; // requests the page made to its server: { url, method, headers? }, and the body of a PROPFIND
 		this.offline = false;
@@ -283,6 +285,13 @@ export class FakeFileHandle extends FakeHandle {
 			world.failNextRead = false;
 			throw domError('NotReadableError', 'The file could not be read.');
 		}
+		// As Chrome: once the file has changed, what getFile() gave before cannot be read any more.
+		const content = () => {
+			if (world.files.get(this.path) !== file) {
+				throw domError('NotReadableError', 'The requested file could not be read.');
+			}
+			return file.content;
+		};
 		return {
 			path: this.path,
 			name: this.name,
@@ -290,13 +299,13 @@ export class FakeFileHandle extends FakeHandle {
 			lastModified: file.mtime,
 			text: async () => {
 				world.textReads++;
-				return file.content;
+				return content();
 			},
-			arrayBuffer: async () => new TextEncoder().encode(file.content).buffer,
+			arrayBuffer: async () => new TextEncoder().encode(content()).buffer,
 			slice: (start = 0, end = file.content.length) => ({
 				text: async () => {
 					world.headReads++;
-					return file.content.slice(start, end);
+					return content().slice(start, end);
 				}
 			})
 		};
@@ -483,6 +492,10 @@ class FakeBlob {
 	async arrayBuffer() {
 		return new TextEncoder().encode(this.content).buffer;
 	}
+
+	slice(start, end) {
+		return new FakeBlob([this.content.slice(start, end)]);
+	}
 }
 
 const STATUS_TEXTS = { 200: 'OK', 201: 'Created', 202: 'Accepted', 204: 'No Content', 207: 'Multi-Status', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 405: 'Method Not Allowed', 412: 'Precondition Failed', 500: 'Internal Server Error', 501: 'Not Implemented' };
@@ -548,7 +561,8 @@ class FakeDOMParser {
 // folder that exists (409, or `missingFolder`: 404 as rclone, 500 as nginx), which MKCOL creates
 // in a folder that exists; PROPFIND with Depth: 1 lists a folder, and a GET of its address does
 // not (404, or `folderPage`: 403 as nginx, 200 for a page as rclone and WsgiDAV). No ETag comes
-// with the answer to a PUT.
+// with the answer to a PUT. With `gzip`, a file is sent compressed as mod_deflate does: its ETag
+// ends in "-gzip", which If-Match does not take.
 async function serveWebDav({ world, server, method, headers, parts, path, file, options, answer, headersOf, etagMatches }) {
 	const isFolder = parts[parts.length - 1] === '';
 	const dir = path.replace(/\/$/, '');
@@ -624,6 +638,10 @@ async function serveWebDav({ world, server, method, headers, parts, path, file, 
 	if (method !== 'GET' && method !== 'HEAD') {
 		return answer(405, {}, 'Method Not Allowed');
 	}
+	if (file && server.gzip) {
+		const { 'content-length': size, etag, ...rest } = headersOf(file);
+		return answer(200, { ...rest, 'content-encoding': 'gzip', etag: etag.replace(/"$/, '-gzip"') }, method === 'GET' ? file.content : null);
+	}
 	return file ? answer(200, headersOf(file), method === 'GET' ? file.content : null) : answer(404, {}, 'Not Found');
 }
 
@@ -643,7 +661,7 @@ async function serveRequest(world, location, address, options = {}) {
 	}
 	const asked = { url: url.href, method };
 	if (Object.keys(headers).length) {
-		asked.headers = headers;
+		asked.headers = { ...headers };
 	}
 	if (method === 'PROPFIND') {
 		asked.body = options.body;
@@ -686,6 +704,12 @@ async function serveRequest(world, location, address, options = {}) {
 		return answer(405, { allow: 'GET, HEAD' }, 'Method Not Allowed');
 	}
 	const server = world.putServer;
+	if (server && server.ifMatch && method === 'PUT' && headers['if-match']) {
+		if (server.ifMatch === 'refused') {
+			return answer(412, {}, 'Precondition Failed');
+		}
+		delete headers['if-match'];
+	}
 	const hasTiddlers = Boolean(server && (server.tiddlers ?? server.listing));
 	const pathOf = parts => (world.served ? world.served + '/' : '') + parts.join('/');
 	const path = pathOf(parts);
@@ -828,8 +852,10 @@ async function serveRequest(world, location, address, options = {}) {
 }
 
 // One page load of the wiki in Chrome. Pass the same world and indexedDB to simulate a reload.
-// `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any.
-export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null } = {}) {
+// `revision` is the revision mark in the <head> of the HTML the page was loaded from, if any, and
+// `backup` whether that HTML has the mark of a backup.
+export function createBrowser({ url = 'https://example.com/wiki.html', world = new World(), indexedDB = new IDBFactory(), revision = null, backup = false } = {}) {
+	const backupMark = { remove: () => { backup = false; } };
 	const pick = async (kind, options) => {
 		world.pickerCalls.push({ kind, options });
 		if (!world.activation) {
@@ -1008,6 +1034,9 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 				if (selector === 'meta[name="tw-nativesaver-revision"]') {
 					return revision === null ? null : { content: revision, getAttribute: name => name === 'content' ? revision : null };
 				}
+				if (selector === 'meta[name="tw-nativesaver-backup"]') {
+					return backup ? backupMark : null;
+				}
 				if (selector === 'link[rel="manifest"]') {
 					return world.manifestLink ? {} : null;
 				}
@@ -1027,15 +1056,15 @@ export function createBrowser({ url = 'https://example.com/wiki.html', world = n
 		world.hidden = true;
 		pageListeners.filter(entry => entry.type === 'visibilitychange').forEach(entry => entry.listener({ type: 'visibilitychange' }));
 	};
+	const pageEvent = type => pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
 	const closePage = () => {
-		for (const type of ['pagehide', 'beforeunload']) {
-			pageListeners.filter(entry => entry.type === type).forEach(entry => entry.listener({ type }));
-		}
+		pageEvent('beforeunload');
+		pageEvent('pagehide');
 		for (const channel of [...windowChannels]) {
 			channel.close();
 		}
 	};
-	return { window, world, indexedDB, showPage, hidePage, closePage };
+	return { window, world, indexedDB, showPage, hidePage, pageEvent, closePage };
 }
 
 const SHIPPED_SETTINGS = readTid(new URL('../src/settings-data.tid', import.meta.url)).fields;
@@ -1144,7 +1173,7 @@ export function moduleLoader(window, requireMap = {}) {
 				throw new Error('Unexpected require: ' + id);
 			};
 			new Function('module', 'exports', 'require', 'window', 'console', 'alert', 'AbortSignal', '$tw', code)(
-				module, module.exports, require, window, quietConsole, window.alert, window.AbortSignal ?? AbortSignal, window.$tw);
+				module, module.exports, require, window, window.console ?? quietConsole, window.alert, window.AbortSignal ?? AbortSignal, window.$tw);
 		}
 		return loaded.get(name).exports;
 	};
@@ -1209,6 +1238,9 @@ export function wikiPage(body, revision = null) {
 	const mark = revision === null ? '' : '<meta name="tw-nativesaver-revision" content="' + revision + '">\n';
 	return '<!doctype html>\n<html lang="en">\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8" />\n' + mark + '<title>My Wiki</title>\n</head>\n<body>' + body + '</body>\n</html>\n';
 }
+
+// `page`, a wikiPage(), as the plugin keeps it as a backup: marked as one, and as another version.
+export const asBackup = page => page.replace(/(<meta name="tw-nativesaver-revision" content="[^"]*)">/, '$1 backup"><meta name="tw-nativesaver-backup" content="yes">');
 
 // The status tiddler of `wiki`, as the saver last wrote it.
 export const status = wiki => wiki.tiddlers.get(STATUS) || {};

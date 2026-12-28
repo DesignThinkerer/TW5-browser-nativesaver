@@ -9,7 +9,7 @@ local tab edits (L), and disk files in tiddlers/ and drafts/ (D).
 
 \*/
 
-import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, ManifestEntry, manifestIndex, refuseNodeFolder, serializeTiddler, snapshotFingerprintFromTiddlers, tiddlerFileName, TiddlerFilesManifest, tiddlerGroup } from "./format";
+import { canReadFromFolder, deserializeTiddlerFile, fileNameKey, hash128, ManifestEntry, manifestEntry, manifestIndex, manifestTitles, refuseNodeFolder, serializeTiddler, snapshotFingerprintFromTiddlers, tiddlerFileName, TiddlerFilesManifest, tiddlerGroup } from "./format";
 import { isSyncToolConflictFile, sameContent, showConflictAlert } from "./conflicts";
 import { PrebootHandoff, PrebootReadFile, PrebootScan } from "./open";
 import { clearSyncerEntry, expectedFromEntry, expectedFromFile, hasUnsyncedLocalChange, readBytesAndText, readOrNull, StorageEntry, TiddlerFilesStore, WikiStorage } from "./store";
@@ -24,35 +24,25 @@ export interface ReconcileOptions {
     preboot?: PrebootHandoff | null;
     storeInWiki: (fields: Record<string, any>) => void;
     deleteFromWiki: (title: string) => void;
-    hasOpenDraft: (title: string) => boolean;
+    // Whether a draft of a tiddler is open in the page, other than those in `except`.
+    hasOpenDraft: (title: string, except?: Set<string>) => boolean;
 }
 
-// `withoutFiles`: none of the manifest's files is in the folder, and nothing was done.
-export interface ReconcileResult { changedTitles: string[]; needsSnapshot: boolean; withoutFiles?: boolean; }
-
-export function prebootDraftBaseLookup(
-    preboot: PrebootHandoff | null
-): ((draftTitle: string, target: string) => { hash: string | null, tiddler: any | null, existed: boolean } | null) | undefined {
-    if (!preboot || !preboot.appliedInBoot) {
-        return undefined;
-    }
-    const mHashByTitle = new Map<string, string | null>();
-    for (const [title, , , hash] of Object.values(preboot.manifest.tiddlers)) {
-        mHashByTitle.set(title, hash);
-    }
-    const mDraftTitles = new Set<string>(Object.values(preboot.manifest.drafts).map(([draftTitle]) => draftTitle));
-    return (draftTitle, target) => mDraftTitles.has(draftTitle)
-        ? {
-            hash: mHashByTitle.has(target) ? (mHashByTitle.get(target) ?? null) : null,
-            tiddler: preboot.snapshotTiddlers.get(target) || null,
-            existed: mHashByTitle.has(target) || preboot.snapshotTiddlers.has(target)
-        }
-        : null;
-}
+// `withoutFiles`: none of the manifest's files is in the folder, and nothing was done. `restored`:
+// see openWithManifest.
+export interface ReconcileResult { changedTitles: string[]; needsSnapshot: boolean; withoutFiles?: boolean; restored?: boolean; }
 
 interface ParsedDiskItem { kind: "parsed"; diskEntry: StorageEntry; tiddler: any; title: string; hash: string; etag?: string; syncConflict: boolean; }
 interface UnchangedDiskItem { kind: "unchanged"; diskEntry: StorageEntry; mEntry: ManifestEntry; title: string; }
 type DiskCandidate = ParsedDiskItem | UnchangedDiskItem;
+
+// A file of the manifest that cannot be read any more, e.g. emptied by a sync tool, or with Git's
+// merge markers. Its tiddler is not deleted: the file counts as unchanged. With the manifest's
+// size and time, the next opening reads it again.
+function unreadableFile(folder: "tiddlers" | "drafts", name: string, mEntry: ManifestEntry): UnchangedDiskItem {
+    console.error(`nativesaver-tiddlers: "${folder}/${name}" cannot be read as a tiddler.`);
+    return { kind: "unchanged", diskEntry: { kind: "file", name, size: mEntry.size, lastModified: mEntry.mtime }, mEntry, title: mEntry.title };
+}
 
 function sameExactFields(a: any, b: any): boolean {
     if (a === b) {
@@ -104,7 +94,7 @@ async function scanStorageAgainstManifest(storage: WikiStorage, manifest: Tiddle
         const vanished = new Set<string>();
         const readMap: Record<string, PrebootReadFile> = Object.create(null);
         for (const entry of listing) {
-            const m = mIndex.get(fileNameKey(entry.name));
+            const m = manifestEntry(mIndex, entry.name);
             if (!(checkSync && isSyncToolConflictFile(entry.name)) && matchesManifestEntry(entry, m)) {
                 continue;
             }
@@ -129,58 +119,15 @@ async function scanStorageAgainstManifest(storage: WikiStorage, manifest: Tiddle
     return { backend: "handle", tiddlers: tRes.alive, drafts: dRes.alive, readTiddlers: tRes.readMap, readDrafts: dRes.readMap };
 }
 
-async function reconcileDraftsWithoutManifest(
-    wiki: any,
-    store: TiddlerFilesStore,
-    storage: WikiStorage,
-    storeInWiki: (fields: Record<string, any>) => void
-): Promise<string[]> {
-    const diskDrafts = await listFolderFiles(storage, "drafts");
-    store.setKnownDiskFiles("drafts", diskDrafts.map(e => e.name));
-    const lookup = (name: string) => wiki.getTiddler(name);
-    const changed: string[] = [];
-    for (const entry of diskDrafts) {
-        const tracked = store.allTitles("drafts").map(t => store.get("drafts", t)!).find(t => fileNameKey(t.file) === fileNameKey(entry.name));
-        if (tracked && tracked.size === entry.size && tracked.mtime === entry.lastModified && tracked.hash !== null) {
-            continue;
-        }
-        const file = await readOrNull(storage, `drafts/${entry.name}`);
-        if (!file) {
-            continue;
-        }
-        const { bytes, text } = await readBytesAndText(file);
-        const parsed = deserializeTiddlerFile(entry.name, text);
-        const title = parsed ? String(parsed.fields.title) : "";
-        if (!parsed || !canReadFromFolder(parsed, "drafts", lookup, wiki) || (wiki.tiddlerExists(title) && tiddlerGroup(wiki.getTiddler(title), lookup, wiki) !== "draft")) {
-            store.rememberDiskFile("drafts", entry.name);
-            continue;
-        }
-        if (hasUnsyncedLocalChange(wiki, title)) {
-            continue;
-        }
-        store.recordWritten("drafts", { file: entry.name, title, size: file.size, mtime: file.lastModified, hash: await hash128(bytes), etag: file.etag || entry.etag });
-        const current = wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null;
-        if (!sameExactFields(current, parsed)) {
-            storeInWiki(parsed.getFieldStrings());
-            changed.push(title);
-        }
-    }
-    return changed;
-}
-
+// Opening with a manifest. For one without, see openWithoutManifest.
 export async function reconcileOpening(options: ReconcileOptions): Promise<ReconcileResult> {
-    const { wiki, store, storage, manifest, snapshotTiddlers, snapshotDrafts, preboot, storeInWiki, deleteFromWiki, hasOpenDraft } = options;
+    const manifest = options.manifest!;
+    const { wiki, store, storage, snapshotTiddlers, snapshotDrafts, preboot, storeInWiki, deleteFromWiki, hasOpenDraft } = options;
 
     if (preboot && preboot.appliedInBoot) {
         store.resetTracked("tiddlers", preboot.trackedTiddlers || [], preboot.scan.tiddlers.map(e => e.name));
         store.resetTracked("drafts", preboot.trackedDrafts || [], preboot.scan.drafts.map(e => e.name));
         return { changedTitles: [], needsSnapshot: false };
-    }
-
-    if (!manifest) {
-        const tiddlerChanges = await store.reconcileSyncToolConflicts(storage, storeInWiki, hasOpenDraft);
-        const draftChanges = await reconcileDraftsWithoutManifest(wiki, store, storage, storeInWiki);
-        return { changedTitles: [...new Set([...tiddlerChanges, ...draftChanges])], needsSnapshot: tiddlerChanges.length > 0 };
     }
 
     const lookup = (name: string) => wiki.getTiddler(name);
@@ -192,23 +139,16 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     }
     const snapshotClean = Boolean(manifest.snapshot && manifest.snapshot === snapshotFingerprintFromTiddlers([...snapshotTiddlers.values(), ...snapshotDrafts.values()]));
 
-    const mTidByKey = manifestIndex(manifest.tiddlers);
-    const mTidByTitle = new Map<string, ManifestEntry>();
-    for (const entry of mTidByKey.values()) {
-        mTidByTitle.set(entry.title, entry);
-    }
-    const readTidByKey = new Map<string, PrebootReadFile>(Object.values(scan.readTiddlers).map(rf => [fileNameKey(rf.entry.name), rf]));
-
     const candidatesByTitle = new Map<string, DiskCandidate[]>();
     const addCandidate = (title: string, cand: DiskCandidate) => {
         const list = candidatesByTitle.get(title) || [];
         list.push(cand);
         candidatesByTitle.set(title, list);
     };
+    const unreadable = new Map<string, UnchangedDiskItem>();
     for (const diskEntry of scan.tiddlers) {
-        const key = fileNameKey(diskEntry.name);
-        const mEntry = mTidByKey.get(key);
-        const rf = readTidByKey.get(key);
+        const mEntry = manifestEntry(ownFiles, diskEntry.name);
+        const rf = scan.readTiddlers[diskEntry.name];
         if (!rf) {
             if (mEntry && mEntry.hash !== null) {
                 addCandidate(mEntry.title, { kind: "unchanged", diskEntry, mEntry, title: mEntry.title });
@@ -217,12 +157,18 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
         }
         const parsed = deserializeTiddlerFile(rf.entry.name, rf.text);
         const title = parsed ? String(parsed.fields.title) : "";
+        if (!parsed && mEntry && mEntry.hash !== null) {
+            unreadable.set(mEntry.title, unreadableFile("tiddlers", diskEntry.name, mEntry));
+            candidatesByTitle.set(mEntry.title, candidatesByTitle.get(mEntry.title) || []);
+            continue;
+        }
         if (!parsed || !canReadFromFolder(parsed, "tiddlers", lookup, wiki) || (wiki.tiddlerExists(title) && tiddlerGroup(wiki.getTiddler(title), lookup, wiki) !== "content")) {
             continue;
         }
         addCandidate(title, { kind: "parsed", diskEntry: rf.entry, tiddler: parsed, title, hash: rf.hash, etag: rf.etag, syncConflict: isSyncToolConflictFile(rf.entry.name) });
     }
 
+    const mTidByTitle = manifestTitles(manifest.tiddlers, scan.tiddlers, candidatesByTitle);
     const canonicalByTitle = new Map<string, DiskCandidate>();
     const extraDiskItems: ParsedDiskItem[] = [];
     for (const [title, group] of candidatesByTitle) {
@@ -232,6 +178,7 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
             || nonConflict.find(item => fileNameKey(item.diskEntry.name) === fileNameKey(tiddlerFileName(title, ".tid")))
             || nonConflict.find(item => fileNameKey(item.diskEntry.name) === fileNameKey(tiddlerFileName(title, ".json")))
             || nonConflict[0]
+            || unreadable.get(title)
             || null;
         if (canonical) {
             canonicalByTitle.set(title, canonical);
@@ -352,15 +299,43 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
         }
     };
 
+    const mDraftByKey = manifestIndex(manifest.drafts);
+    const diskDraftByTitle = new Map<string, { diskEntry: StorageEntry, parsed?: any, hash: string | null, etag?: string }>();
+    for (const diskEntry of scan.drafts) {
+        const mEntry = manifestEntry(mDraftByKey, diskEntry.name);
+        const rf = scan.readDrafts[diskEntry.name];
+        if (!rf) {
+            if (mEntry && mEntry.hash !== null) {
+                diskDraftByTitle.set(mEntry.title, { diskEntry, hash: mEntry.hash, etag: diskEntry.etag });
+            }
+            continue;
+        }
+        const parsed = deserializeTiddlerFile(rf.entry.name, rf.text);
+        const title = parsed ? String(parsed.fields.title) : "";
+        if (!parsed && mEntry && mEntry.hash !== null && !diskDraftByTitle.has(mEntry.title)) {
+            diskDraftByTitle.set(mEntry.title, { diskEntry: unreadableFile("drafts", diskEntry.name, mEntry).diskEntry, hash: mEntry.hash });
+        }
+        if (parsed && canReadFromFolder(parsed, "drafts", lookup, wiki) && (!wiki.tiddlerExists(title) || tiddlerGroup(wiki.getTiddler(title), lookup, wiki) === "draft")) {
+            diskDraftByTitle.set(title, { diskEntry: rf.entry, parsed, hash: rf.hash, etag: rf.etag });
+        }
+    }
+
+    const mDraftByTitle = manifestTitles(manifest.drafts, scan.drafts, diskDraftByTitle);
+    const isEditedHere = (title: string) => !sameExactFields(wiki.tiddlerExists(title) ? wiki.getTiddler(title) : null, snapshotDrafts.get(title)) || hasUnsyncedLocalChange(wiki, title);
+    // Drafts of the wiki file saved since, whose files are gone: the page drops them below, and they
+    // hold no tiddler back.
+    const goneDrafts = new Set([...mDraftByTitle.keys()].filter(title => !diskDraftByTitle.has(title) && !isEditedHere(title)));
+
     for (const title of allTitles) {
         const m = mTidByTitle.get(title) || null;
         const s = snapshotTiddlers.get(title) || null;
         const l = currentContent.get(title) || null;
-        const d = canonicalByTitle.get(title) || null;
+        let d = canonicalByTitle.get(title) || null;
 
         // Gone from both the wiki and its snapshot: the deletion is the snapshot's, e.g. made while turned off.
         const localEdited = !sameExactFields(l, s) || (Boolean(l || s) && hasUnsyncedLocalChange(wiki, title));
-        let snapshotEdited = false;
+        // In no file at all, e.g. where the folder has one of two names that differ by case only.
+        let snapshotEdited = Boolean(s && !m && !d);
         if (!snapshotClean) {
             if (!m) {
                 snapshotEdited = Boolean(s);
@@ -374,6 +349,10 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
             }
         }
         const oursChanged = localEdited || snapshotEdited;
+        if (oursChanged && d && d === unreadable.get(title)) {
+            // Not written over: an edit goes to a conflict copy, as for a file deleted elsewhere.
+            d = null;
+        }
         const diskChanged = !m ? Boolean(d) : !d ? true : d.kind === "unchanged" ? false : m.hash !== null ? d.hash !== m.hash : Boolean(s && !sameContent(d.tiddler, s));
 
         if (!oursChanged && !diskChanged) {
@@ -395,8 +374,10 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
                 needsSnapshot = true;
                 continue;
             }
-            if (!(l && sameContent(l, dp.tiddler)) && hasOpenDraft(title)) {
-                store.recordWritten("tiddlers", { file: dp.diskEntry.name, title, size: -1, mtime: -1, hash: null }, false);
+            if (!(l && sameContent(l, dp.tiddler)) && hasOpenDraft(title, goneDrafts)) {
+                // The page keeps the version it has, the manifest's, for the draft to be checked against.
+                const { size, mtime, hash } = m && m.hash !== null ? m : { size: -1, mtime: -1, hash: null };
+                store.recordWritten("tiddlers", { file: dp.diskEntry.name, title, size, mtime, hash }, false);
                 continue;
             }
             store.recordWritten("tiddlers", { file: dp.diskEntry.name, title, size: dp.diskEntry.size, mtime: dp.diskEntry.lastModified, hash: dp.hash, etag: dp.etag });
@@ -510,30 +491,6 @@ export async function reconcileOpening(options: ReconcileOptions): Promise<Recon
     }
 
     // Reconcile drafts/ without conflict copies: the conflict check runs when a draft is committed.
-    const mDraftByKey = manifestIndex(manifest.drafts);
-    const mDraftByTitle = new Map<string, ManifestEntry>();
-    for (const entry of mDraftByKey.values()) {
-        mDraftByTitle.set(entry.title, entry);
-    }
-    const readDraftByKey = new Map<string, PrebootReadFile>(Object.values(scan.readDrafts).map(rf => [fileNameKey(rf.entry.name), rf]));
-    const diskDraftByTitle = new Map<string, { diskEntry: StorageEntry, parsed?: any, hash: string | null, etag?: string }>();
-    for (const diskEntry of scan.drafts) {
-        const key = fileNameKey(diskEntry.name);
-        const mEntry = mDraftByKey.get(key);
-        const rf = readDraftByKey.get(key);
-        if (!rf) {
-            if (mEntry && mEntry.hash !== null) {
-                diskDraftByTitle.set(mEntry.title, { diskEntry, hash: mEntry.hash, etag: diskEntry.etag });
-            }
-            continue;
-        }
-        const parsed = deserializeTiddlerFile(rf.entry.name, rf.text);
-        const title = parsed ? String(parsed.fields.title) : "";
-        if (parsed && canReadFromFolder(parsed, "drafts", lookup, wiki) && (!wiki.tiddlerExists(title) || tiddlerGroup(wiki.getTiddler(title), lookup, wiki) === "draft")) {
-            diskDraftByTitle.set(title, { diskEntry: rf.entry, parsed, hash: rf.hash, etag: rf.etag });
-        }
-    }
-
     store.resetTracked("drafts", [], scan.drafts.map(e => e.name));
     for (const [title, item] of diskDraftByTitle) {
         store.recordWritten("drafts", { file: item.diskEntry.name, title, size: item.diskEntry.size, mtime: item.diskEntry.lastModified, hash: item.hash, etag: item.etag }, false);

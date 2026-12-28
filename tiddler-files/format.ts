@@ -19,6 +19,10 @@ const { isCode, isContent } = hasSaver ? saverMerge : { isCode: () => false, isC
 
 export const MANIFEST_ID = "nativesaver-tiddlers-manifest";
 
+// What Native Saver puts in the backups it writes, and a save of the wiki does not have: the page is
+// a backup, opened from its own file or put back in place of the wiki file.
+export const BACKUP_MARK = '<meta name="tw-nativesaver-backup" content="yes">';
+
 export type TiddlerGroup = "ephemeral" | "code" | "draft-of-code" | "draft" | "content";
 
 export type TiddlerExtension = ".tid" | ".json";
@@ -51,6 +55,8 @@ export interface TiddlerFilesManifest {
     tiddlers: Record<string, ManifestTuple>;
     drafts: Record<string, ManifestTuple>;
     snapshot?: string;
+    // The page that saved the wiki file writes the tiddler files too.
+    files?: true;
 }
 
 export interface ManifestEntry {
@@ -87,7 +93,7 @@ export function isSnapshotOnlyTitle(title: string): boolean {
 }
 
 // Wraps plain field objects in $tw.Tiddler so tags are parsed and field helpers exist.
-function asTiddler(value: any): any | null {
+export function asTiddler(value: any): any | null {
     if (!value || typeof value !== "object") {
         return null;
     }
@@ -113,17 +119,12 @@ function lookupPackedShadow(wiki: any, target: string): any | null {
         return null;
     }
     let found: any | null = null;
-    wiki.each((tiddler: any) => {
-        if (found || !tiddler || !tiddler.fields || !tiddler.fields["plugin-type"] || typeof tiddler.fields.text !== "string") {
-            return;
-        }
-        try {
-            const parsed = JSON.parse(tiddler.fields.text);
-            const sub = parsed && parsed.tiddlers && parsed.tiddlers[target];
-            if (sub && typeof sub === "object") {
-                found = asTiddler({ title: target, ...sub });
-            }
-        } catch {
+    // getSubTiddler() reads each plugin as TiddlyWiki has parsed it. The tiddlers a plugin packs
+    // can be without their title.
+    wiki.each((tiddler: any, title: string) => {
+        const packed = !found && tiddler.fields["plugin-type"] ? wiki.getSubTiddler(title, target) : null;
+        if (packed) {
+            found = new $tw.Tiddler(packed, { title: target });
         }
     });
     return found;
@@ -456,9 +457,10 @@ export function parseManifest(jsonText: string): TiddlerFilesManifest | null {
     const snapshot = typeof candidate.snapshot === "string" && /^[0-9a-f]{16}$/.test(candidate.snapshot)
         ? candidate.snapshot
         : undefined;
-    return snapshot
-        ? { version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts, snapshot }
-        : { version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts };
+    return {
+        version: 1, tiddlers: candidate.tiddlers, drafts: candidate.drafts,
+        ...(snapshot ? { snapshot } : {}), ...(candidate.files === true ? { files: true } : {})
+    };
 }
 
 const MANIFEST_SCRIPT_RE = /<script\b[^>]*\bid=["']nativesaver-tiddlers-manifest["'][^>]*>([\s\S]*?)<\/script>/i;
@@ -469,13 +471,30 @@ export function extractManifest(html: string): TiddlerFilesManifest | null {
 }
 
 // Index a manifest section ("tiddlers" or "drafts") by NFC + lowercase filename so folder
-// listings from case-insensitive or NFD filesystems match their manifest entry.
+// listings from case-insensitive or NFD filesystems match their manifest entry, and by the name
+// itself: Linux allows two that differ by case only. Look a file up with manifestEntry().
 export function manifestIndex(section: Record<string, ManifestTuple>): Map<string, ManifestEntry> {
-    const map = new Map<string, ManifestEntry>();
-    for (const [file, [title, size, mtime, hash]] of Object.entries(section)) {
-        map.set(fileNameKey(file), { file, title, size, mtime, hash });
-    }
-    return map;
+    const entries = Object.entries(section).map(([file, [title, size, mtime, hash]]) => ({ file, title, size, mtime, hash }));
+    return new Map<string, ManifestEntry>([...entries.map(e => [fileNameKey(e.file), e] as const), ...entries.map(e => [e.file, e] as const)]);
+}
+
+// The entries of a manifest section by title. On Windows and macOS, a folder has one of two files
+// whose names differ by case only, with what either held. The tiddler that is in no file then
+// (`held`: the titles in the files) was not deleted: it is left out, and is written to a file again.
+export function manifestTitles(section: Record<string, ManifestTuple>, listing: { name: string }[], held: Map<string, unknown>): Map<string, ManifestEntry> {
+    const listed = new Map<string, number>(), expected = new Map<string, number>();
+    const count = (counts: Map<string, number>, file: string) => counts.set(fileNameKey(file), (counts.get(fileNameKey(file)) || 0) + 1);
+    listing.forEach(({ name }) => count(listed, name));
+    Object.keys(section).forEach(file => count(expected, file));
+    const isLeftOut = ({ file, title }: ManifestEntry) => {
+        const found = listed.get(fileNameKey(file)) || 0;
+        return !held.has(title) && found > 0 && found < expected.get(fileNameKey(file))!;
+    };
+    return new Map([...manifestIndex(section).values()].filter(entry => !isLeftOut(entry)).map(entry => [entry.title, entry] as const));
+}
+
+export function manifestEntry(index: Map<string, ManifestEntry>, file: string): ManifestEntry | undefined {
+    return index.get(file) || index.get(fileNameKey(file));
 }
 
 // 64-bit FNV-1a fingerprint over sorted "content" and "draft" tiddlers and their serialized field

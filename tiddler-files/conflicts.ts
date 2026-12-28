@@ -8,20 +8,10 @@ filename detection, alert notices, and draft base-revision tracking.
 
 \*/
 
-let alertCounter = 0;
+import { asTiddler } from "./format";
+import type { WikiStorage } from "./store";
 
-function asTiddler(value: any): any | null {
-    if (!value || typeof value !== "object") {
-        return null;
-    }
-    if (value.fields && typeof value.getFieldStrings === "function") {
-        return typeof value.fields.title === "string" && value.fields.title.length > 0 ? value : null;
-    }
-    if (typeof value.title !== "string" || value.title.length === 0) {
-        return null;
-    }
-    return new $tw.Tiddler(value);
-}
+let alertCounter = 0;
 
 // Compares tiddler fields excluding bookkeeping metadata so modified-time/revision noise alone
 // does not trigger false conflict copies.
@@ -108,6 +98,24 @@ export function makeConflictCopy(tiddler: any, hasTitle: (title: string) => bool
         overrides["conflict-tags"] = $tw.utils.stringifyList(merged);
     }
     return new $tw.Tiddler(twTiddler, overrides);
+}
+
+// Writes `tiddlers` to one file that the user can import, and gives its path. No file is replaced:
+// one written in the same millisecond, e.g. by another tab, has that name.
+export async function keepInBackups(storage: WikiStorage, tiddlers: any[]): Promise<string> {
+    const text = JSON.stringify(tiddlers.map(tiddler => tiddler.getFieldStrings()), null, 4);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    for (let n = 1; ; n++) {
+        const path = `backups/replaced-tiddlers.${stamp}${n > 1 ? `-${n}` : ""}.json`;
+        try {
+            await storage.write(path, text);
+            return path;
+        } catch (err: any) {
+            if (!err || err.name !== "ExistsError" || n > 9) {
+                throw err;
+            }
+        }
+    }
 }
 
 export function showConflictAlert(wiki: any, message: string): string {
@@ -239,9 +247,9 @@ export class DraftRevisions {
         }
     }
 
-    hasActiveDraftFor(targetTitle: string): boolean {
-        for (const entry of this.active.values()) {
-            if (entry.originalTarget === targetTitle || entry.currentTarget === targetTitle) {
+    hasActiveDraftFor(targetTitle: string, except?: Set<string>): boolean {
+        for (const [draftTitle, entry] of this.active) {
+            if ((entry.originalTarget === targetTitle || entry.currentTarget === targetTitle) && !(except && except.has(draftTitle))) {
                 return true;
             }
         }
@@ -276,7 +284,8 @@ export class DraftRevisions {
             this.active.delete(draftTitle);
             if (entry.currentTarget && changes[entry.currentTarget] && !changes[entry.currentTarget].deleted && wiki.tiddlerExists(entry.currentTarget)) {
                 const targetHash = entry.currentTargetBaseHash !== null ? entry.currentTargetBaseHash : getBaseHash(entry.currentTarget);
-                this.pendingSaves.set(entry.currentTarget, {
+                // Of two drafts of it before it is saved, the first tells the version they come from.
+                this.pendingSaves.set(entry.currentTarget, this.pendingSaves.get(entry.currentTarget) || {
                     tracked: Boolean(entry.currentTargetExisted || targetHash !== null || isTracked(entry.currentTarget)),
                     baseHash: targetHash,
                     baseTiddler: entry.currentTargetBaseTiddler
@@ -292,6 +301,11 @@ export class DraftRevisions {
                 }
             }
         }
+    }
+
+    // For a draft that the files take away: its tiddler, if it changes too, was not saved from it.
+    forget(draftTitle: string) {
+        this.active.delete(draftTitle);
     }
 
     consumeForSave(title: string): PendingBase | null {
@@ -310,10 +324,13 @@ export class DraftRevisions {
         return entry;
     }
 
-    clear() {
-        this.active.clear();
-        this.pendingSaves.clear();
-        this.pendingDeletes.clear();
+    // TiddlyWiki's syncer tries a failed save or deletion again: it is then checked against the
+    // same base, also where the tiddler was written again meanwhile. Not where it was deleted.
+    keepForRetry(wiki: any, title: string, task: "save" | "delete", base: PendingBase | null) {
+        const pending = task === "save" ? this.pendingSaves : this.pendingDeletes;
+        if (base && wiki.tiddlerExists(title) === (task === "save")) {
+            pending.set(title, base);
+        }
     }
 }
 
@@ -387,23 +404,33 @@ export function matchesDiskBase(
 
 export class FallbackCoordinator {
     private codeSnapshotQueued = false;
+    private codeEdited = false;
     private fallbackSaveQueued = false;
     private fallbackAutosaveWanted = false;
     private fallbackPendingCount = 0;
     private fallbackDirty = false;
     private lastObservedSave = "";
+    // The last change of the wiki as the syncer handed over code: that code came no later.
+    private codeChange = 0;
+    // The last change before the tiddlers were first written to files, or the one before it when no
+    // save had that one. Until the wiki file is saved with the files' manifest, the next opening
+    // does not read what changed in them since.
+    changeBeforeExport = Infinity;
 
     constructor(
         private readonly wiki: any,
         private readonly isActive: () => boolean,
-        private readonly isDestroyed: () => boolean
+        private readonly isDestroyed: () => boolean,
+        private readonly changedSinceSave: (change?: number) => boolean,
+        private readonly lastChange: () => number
     ) {
         const status = this.wiki.getTiddler(SAVER_STATUS);
         this.lastObservedSave = status && status.fields ? String(status.fields["last-saved"] || "") : "";
     }
 
-    unloadWarning(event: any): string | undefined {
-        if (!this.isDestroyed() && !this.isActive() && this.isDirty()) {
+    // `codeUnsaved`: while the tiddlers have their files, only an edit of code can be in none.
+    unloadWarning(event: any, codeUnsaved: boolean): string | undefined {
+        if (!this.isDestroyed() && (codeUnsaved || (!this.isActive() && this.isDirty()))) {
             const msg = typeof $tw !== "undefined" && $tw.language && typeof $tw.language.getString === "function"
                 ? $tw.language.getString("UnsavedChangesWarning")
                 : "You have unsaved changes";
@@ -415,18 +442,31 @@ export class FallbackCoordinator {
         return undefined;
     }
 
-    triggerCodeSnapshot(saveSnapshot: () => Promise<boolean>, onResult: (saved: boolean) => void) {
+    // `edited`: for code, not for the files' manifest alone.
+    triggerCodeSnapshot(edited: boolean, saveSnapshot: () => Promise<boolean>, onResult: (saved: boolean) => void) {
+        this.codeEdited = this.codeEdited || edited;
         if (this.codeSnapshotQueued) {
             return;
         }
         this.codeSnapshotQueued = true;
         Promise.resolve().then(() => {
             this.codeSnapshotQueued = false;
+            // Now that the saver has counted it.
+            this.codeChange = this.codeEdited ? this.lastChange() : this.codeChange;
+            this.codeEdited = false;
             if (this.isDestroyed() || !this.isActive()) {
                 return;
             }
             void saveSnapshot().then(onResult);
         });
+    }
+
+    // Whether no save of the wiki file has the code that the syncer handed over last, or the first
+    // manifest once something changed.
+    codeUnsaved(): boolean {
+        // Writing the files counted a change itself.
+        const exported = this.changeBeforeExport + 1;
+        return this.changedSinceSave(this.codeChange) || (this.changedSinceSave(exported) && this.lastChange() > exported);
     }
 
     isDirty(): boolean {
@@ -449,18 +489,21 @@ export class FallbackCoordinator {
         }
     }
 
-    onStatusChange() {
+    // Returns whether the wiki file was saved since the last call.
+    onStatusChange(): boolean {
         const status = this.wiki.getTiddler(SAVER_STATUS);
         const lastSaved = status && status.fields ? String(status.fields["last-saved"] || "") : "";
-        if (lastSaved && lastSaved !== this.lastObservedSave) {
-            this.lastObservedSave = lastSaved;
-            this.fallbackDirty = false;
-            const handler = typeof $tw !== "undefined" && $tw.saverHandler;
-            if (handler) {
-                handler.numChanges = 0;
-            }
-            this.syncDirtyDom();
+        if (!lastSaved || lastSaved === this.lastObservedSave) {
+            return false;
         }
+        this.lastObservedSave = lastSaved;
+        this.fallbackDirty = !this.isActive() && this.changedSinceSave();
+        const handler = typeof $tw !== "undefined" && $tw.saverHandler;
+        if (handler) {
+            handler.numChanges = 0;
+        }
+        this.syncDirtyDom();
+        return true;
     }
 
     syncDirtyDom() {

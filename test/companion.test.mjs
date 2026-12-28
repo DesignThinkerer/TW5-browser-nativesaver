@@ -54,7 +54,8 @@ before(async () => {
 	writeFileSync(join(folder, 'tiddlers', 'file-uploads.json'), readFileSync(new URL('../demo/tiddlers/file-uploads.json', import.meta.url)));
 	writeFileSync(join(folder, 'tiddlers', 'saver-folder.js'), [
 		'/*\\', 'title: ' + SAVER_FOLDER, 'type: application/javascript', 'module-type: library', '\\*/',
-		'exports.wikiStorage = function() { return Promise.resolve($tw.testWikiStorage || null); };', ''
+		'exports.wikiStorage = function() { return Promise.resolve($tw.testWikiStorage || null); };',
+		'exports.isPeerChange = function(title) { return title === $tw.testPeerChange; };', ''
 	].join('\n'));
 	$tw = require(core + '/boot/boot.js').TiddlyWiki();
 	$tw.boot.argv = [folder];
@@ -334,6 +335,35 @@ describe('starting the uploads, on ' + core, () => {
 		assert.deepEqual(titles(sent[0]), ['my photo.png'], 'the tiddlers that File Uploads\' filter gives');
 	});
 
+	test('sends every title, whatever is in it: File Uploads takes a filter, where brackets, quotes, "+" and "-" have a meaning', async () => {
+		await start();
+		const names = ['a.png', 'my photo [1].png', 'image[2].png', '-1.png', '+1.png', '~x.png', 'it\'s "one".png', 'say "hi" [3].png', 'it\'s [4].png', '{b}.png', 'z.png'];
+		names.forEach(name => image(name));
+		// No filter can name this one: it does not hold back the others.
+		image('it\'s "both" [5].png');
+		await settle();
+		assert.equal(sent.length, 1);
+		assert.deepEqual(titles(sent[0]).sort(), names.sort());
+	});
+
+	test('leaves an image added in another tab to that tab, until it changes here', async () => {
+		await start();
+		$tw.testPeerChange = 'photo.png';
+		try {
+			image('photo.png');
+			image('mine.png');
+			await settle();
+		} finally {
+			$tw.testPeerChange = null;
+		}
+		$tw.wiki.addTiddler({ title: 'Other', text: 'x' });
+		await settle();
+		assert.deepEqual(sent.map(titles), [['mine.png']]);
+		image('photo.png', 'B'.repeat(120000));
+		await settle();
+		assert.deepEqual(titles(sent[1]), ['photo.png']);
+	});
+
 	test('waits while they cannot be written, and sends once the saver says they can', async () => {
 		await start();
 		$tw.testWikiStorage = null;
@@ -457,6 +487,37 @@ describe('starting the uploads, on ' + core, () => {
 		} finally {
 			$tw.wiki.deleteTiddler('$:/config/nativesaver-files/folder');
 			found.forEach(title => $tw.wiki.deleteTiddler(title));
+		}
+	});
+
+	test('tells once that the files beside the wiki are not encrypted, while it has a password', async () => {
+		await start();
+		const TOLD = `The files beside the wiki are not encrypted: they open without its password. To put them back into the wiki, see the settings of [[Native Saver Companion|${P}]].`;
+		const MARK = '$:/config/nativesaver-files/told-not-encrypted';
+		const told = change => alertsOf(async () => { change(); await settle(); });
+		const point = (title, _canonical_uri, fields = {}) => $tw.wiki.addTiddler({ title, type: 'image/png', text: '', _canonical_uri, ...fields });
+		const DRAFT = "Draft of 'web.png'";
+		try {
+			assert.deepEqual(await told(() => point('photo.png', 'files/photo.png')), [], 'no password');
+			assert.equal($tw.wiki.tiddlerExists(MARK), false);
+			assert.deepEqual(await told(() => $tw.crypto.setPassword('secret')), [TOLD], 'a password, with a file already there');
+			assert.deepEqual(await told(() => point('other.png', 'files/other.png')), [], 'told already');
+			// The wiki keeps that it was told, for the next openings. One that had both before this version was not.
+			assert.equal($tw.wiki.getTiddlerText(MARK), 'yes');
+			assert.deepEqual(await told(() => $tw.wiki.deleteTiddler(MARK)), [TOLD], 'a wiki that had both already');
+			// Without the password, that stays: an open tab that has none yet would undo it in the others.
+			await told(() => { $tw.crypto.setPassword(null); $tw.wiki.deleteTiddler('photo.png'); $tw.wiki.deleteTiddler('other.png'); });
+			assert.equal($tw.wiki.getTiddlerText(MARK), 'yes');
+			// Another wiki, with a password and no file but one on the web, whose address is being typed:
+			// nothing to tell.
+			$tw.wiki.deleteTiddler(MARK);
+			assert.deepEqual(await told(() => { point('web.png', 'https://example.com/web.png'); point(DRAFT, 'htt', { 'draft.of': 'web.png', 'draft.title': 'web.png' }); $tw.crypto.setPassword('secret'); }), []);
+			assert.deepEqual(await told(() => point('photo.png', 'files/photo.png')), [TOLD], 'its first file');
+		} finally {
+			$tw.crypto.setPassword(null);
+			$tw.wiki.deleteTiddler(DRAFT);
+			$tw.wiki.deleteTiddler(MARK);
+			await settle();
 		}
 	});
 
@@ -611,12 +672,44 @@ describe('the files moved out, on ' + core, () => {
 		assert.equal(world.content('notes/files/used.png'), 'PNG\u00e9');
 	});
 
+	test('puts back a file of a type TiddlyWiki does not know as text when it is text, else as base64, e.g. a QuickTime video', async () => {
+		moved();
+		const bytes = { 'clip.mov': [0x52, 0xff, 0xfb, 0x90], 'black.bmp': [0x42, 0x4d, 0, 0, 1], 'config.yaml': [...Buffer.from('a: \u00e9')], 'old.org': [0x6f, 0xe9] };
+		$tw.testWikiStorage = { read: async path => new Blob([Uint8Array.from(bytes[path.replace('files/', '')])]) };
+		const types = { 'clip.mov': 'video/quicktime', 'black.bmp': 'image/x-bmp', 'config.yaml': 'application/x-yaml', 'old.org': 'text/org' };
+		for (const [name, type] of Object.entries(types)) {
+			$tw.wiki.addTiddler({ title: name, type, text: '', _canonical_uri: 'files/' + name });
+		}
+		await files().putBack();
+		for (const name of ['clip.mov', 'black.bmp']) {
+			assert.equal($tw.wiki.getTiddlerText(name), Buffer.from(bytes[name]).toString('base64'));
+		}
+		assert.equal($tw.wiki.getTiddlerText('config.yaml'), 'a: \u00e9');
+		assert.equal($tw.wiki.getTiddlerText('old.org'), 'o\ufffd', 'its type says that it is text');
+		Object.keys(types).forEach(name => $tw.wiki.deleteTiddler(name));
+	});
+
 	test('says when a file cannot be read, and keeps its tiddler as it is', async () => {
 		const world = moved();
 		world.files.delete('notes/files/used.png');
 		await files().putBack();
 		assert.equal($tw.wiki.getTiddler('Used').fields._canonical_uri, 'files/used.png');
 		assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 1 file back into its tiddler. It stays beside the wiki. Could not read: files/used.png. Moving files out is now disabled.');
+	});
+
+	test('in a wiki with a password, says that the files left beside it are not encrypted', async () => {
+		$tw.crypto.setPassword('secret');
+		try {
+			moved();
+			await files().putBack();
+			assert.equal($tw.wiki.getTiddlerText(T + 'put-back'), 'Put 2 files back into their tiddlers. They stay beside the wiki, not encrypted. Moving files out is now disabled.');
+			const world = moved();
+			world.files.delete('notes/files/used.png');
+			await files().putBack();
+			assert.match($tw.wiki.getTiddlerText(T + 'put-back'), /^Put 1 file back into its tiddler\. It stays beside the wiki, not encrypted\. /);
+		} finally {
+			$tw.crypto.setPassword(null);
+		}
 	});
 
 	test('puts back the files of another folder beside the wiki too, e.g. the one set before', async () => {
@@ -860,6 +953,19 @@ describe('the companion plugin in TiddlyWiki, on ' + core, () => {
 			before ? $tw.wiki.addTiddler(before) : $tw.wiki.deleteTiddler(CAN_MOVE);
 			$tw.wiki.deleteTiddler(NOT_MOVED);
 		}
+	});
+
+	test('its settings say that the files are not encrypted, while the wiki has a password', () => {
+		const text = () => render(P + '/settings').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+		const note = /The wiki has a password, but the files moved out are not encrypted: they open without it(?! ?\.)/;
+		assert.doesNotMatch(text(), note);
+		$tw.crypto.setPassword('secret');
+		try {
+			assert.match(text(), note);
+		} finally {
+			$tw.crypto.setPassword(null);
+		}
+		assert.doesNotMatch(text(), note);
 	});
 
 	test('adds the library that has File Uploads to "Get more plugins", as the tiddler its site gives', () => {

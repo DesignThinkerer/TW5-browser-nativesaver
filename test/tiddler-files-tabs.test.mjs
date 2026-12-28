@@ -4,7 +4,7 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { wikiPage, World } from './harness.mjs';
-import { bootCore, CORES, rigFor, sleep, until } from './tiddler-files-rig.mjs';
+import { bootCore, CORES, reopenFor, rigFor, sleep, storeOf, until } from './tiddler-files-rig.mjs';
 
 const ADDRESS = 'https://me.github.io/loader/w/folder/wiki.html';
 const SYNCED = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes', 'sync-tabs?': 'yes' };
@@ -45,8 +45,9 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 		const html = world.content('folder/wiki.html');
 		return {
 			world, tabA,
-			open: () => {
-				const tab = rigFor($tw)({ ...options, manifestHtml: html, revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html)[1] });
+			// `page`: the wiki file it gets.
+			open: (page = html) => {
+				const tab = rigFor($tw)({ ...options, ...(page === html ? {} : { tiddlers: storeOf(page).filter(({ title }) => title === 'Shared') }), manifestHtml: page, revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(page)[1] });
 				tabs.push(tab);
 				return tab;
 			},
@@ -295,6 +296,195 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 		}
 	});
 
+	// "Done" in a draft, opened before the other tab's edit came in, whose first request fails.
+	for (const [name, target] of [['saves', 'Shared'], ['renames', 'Renamed']]) {
+		test(`in sync: a draft that ${name} the tiddler keeps the other tab's version, also when the first try fails`, async () => {
+			const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': target, text: 'v1 and a line of A' };
+			const { world, tabA, tabB, file, close } = await twoTabs(SYNCED);
+			try {
+				tabA.wiki.addTiddler(DRAFT);
+				await tabA.flushAndWait();
+				tabB.wiki.addTiddler({ title: 'Shared', text: 'v2 of B' });
+				await tabB.flushAndWait();
+				await until(() => tabA.wiki.getTiddlerText('Shared') === 'v2 of B' && revision(tabA, 'Shared') === revision(tabB, 'Shared'), 'tab A gets the edit of tab B, and its revision');
+				await tabA.flushAndWait();
+
+				// The server fails for the tiddler's file, as when it cannot be reached for a moment.
+				world.answerWith = (method, path) => (path === 'tiddlers/Shared.tid' ? { status: 503, headers: {} } : null);
+				const task = target === 'Shared' ? 'saveTiddler' : 'deleteTiddler';
+				const run = tabA.adaptor[task].bind(tabA.adaptor);
+				let failed = 0;
+				tabA.adaptor[task] = (what, callback, ...rest) => run(what, (err, ...results) => {
+					failed += err ? 1 : 0;
+					callback(err, ...results);
+				}, ...rest);
+				tabA.wiki.addTiddler({ title: target, text: DRAFT.text });
+				if (target !== 'Shared') {
+					tabA.wiki.deleteTiddler('Shared');
+				}
+				tabA.wiki.deleteTiddler(DRAFT.title);
+				await until(() => failed > 0, 'the first try fails');
+				world.answerWith = null;
+				await tabA.flushAndWait();
+
+				assert.ok(file()?.endsWith('\n\nv2 of B'), 'the file has the version of tab B: ' + file());
+				assert.equal(tabA.wiki.getTiddlerText('Shared'), 'v2 of B');
+				const kept = target === 'Shared' ? copiesOf(tabA, 'Shared') : ['Renamed'];
+				assert.deepEqual(kept.map(title => tabA.wiki.getTiddlerText(title)), [DRAFT.text], 'and what tab A wrote is kept');
+				assert.equal(tabA.alerts().length, 1);
+			} finally {
+				close();
+			}
+		});
+	}
+
+	// While the server cannot be reached, the user goes on: another "Done" before the first is saved.
+	test('in sync: a draft opened before the other tab\'s edit came in keeps that edit, also when the tiddler is edited again before its first save goes through', async () => {
+		const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': 'Shared' };
+		const { world, tabA, tabB, file, close } = await twoTabs(SYNCED);
+		const gets = (tab, other, text) => until(() => tab.wiki.getTiddlerText('Shared') === text && revision(tab, 'Shared') === revision(other, 'Shared'), 'the tab gets ' + text);
+		const failOnce = async edit => {
+			let failed = 0;
+			const run = tabA.adaptor.saveTiddler;
+			tabA.adaptor.saveTiddler = function(what, callback, ...rest) {
+				return run.call(this, what, (err, ...results) => {
+					failed += err ? 1 : 0;
+					callback(err, ...results);
+				}, ...rest);
+			};
+			world.answerWith = (method, path) => (/^(tiddlers|drafts)\/./.test(path) ? { status: 503, headers: {} } : null);
+			edit();
+			await until(() => failed > 0, 'the first try fails');
+			tabA.adaptor.saveTiddler = run;
+		};
+		const done = text => {
+			tabA.wiki.addTiddler({ title: 'Shared', text });
+			tabA.wiki.deleteTiddler(DRAFT.title);
+		};
+		try {
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'v1 and a line of A' });
+			await tabA.flushAndWait();
+			tabB.wiki.addTiddler({ title: 'Shared', text: 'v2 of B' });
+			await tabB.flushAndWait();
+			await gets(tabA, tabB, 'v2 of B');
+			await tabA.flushAndWait();
+
+			await failOnce(() => done('v1 and a line of A'));
+			for (const text of ['v1 and a line of A', 'v1 and a line of A, longer']) {
+				tabA.wiki.addTiddler({ ...DRAFT, text });
+				await sleep(15);
+			}
+			done('v1 and a line of A, longer');
+			await sleep(15);
+			world.answerWith = null;
+			await tabA.flushAndWait();
+			assert.ok(file()?.endsWith('\n\nv2 of B'), 'the file has the version of tab B: ' + file());
+			assert.deepEqual(copiesOf(tabA, 'Shared').map(title => tabA.wiki.getTiddlerText(title)), ['v1 and a line of A, longer']);
+
+			// An edit that fails, and that the other tab's next one replaces: a draft of that one is saved over it.
+			await failOnce(() => tabA.wiki.addTiddler({ ...DRAFT, text: 'v2 of B' }));
+			await sleep(15);
+			world.answerWith = null;
+			await tabA.flushAndWait();
+			await failOnce(() => done('v2 of B and A'));
+			world.answerWith = null;
+			tabB.wiki.addTiddler({ title: 'Shared', text: 'v3 of B' });
+			await tabB.flushAndWait();
+			await gets(tabA, tabB, 'v3 of B');
+			await tabA.flushAndWait();
+			const copies = copiesOf(tabA, 'Shared').length;
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'v3 of B' });
+			await tabA.flushAndWait();
+			done('v3 of B and A');
+			await tabA.flushAndWait();
+			assert.ok(file()?.endsWith('\n\nv3 of B and A'), file());
+			assert.equal(copiesOf(tabA, 'Shared').length, copies, 'no conflict');
+		} finally {
+			close();
+		}
+	});
+
+	test('in sync: a draft open in two tabs, which one goes on with, comes back as that tab left it', async () => {
+		const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': 'Shared' };
+		const { world, tabA, open, close } = await oneTab(SYNCED);
+		let next = null;
+		try {
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'first line' });
+			await tabA.flushAndWait();
+			// It reads the draft in its file.
+			const tabB = open();
+			await tabB.flushAndWait();
+			assert.equal(tabB.wiki.getTiddlerText(DRAFT.title), 'first line');
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'first line, second line' });
+			await tabA.flushAndWait();
+			await sleep(25);
+			assert.equal(tabA.runUnloadTasks().messages.length, 0, 'the draft has its file: tab A closes without a question');
+			tabA.close();
+			tabB.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			await tabB.flushAndWait();
+			tabB.close();
+
+			next = reopenFor($tw)(world, ADDRESS, { settings: SYNCED });
+			await next.flushAndWait();
+			assert.equal(next.wiki.getTiddlerText(DRAFT.title), 'first line, second line');
+		} finally {
+			next?.close();
+			close();
+		}
+	});
+
+	// Tab sync sends no draft: a tab knows of the other's draft by the file alone.
+	test('in sync: a draft that only the other tab has is not in the manifest a tab saves, and comes back at the next opening', async () => {
+		const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': 'Shared' };
+		const { world, tabA, tabB, close } = await twoTabs(SYNCED);
+		const drafts = () => world.filesUnder('folder/drafts/');
+		let next = null;
+		try {
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'v1 and a new line' });
+			await tabA.flushAndWait();
+			await sleep(25);
+			assert.deepEqual(drafts(), ["folder/drafts/Draft of 'Shared'.tid"]);
+			assert.equal(tabA.runUnloadTasks().messages.length, 0, 'the draft has its file: tab A closes without a question');
+			assert.equal(tabB.wiki.tiddlerExists(DRAFT.title), false);
+			tabA.close();
+
+			tabB.wiki.addTiddler({ title: 'Other', text: 'from B' });
+			await tabB.flushAndWait();
+			tabB.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			await tabB.flushAndWait();
+			tabB.close();
+			const manifest = tabB.formatMod.extractManifest(world.content('folder/wiki.html'));
+			assert.ok(manifest.tiddlers['Other.tid']);
+
+			next = reopenFor($tw)(world, ADDRESS, { settings: SYNCED });
+			await next.flushAndWait();
+			assert.equal(next.wiki.getTiddlerText(DRAFT.title), 'v1 and a new line');
+			assert.deepEqual(drafts(), ["folder/drafts/Draft of 'Shared'.tid"]);
+			assert.deepEqual(manifest.drafts, {});
+		} finally {
+			next?.close();
+			close();
+		}
+	});
+
+	test('in sync: a draft of the same tiddler in both tabs has one file', async () => {
+		const DRAFT = { title: "Draft of 'Shared'", 'draft.of': 'Shared', 'draft.title': 'Shared' };
+		const { world, tabA, tabB, close } = await twoTabs(SYNCED);
+		try {
+			tabA.wiki.addTiddler({ ...DRAFT, text: 'from A' });
+			await tabA.flushAndWait();
+			await sleep(25);
+			tabB.wiki.addTiddler({ ...DRAFT, text: 'from B' });
+			await tabB.flushAndWait();
+			assert.deepEqual(world.filesUnder('folder/drafts/'), ["folder/drafts/Draft of 'Shared'.tid"]);
+			tabB.wiki.deleteTiddler(DRAFT.title);
+			await tabB.flushAndWait();
+			assert.deepEqual(world.filesUnder('folder/drafts/'), []);
+		} finally {
+			close();
+		}
+	});
+
 	// A tab that opens is told by the others what they have not saved. With tiddler files, that is
 	// what is not in its file yet: the tab reads the files itself.
 	test('in sync: a tab that opens keeps the version of a file changed elsewhere, not the one the other tab wrote before', async () => {
@@ -425,6 +615,51 @@ for (const core of CORES) describe('tiddler files in two tabs, on ' + core.label
 			await sleep(5);
 			assert.equal(inFilesBefore(written, beforeTheDeletion), false);
 			assert.equal(inFilesBefore(written, Date.now()), true);
+		} finally {
+			close();
+		}
+	});
+
+	// Tab B gets the wiki file as it was just before tab A, hidden by it, saves it: `typed` is an
+	// edit that waits for its file then, as TiddlyWiki's syncer waits a second.
+	for (const typed of [false, true]) test(`in sync: a tab opened while the other one, hidden, saves ${typed ? 'an edit that is not in its file yet does not put the older version back' : 'edits that are in their files follows it, and is followed'}`, async () => {
+		const { world, tabA, open, file, close } = await oneTab(SYNCED);
+		let saves = 0;
+		// The rig gives each save the same revision mark.
+		const { save } = tabA.saver;
+		tabA.saver.save = function(text, ...rest) { return save.call(this, text.replace('content="rev-snap"', `content="rev-${++saves}"`), ...rest); };
+		try {
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'v2' });
+			await tabA.flushAndWait();
+			tabA.syncer.throttleInterval = tabA.syncer.taskTimerInterval = 150;
+			tabA.wiki.addTiddler({ title: 'Shared', text: 'v2, an' });
+			await until(() => file().endsWith('\n\nv2, an'), 'the first words');
+			if (typed) {
+				tabA.wiki.addTiddler({ title: 'Shared', text: 'v2, an hour of work' });
+				await sleep(5);
+			}
+			const written = typed ? 'v2, an hour of work' : 'v2, an';
+			tabA.browser.hidePage();
+			await until(() => saves === 1 && world.content('folder/wiki.html').includes('rev-1'), 'the save');
+			world.hidden = false;
+			world.longestWait = 400;
+			const tabB = open();
+			await tabB.flushAndWait();
+			await tabA.flushAndWait();
+			assert.ok(file().endsWith('\n\n' + written), file());
+			tabB.browser.showPage();
+			await tabB.flushAndWait();
+			assert.equal(tabA.wiki.getTiddlerText('Shared'), written, 'tab A keeps its words');
+			const tabC = open(world.content('folder/wiki.html'));
+			await tabC.flushAndWait();
+			assert.equal(tabC.wiki.getTiddlerText('Shared'), written, 'and a tab opened then has them');
+			if (!typed) {
+				for (const [from, to] of [[tabA, tabB], [tabB, tabA]]) {
+					from.wiki.addTiddler({ title: 'Shared', text: from.wiki.getTiddlerText('Shared') + ', more' });
+					await until(() => to.wiki.getTiddlerText('Shared') === from.wiki.getTiddlerText('Shared'), 'the edit comes to the other tab');
+				}
+			}
+			assert.equal(tabA.alerts().length, 0);
 		} finally {
 			close();
 		}

@@ -1,7 +1,7 @@
 // Choosing and remembering the file or the folder, and the wiki file in the folder.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, status, savedOnce, reopen } from './harness.mjs';
+import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, asBackup, status, savedOnce, reopen } from './harness.mjs';
 
 describe('remembering the chosen file between visits', () => {
 	test('over https, the file is remembered without ticking "Allow FS to use indexedDB?"', async () => {
@@ -401,7 +401,7 @@ describe('with backups, the wiki file in a folder just chosen is checked before 
 		await saver.overwrite(); // "Replace"
 		assert.equal((await save(saver, wikiPage('wiki B', 'rB2'))).error, null);
 		assert.equal(world.content('folder/wiki.html'), wikiPage('wiki B', 'rB2'));
-		assert.deepEqual(backupsIn(world).sort(), [wikiPage('wiki A', 'rA'), wikiPage('wiki B', 'rB2')].sort());
+		assert.deepEqual(backupsIn(world).sort(), [wikiPage('wiki A', 'rA'), wikiPage('wiki B', 'rB2')].map(asBackup).sort());
 	});
 
 	test('a page from a website does not replace a newer file saved from it', async () => {
@@ -692,6 +692,88 @@ describe('"Remember the wiki file between visits" turned off, for a wiki opened 
 		assert.equal(world.content('wiki.html'), 'v2');
 	});
 
+	for (const style of ['single-file', 'single-file-folder']) {
+		test(`turned on once the ${style === 'single-file' ? 'file' : 'folder'} is chosen: it is remembered at once, for the next visit`, async () => {
+			const first = await savedOnce('v1', { url: DISK, settings: { 'save-style': style } });
+			assert.equal(status(first.wiki).remembered, 'no');
+			first.wiki.changeSetting('allow-indexedDB?', 'yes');
+			await first.saver.idle();
+			assert.equal(status(first.wiki).remembered, 'yes');
+			const second = reopen(first, { url: DISK, settings: { 'save-style': style, ...remembering } });
+			await second.saver.ready;
+			assert.equal(status(second.wiki).state, 'ready');
+			assert.equal((await save(second.saver, 'v1')).error, null);
+			assert.equal(first.world.pickerCalls.length, 1, 'chosen once in all');
+		});
+	}
+
+	for (const [url, permission, state] of [[undefined, 'granted', 'ready'], [DISK, 'prompt', 'allow']]) {
+		test(`"Save to" changed, then set back before the first save of a visit: the status is as it was, "${state}"`, async () => {
+			const first = await savedOnce('v1', { url, settings: remembering });
+			first.world.permission = permission;
+			const { saver, wiki } = reopen(first, { url, settings: remembering });
+			await saver.ready;
+			const shown = () => [status(wiki).state, status(wiki).file];
+			assert.deepEqual(shown(), [state, 'wiki.html']);
+			wiki.changeSetting('save-style', 'single-file-folder');
+			assert.deepEqual(shown(), ['choose', '']);
+			wiki.changeSetting('save-style', 'single-file');
+			assert.deepEqual(shown(), [state, 'wiki.html']);
+			wiki.changeSetting('save-style', 'single-file-folder');
+			saver.reset();
+			wiki.changeSetting('save-style', 'single-file');
+			assert.deepEqual(shown(), ['choose', ''], 'not after "Forget the file"');
+			await saver.idle();
+		});
+	}
+
+	test('turned on during a save, then another file chosen before it ends: that one is remembered', async () => {
+		const first = await savedOnce(wikiPage('v1', 'r1'), { url: DISK });
+		const { world, wiki, saver } = first;
+		world.writeDelayMs = 50;
+		const saving = save(saver, wikiPage('v2', 'r2'), 'autosave');
+		await new Promise(resolve => setTimeout(resolve, 10));
+		wiki.changeSetting('allow-indexedDB?', 'yes');
+		world.nextPicks = ['new.html'];
+		await saver.chooseFile();
+		await saving;
+		await saver.idle();
+		world.writeDelayMs = 0;
+		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
+		const second = reopen(first, { url: DISK, revision: 'r3', settings: remembering });
+		await second.saver.ready;
+		assert.deepEqual([status(second.wiki).state, status(second.wiki).file], ['ready', 'new.html']);
+	});
+
+	test('turned off, then on again: this visit\'s file is remembered again', async () => {
+		const { browser, wiki, saver } = await savedOnce('v1', { url: DISK, settings: remembering });
+		wiki.changeSetting('allow-indexedDB?', 'no');
+		wiki.changeSetting('allow-indexedDB?', 'yes');
+		await saver.idle();
+		assert.equal((await storedKeys(browser.indexedDB)).length, 1);
+		assert.equal(status(wiki).remembered, 'yes');
+	});
+
+	test('turned on, then "Forget the file": the file is not remembered', async () => {
+		const { browser, wiki, saver } = await savedOnce('v1', { url: DISK });
+		wiki.changeSetting('allow-indexedDB?', 'yes');
+		await new Promise(resolve => setTimeout(resolve, 0));
+		saver.reset();
+		await saver.idle();
+		assert.deepEqual(await storedKeys(browser.indexedDB), []);
+		assert.deepEqual([status(wiki).state, status(wiki).remembered], ['choose', 'no']);
+	});
+
+	test('turned on with no file chosen yet: nothing is remembered', async () => {
+		const browser = createBrowser({ url: DISK });
+		const wiki = createWiki();
+		const { saver } = startSaver(browser, wiki);
+		await saver.ready;
+		wiki.changeSetting('allow-indexedDB?', 'yes');
+		await saver.idle();
+		assert.equal(status(wiki).remembered, 'no');
+	});
+
 	test('turned off before the wiki opens: the file is forgotten when it opens', async () => {
 		const first = await savedOnce('v1', { url: DISK, settings: remembering });
 		const second = reopen(first, { url: DISK, settings: { 'allow-indexedDB?': 'no' } });
@@ -813,7 +895,7 @@ describe('the wiki\'s folder without backups', () => {
 		await save(saver, wikiPage('v2', 'r2'));
 		assert.equal(status(wiki).state, 'conflict');
 		await saver.overwrite();
-		assert.deepEqual(world.downloads.map(download => download.content), [wikiPage('changed elsewhere', 'r9')]);
+		assert.deepEqual(world.downloads.map(download => download.content), [asBackup(wikiPage('changed elsewhere', 'r9'))]);
 		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
 		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 		assert.deepEqual(world.filesUnder('folder/backups/'), []);
@@ -828,7 +910,7 @@ describe('the wiki\'s folder without backups', () => {
 		await second.saver.ready;
 		assert.equal(status(second.wiki).state, 'conflict');
 		await second.saver.overwrite();
-		assert.deepEqual(first.world.downloads.map(download => download.content), [wikiPage('changed elsewhere', 'r9')]);
+		assert.deepEqual(first.world.downloads.map(download => download.content), [asBackup(wikiPage('changed elsewhere', 'r9'))]);
 		assert.equal((await save(second.saver, wikiPage('v2', 'r2'))).error, null);
 		assert.equal(first.world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 	});

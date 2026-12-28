@@ -527,6 +527,12 @@ for (const core of CORES) describe('the plugin file, on ' + core.label, () => {
 		}
 	});
 
+	test('settings, a conflict: a list twice as long takes twice the work, not four times', () => {
+		const [fifty, hundred] = wiki.enlisted;
+		assert.ok(fifty >= 50, 'the titles are listed');
+		assert.ok(hundred <= fifty * 2.5, `${fifty} titles read for 50, ${hundred} for 100`);
+	});
+
 	test('settings and dialog, a conflict: the likely action is the main button, first', () => {
 		const main = html => [...html.split('class="tc-nativesaver-actions"')[1].matchAll(/<button[^>]*class="[^"]*tc-btn-big-green[^"]*"[^>]*>([\s\S]*?)<\/button>/g)].map(match => match[1].replace(/<[^>]+>/g, '').trim());
 		// This page changed nothing: "Reload".

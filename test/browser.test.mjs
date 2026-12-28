@@ -145,6 +145,13 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await page.waitForFunction(() => window.$tw && $tw.rootWidget && $tw.saverHandler);
 	};
 
+	// Opens a tiddler in the story, at once: on a busy computer, TiddlyWiki's animation still scrolled
+	// the page during a click, which then missed its button or link.
+	const showTiddler = title => page.evaluate(title => {
+		$tw.wiki.addTiddler({ title: '$:/config/AnimationDuration', text: '0' });
+		new $tw.Story().navigateTiddler(title);
+	}, title);
+
 	// A saved file's text, or null while there is none.
 	const readSavedFile = (name = 'wiki.html') => page.evaluate(async name => {
 		try {
@@ -421,7 +428,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await page.evaluate(() => $tw.wiki.addTiddler({
 			title: 'Saver settings test', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}'
 		}));
-		await page.evaluate(() => new $tw.Story().navigateTiddler('Saver settings test'));
+		await showTiddler('Saver settings test');
 		const settings = await page.waitForSelector('.tc-nativesaver-status-ready', { state: 'visible' });
 		browserDialogs.length = 0;
 		const before = picks.length;
@@ -698,10 +705,8 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await dialogClosed();
 		// As the settings of Native Saver Companion show it. Not a system tiddler: those show as code.
 		const SHOWN = 'Browser test folder';
-		await page.evaluate(title => {
-			$tw.wiki.addTiddler({ title, text: '{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}' });
-			new $tw.Story().navigateTiddler(title);
-		}, SHOWN);
+		await page.evaluate(title => $tw.wiki.addTiddler({ title, text: '{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}' }), SHOWN);
+		await showTiddler(SHOWN);
 		await page.click(`[data-tiddler-title="${SHOWN}"] button:has-text("Choose the wiki folder")`);
 		await waitFor(async () => await saverState() === 'ready', 'the save in the folder');
 		const after = await page.evaluate(title => ({
@@ -723,9 +728,9 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		const SHOWN = 'Browser test folder';
 		await page.evaluate(title => {
 			$tw.wiki.addTiddler({ title, text: '{{$:/plugins/slaymaker1907/browser-nativesaver/ui/folder}}' });
-			new $tw.Story().navigateTiddler(title);
 			window.__cancelFolderPick = true;
 		}, SHOWN);
+		await showTiddler(SHOWN);
 		const button = `[data-tiddler-title="${SHOWN}"] button:has-text("Choose the wiki folder")`;
 		await page.click(button);
 		await waitFor(() => page.evaluate(() => window.__cancelFolderPick === false), 'the folder picker to open');
@@ -884,10 +889,8 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		for (const size of sizes.backups) {
 			assert.ok(size < sizes.wiki / 3, `a backup of ${size} bytes for a wiki of ${sizes.wiki}`);
 		}
-		await page.evaluate(() => {
-			$tw.wiki.addTiddler({ title: 'Saver settings test', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}' });
-			new $tw.Story().navigateTiddler('Saver settings test');
-		});
+		await page.evaluate(() => $tw.wiki.addTiddler({ title: 'Saver settings test', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}' }));
+		await showTiddler('Saver settings test');
 		// A tree like TiddlyWiki's Explorer: the folders from the chosen one down, open, then the files.
 		const tree = await page.waitForSelector('.tc-nativesaver .tc-tree', { state: 'visible' });
 		assert.deepEqual(await tree.$$eval('button', buttons => buttons.map(button => button.textContent.trim())), ['notes/', 'backups/', 'wiki/']);
@@ -898,12 +901,12 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		// Closing a folder hides the files; opening it shows them again.
 		await tree.$eval('button:has-text("backups/")', button => button.click()).catch(async () => (await tree.$$('button'))[1].click());
 		await page.waitForFunction(() => document.querySelectorAll('.tc-nativesaver .tc-tree a[href^="blob:"]').length === 0);
-		await (await page.$$('.tc-nativesaver .tc-tree button'))[1].click();
+		await page.locator('.tc-nativesaver .tc-tree button').nth(1).click();
 		await page.waitForFunction(() => document.querySelectorAll('.tc-nativesaver .tc-tree a[href^="blob:"]').length === 2);
 		// By name, as in a file manager: the first file is the first save.
-		const files = await page.$$('.tc-nativesaver .tc-tree a[href^="blob:"]');
-		for (const [link, text] of [[files[0], 'first version'], [files[1], 'second version']]) {
-			const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+		const files = page.locator('.tc-nativesaver .tc-tree a[href^="blob:"]');
+		for (const [i, text] of ['first version', 'second version'].entries()) {
+			const [tab] = await Promise.all([page.context().waitForEvent('page'), files.nth(i).click()]);
 			await tab.waitForFunction(() => window.$tw && $tw.wiki && $tw.rootWidget);
 			assert.match(tab.url(), /^blob:/);
 			assert.equal(await tab.evaluate(() => $tw.wiki.getTiddlerText('Browser test')), text);
@@ -955,12 +958,9 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 				return { folder: folder.name, text: await (await stored.getFile()).text() };
 			});
 			assert.deepEqual(written, { folder: 'notes', text: 'beside the wiki' });
-			await page.evaluate(() => {
-				$tw.wiki.addTiddler({ title: 'Saver settings test', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}' });
-				new $tw.Story().navigateTiddler('Saver settings test');
-			});
-			const link = await page.waitForSelector('.tc-nativesaver .tc-tree a', { state: 'visible' });
-			const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+			await page.evaluate(() => $tw.wiki.addTiddler({ title: 'Saver settings test', text: '{{$:/plugins/slaymaker1907/browser-nativesaver/settings}}' }));
+			await showTiddler('Saver settings test');
+			const [tab] = await Promise.all([page.context().waitForEvent('page'), page.locator('.tc-nativesaver .tc-tree a').first().click()]);
 			await tab.waitForFunction(() => window.$tw && $tw.wiki && $tw.rootWidget);
 			assert.equal(tab.url(), url.replace('wiki.html', listed.sort()[0]), 'the backup at its own address');
 			assert.equal(await tab.evaluate(() => $tw.wiki.getTiddlerText('Browser test')), 'first version');
@@ -1003,10 +1003,9 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 				$tw.wiki.addTiddler({ title: '$:/state/tree/' + LISTED + path, text: 'show' });
 			}
 			$tw.wiki.addTiddler({ title: 'Saver settings test', text: '{{' + P + '/settings}}' });
-			new $tw.Story().navigateTiddler('Saver settings test');
 		}, { P, backup });
-		const link = await page.waitForSelector('.tc-nativesaver .tc-tree a', { state: 'visible' });
-		const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+		await showTiddler('Saver settings test');
+		const [tab] = await Promise.all([page.context().waitForEvent('page'), page.locator('.tc-nativesaver .tc-tree a').first().click()]);
 		await tab.waitForFunction(() => window.$tw && $tw.wiki && $tw.rootWidget);
 		assert.equal(tab.url(), pathToFileURL(join(folder, 'backups', 'wiki', backup)).href, 'the tab shows where the backup is');
 		assert.equal(await tab.evaluate(() => document.getElementById('nativesaver-backup')), null, 'the wiki in place of the page');
@@ -1043,7 +1042,7 @@ describe('in Chrome', { skip: skipWithoutChrome }, () => {
 		await pluginDialog();
 		await clickInDialog('Not now');
 		await dialogClosed();
-		await page.evaluate(plugin => new $tw.Story().navigateTiddler(plugin), P);
+		await showTiddler(P);
 		const frame = await page.waitForSelector(`.tc-tiddler-frame[data-tiddler-title="${P}"]`, { state: 'visible' });
 		await (await frame.$('.tc-tab-buttons button:has-text("settings")')).click();
 		const status = await frame.waitForSelector('.tc-nativesaver-status-choose', { state: 'visible' });

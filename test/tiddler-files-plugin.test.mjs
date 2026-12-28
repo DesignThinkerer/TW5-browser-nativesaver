@@ -74,7 +74,7 @@ describe('the tiddler files plugin', () => {
 		assert.match(readme, /asks before it loads them/, 'a folder that already has tiddler files');
 		assert.match(readme, /"Keep the wiki's"/);
 		assert.match(readme, /No file is deleted/);
-		assert.match(readme, /password/);
+		assert.match(readme, /Files written before it had a password are not encrypted\. An alert says so once\./);
 		assert.match(readme, /TiddlyStow v2/);
 		assert.match(readme, /\* A file is a `\.tid` file, as text, whatever its tiddler's type, e\.g\. a stylesheet\. An image kept in the wiki is a `\.json` file\.\n/);
 		// Not compatible with TiddlyWiki on Node.js: said once, with what the plugin does then.
@@ -182,6 +182,25 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 		assert.match(settings(), /Save each tiddler to a file of its own/);
 	});
 
+	test('its settings say that the files are not encrypted, while the wiki has a password, selected or not', () => {
+		const note = /Files already in tiddlers and drafts are not encrypted(?! ?\.)/;
+		assert.doesNotMatch(settings(), note);
+		$tw.crypto.setPassword('secret');
+		try {
+			assert.match(settings(), note, 'not selected');
+			$tw.wiki.addTiddler({ title: ENABLED_CONFIG, text: 'yes' });
+			$tw.wiki.addTiddler({ title: STATE, text: 'password' });
+			assert.match(settings(), note, 'selected');
+			// Where the wiki syncs with a server, the plugin writes no file.
+			$tw.wiki.addTiddler({ title: STATE, text: 'server' });
+			assert.doesNotMatch(settings(), note);
+		} finally {
+			$tw.crypto.setPassword(null);
+			$tw.wiki.deleteTiddler(STATE);
+			$tw.wiki.deleteTiddler(ENABLED_CONFIG);
+		}
+	});
+
 	test('its settings say what happens to the tiddlers, for each state of the page', () => {
 		const SENTENCES = {
 			yes: /Tiddlers go into tiddlers beside the wiki file, and drafts into drafts(?! ?\.)/,
@@ -266,6 +285,22 @@ for (const core of CORES) describe('the tiddler files plugin in TiddlyWiki, on '
 			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '1' });
 			assert.match(settings(), /The folder has 1 tiddler file that would change the wiki\./);
 			assert.equal(buttons()[0].label, 'Load 1 tiddler file');
+			// A backup put back in place of the wiki file: the files are newer than the wiki.
+			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '3', backup: 'yes' });
+			assert.deepEqual(buttons(), [
+				{ message: 'nst-keep-wiki', label: 'Keep the backup\'s tiddlers' },
+				{ message: 'nst-load-files', label: 'Load the newer tiddlers' }
+			]);
+			assert.match(settings(), /The wiki file is a backup\. 3 tiddlers have changed since\. No tiddler file is written until you choose\./);
+			assert.match(settings(), /With the backup's tiddlers, the files go back to them\. What they had is kept in one file in backups ?\. Import it to get a tiddler back\./);
+			assert.doesNotMatch(settings(), /replaces its tiddler|Otherwise the wiki stays one file/);
+			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '1', backup: 'yes' });
+			assert.match(settings(), /The wiki file is a backup\. 1 tiddler has changed since\./);
+			// The answer is being carried out: the state is still the question's.
+			$tw.wiki.deleteTiddler(LOAD_FILES_STATE);
+			assert.deepEqual(buttons(), []);
+			assert.doesNotMatch(settings(), /that would change the wiki|The wiki file is a backup/);
+			$tw.wiki.addTiddler({ title: LOAD_FILES_STATE, text: 'ask', count: '1', backup: 'yes' });
 			// Answered, or disabled: no question.
 			$tw.wiki.addTiddler({ title: STATE, text: 'keep' });
 			assert.deepEqual(buttons(), []);

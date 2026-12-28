@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gunzipSync } from 'node:zlib';
-import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, status, savedOnce, reopen } from './harness.mjs';
+import { World, DIALOG, createBrowser, createWiki, startSaver, save, withTimeout, wikiPage, asBackup, status, savedOnce, reopen } from './harness.mjs';
 
 describe('two tabs saving at the same moment', () => {
 	// The second tab opened the file the first one saved, and has not saved yet.
@@ -93,6 +93,66 @@ describe('two tabs saving at the same moment', () => {
 	});
 });
 
+// Runs `then` right after the next write of a file whose path starts with `prefix`.
+function onceWritten(world, prefix, then) {
+	const { writeFile } = world;
+	world.writeFile = function(path, content) {
+		writeFile.call(this, path, content);
+		if (path.startsWith(prefix)) {
+			world.writeFile = writeFile;
+			then();
+		}
+	};
+}
+
+describe('a file changed elsewhere while this page saves', () => {
+	const BACKUPS = { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0', 'minutes-between-backups': '0' };
+	const OTHER = wikiPage('from another device', 'r9');
+
+	test('while the backup is written: a conflict, for a save and for "Combine and save"', async () => {
+		for (const combine of [false, true]) {
+			const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings: BACKUPS });
+			if (combine) {
+				// As "Combine and save" leaves it, once the file's changes are in the page.
+				world.writeFile('folder/wiki.html', wikiPage('taken in', 'r8'));
+				await saver.conflicts.adopt(await saver.location.fileHandle.getFile(), null, saver.location);
+				saver.overwriteNext = 'combine';
+			}
+			onceWritten(world, 'folder/backups/', () => world.writeFile('folder/wiki.html', OTHER));
+			const result = await save(saver, wikiPage('v2', 'r2'));
+			assert.equal(result.reported, false);
+			assert.equal(world.content('folder/wiki.html'), OTHER);
+			assert.equal(status(wiki).state, 'conflict');
+		}
+	});
+
+	test('right after the write, before this page has read the file back: the next save is a conflict', async () => {
+		for (const [settings, path] of [[undefined, 'wiki.html'], [BACKUPS, 'folder/wiki.html']]) {
+			const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings });
+			onceWritten(world, path, () => world.writeFile(path, OTHER));
+			assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+			const result = await save(saver, wikiPage('v3', 'r3'), 'autosave');
+			assert.equal(result.reported, false);
+			assert.equal(world.content(path), OTHER);
+			assert.equal(status(wiki).state, 'conflict');
+			assert.equal(status(wiki)['website-version'], '', 'the page has saved: not the website\'s version');
+		}
+	});
+
+	test('while "Ask before replacing a file changed elsewhere" was disabled: a conflict once it is enabled again', async () => {
+		const { saver, wiki, world } = await savedOnce(wikiPage('v1', 'r1'), { settings: { 'check-consistency?': 'no' } });
+		wiki.changeSetting('check-consistency?', 'yes');
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null, 'as this page left it');
+		wiki.changeSetting('check-consistency?', 'no');
+		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
+		wiki.changeSetting('check-consistency?', 'yes');
+		world.writeFile('wiki.html', OTHER);
+		await save(saver, wikiPage('v4', 'r4'), 'autosave');
+		assert.equal(world.content('wiki.html'), OTHER);
+		assert.equal(status(wiki).state, 'conflict');
+	});
+});
+
 describe('"Replace" keeps the file\'s version', () => {
 	const backupMode = { 'save-style': 'single-file-version-backup', 'backups-to-keep': '0', 'minutes-between-backups': '0' };
 	const timeInName = time => new Date(time).toISOString().replace(/:/g, '-').replace('.', '-');
@@ -111,7 +171,7 @@ describe('"Replace" keeps the file\'s version', () => {
 	test('one file: it is downloaded on the click, named after the file and the time it was changed', async () => {
 		const { saver, world, changedAt } = await inConflict();
 		await saver.overwrite();
-		assert.deepEqual(world.downloads, [{ name: 'wiki.replaced-' + timeInName(changedAt) + '.html', content: wikiPage('changed elsewhere', 'r9') }]);
+		assert.deepEqual(world.downloads, [{ name: 'wiki.replaced-' + timeInName(changedAt) + '.html', content: asBackup(wikiPage('changed elsewhere', 'r9')) }]);
 		assert.deepEqual(world.events.slice(-1), ['tm-save-wiki'], 'then the save starts');
 		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
 		assert.equal(world.content('wiki.html'), wikiPage('v2', 'r2'));
@@ -124,9 +184,27 @@ describe('"Replace" keeps the file\'s version', () => {
 		await saver.overwrite();
 		const [address] = [...world.blobs.keys()];
 		world.writeFile('wiki.html', 'replaced by the save');
-		assert.equal(world.blobs.get(address).content, wikiPage('changed elsewhere', 'r9'));
+		assert.equal(world.blobs.get(address).content, asBackup(wikiPage('changed elsewhere', 'r9')));
 		await new Promise(resolve => setTimeout(resolve, 50));
 		assert.equal(world.blobs.has(address), false, 'then freed');
+	});
+
+	test('a backup of this very version, put back while the page is open, is not replaced without asking', async () => {
+		for (const [url, settings, path] of [
+			['file:///home/me/wiki.html', { 'save-style': 'single-file' }, 'wiki.html'],
+			['file:///home/me/folder/wiki.html', backupMode, 'folder/wiki.html']
+		]) {
+			const first = await savedOnce(wikiPage('v1', 'r1'), { url, settings: { ...settings, 'allow-indexedDB?': 'yes' } });
+			// Opened from its file, and not saved since.
+			const tab = reopen(first, { url, revision: 'r1' });
+			await tab.saver.ready;
+			assert.equal(status(tab.wiki).state, 'ready');
+			const backup = asBackup(wikiPage('v1', 'r1'));
+			first.world.writeFile(path, backup);
+			await save(tab.saver, wikiPage('edited since', 'r2'));
+			assert.equal(status(tab.wiki).state, 'conflict', path);
+			assert.equal(first.world.content(path), backup);
+		}
 	});
 
 	test('a save after "Replace" that fails before writing: the next save is checked again', async () => {
@@ -161,7 +239,7 @@ describe('"Replace" keeps the file\'s version', () => {
 		await second.saver.ready;
 		assert.equal(status(second.wiki).state, 'conflict');
 		await second.saver.overwrite();
-		assert.deepEqual(first.world.downloads.map(download => download.content), [wikiPage('v2', 'r2')]);
+		assert.deepEqual(first.world.downloads.map(download => download.content), [asBackup(wikiPage('v2', 'r2'))]);
 		assert.equal((await save(second.saver, wikiPage('v3', 'r3'))).error, null);
 		assert.equal(first.world.content('wiki.html'), wikiPage('v3', 'r3'));
 	});
@@ -204,6 +282,125 @@ describe('"Replace" keeps the file\'s version', () => {
 		}
 	});
 
+	// The file changes once more, after "Replace" has kept its version. Each gives the page as it is then.
+	const AGAIN = {
+		'changed again': wikiPage('changed again!', 'r10'),
+		'changed again, with as many bytes': wikiPage('CHANGED ELSEWHERE', 'r8')
+	};
+
+	for (const [how, again] of Object.entries(AGAIN)) {
+		test(`one file ${how} after the click: not replaced, and the conflict shows again; the next "Replace" downloads that version`, async () => {
+			const { saver, wiki, world } = await inConflict();
+			world.closedModals = world.modals.length; // the click closes the dialog
+			const shown = world.modals.length;
+			await saver.overwrite();
+			world.writeFile('wiki.html', again);
+			const result = await save(saver, wikiPage('v2', 'r2'));
+			assert.equal(result.reported, false, 'no alert, and the wiki stays unsaved');
+			assert.equal(world.content('wiki.html'), again);
+			assert.equal(status(wiki).state, 'conflict');
+			assert.match(status(wiki).error, /^"wiki\.html" was changed elsewhere since this tab last saved it\.$/);
+			assert.equal(world.modals.length, shown + 1, 'the dialog');
+			// Nor by the next save.
+			await save(saver, wikiPage('v2', 'r2'), 'autosave');
+			assert.equal(world.content('wiki.html'), again);
+			await saver.overwrite();
+			assert.deepEqual(world.downloads.map(download => download.content), [wikiPage('changed elsewhere', 'r9'), again].map(asBackup));
+			assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+			assert.equal(world.content('wiki.html'), wikiPage('v2', 'r2'));
+			assert.equal(status(wiki).state, 'ready');
+		});
+	}
+
+	test('a file rewritten as it was, e.g. by a sync tool, after "Replace" has kept its version: replaced, and kept once', async () => {
+		for (const settings of [undefined, backupMode]) {
+			const { saver, wiki, world, path } = await inConflict({ settings });
+			await saver.overwrite();
+			if (settings) {
+				onceWritten(world, 'folder/backups/', () => world.touch(path));
+			} else {
+				world.touch(path);
+			}
+			assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null, path);
+			assert.equal(world.content(path), wikiPage('v2', 'r2'), path);
+			assert.equal(status(wiki).state, 'ready', path);
+			assert.equal(settings ? backups(world).length : world.downloads.length, settings ? 3 : 1);
+		}
+	});
+
+	test('in the folder, a conflict found when the wiki opened, and the wiki file deleted since: "Replace" saves', async () => {
+		const settings = { 'save-style': 'single-file-folder', 'allow-indexedDB?': 'yes' };
+		const url = 'file:///home/me/folder/wiki.html';
+		const first = await savedOnce(wikiPage('v2', 'r2'), { url, settings });
+		const second = reopen(first, { url, revision: 'r1' });
+		await second.saver.ready;
+		assert.equal(status(second.wiki).state, 'conflict');
+		first.world.files.delete('folder/wiki.html');
+		await second.saver.overwrite();
+		assert.deepEqual(first.world.events.slice(-1), ['tm-save-wiki'], 'the save starts');
+		assert.equal((await save(second.saver, wikiPage('v3', 'r3'))).error, null);
+		assert.equal(first.world.content('folder/wiki.html'), wikiPage('v3', 'r3'));
+	});
+
+	test('one file changed again after the click, where the conflict was found when the wiki opened: not replaced', async () => {
+		const first = await savedOnce(wikiPage('v2', 'r2'));
+		const second = reopen(first, { revision: 'r1' });
+		await second.saver.ready;
+		await second.saver.overwrite();
+		first.world.writeFile('wiki.html', wikiPage('changed again', 'r10'));
+		await save(second.saver, wikiPage('v3', 'r3'));
+		assert.equal(first.world.content('wiki.html'), wikiPage('changed again', 'r10'));
+		assert.equal(status(second.wiki).state, 'conflict');
+	});
+
+	test('one file created after the click, where it was gone or empty: not replaced', async () => {
+		const { saver, wiki, world } = await inConflict();
+		world.writeFile('wiki.html', '');
+		await saver.overwrite();
+		world.writeFile('wiki.html', wikiPage('changed again', 'r10'));
+		await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(world.content('wiki.html'), wikiPage('changed again', 'r10'));
+		assert.equal(status(wiki).state, 'conflict');
+	});
+
+	test('one file emptied after the click, or put back as this page saved it: saved, since nothing is lost', async () => {
+		for (const content of ['', wikiPage('v1', 'r1')]) {
+			const { saver, wiki, world } = await inConflict();
+			await saver.overwrite();
+			world.writeFile('wiki.html', content);
+			assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+			assert.equal(world.content('wiki.html'), wikiPage('v2', 'r2'));
+			assert.equal(status(wiki).state, 'ready');
+		}
+	});
+
+	test('one file changed again after the click, with "Ask before replacing a file changed elsewhere" disabled meanwhile: saved, as any save then', async () => {
+		const { saver, wiki, world } = await inConflict();
+		await saver.overwrite();
+		wiki.changeSetting('check-consistency?', 'no');
+		world.writeFile('wiki.html', wikiPage('changed again', 'r10'));
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content('wiki.html'), wikiPage('v2', 'r2'));
+	});
+
+	test('with backups: a file changed again while its version is copied is not replaced; the next "Replace" keeps that version too', async () => {
+		const { saver, wiki, world, path, changedAt } = await inConflict({ settings: backupMode });
+		const again = wikiPage('changed again', 'r10');
+		await saver.overwrite();
+		onceWritten(world, 'folder/backups/', () => world.writeFile(path, again));
+		const result = await save(saver, wikiPage('v2', 'r2'));
+		assert.equal(result.reported, false);
+		assert.equal(world.content(path), again);
+		assert.equal(status(wiki).state, 'conflict');
+		const kept = time => world.content('folder/backups/wiki/wiki.' + timeInName(time) + '.html');
+		assert.equal(kept(changedAt), asBackup(wikiPage('changed elsewhere', 'r9')));
+		const changedAgainAt = world.files.get(path).mtime;
+		await saver.overwrite();
+		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
+		assert.equal(world.content(path), wikiPage('v2', 'r2'));
+		assert.equal(kept(changedAgainAt), asBackup(again));
+	});
+
 	test('with backups: it becomes a backup dated when the file was changed, before the file is replaced', async () => {
 		const { saver, wiki, world, changedAt } = await inConflict({ settings: backupMode });
 		assert.equal(backups(world).length, 1, 'the backup of the first save');
@@ -212,7 +409,7 @@ describe('"Replace" keeps the file\'s version', () => {
 		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
 		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 		const kept = 'folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html';
-		assert.equal(world.content(kept), wikiPage('changed elsewhere', 'r9'));
+		assert.equal(world.content(kept), asBackup(wikiPage('changed elsewhere', 'r9')));
 		assert.equal(backups(world).length, 3, 'the first save, the replaced version, this save');
 		const listed = [...wiki.tiddlers.keys()].filter(title => title.endsWith('/' + kept.split('/').pop()));
 		assert.equal(listed.length, 1, 'and the settings list it');
@@ -226,7 +423,7 @@ describe('"Replace" keeps the file\'s version', () => {
 		const kept = world.content('folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html');
 		assert.ok(kept.length < elsewhere.length / 3, `${kept.length} bytes for a file of ${elsewhere.length}`);
 		const data = kept.match(/<script id="nativesaver-backup" type="application\/octet-stream">([^<]*)<\/script>/)[1];
-		assert.equal(gunzipSync(Buffer.from(data, 'base64')).toString('utf8'), elsewhere);
+		assert.equal(gunzipSync(Buffer.from(data, 'base64')).toString('utf8'), asBackup(elsewhere));
 		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 	});
 
@@ -235,14 +432,14 @@ describe('"Replace" keeps the file\'s version', () => {
 		const { saver, world, changedAt } = await inConflict({ settings: { ...backupMode, 'compress-backups?': 'no' } }, elsewhere);
 		await saver.overwrite();
 		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
-		assert.equal(world.content('folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html'), elsewhere);
+		assert.equal(world.content('folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html'), asBackup(elsewhere));
 	});
 
 	test('with backups, less than 10 minutes after the last backup: the version replaced is still kept', async () => {
 		const { saver, world, changedAt } = await inConflict({ settings: { 'save-style': 'single-file-version-backup' } });
 		await saver.overwrite();
 		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
-		assert.equal(world.content('folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html'), wikiPage('changed elsewhere', 'r9'));
+		assert.equal(world.content('folder/backups/wiki/wiki.' + timeInName(changedAt) + '.html'), asBackup(wikiPage('changed elsewhere', 'r9')));
 		assert.equal(world.content('folder/wiki.html'), wikiPage('v2', 'r2'));
 	});
 
@@ -250,9 +447,9 @@ describe('"Replace" keeps the file\'s version', () => {
 		const { saver, world } = await inConflict({ settings: { ...backupMode, 'backups-to-keep': '1' } });
 		await saver.overwrite();
 		assert.equal((await save(saver, wikiPage('v2', 'r2'))).error, null);
-		assert.deepEqual(backups(world).map(path => world.content(path)).sort(), [wikiPage('changed elsewhere', 'r9'), wikiPage('v2', 'r2')].sort());
+		assert.deepEqual(backups(world).map(path => world.content(path)).sort(), [wikiPage('changed elsewhere', 'r9'), wikiPage('v2', 'r2')].map(asBackup).sort());
 		assert.equal((await save(saver, wikiPage('v3', 'r3'))).error, null);
-		assert.deepEqual(backups(world).map(path => world.content(path)), [wikiPage('v3', 'r3')], 'the next save prunes as usual');
+		assert.deepEqual(backups(world).map(path => world.content(path)), [asBackup(wikiPage('v3', 'r3'))], 'the next save prunes as usual');
 	});
 
 	test('with backups: a backup already dated that moment is left as it is', async () => {
@@ -262,7 +459,7 @@ describe('"Replace" keeps the file\'s version', () => {
 		await saver.overwrite();
 		await save(saver, wikiPage('v2', 'r2'));
 		assert.equal(world.content(taken), 'an earlier backup');
-		assert.equal(world.content('folder/backups/wiki/wiki.' + timeInName(changedAt + 1) + '.html'), wikiPage('changed elsewhere', 'r9'));
+		assert.equal(world.content('folder/backups/wiki/wiki.' + timeInName(changedAt + 1) + '.html'), asBackup(wikiPage('changed elsewhere', 'r9')));
 	});
 
 	test('with backups: nothing more is kept when the file is as this page last saved it', async () => {
@@ -581,7 +778,7 @@ describe('when the tab comes back into view, a file changed elsewhere meanwhile'
 		assert.equal(status(second.wiki).error, '"notes.html" has changes that this page does not have.');
 		second.browser.window.$tw.rootWidget.dispatchEvent({ type: 'ns-overwrite' });
 		await saveStarted(world);
-		assert.deepEqual(world.downloads.map(download => download.content), [wikiPage('saved in another tab', 'r3')]);
+		assert.deepEqual(world.downloads.map(download => download.content), [asBackup(wikiPage('saved in another tab', 'r3'))]);
 	});
 
 	test('a look that fails does not stop the buttons: "Choose a different file" saves to the file chosen', async () => {

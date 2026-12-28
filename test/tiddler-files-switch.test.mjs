@@ -6,17 +6,11 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { SETTINGS, wikiPage, World } from './harness.mjs';
-import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, rigFor, until } from './tiddler-files-rig.mjs';
+import { BACKENDS, bootCore, CORES, ENABLED_CONFIG, LOAD_FILES_STATE, reopenFor, rigFor, storeOf, until } from './tiddler-files-rig.mjs';
 
 const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
 const DRAFT = { title: "Draft of 'Beta'", text: 'being edited', 'draft.of': 'Beta', 'draft.title': 'Beta' };
 const ASKS = /^The wiki's folder has (\d+) tiddler files? that would change the wiki\. See the settings of Native Saver Tiddlers\.$/;
-
-// The tiddlers of a saved page, from its store.
-function storeOf(html) {
-	const match = /<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
-	return JSON.parse(match[1]);
-}
 
 for (const core of CORES) describe('the state of tiddler files, on ' + core.label, () => {
 	let $tw, bootFolder;
@@ -35,17 +29,7 @@ for (const core of CORES) describe('the state of tiddler files, on ' + core.labe
 
 	const open = (...args) => rigFor($tw)(...args);
 
-	// Opens the wiki as its file was last saved: its tiddlers, and its manifest in <head>.
-	function reopen(world, url, options = {}) {
-		const html = world.content('folder/wiki.html');
-		const skip = new Set([SETTINGS, ENABLED_CONFIG]);
-		return open({
-			world, url, manifestHtml: html, autoPick: url.startsWith('file:'),
-			revision: /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html)[1],
-			tiddlers: storeOf(html).filter(t => !skip.has(t.title)),
-			...options
-		});
-	}
+	const reopen = (...args) => reopenFor($tw)(...args);
 
 	const state = tab => tab.wiki.getTiddlerText(STATE);
 	const says = (tab, wanted) => until(() => state(tab) === wanted, 'the state "' + wanted + '", not "' + state(tab) + '"');
@@ -70,6 +54,62 @@ for (const core of CORES) describe('the state of tiddler files, on ' + core.labe
 				assert.deepEqual(asking(tab), []);
 			} finally {
 				tab.close();
+			}
+		});
+
+		test('tells once that the files written before the wiki had a password are not encrypted, with the setting selected or cleared', async () => {
+			const MARK = '$:/config/nativesaver-tiddlers/told-not-encrypted';
+			const TOLD = 'The wiki has a password: it is saved as one file. The files already in "tiddlers" and "drafts" are not encrypted: they open without it.';
+			const told = tab => tab.alerts().map(alert => alert.fields.message);
+			const { world, url, onDisk } = backend.makeWorld();
+			let html;
+			const first = open({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Alpha', text: 'first' }] });
+			try {
+				await first.flushAndWait();
+				await says(first, 'yes');
+				await until(() => savedManifest(first, world)?.snapshot, 'the wiki file saved with its files');
+				assert.equal(first.wiki.tiddlerExists(MARK), false, 'no password yet');
+				html = world.content('folder/wiki.html');
+				first.tw.crypto.setPassword('secret');
+				await first.flushAndWait();
+				assert.deepEqual(told(first), [TOLD]);
+				assert.equal(first.wiki.getTiddlerText(MARK), 'yes', 'for the next openings');
+				first.tw.crypto.clearPassword();
+				await first.flushAndWait();
+				first.tw.crypto.setPassword('another');
+				await first.flushAndWait();
+				assert.deepEqual(told(first), [TOLD], 'told already');
+				first.tw.crypto.clearPassword();
+			} finally {
+				first.close();
+			}
+			// Opened with the setting cleared, the manifest of the page says that there are files.
+			world.writeFile('folder/wiki.html', html);
+			const cleared = reopen(world, url, { enabled: false });
+			try {
+				await cleared.flushAndWait();
+				assert.deepEqual(told(cleared), []);
+				cleared.tw.crypto.setPassword('secret');
+				await cleared.flushAndWait();
+				assert.deepEqual(told(cleared), [TOLD]);
+			} finally {
+				cleared.close();
+			}
+		});
+
+		test('...and tells nothing in a wiki without tiddler files', async () => {
+			for (const options of [{ enabled: false }, { encrypted: true }, { otherAdaptors: { '$:/plugins/tiddlywiki/tiddlyweb/tiddlywebadaptor.js': { adaptorClass: class {} } } }]) {
+				const { world, url, onDisk } = backend.makeWorld();
+				const tab = open({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Alpha', text: 'first' }], ...options });
+				try {
+					await tab.flushAndWait();
+					tab.tw.crypto.setPassword('secret');
+					await tab.flushAndWait();
+					assert.deepEqual(tab.alerts(), []);
+					assert.equal(tab.wiki.tiddlerExists('$:/config/nativesaver-tiddlers/told-not-encrypted'), false);
+				} finally {
+					tab.close();
+				}
 			}
 		});
 
@@ -245,6 +285,81 @@ for (const core of CORES) describe('the state of tiddler files, on ' + core.labe
 				tab.close();
 			}
 		});
+
+		test('the edits made while the folder was out of reach go to their files once it is back', async () => {
+			const { world, url, onDisk } = backend.makeWorld();
+			const tab = open({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Alpha', text: 'first' }, { title: 'Beta', text: 'second' }] });
+			const set = fields => tab.wiki.addTiddler(new $tw.Tiddler(tab.wiki.getTiddler(SETTINGS), fields));
+			try {
+				await tab.flushAndWait();
+				await says(tab, 'yes');
+				set({ 'enable-saver?': 'no' });
+				await says(tab, 'wait');
+				tab.wiki.addTiddler({ title: 'Alpha', text: 'edited meanwhile' });
+				tab.wiki.addTiddler({ title: 'Gamma', text: 'new' });
+				tab.wiki.deleteTiddler('Beta');
+				await tab.flushAndWait();
+				assert.equal(tiddlerFile(tab, world, 'Alpha.tid').fields.text, 'first');
+
+				set({ 'enable-saver?': 'yes' });
+				await until(() => ['yes', 'ask'].includes(state(tab)), 'the folder to be reached');
+				await tab.flushAndWait();
+				assert.equal(state(tab), 'yes', 'nothing is asked');
+				assert.equal(tiddlerFile(tab, world, 'Alpha.tid').fields.text, 'edited meanwhile');
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), ['folder/tiddlers/Alpha.tid', 'folder/tiddlers/Gamma.tid'], 'and no conflict copy');
+				assert.deepEqual(tab.alerts(), []);
+			} finally {
+				tab.close();
+			}
+		});
+	});
+
+	test('the wiki\'s tiddlers get their files in another folder chosen in the same page, and are there at the next opening', async () => {
+		const world = new World();
+		for (const folder of ['copy', 'notes']) {
+			world.dirs.add(folder);
+			world.writeFile(folder + '/wiki.html', wikiPage('init', 'r1'));
+		}
+		const url = 'file:///home/me/notes/wiki.html';
+		const files = ['notes/tiddlers/Alpha.tid', 'notes/tiddlers/Beta.tid', 'notes/tiddlers/Later.tid'];
+		world.nextPicks = ['copy'];
+		const tab = open({ world, url, autoPick: true, tiddlers: [{ title: 'Alpha', text: 'first' }, { title: 'Beta', text: 'second' }, DRAFT] });
+		try {
+			await tab.flushAndWait();
+			await says(tab, 'yes');
+			assert.ok(world.files.has('copy/tiddlers/Alpha.tid'));
+
+			// The first folder was a copy: the user chooses the one the wiki was opened from.
+			world.nextPicks = ['notes'];
+			world.activation = true;
+			await tab.saver.chooseFile();
+			await tab.saver.overwrite();
+			await tab.flushAndWait();
+			await says(tab, 'yes');
+			tab.wiki.addTiddler({ title: 'Later', text: 'written there' });
+			await tab.flushAndWait();
+			assert.deepEqual(world.filesUnder('notes/tiddlers/').sort(), files);
+			tab.tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' });
+			await tab.flushAndWait();
+		} finally {
+			tab.close();
+		}
+
+		world.nextPicks = ['notes'];
+		const again = reopen(world, url, { file: 'notes/wiki.html' });
+		try {
+			await again.flushAndWait();
+			await says(again, 'yes');
+			assert.equal(again.wiki.getTiddlerText('Alpha'), 'first');
+			assert.equal(again.wiki.getTiddlerText('Beta'), 'second');
+			assert.equal(again.wiki.getTiddlerText(DRAFT.title), 'being edited');
+			assert.deepEqual(world.filesUnder('notes/tiddlers/').sort(), files);
+			assert.equal(world.filesUnder('notes/drafts/').length, 1);
+			assert.equal(world.filesUnder('copy/tiddlers/').length, 2, 'the first folder is left as it was');
+			assert.deepEqual(again.alerts(), []);
+		} finally {
+			again.close();
+		}
 	});
 
 	test('says "wait" until the folder is chosen, and "Save to" is set to the folder the first time, so that the dialog asks for it', async () => {

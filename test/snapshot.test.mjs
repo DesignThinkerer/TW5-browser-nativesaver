@@ -408,6 +408,11 @@ for (const core of CORES) describe('tiddler-files saver plumbing, on ' + core.la
 				tab.wiki.addTiddler({ title: '$:/state/tab', text: '1' });
 				tab.wiki.addTiddler({ title: '$:/temp/foo', text: 'bar' });
 				tab.wiki.addTiddler({ title: '$:/HistoryList', text: '[]' });
+				// Nor does a shadow tiddler of a plugin, e.g. $:/info/ at each resize of the window: TiddlyWiki
+				// has such events since 5.4 only.
+				if (core.pkg === 'tiddlywiki') {
+					tab.wiki.enqueueTiddlerEvent('$:/info/browser/window/system/main/inner/width', false, true);
+				}
 				await sleep(90);
 				assert.equal(tab.autosaves.length, 0);
 				tab.browser.hidePage();

@@ -4,7 +4,8 @@ type: application/javascript
 module-type: library
 
 What the web server that sent this page does: whether it takes PUT at the page's address, and
-whether it serves the wiki file, and so the folder it is in.
+whether it serves the wiki file, and so the folder it is in. Also what its answers say: whether
+it did what was asked, and why not.
 
 \*/
 import { logDebug } from "./config";
@@ -43,6 +44,58 @@ async function askTakesPut(): Promise<boolean> {
         return false;
     }
 }
+
+// The ETag of the file that `response` gives, as If-Match takes it: without what Apache, or Caddy,
+// adds to it when it compresses the file, e.g. "-gzip".
+export function etagOf(response: Response): string | null {
+    const etag = stripWeakEtag(response.headers.get("etag"));
+    return etag && response.headers.get("content-encoding") ? etag.replace(/-(?:gzip|br|zstd|deflate)"$/, '"') : etag;
+}
+
+// Strips the leading W/ of a weak ETag so it can be compared and sent in If-Match.
+export function stripWeakEtag(etag: string | null | undefined): string | null {
+    return etag ? etag.replace(/^W\//, "") : null;
+}
+
+// The answers to a PUT or a DELETE that say it was done. Not 202, which only accepts it.
+const DONE = [200, 201, 204];
+
+// Whether `response` says that the file was written or deleted. An answer from another address,
+// e.g. a login page once the session ended, does not say so.
+export function answersDone(response: Response): boolean {
+    return DONE.includes(response.status) && !response.redirected;
+}
+
+export function statusOf(response: Response): string {
+    return `${response.status} ${response.statusText}`.trim();
+}
+
+// The server's answer to a request that failed: its text when it is short and plain, else the
+// status it gave.
+export async function serverAnswer(response: Response): Promise<string> {
+    const text = (await response.text().catch(() => "")).trim();
+    return text && text.length <= 300 && !/[<>]/.test(text) ? text : statusOf(response);
+}
+
+// The status of an answer, once, and the server's text.
+export async function statusAnd(response: Response): Promise<string> {
+    const answer = await serverAnswer(response);
+    return answer.startsWith(String(response.status)) ? answer : `${response.status} ${answer}`;
+}
+
+// The server sent a request on to another address, `url`.
+export class RedirectError extends Error {
+    constructor(what: string, public readonly url: string) {
+        super(`${what}: the server sent it to another address: ${url}`);
+        this.name = "RedirectError";
+    }
+}
+
+// The error of a request that was not done, `what`.
+export async function notDone(what: string, response: Response): Promise<Error> {
+    return response.redirected ? new RedirectError(what, response.url) : new Error(`${what}: ${await statusAnd(response)}`);
+}
+
 // How many times the server is asked, at most, while it does not serve the file: a website with
 // a copy of its own never does.
 const MAX_SERVER_CHECKS = 2;

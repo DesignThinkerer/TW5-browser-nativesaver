@@ -23,7 +23,8 @@ plugins have one version and are released together.
   - `config.ts`: settings, the debug log, what TiddlyWiki asks of a saver. `status.ts`: the
     status tiddler.
   - `page.ts`: what the page's address tells. `server.ts`: whether the page's web server takes
-    PUT, and whether it serves the wiki file, and so its folder, each asked once. `errors.ts`:
+    PUT, and whether it serves the wiki file, and so its folder, each asked once; and whether
+    an answer of it says that a file was written or deleted. `errors.ts`:
     `SaveError`, messages.
   - `files.ts`: reading, writing and permission through handles. `storage.ts`: the files
     beside the wiki by path (`WikiStorage`), through the folder's handle or by HTTP, for the
@@ -36,11 +37,11 @@ plugins have one version and are released together.
     over the backup; the save button downloads the copy.
   - `remembered.ts`: the handle kept in IndexedDB. `location.ts`: pickers, `SaveLocation`.
   - `tabs.ts`: keeps the open tabs of one wiki in sync over http(s) (BroadcastChannel).
-    `peer-save.ts`: what a tab makes of another tab's save: whether it went to its own file,
-    whether it was made with its own password (`FilePassword`), and whether it has the drafts
-    and settings the tab changed (`OwnUnsent`). Also what a tab had taken from the others when
-    this one began to follow it (`PeerAcks`), and the revision each own save goes over
-    (`OwnSaves`).
+    `peer-save.ts`: the messages, and what a tab makes of another tab's save: whether it went to
+    its own file, whether it was made with its own password (`FilePassword`), and whether it has
+    the drafts and settings the tab changed (`OwnUnsent`). Also what a tab had taken from the
+    others when this one began to follow it (`PeerAcks`), the revision each own save goes over
+    (`OwnSaves`), and the file's tiddlers after another tab's save (`LastEdits`).
   - `conflict.ts`: the check before a save and the write after it, under the lock shared by
     the tabs, the revision mark, and the same check when the tab comes back into view
     (`onPageShown`).
@@ -50,10 +51,15 @@ plugins have one version and are released together.
     conflict, and again at a save the user starts; this page's side follows its edits.
     "Combine and save" (`combine`) reads it again and takes its changes into the page, when no
     tiddler changed on both sides, and no code or settings of the saver in the file.
+  - `replace.ts`: the version that "Replace" keeps first, as a backup or a download, and whether the
+    file still is that one.
   - `backups.ts`: backup names, pruning, the list in the settings. `compressed.ts`: with
     "Compress backups" (`compress-backups?`), a backup as a page that holds the wiki compressed
     (`CompressionStream`, gzip in base64) and writes it in place of itself as it opens
-    (`DecompressionStream`, `document.write`).
+    (`DecompressionStream`, `document.write`). `markedAsBackup` puts a mark in each backup, and in
+    the version "Replace" keeps, for the tiddler files plugin: see `restored.ts` there. It also
+    makes its revision another one, "<revision> backup": put back while a tab is open on that
+    very save, the backup is then a change made elsewhere.
   - `accessible-dialog.ts`: opens the dialog; keyboard and screen reader support for it.
     `install.ts`: "Install app", where the browser has `navigator.install()` and the page a
     manifest link, as the loader gives each wiki.
@@ -76,8 +82,10 @@ plugins have one version and are released together.
   tiddler's file into `files` beside the wiki, through the storage `wikiStorage()` gives (the
   folder's handle, or PUT on the server that saves the wiki: it does not know which).
   `startup.ts` sends File Uploads its tiddlers (`tm-upload-tiddlers`) when that storage can be
-  written, and tells the settings whether it can. `files.ts` lists the files no tiddler points
-  to, and puts the files back into their tiddlers once the user confirms, for the settings'
+  written, and tells the settings whether it can. It also tells the user, once in a wiki with a
+  password, that these files are not encrypted (`told-not-encrypted`, never deleted: with two open
+  tabs, one that has no password yet would undo it in the other). `files.ts` lists the files no
+  tiddler points to, and puts the files back into their tiddlers once the user confirms, for the settings'
   buttons (`nsf-list-unused`, `nsf-ask-put-back`, `nsf-put-back`, `nsf-try-again`, heard by
   `startup.ts`, which
   forgets what they found when the wiki file or the files' folder changes). Neither deletes a
@@ -112,10 +120,11 @@ plugins have one version and are released together.
     a tab opened (`writtenBefore`): that tab has read the files, and is not sent those.
     `save.ts`: writing and deleting one tiddler's file.
   - `manifest-macro.ts`, `manifest.tid`: the manifest in `<head>` at each save (each file's
-    title, size, time and hash, and `snapshot` when the files and the wiki file agree), and
+    title, size, time and hash, `files` when the page writes them, and `snapshot` when they and the
+    wiki file agree), and
     the opening script. `open.ts`, `open-hook.ts`: that script, which reads the changed files
     before TiddlyWiki starts. It is written into the page by `toString()`: no import, no
-    `require`, no `for await`.
+    `require`, no `for await`. `open.ts` also gives the version a draft was opened from.
   - `reconcile.ts`: the check as the folder is reached, between the manifest, the wiki file's
     tiddlers, the page and the files. `adopt.ts`: the first time, without a manifest, or with
     one whose files are not in the folder: every tiddler is written, and other tiddler files
@@ -124,6 +133,18 @@ plugins have one version and are released together.
     opening goes through `refuseNodeFolder`: the first time, with a manifest, and in the
     opening script, which has its own copy of the test. The adaptor then forgets the manifest:
     the wiki is one file, as one that never had tiddler files.
+  - `restored.ts`: a backup put back in place of the wiki file (`BACKUP_MARK`, which the saver puts
+    in each backup, and `manifest-macro.ts` keeps until the user has chosen). The opening script
+    then does nothing, and the page asks, as `adopt.ts` does: the files go back to the backup's
+    tiddlers, with what they had in one file in `backups/`, or the wiki takes them in. A backup
+    runs the plugin it holds: one made before 0.55 does not ask. The page is an unanswered backup
+    while its `<head>` has both the mark and a manifest (`backupMark` in `open.ts`): its saves
+    keep the mark and that manifest, not the store's, which has the files' state, also with the
+    setting cleared. It is not in sync with other tabs while the state is `wait` or `ask`, i.e.
+    where it will ask or asks (`isUnansweredBackup` in the saver's `backups.ts`). `planLoad` says
+    what is newer in the files, and so whether there is a question. `loadNewer` keeps the page's
+    edits in `backups/`, then changes the page at once: what can fail comes before, or leaves a
+    page as any other.
   - `switch.ts`: the setting (`$:/config/nativesaver-tiddlers/enabled`, shipped as `no`: the
     user selects it), the state tiddler the settings read, and "Save to" set to the folder the
     first time. A wiki with a manifest in its page and no setting of its own, as 0.49 left it,
@@ -132,6 +153,9 @@ plugins have one version and are released together.
     nothing, and the state is `server`. Cleared,
     the wiki is one file again: the manifest stays, without `snapshot` and without the opening
     script, and the page checks the wiki against the files when the setting is selected again.
+  - `password.ts`: a startup module. As the wiki gets a password, it tells the user, once
+    (`told-not-encrypted`, as the companion's), that the files written before are not encrypted.
+    Also with the setting cleared, where there is no adaptor.
   - `settings.tid`, `readme.tid`, `plugin.info` (no version: the build takes the saver's).
 - `scripts/plugin-files.mjs`: builds the three plugin files, the demo wiki and the site,
   updates `docs/`, makes the release notes. `SAVER`, `FILES` and `TIDDLERS` describe the
@@ -155,10 +179,10 @@ plugins have one version and are released together.
   workflow. The `tiddler-files*.test.mjs` run that plugin on both TiddlyWiki versions, with
   TiddlyWiki's own syncer in the fake page of `tiddler-files-rig.mjs`, over a folder handle and
   a PUT server: the formats (`tiddler-files`), the adaptor, with enabling and disabling it
-  (`-adaptor`), the opening script and check (`-open`), what the settings are told
-  (`-switch`), two tabs of one wiki, in sync and not (`-tabs`), the plugin as built
-  (`-plugin`), and
-  Chrome with a folder handle, with TiddlyWiki on Node.js as the server, and beside the
+  (`-adaptor`), a wiki opened again, in several windows that are not in sync (`-again`), a backup
+  put back in place of the wiki file (`-restored`), the
+  opening script and check (`-open`), what the settings are told (`-switch`), two tabs of one
+  wiki, in sync and not (`-tabs`), the plugin as built (`-plugin`), and Chrome with a folder handle, with TiddlyWiki on Node.js as the server, and beside the
   tiddlers that server wrote (`-browser`);
   `loader.test.mjs` has it in the loader.
   `browser.test.mjs` (saving), `webdav-browser.test.mjs` (the demo on a small WebDAV server),
@@ -240,7 +264,9 @@ plugins have one version and are released together.
 ## Rules of the saver
 
 - Never replace a file that was changed elsewhere without asking. "Replace" keeps its version
-  first, as a backup or a download, or replaces nothing.
+  first, as a backup or a download, and saves over that version only (`replace.ts`), or replaces
+  nothing: a file changed again meanwhile is a conflict again. A save that writes a backup first
+  looks at the file again after it.
 - The saves TiddlyWiki makes after edits never open a picker, a permission prompt or a
   question. They stop, and the dialog shows once for that situation.
 - Chrome opens pickers and prompts only within a few seconds of a click, so buttons ask on
@@ -259,11 +285,13 @@ plugins have one version and are released together.
   PUT too, through `WikiStorage`.
 - There, a save counts only with 200, 201 or 204, not redirected (`ServerWiki.save`). Where
   that answer has no ETag, a HEAD follows: the save does not count when the file has the ETag
-  it had, or none, and not the size of what was sent, e.g. a login page answered. A new ETag
-  is a save whatever the size: Tiddlyhost answers a PUT with 204 and no ETag, and HEAD without
+  it had, or none, and not the size of what was sent, e.g. a login page answered. With the ETag it
+  had, or with neither ETag nor size, the start of the file is read: it has the mark of the save, or
+  the save does not count. A new ETag is a save whatever the size: Tiddlyhost answers a PUT with 204 and no ETag, and HEAD without
   the file's size (read in its source). The body does not tell: Apache's mod_dav answers a
-  real save with a page (201). A HEAD that fails leaves the save counted. The files beside the
-  wiki (`storage.ts`) still count any 2xx.
+  real save with a page (201). A HEAD that fails leaves the save counted.
+- The files beside the wiki (`storage.ts`) count as written or deleted by the same rule
+  (`answersDone` in `server.ts`), without the HEAD after.
 
 ## Things that bite
 
@@ -280,8 +308,9 @@ plugins have one version and are released together.
   TiddlyWiki go together.
 - The compile target stays ES2017, so that a wiki with the plugin still loads in older
   browsers.
-- `saver.ts` is at 592 of its 600 lines, `tabs.ts` at 586, `storage.ts` at 597, and
-  `tiddler-files/reconcile.ts` near 590: a new feature there starts by moving code out.
+- `saver.ts`, `folder.ts` and `tabs.ts` are at 599 of their 600 lines, `storage.ts` at 591,
+  `conflict.ts` at 590, and in `tiddler-files/`, `store.ts` and `adaptor.ts` at 599:
+  a new feature there starts by moving code out.
 - The tiddler files plugin is in the demo, and so in "Get more plugins", and does nothing
   until the user selects its setting. That takes a save and a reload after installing it, and
   again after selecting it: TiddlyWiki unpacks a plugin with modules, its settings included,
@@ -330,8 +359,12 @@ plugins have one version and are released together.
   that changed one, and has it otherwise than the file, counts a change (`markSaverDirty`),
   also when TiddlyWiki counted none. A draft that is gone counts for nothing. Not with tiddler
   files: a draft has its own file there.
-- Apache's ETag is weak for a second after a write, and `If-Match` then fails (412): a save
-  within a second of the last one stops as a conflict. Not fixed.
+- Apache's ETag is weak for a second after a write, or as long as the file is dated ahead of its
+  clock, and `If-Match` then fails (412). So a 412 is a conflict only when the file's ETag is another
+  one; else the save goes without `If-Match`. nginx ignores `If-Match` for a PUT: the check just
+  before is all there is.
+- Chrome cannot read what `getFile()` gave once the file has changed (`NotReadableError`): what is
+  needed of a version later, e.g. its mark, is read at once. The fake does the same.
 - `docs/index.html` is at its limit of words (a test): a new line there replaces another.
 - The demo is rendered with `--rendertiddler`: single-file-library does not hook `--render`.
   Two builds of it differ, because the revision mark has the time.
@@ -369,9 +402,18 @@ plugins have one version and are released together.
 - Tab sync: a save names the last edit its tab had taken from each tab (`ack`), the gone ones
   too, since a tab that is killed says nothing. A tab that never followed one of them, e.g.
   one reloaded since, takes the save only where the saving tab had those edits already when
-  this tab began to follow it: the `ack` of its first "sync" says so (`PeerAcks`). Every tab
-  hears every "sync", not only the tab that said hello. A save's `fromRevision` is the
+  this tab began to follow it: the `ack` of its "sync" says so (`PeerAcks`). Every tab hears every
+  "sync", not only the tab that said hello, and takes none that would replace an edit that
+  the sender does not have (`wouldLose`). A save's `fromRevision` is the
   revision it went over, not the one at the time it was prepared: two saves can overlap.
+- Two tabs follow each other, or neither does. Where only one of them takes the "sync" of the
+  other, its next edit of a tiddler replaces the other's, which is then nowhere. So a condition
+  on taking a "sync" has to give the same answer in both tabs, whichever message comes first. Two
+  tabs with no version of the file in common (`sharesVersion`) drop each other, and a tab that drops
+  another one greets the tabs again: that tab may just have been taking its save.
+- With tiddler files, a page can go on from a version of the wiki file whose changes are in the
+  files, but not in the page. It tells the other tabs the version before (`inPage` in
+  `conflict.ts`): with the file's, they took its older text as an edit made over it.
 - Chrome drops the access to a folder once no page or worker has a handle of it, and on
   Android a handle read from IndexedDB does not get it back without a click (Chromium's
   source, not tried). So `sw.js` keeps the folder last read for each wiki (`folders`), and its
@@ -396,6 +438,38 @@ plugins have one version and are released together.
   whole in answer, the file cannot be seeked at all: `seekable` is empty and a seek goes to 0,
   even for a 4 kB file. `sw.js` answers 206 with the part. The wiki's own page is served whole:
   with the manifest link, it is longer than its file.
+- After "Combine and save", a tab's save goes over a revision the other tabs never had. So it also
+  names the one the tab had before (`combinedFrom`), by which they take it. A tab that opened with
+  the version it took in is sent its edits only once it saved (`sync` in `prepareSave`), and follows
+  it from then on: a tab that follows another one without being followed loses edits.
+- A tab in a conflict still takes the other tabs' edits: a gap in them would make it refuse every
+  later save.
+- The file has a tab's save before that tab tells the others. So a tab that finds the file
+  changed, with others open, looks again a second later (`changedElsewhere`).
+- Chrome sends `beforeunload` also when the user then keeps the tab: tab sync ends at `pagehide`.
+- `getTiddler()` gives shadow tiddlers too, and TiddlyWiki queues a change for each one of a
+  plugin it registers again, e.g. at each resize since 5.4. They are not edits
+  (`isShadowChange` in `merge.ts`).
+- TiddlyWiki counts no change once a saver calls back, also for the edits made since it rendered
+  the save. So the saver compares them with what it wrote (`recount()` in `merge.ts`).
+- Apache (mod_deflate) and Caddy add to the ETag of a compressed answer, and Apache refuses that
+  one in `If-Match`. Read every ETag with `etagOf`.
+- A browser that cannot reach the folder, e.g. Firefox, saves its edits in the wiki file only, with
+  the manifest but without `snapshot`. A page with tiddler files then looks for each in the files
+  before it saves over that wiki file (`hasContentOfItsOwn` in `tiddler-files/save.ts`). With
+  `files`, the page that saved it writes them too, some seconds later: the check runs again then,
+  outside the lock, which that page needs to write them (`onceFilesWritten` in `conflict.ts`).
+- After a failed save, only the saver's own timer and the hidden tab save in the background again.
+  `saveSnapshot()` refuses: the tiddler files plugin calls it at each change of the status, and
+  each failure changes the status.
+- A save right after an edit writes the wiki file before the tiddler's file: a newer tiddler file does
+  not say that the wiki file lacks the change. The loader compares the two (`changedSince`).
+- Tiddler files that cannot be read count as unchanged, and the console names them: a file emptied
+  by a sync tool must not delete its tiddler.
+- Of two tiddler files whose names differ by case only, a folder on Windows or macOS has one. The
+  other is not deleted: its tiddler gets a new file (`manifestTitles`, and `open-hook.ts`).
+- In a test, compare a whole wiki file with `assert.ok(a === b)`: the difference of two pages with
+  TiddlyWiki's core in them is 30 MB of output.
 - Do not add `--test-force-exit` to the test command: Node then drops results.
 - `--test-timeout` applies to each test file as a whole, not only to each test. The Chrome
   tests take 45 to 60 s on GitHub, so files have 180 s. Playwright's own waits (30 s) still

@@ -126,6 +126,7 @@ export class TiddlerFilesStore {
     private readonly drafts = new Map<string, TrackedFile>();
     private readonly knownDiskFiles: Record<FolderSection, Set<string>> = { tiddlers: new Set(), drafts: new Set() };
     private activeCheck: () => boolean = () => false;
+    filesReached: () => boolean = () => false;
     private seededManifestPresent = false;
     // The revision of a version of a tiddler this page has: one written here, or come from another tab.
     private readonly revisions = new WeakMap<object, string>();
@@ -139,6 +140,15 @@ export class TiddlerFilesStore {
         this.peers = new Peers(wiki, {
             revision: (folder, title) => this.getHash(folder, title),
             take: (folder, entry) => {
+                // Tab sync sends no draft. The manifest lists it as this page has it: at the next
+                // opening, it would else count as deleted, or as unchanged.
+                if (folder === "drafts") {
+                    const own = this.get(folder, entry.title);
+                    if (!own || !this.wiki.tiddlerExists(entry.title)) {
+                        return;
+                    }
+                    entry = own.hash === entry.hash ? entry : { ...own, file: entry.file };
+                }
                 this.track(folder, entry);
                 const syncer = getSyncer(this.wiki);
                 if (syncer && syncer.tiddlerInfo && syncer.tiddlerInfo[entry.title] && entry.hash) {
@@ -298,7 +308,9 @@ export class TiddlerFilesStore {
         const serializeSection = (map: Map<string, TrackedFile>): Record<string, ManifestTuple> => {
             const out: Record<string, ManifestTuple> = {};
             const sorted = [...map.values()].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-            for (const item of sorted) {
+            // A file whose version this page has not taken in (size -1) is left out: the next opening
+            // reads it as a new file. In the manifest, it would count as deleted in the wiki.
+            for (const item of sorted.filter(entry => entry.size >= 0)) {
                 out[item.file] = [item.title, item.size, item.mtime, item.hash];
             }
             return out;
@@ -391,7 +403,9 @@ export class TiddlerFilesStore {
             }
             const { bytes, text } = await readBytesAndText(file);
             const tiddler = deserializeTiddlerFile(entry.name, text);
-            if (!tiddler || !canReadFromFolder(tiddler, "tiddlers")) {
+            const current = tiddler && this.wiki.tiddlerExists(tiddler.fields.title) ? this.wiki.getTiddler(tiddler.fields.title) : null;
+            // No file replaces code of the wiki.
+            if (!tiddler || !canReadFromFolder(tiddler, "tiddlers") || (current && tiddlerGroup(current) !== "content")) {
                 continue;
             }
             parsedList.push({

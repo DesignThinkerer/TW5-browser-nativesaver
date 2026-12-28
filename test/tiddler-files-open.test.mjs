@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';
-import { createBrowser, createWiki, FakeDirectoryHandle, moduleLoader, PLUGIN, SETTINGS, sha256Hex, startSaver, wikiPage, World } from './harness.mjs';
+import { asBackup, createBrowser, createWiki, FakeDirectoryHandle, moduleLoader, PLUGIN, SETTINGS, sha256Hex, startSaver, wikiPage, World } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -191,7 +191,7 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 	}) {
 		const revMatch = html && /<meta name="tw-nativesaver-revision" content="([^"]*)">/.exec(html);
 		const revision = revMatch ? revMatch[1] : 'r1';
-		const browser = createBrowser({ world, url, revision, indexedDB });
+		const browser = createBrowser({ world, url, revision, indexedDB, backup: /<meta name="tw-nativesaver-backup"/.test(html || '') });
 		const win = browser.window;
 		if (!hasPickers) {
 			delete win.showSaveFilePicker;
@@ -211,6 +211,9 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 		win.document.querySelector = sel => {
 			if (sel === '#nativesaver-tiddlers-manifest' || sel === 'script#nativesaver-tiddlers-manifest') {
 				return manifestJson !== null ? { textContent: manifestJson } : null;
+			}
+			if (sel === '#nativesaver-tiddlers-open') {
+				return openJs !== null ? {} : null;
 			}
 			return origQuery(sel);
 		};
@@ -532,6 +535,43 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 		}
 	});
 
+	test('pre-boot <head> script leaves a backup put back in place of the wiki file as it is: the plugin asks', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.served = 'folder';
+		world.putServer = { tiddlers: true, etags: true, listing: true };
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const url = 'https://me.github.io/loader/w/folder/wiki.html';
+		const s1 = await openFromHtml({ world, url, tiddlers: [] });
+		let saved;
+		try {
+			await s1.flushAndWait();
+			s1.wiki.addTiddler({ title: 'Plan', text: 'the good version' });
+			await s1.flushAndWait();
+			saved = s1.renderFullHtml();
+		} finally {
+			s1.close();
+		}
+		const backup = asBackup(saved);
+		assert.notEqual(backup, saved);
+		world.writeFile('folder/wiki.html', backup);
+		world.writeFile('folder/tiddlers/Plan.tid', 'title: Plan\n\nruined by mistake');
+		const s2 = await openFromHtml({ world, url, html: backup });
+		try {
+			assert.equal(s2.suppressObservedInHead, false, 'TiddlyWiki starts at once');
+			assert.equal(s2.afterBootHook.texts.Plan, 'the good version');
+			await s2.flushAndWait();
+			assert.equal(s2.wiki.getTiddlerText('Plan'), 'the good version');
+			assert.deepEqual([...s2.alerts()], ['The wiki file is a backup. 1 tiddler has changed since. See the settings of Native Saver Tiddlers.']);
+			assert.equal(world.content('folder/tiddlers/Plan.tid'), 'title: Plan\n\nruined by mistake');
+			const asked = s2.renderFullHtml();
+			assert.ok(asked.includes('<meta name="tw-nativesaver-backup" content="yes">'), 'saved meanwhile, it is still a backup');
+			assert.ok(asked.indexOf('name="tw-nativesaver-backup"') < asked.indexOf('id="nativesaver-tiddlers-open"'), 'before the script that looks for it');
+		} finally {
+			s2.close();
+		}
+	});
+
 	test('pre-boot <head> script deletes no tiddler in a folder that has none of the wiki\'s files, and the files are written again', async () => {
 		const world = new World();
 		world.dirs.add('folder');
@@ -569,6 +609,115 @@ for (const core of CORES) describe('tiddler-files opening script and external sn
 			assert.equal(s2.wiki.getTiddlerText('Beta'), 'second');
 			assert.match(world.content('folder/tiddlers/Alpha.tid'), /first/);
 			assert.match(world.content('folder/tiddlers/Beta.tid'), /second/);
+		} finally {
+			s2.close();
+		}
+	});
+
+	test('pre-boot <head> script gives each of two files whose names differ by case only its own tiddler', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.served = 'folder';
+		world.putServer = { tiddlers: true, etags: true, listing: true };
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const url = 'https://me.github.io/loader/w/folder/wiki.html';
+
+		const s1 = await openFromHtml({ world, url });
+		let savedHtml;
+		try {
+			await s1.flushAndWait();
+			s1.wiki.addTiddler({ title: 'Paris', text: 'the city' });
+			await s1.flushAndWait();
+			savedHtml = s1.renderFullHtml();
+			world.writeFile('folder/wiki.html', savedHtml);
+		} finally {
+			s1.close();
+		}
+		// Both are read: one changed, the other is new.
+		world.writeFile('folder/tiddlers/Paris.tid', 'title: Paris\n\nthe capital');
+		world.writeFile('folder/tiddlers/paris.tid', 'title: paris\n\nthe name');
+
+		const s2 = await openFromHtml({ world, url, html: savedHtml });
+		try {
+			assert.equal(s2.afterBootHook.texts.Paris, 'the capital');
+			assert.equal(s2.afterBootHook.texts.paris, 'the name');
+			await s2.flushAndWait();
+			assert.equal(s2.wiki.getTiddlerText('Paris'), 'the capital');
+			assert.equal(s2.wiki.getTiddlerText('paris'), 'the name');
+			assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), ['folder/tiddlers/Paris.tid', 'folder/tiddlers/paris.tid']);
+		} finally {
+			s2.close();
+		}
+	});
+
+	test('...and deletes no tiddler where the folder has one of the two, as on Windows', async () => {
+		// The file left there has one of the two names, and either tiddler.
+		for (const [name, gone, other] of [['paris', 'Paris', 'paris'], ['Paris', 'paris', 'Paris'], ['Paris', 'Paris', 'paris'], ['paris', 'paris', 'Paris']]) {
+			const world = new World();
+			world.dirs.add('folder');
+			world.served = 'folder';
+			world.putServer = { tiddlers: true, etags: true, listing: true };
+			world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+			const url = 'https://me.github.io/loader/w/folder/wiki.html';
+			let savedHtml;
+			for (const add of [wiki => wiki.addTiddler({ title: 'Paris', text: 'the city' }), () => {}]) {
+				const before = await openFromHtml({ world, url, html: savedHtml });
+				try {
+					await before.flushAndWait();
+					add(before.wiki);
+					await before.flushAndWait();
+					savedHtml = before.renderFullHtml();
+					world.writeFile('folder/wiki.html', savedHtml);
+				} finally {
+					before.close();
+				}
+				world.writeFile('folder/tiddlers/paris.tid', 'title: paris\n\nthe name');
+			}
+			const left = world.content(`folder/tiddlers/${other}.tid`);
+			world.filesUnder('folder/tiddlers/').forEach(path => world.files.delete(path));
+			world.writeFile(`folder/tiddlers/${name}.tid`, left);
+			const s2 = await openFromHtml({ world, url, html: savedHtml });
+			try {
+				await s2.flushAndWait();
+				assert.deepEqual(['Paris', 'paris'].map(title => s2.wiki.getTiddlerText(title)), ['the city', 'the name']);
+				assert.deepEqual(world.filesUnder('folder/tiddlers/').sort(), [`folder/tiddlers/${name}.tid`, `folder/tiddlers/${gone}_1.tid`].sort());
+			} finally {
+				s2.close();
+			}
+		}
+	});
+
+	test('pre-boot <head> script deletes no tiddler whose file cannot be read any more', async () => {
+		const world = new World();
+		world.dirs.add('folder');
+		world.served = 'folder';
+		world.putServer = { tiddlers: true, etags: true, listing: true };
+		world.writeFile('folder/wiki.html', wikiPage('init', 'r1'));
+		const url = 'https://me.github.io/loader/w/folder/wiki.html';
+
+		const s1 = await openFromHtml({ world, url });
+		let savedHtml;
+		try {
+			await s1.flushAndWait();
+			s1.wiki.addTiddler({ title: 'Text', text: 'some words' });
+			s1.wiki.addTiddler({ title: 'Other', text: 'o' });
+			await s1.flushAndWait();
+			savedHtml = s1.renderFullHtml();
+			world.writeFile('folder/wiki.html', savedHtml);
+		} finally {
+			s1.close();
+		}
+		world.writeFile('folder/tiddlers/Text.tid', '');
+		world.writeFile('folder/tiddlers/Other.tid', 'title: Other\n\nedited elsewhere');
+
+		const s2 = await openFromHtml({ world, url, html: savedHtml });
+		try {
+			assert.equal(s2.afterBootHook.texts.Text, 'some words');
+			await s2.flushAndWait();
+			assert.equal(s2.wiki.getTiddlerText('Text'), 'some words', 'nor does the check after boot');
+			assert.equal(s2.wiki.getTiddlerText('Other'), 'edited elsewhere');
+			assert.equal(world.content('folder/tiddlers/Text.tid'), '');
+			assert.equal(s2.alerts().length, 0);
 		} finally {
 			s2.close();
 		}

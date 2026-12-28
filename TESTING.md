@@ -174,8 +174,9 @@ project site once it is deployed, serve it with `npm run loader`, or copy the fi
     Click "Keep it in this browser", choose a wiki file of your computer under "File from this
     computer" and add it: Firefox asks to keep the site's data; the wiki opens and saves, and
     "Download" gives the saved version. With the companion, import an image of 100 kB or more,
-    and open the loader again: "Download" still gives the wiki file alone, and "Download with
-    files (ZIP)" a ZIP of the wiki file and `files`, which the system's own tool opens.
+    and open the loader again: "Download" still gives the wiki file alone, which the
+    page says, and "Download with files (ZIP)" a ZIP of the wiki file and `files`, which the
+    system's own tool opens.
     "Remove" asks, then deletes it. Select "New empty wiki, from tiddlywiki.com": "With the
     Native Saver plugin" is ticked, and the new wiki opens with the plugin ("Saved by the
     server") and saves. Drop a wiki file onto the
@@ -222,6 +223,11 @@ access ends with the tab. In a copy of a wiki with a few tiddlers and the plugin
     the folder gets the files. Put it in a folder with other tiddler files, without its own:
     an alert sends to the plugin's settings, which ask. Load the files: each replaces its
     tiddler, and the wiki's version is beside it, with "(conflict" after its title.
+    With "Keep backups", edit a tiddler, save, and close the tab. Copy the backup before that
+    edit over the wiki file, and open it: once you allow access, an alert says that the wiki file
+    is a backup. In the plugin's settings, keep the backup's tiddlers: the tiddler's file goes
+    back, and `backups` gets a `replaced-tiddlers` file with the edit. Do it once more with the
+    first tab still open: that tab shows a conflict, and does not save over the backup.
 44. Clear "Save each tiddler to a file of its own": the wiki file is saved at once, without
     `nativesaver-tiddlers-open` in its `<head>`. Edit a tiddler: the wiki file changes, its
     own file does not. Select the setting again: that edit is in its file.

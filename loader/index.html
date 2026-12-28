@@ -207,17 +207,23 @@ async function showWikis() {
 		const kept = wiki.storage === 'browser';
 		if (kept) {
 			// The way out of the browser: the wiki file as it is, under its name, and, when it has
-			// files beside it, as the companion moves them out, a ZIP of both.
+			// files beside it, as the companion moves them out, a ZIP of both. When files/ cannot be
+			// read, the ZIP's button shows all the same: its click says why.
+			const hasFiles = await wiki.folder.getDirectoryHandle('files').then(hasFilesIn).catch(error => error.name !== 'NotFoundError');
 			buttons.append(button('Download', async () => {
 				say('');
 				try {
-					downloadFile(await (await wiki.folder.getFileHandle(wiki.file)).getFile(), wiki.file);
+					const file = await (await wiki.folder.getFileHandle(wiki.file)).getFile();
+					downloadFile(file, wiki.file);
+					say([
+						hasFiles ? 'This is the wiki file alone, without its files, e.g. images. "Download with files (ZIP)" gives both.' : '',
+						await changedSince(file, wiki.folder) ? NOT_SAVED : ''
+					].filter(Boolean).join(' '));
 				} catch (error) {
 					say(error.message);
 				}
 			}));
-			// When files/ cannot be read, the button shows all the same: its click says why.
-			if (await wiki.folder.getDirectoryHandle('files').then(hasFilesIn).catch(error => error.name !== 'NotFoundError')) {
+			if (hasFiles) {
 				buttons.append(button('Download with files (ZIP)', async event => {
 					const download = event.currentTarget;
 					download.disabled = true;
@@ -225,7 +231,9 @@ async function showWikis() {
 					try {
 						// The wiki file is copied, as each save changes it. The others go in as they
 						// are, for the download to read.
-						const copy = await copyOf(await (await wiki.folder.getFileHandle(wiki.file)).getFile());
+						const file = await (await wiki.folder.getFileHandle(wiki.file)).getFile();
+						const copy = await copyOf(file);
+						const notSaved = await changedSince(file, wiki.folder);
 						let zip, files;
 						try {
 							files = await filesIn(wiki.folder, ['files']);
@@ -240,7 +248,11 @@ async function showWikis() {
 						// What to do with it, and the names Windows and macOS may take for one.
 						const unzip = 'Unzip it, and keep the files folder beside the wiki file';
 						const same = sameNames(files.map(([path]) => path));
-						say(same.length ? `${unzip}. Windows and macOS may see these names as one: ${same.map(path => `"${path}"`).join(', ')}.` : unzip);
+						const notes = [
+							same.length ? `Windows and macOS may see these names as one: ${same.map(path => `"${path}"`).join(', ')}.` : '',
+							notSaved ? NOT_SAVED : ''
+						].filter(Boolean);
+						say(notes.length ? [unzip + '.', ...notes].join(' ') : unzip);
 					} catch (error) {
 						say(error.message);
 					} finally {
@@ -368,9 +380,10 @@ let keptInBrowser = false;
 // The revision mark the plugin writes at the top of every save: the UTC time of the save.
 const MARK = /<meta name="tw-nativesaver-revision" content="([^"]*)">/;
 
+// The mark of a backup has " backup" after that of the save it is a copy of, which goes first.
 async function markOf(file) {
 	const match = MARK.exec(await file.slice(0, 64 * 1024).text());
-	return match ? match[1] : '';
+	return !match ? '' : match[1].endsWith(' backup') ? match[1].slice(0, -' backup'.length) : match[1] + ' ';
 }
 
 // The file offered first: the wiki the plugin saved last, from its mark, else the largest one.
@@ -484,6 +497,46 @@ async function hasFilesIn(folder) {
 	}
 	return false;
 }
+
+// Whether a tiddler's file in `folder` has a change that `wikiFile`, the wiki file as read, does not
+// have. Native Saver Tiddlers writes one at each change, and the wiki file later, e.g. once its tab
+// is hidden. A newer file does not tell: a save right after an edit comes before the tiddler's file.
+async function changedSince(wikiFile, folder) {
+	let saved = null;
+	try {
+		for (const [name, handle] of [...await filesIn(folder, ['tiddlers']), ...await filesIn(folder, ['drafts'])]) {
+			const file = await handle.getFile();
+			if (file.lastModified <= wikiFile.lastModified || !/\.(tid|json)$/i.test(name)) {
+				continue;
+			}
+			saved = saved || tiddlersOf(await wikiFile.text());
+			const fields = fieldsOf(name, await file.text());
+			const same = saved.get(fields.title);
+			if (!same || Object.keys(fields).some(field => String(same[field] ?? '').trim() !== String(fields[field]).trim())) {
+				return true;
+			}
+		}
+	} catch (error) {
+		// A file that cannot be read here, e.g. replaced meanwhile, is no error of the download.
+	}
+	return false;
+}
+// The tiddlers in the wiki file `html`, by title. None when it has a password.
+function tiddlersOf(html) {
+	const stores = html.matchAll(/<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/g);
+	return new Map([...stores].flatMap(([, store]) => JSON.parse(store)).map(tiddler => [tiddler.title, tiddler]));
+}
+// The fields of the tiddler in the file `name`: a .json file has them in a list, and a .tid file as
+// lines, then an empty line and the text.
+function fieldsOf(name, content) {
+	if (/\.json$/i.test(name)) {
+		return [].concat(JSON.parse(content))[0];
+	}
+	const [, header, text] = /^([\s\S]*?)(?:\r?\n\r?\n([\s\S]*))?$/.exec(content);
+	const fields = header.split(/\r?\n/).filter(line => line.includes(':')).map(line => [line.slice(0, line.indexOf(':')).trim(), line.slice(line.indexOf(':') + 1).trim()]);
+	return { ...Object.fromEntries(fields), text: text || '' };
+}
+const NOT_SAVED = 'The wiki file does not have the last changes. Open the wiki, save it, then download it again.';
 
 // The paths among `paths` that Windows or macOS may take for another of them: the private
 // storage keeps apart names that differ only in case, or in how accents are written.

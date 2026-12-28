@@ -79,8 +79,10 @@ a file of your computer or as a new empty wiki. Browsers without folders have on
 a new empty wiki has no plugin in them: Native Saver does not save there. The wiki then lives
 inside the browser: clearing the site's data deletes it, and "Download" is the way to take it
 out, as its file. When it has files beside it in `files`, "Download with files (ZIP)" gives a
-ZIP of both: unzip it, and keep `files` beside the wiki file. Its "Remove" deletes it, with its
-files and backups. Checked in Chrome only: see `TESTING.md`.
+ZIP of both: unzip it, and keep `files` beside the wiki file. "Download" gives the wiki file alone,
+and the page then says so. With Native Saver Tiddlers, it also says when the wiki file does not
+have the last changes: open the wiki, save it, then download it again. Its "Remove" deletes it,
+with its files and backups. Checked in Chrome only: see `TESTING.md`.
 
 Every wiki opened in the loader can read and change the folders of the others. Install only
 plugins you trust. Any page of the loader's site can too: for the loader above, every page of
@@ -213,8 +215,9 @@ shows where it is. For a wiki from a website, the backup is read from the folder
   tiddler open for editing counts as changed on the page. A plugin, a module or the settings of
   Native Saver changed in the file need a reload instead. It and "Replace" first keep the
   file's version: as a backup, or without backups as a download named
-  `wiki.replaced-<time>.html`. Each save puts a `<meta name="tw-nativesaver-revision">` mark at
-  the top of the file to tell versions apart.
+  `wiki.replaced-<time>.html`. If the file changes again before it is written, nothing is
+  replaced, and the dialog shows again. Each save puts a `<meta name="tw-nativesaver-revision">`
+  mark at the top of the file to tell versions apart.
 - **Two tabs** of the same wiki over http(s) stay in sync while "Keep open tabs in sync" is
   enabled (by default): tiddler creations, edits and deletions appear in the other tabs without
   marking them dirty, open tiddlers and UI state stay separate, a tiddler open for editing shows
@@ -244,7 +247,8 @@ A save counts only when the server answers 200, 201 or 204 at the wiki's own add
 it only accepts the save (202), nor when it sends it to another address, e.g. to a login page.
 Where the answer has no `ETag`, the plugin asks for the file with `HEAD`. A file with the
 `ETag` it had, or none, and not the size of what was sent, was not written: something else
-answered, e.g. a login page in front of the server.
+answered, e.g. a login page in front of the server. The files beside the wiki, e.g. the
+backups, count as written or deleted with the same three answers.
 
 The backups, and the companion's list of unused files, need the list of a folder. The plugin
 asks for it as the loader gives it, then with `PROPFIND`, as a WebDAV server gives it. Where the
@@ -297,6 +301,8 @@ plugins, set up: save it into a folder with "Choose the wiki folder", then open 
 
 - The wiki has to be opened from disk on a computer, served from its folder by a web server,
   or opened in the loader. Elsewhere, such as on Android, nothing is moved.
+- The files are not encrypted, also when the wiki has a password: they open without it. An alert
+  says so once, and the settings do too.
 - The `files` folder has to move with the wiki file.
 - Backups do not hold the files. A backup opened from the `backups` folder does not show them,
   but one opened in the loader shows those in `files`.
@@ -367,11 +373,29 @@ the plugin asks before it loads them: an alert sends to its settings, which have
 buttons. With the first, each file replaces its tiddler in the wiki, the wiki's version is
 kept as such a copy, and the tiddlers that only the wiki has are written. With "Keep the
 wiki's", nothing is written: the wiki stays one file, and asks again the next time it is
-opened. Files that hold the wiki's tiddlers as they are need no question. A wiki file that was
-saved with its tiddler files, as in a clone of the whole folder, just takes in what changed.
+opened. Files that hold the wiki's tiddlers as they are need no question. A draft in the folder
+replaces the wiki's draft of the same title, which is first kept in a file in `backups`. A wiki
+file that was saved with its tiddler files, as in a clone of the whole folder, just takes in what
+changed.
 
 A wiki file opened in a folder without its tiddler files, e.g. a copy sent to someone, keeps
 its tiddlers and writes them there.
+
+A backup put back in place of the wiki file is older than the tiddler files, which would undo
+it. The plugin asks first, with an alert that sends to its settings:
+
+- "Keep the backup's tiddlers": the files go back to them, and those added since are deleted.
+  What they had is first kept in one file, `backups/replaced-tiddlers.<time>.json`: drag it into
+  the wiki to get a tiddler back.
+- "Load the newer tiddlers": the wiki takes the files in. A tiddler or draft that you edited
+  since you put the backup back, and that a newer one replaces or deletes, is first kept in such
+  a file too.
+
+Until then, no tiddler file is written, the wiki stays one file, and over http(s) its tab is not
+in sync with the others. Where no file is newer than the backup, it does not ask: your edits go to
+their files. A backup made before 0.55.0, or a copy of the wiki file that you made
+yourself, does not ask: move `tiddlers` and `drafts` out of the folder first, and the wiki writes
+its own there.
 
 ## Git and sync tools
 
@@ -413,7 +437,8 @@ was disabled needs a save and a reload first.
   or opened in the loader. Elsewhere it stays one file, and the settings say so: on Android, on
   [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), which takes PUT at the wiki's
   address only, and on a WebDAV server, where the plugin has not been tried.
-- A wiki with a password stays one file.
+- A wiki with a password stays one file. Files written before it had a password are not encrypted.
+  An alert says so once.
 - The `tiddlers` and `drafts` folders have to move with the wiki file.
 - Backups are copies of the wiki file: they do not hold the edits made since it was last saved.
 - Opening reads the size and the time of each file: about 2 s for 5,000 files from disk.
@@ -725,13 +750,14 @@ folder is chosen (leaving "Save to" and the current file untouched if the picker
 prompts for permission on a remembered folder or opens the folder picker when none is remembered
 (or when the current folder does not hold this page), and returns whether `wikiStorage()` is
 ready. A plugin that stores content tiddlers in files beside the HTML snapshot registers with
-`registerTiddlerFiles({ isActive, isSnapshotOnly?, hasSnapshotConflict?, onFolderReady?, snapshotIntervalMs?, writtenBefore? })`
+`registerTiddlerFiles({ isActive, isSnapshotOnly?, hasSnapshotConflict?, hasContentOfItsOwn?, onFolderReady?, snapshotIntervalMs?, writtenBefore? })`
 (returning an unregister function), marks external file changes with `markSnapshotDirty()`, and
 writes silent background snapshots with `saveSnapshot()` (`$tw.saverHandler.saveWiki({ method: "autosave" })`,
 every 10 minutes by default and whenever the tab is hidden, respecting `$:/config/AutoSave` so
 turning automatic saving off pauses background snapshots until a manual save, and never opening a
 picker, prompt, dialog or alert; snapshot conflicts then count only when code or snapshot-only
-tiddlers differ). `writtenBefore(title, tiddler, time)` says whether the tiddler's file had this
+tiddlers differ, or when `hasContentOfItsOwn()` says that the wiki file has content that no
+tiddler file has). `writtenBefore(title, tiddler, time)` says whether the tiddler's file had this
 page's version of it before `time` (as `Date.now()`), or was deleted by then when `tiddler` is
 the last saved version of a tiddler deleted in this page: "Keep open tabs in sync" does not send
 those to a tab that opened at `time`, which has read the files itself.

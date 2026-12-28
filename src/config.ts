@@ -26,7 +26,10 @@ interface Tiddler {
 }
 
 export interface TWWiki {
+    // The wiki's own tiddler, else a plugin's shadow tiddler.
     getTiddler(name: string): Tiddler|undefined;
+    // Whether the wiki has a tiddler of its own.
+    tiddlerExists(title: string): boolean;
     // A tiddler of a plugin, as the plugin ships it.
     getSubTiddler(plugin: string, title: string): Tiddler|null;
     addTiddler(tiddler: any): void;

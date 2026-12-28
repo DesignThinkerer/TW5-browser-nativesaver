@@ -18,6 +18,14 @@ export { applyPrebootHook, PrebootHandoff, PrebootReadFile, PrebootScan };
 export const OPEN_SCRIPT_ID = "nativesaver-tiddlers-open";
 export const PREBOOT_KEY = "__nativesaverTiddlersPreboot";
 
+// BACKUP_MARK in the page while the user has not chosen between the backup's tiddlers and the newer
+// files, or null. A page without a manifest has no tiddler files to ask about.
+export function backupMark(win: any): { remove(): void } | null {
+    const doc = win && win.document;
+    return doc && typeof doc.querySelector === "function" && doc.querySelector("#nativesaver-tiddlers-manifest")
+        ? doc.querySelector('meta[name="tw-nativesaver-backup"]') : null;
+}
+
 export function consumePrebootHandoff(tw?: any): PrebootHandoff | null {
     const target = tw || (typeof $tw !== "undefined" ? $tw : null);
     if (!target || !target[PREBOOT_KEY]) {
@@ -26,6 +34,28 @@ export function consumePrebootHandoff(tw?: any): PrebootHandoff | null {
     const handoff = target[PREBOOT_KEY] as PrebootHandoff;
     delete target[PREBOOT_KEY];
     return handoff;
+}
+
+// For a draft in the wiki file: the version of its target that file had, before the script took the
+// folder's version in.
+export function prebootDraftBaseLookup(
+    preboot: PrebootHandoff | null
+): ((draftTitle: string, target: string) => { hash: string | null, tiddler: any | null, existed: boolean } | null) | undefined {
+    if (!preboot || !preboot.appliedInBoot) {
+        return undefined;
+    }
+    const mHashByTitle = new Map<string, string | null>();
+    for (const [title, , , hash] of Object.values(preboot.manifest.tiddlers)) {
+        mHashByTitle.set(title, hash);
+    }
+    const mDraftTitles = new Set<string>(Object.values(preboot.manifest.drafts).map(([draftTitle]) => draftTitle));
+    return (draftTitle, target) => mDraftTitles.has(draftTitle)
+        ? {
+            hash: mHashByTitle.has(target) ? (mHashByTitle.get(target) ?? null) : null,
+            tiddler: preboot.snapshotTiddlers.get(target) || null,
+            existed: mHashByTitle.has(target) || preboot.snapshotTiddlers.has(target)
+        }
+        : null;
 }
 
 // Self-contained browser entry point serialized into <head>. Must not reference outer module
@@ -42,6 +72,10 @@ function prebootMain(
         return undefined;
     }
     const doc = win.document;
+    // A backup put back: the adaptor asks before its newer files change it.
+    if (typeof doc.querySelector === "function" && doc.querySelector('meta[name="tw-nativesaver-backup"]')) {
+        return undefined;
+    }
     const el = typeof doc.getElementById === "function"
         ? doc.getElementById("nativesaver-tiddlers-manifest")
         : (typeof doc.querySelector === "function" ? doc.querySelector("#nativesaver-tiddlers-manifest") : null);
@@ -412,9 +446,11 @@ function prebootMain(
             for (const [file, tuple] of Object.entries(mSection)) {
                 mByKey.set(nameKey(file), tuple);
             }
+            // By the name itself too: Linux allows two that differ by case only.
+            Object.entries(mSection).forEach(([file, tuple]) => mByKey.set(file, tuple));
             const toRead: StorageEntry[] = [];
             for (const entry of listing) {
-                const mTuple = mByKey.get(nameKey(entry.name));
+                const mTuple = mByKey.get(entry.name) || mByKey.get(nameKey(entry.name));
                 if ((checkSyncConflicts && isSyncConflict(entry.name)) || !mTuple || !matchesManifestStamp(entry, mTuple)) {
                     toRead.push(entry);
                 }

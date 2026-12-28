@@ -4,11 +4,12 @@ type: application/javascript
 module-type: startup
 
 Starts File Uploads when the files beside the wiki can be written, in the folder of the settings,
-and tells the settings whether they can.
+and tells the settings whether they can. Tells the user that these files are not encrypted, in a
+wiki with a password.
 
 \*/
-import { canMove, forgetNotMoved, name as UPLOADER } from "./uploader";
-import { askPutBack, forgetFound, listUnused, putBack } from "./files";
+import { canMove, forgetNotMoved, isPeerChange, name as UPLOADER } from "./uploader";
+import { askPutBack, forgetFound, hasFiles, hasPassword, listUnused, putBack } from "./files";
 
 export const name = "nativesaver-files";
 export const platforms = ["browser"];
@@ -22,6 +23,14 @@ const SAVER_STATUS = "$:/temp/plugins/slaymaker1907/browser-nativesaver/status";
 // What canMove() gives: "yes", "no", or "folder". The settings say so.
 const CAN_MOVE = "$:/temp/plugins/theophile.dev/nativesaver-files/can-move";
 const FOLDER_CONFIG = "$:/config/nativesaver-files/folder";
+const NOT_ENCRYPTED = "The files beside the wiki are not encrypted: they open without its password. To put them back into the wiki, see the settings of [[Native Saver Companion|$:/plugins/theophile.dev/nativesaver-files]].";
+// In a wiki that was told so: not told again at its next opening.
+const TOLD_NOT_ENCRYPTED = "$:/config/nativesaver-files/told-not-encrypted";
+// A filter that gives `titles`: File Uploads runs what it is sent as one. A title with both kinds
+// of quotes and a "]" cannot be written in a filter, and is left out: it would stop the others.
+const filterOf = (titles: string[]) => titles
+    .map(title => title.indexOf('"') < 0 ? `"${title}"` : title.indexOf("'") < 0 ? `'${title}'` : title.indexOf("]") < 0 ? `[[${title}]]` : "")
+    .filter(Boolean).join(" ");
 // How long the wiki is left alone before a look: changes come in bursts, e.g. while typing.
 const DELAY_MS = 300;
 
@@ -62,7 +71,7 @@ export function startup() {
                 for (const title of waiting) {
                     sent.set(title, $tw.wiki.getChangeCount(title));
                 }
-                $tw.rootWidget.dispatchEvent({ type: "tm-upload-tiddlers", param: $tw.utils.stringifyList(waiting) });
+                $tw.rootWidget.dispatchEvent({ type: "tm-upload-tiddlers", param: filterOf(waiting) });
             }
         } finally {
             looking = false;
@@ -83,6 +92,13 @@ export function startup() {
         canNow = text;
         if ($tw.wiki.getTiddlerText(CAN_MOVE) !== text) {
             $tw.wiki.addTiddler({ title: CAN_MOVE, text });
+        }
+    };
+
+    const tellNotEncrypted = () => {
+        if (hasPassword() && !$tw.wiki.tiddlerExists(TOLD_NOT_ENCRYPTED) && hasFiles()) {
+            $tw.wiki.addTiddler({ title: TOLD_NOT_ENCRYPTED, text: "yes" });
+            new $tw.utils.Logger(name).alert(NOT_ENCRYPTED);
         }
     };
 
@@ -120,7 +136,14 @@ export function startup() {
             sent.clear();
             forgetNotMoved();
         }
+        // The tab where the image was added moves it: two would write two files, or fail.
+        for (const title of Object.keys(changes).filter(isPeerChange)) {
+            sent.set(title, $tw.wiki.getChangeCount(title));
+        }
         clearTimeout(timer);
-        timer = setTimeout(look, DELAY_MS);
+        timer = setTimeout(() => {
+            tellNotEncrypted();
+            look();
+        }, DELAY_MS);
     });
 }

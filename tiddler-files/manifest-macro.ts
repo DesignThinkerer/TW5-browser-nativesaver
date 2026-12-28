@@ -7,13 +7,15 @@ Renders <script id="nativesaver-tiddlers-manifest"> and <script id="nativesaver-
 <head> when tiddler-files is active (or preserving the last disk manifest across saves made by
 another browser or saver such as Firefox or Timimi) and unencrypted. Turned off, or where another
 sync adaptor has the wiki, only the last manifest stays, so that turning on again checks the
-wiki's edits against the files. Without Native Saver, nothing.
+wiki's edits against the files. A backup keeps its mark and its manifest until the user has chosen
+between its tiddlers and the newer files, also while the plugin is turned off. Without Native Saver,
+nothing.
 
 \*/
 
 import { hasOtherSyncAdaptor, isPluginEnabled } from "./switch";
-import { hasSaver, isWikiEncrypted, renderManifestScript, snapshotFingerprint, TiddlerFilesManifest } from "./format";
-import { renderOpenScript } from "./open";
+import { BACKUP_MARK, hasSaver, isWikiEncrypted, renderManifestScript, snapshotFingerprint, TiddlerFilesManifest } from "./format";
+import { backupMark, renderOpenScript } from "./open";
 import { getStore, readHeadManifest } from "./store";
 
 export const name = "nativesaver-tiddlers-manifest";
@@ -25,10 +27,11 @@ export function run(this: any): string {
         return "";
     }
     const enabled = isPluginEnabled(wiki) && !hasOtherSyncAdaptor();
-    const store = getStore(wiki);
+    const isBackup = typeof window !== "undefined" && backupMark(window) !== null;
+    const store = isBackup ? null : getStore(wiki);
     let manifest: TiddlerFilesManifest | null = null;
     if (enabled && store && store.isManifestActive()) {
-        const base = store.manifest();
+        const base: TiddlerFilesManifest = { ...store.manifest(), ...(store.filesReached() ? { files: true } : {}) };
         manifest = store.isWikiSynced() ? { ...base, snapshot: snapshotFingerprint(wiki) } : base;
     } else if (store && store.hasPreservedManifest()) {
         manifest = store.manifest();
@@ -39,5 +42,5 @@ export function run(this: any): string {
     if (!manifest) {
         return "";
     }
-    return enabled ? `${renderManifestScript(manifest, wiki)}\n${renderOpenScript(wiki)}` : renderManifestScript(manifest, wiki);
+    return (isBackup ? `${BACKUP_MARK}\n` : "") + renderManifestScript(manifest, wiki) + (enabled ? `\n${renderOpenScript(wiki)}` : "");
 }

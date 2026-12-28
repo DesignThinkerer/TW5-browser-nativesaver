@@ -10,7 +10,7 @@ changed or deleted since this page last had the file's version.
 import { uncompressedText } from "./compressed";
 import { logDebug, PLUGIN_SETTINGS_DATA, TWWiki } from "./config";
 import { ConflictHelp, errorText, SaveError } from "./errors";
-import { SaverStatus } from "./status";
+import { markSaverDirty, SaverStatus } from "./status";
 
 declare const $tw: any;
 
@@ -21,6 +21,13 @@ declare const $tw: any;
 const NOT_CONTENT = /^\$:\/(temp\/|state\/|StoryList$|HistoryList$|Import$|isEncrypted$|boot\/)/;
 export const isContent = (title: string, tiddler: any) => !NOT_CONTENT.test(title)
     && !(tiddler && tiddler.fields.type === "application/javascript" && tiddler.fields.library === "yes");
+
+// Whether a change event is only of a plugin's shadow tiddler, as TiddlyWiki tells since 5.4: no
+// save writes it.
+export function isShadowChange(change: unknown): boolean {
+    const entry = change as { shadow?: boolean, normal?: boolean } | null;
+    return !!entry && !!entry.shadow && !entry.normal;
+}
 
 // The template TiddlyWiki saves the wiki with, as its save button and autosaves take it.
 const SAVE_TEMPLATE = "$:/config/SaveWikiButton/Template";
@@ -78,6 +85,13 @@ export function fileTiddlers(html: string): Map<string, any> | null {
 // this page changed since.
 export class Baseline {
     tiddlers: Map<string, any> | null = null;
+    // The file's version that "Combine and save" took in, until the save over it.
+    combined: Map<string, any> | null = null;
+
+    // The file's tiddlers, as far as this page took them in.
+    inFile(): Map<string, any> | null {
+        return this.combined || this.tiddlers;
+    }
 
     // The wiki's content now, the tiddlers a save writes, or null when it cannot be told: no
     // save ever fails for it.
@@ -110,6 +124,7 @@ export class Baseline {
     // The tiddlers of a save, once it is written.
     use(tiddlers: Map<string, any> | null) {
         this.tiddlers = tiddlers;
+        this.combined = null;
     }
 }
 
@@ -148,12 +163,12 @@ export function same(a: any, b: any): boolean {
     return result;
 }
 
-// What each side added, changed or deleted since `baseline`, the file's version being `theirs`.
+// What each side added, changed or deleted since `baseline`, the file's version being `theirs`,
+// and this page's `ours`.
 // A change made alike on both sides is no difference. A tiddler open in edit mode on this page
 // counts as changed here: saving it there would replace the file's version.
-export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<string, any>): Changes {
+export function changesSince(baseline: Baseline, wiki: TWWiki, theirs: Map<string, any>, ours = baseline.snapshot(wiki) || new Map<string, any>()): Changes {
     const base = baseline.tiddlers || new Map<string, any>();
-    const ours = baseline.snapshot(wiki) || new Map<string, any>();
     const editing = new Set<string>();
     wiki.each(tiddler => {
         if (tiddler.fields["draft.of"]) {
@@ -315,10 +330,21 @@ export class ChangeReport {
     // The latest read of the file, for a conflict: its state and file, how to read the file, and
     // its tiddlers, undefined until they are read.
     private read: Read | null = null;
+    // The titles edited in this tab since a save was last written.
+    private edited = new Set<string>();
 
-    constructor(private wiki: TWWiki, private status: () => SaverStatus, private update: (changes: Partial<SaverStatus>) => void) {
+    // `isPeerChange`: whether another tab made the change of a tiddler.
+    constructor(private wiki: TWWiki, private status: () => SaverStatus, private update: (changes: Partial<SaverStatus>) => void, isPeerChange = (title: string) => false) {
         wiki.addEventListener("change", changes => {
-            if (this.read && Object.keys(changes).some(title => isContent(title, null))) {
+            const titles = Object.keys(changes).filter(title => isContent(title, null));
+            for (const title of titles) {
+                if (isPeerChange(title)) {
+                    this.edited.delete(title);
+                } else {
+                    this.edited.add(title);
+                }
+            }
+            if (this.read && titles.length > 0) {
                 this.refresh();
             }
         });
@@ -343,6 +369,20 @@ export class ChangeReport {
     saved(tiddlers: Map<string, any> | null) {
         this.baseline.use(tiddlers);
         this.forget();
+    }
+
+    // TiddlyWiki counts no change once a save is written, also those made since it rendered the
+    // save. The file lacks these: they count again, else the tab could be closed as saved.
+    recount() {
+        const written = this.baseline.tiddlers, now = this.edited.size > 0 ? this.rendered() : null;
+        for (const title of [...this.edited]) {
+            if (!written || !now || same(written.get(title), now.get(title))) {
+                this.edited.delete(title);
+            }
+        }
+        if (this.edited.size > 0) {
+            markSaverDirty([...this.edited]);
+        }
     }
 
     // The lists are for no conflict now, e.g. after "Forget the file": the next one reads the
@@ -392,7 +432,7 @@ export class ChangeReport {
             if (read.tiddlers) {
                 const base = this.baseline.tiddlers || new Map<string, any>();
                 const ours = this.baseline.snapshot(this.wiki) || new Map<string, any>();
-                const changes = changesSince(this.baseline, this.wiki, read.tiddlers);
+                const changes = changesSince(this.baseline, this.wiki, read.tiddlers, ours);
                 const draftOnly = changes.both.filter(title => same(base.get(title), ours.get(title)));
                 take = toCombine(changes, base, read.tiddlers);
                 const list = (titles: string[]) => $tw.utils.stringifyList(titles);
@@ -438,6 +478,9 @@ export class ChangeReport {
         await keep(file);
         // This page may have changed meanwhile.
         const take = this.read === read ? this.refresh() : null;
+        if (take) {
+            this.baseline.combined = theirs;
+        }
         for (const title of take || []) {
             const tiddler = theirs.get(title);
             if (tiddler) {

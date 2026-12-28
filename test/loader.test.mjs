@@ -242,7 +242,18 @@ describe('the loader, in Chrome', { skip }, () => {
 		for (const part of parts.slice(0, -1)) {
 			dir = await dir.getDirectoryHandle(part);
 		}
-		return (await (await dir.getFileHandle(parts.at(-1))).getFile()).text();
+		const handle = await dir.getFileHandle(parts.at(-1));
+		for (;;) {
+			const file = await handle.getFile();
+			try {
+				return await file.text();
+			} catch (err) {
+				// Written between the two: Chrome cannot read that version any more.
+				if (err.name !== 'NotReadableError') {
+					throw err;
+				}
+			}
+		}
 	}, path);
 
 	// Polls until `check()` gives something truthy, and gives it.
@@ -387,6 +398,18 @@ describe('the loader, in Chrome', { skip }, () => {
 		assert.equal(await page.inputValue('select#file'), 'journal.html');
 		assert.equal(await page.inputValue('input#name'), 'journal');
 		assert.deepEqual(await page.$$eval('select#file option', options => options.map(option => option.value)), ['export.html', 'journal.html', 'older.html', ...NEW_WIKIS]);
+	});
+
+	test('...and not a copy of one of its backups, put beside it', async () => {
+		const mark = time => `<!doctype html>\n<html lang="en">\n<head>\n<meta name="tw-nativesaver-revision" content="${time}">\n<title>A wiki</title>`;
+		await writeFile('restored/a copy.html', mark('20261130090000000 backup'));
+		await writeFile('restored/journal.html', mark('20261130090000000'));
+		await writeFile('restored/older copy.html', mark('20261129101500000 backup'));
+		await page.goto(loader);
+		await page.evaluate(() => { window.__nextFolder = 'restored'; });
+		await page.click('button:has-text("Select a folder")');
+		await page.waitForSelector('#add', { state: 'visible' });
+		assert.equal(await page.inputValue('select#file'), 'journal.html');
 	});
 
 	test('"Change" beside the folder selects another one, and a cancelled picker keeps the first', async () => {
@@ -1477,6 +1500,10 @@ describe('the loader, in Chrome', { skip }, () => {
 		const [alone] = await Promise.all([page.waitForEvent('download'), download.click()]);
 		assert.equal(alone.suggestedFilename(), 'Kept notes.html');
 		assert.match(readFileSync(await alone.path(), 'utf8'), /kept in the browser/);
+		// The page then says what is missing.
+		const message = text => waitFor(async () => await page.textContent('#message') === text, 'the message: ' + text);
+		const without = 'This is the wiki file alone, without its files, e.g. images. "Download with files (ZIP)" gives both.';
+		await message(without);
 		const withFiles = row.getByRole('button', { name: 'Download with files (ZIP)' });
 		// While the ZIP is made, which takes a while with large files, the page says so, and the
 		// button takes no other click.
@@ -1518,6 +1545,23 @@ describe('the loader, in Chrome', { skip }, () => {
 		await waitFor(() => withFiles.isEnabled(), 'the button');
 		assert.equal(await page.textContent('#message'), `${unzip}. Windows and macOS may see these names as one: "files/Photo.png", "files/photo.png".`);
 		await page.evaluate(async () => (await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('wikis')).getDirectoryHandle('kept')).getDirectoryHandle('files')).removeEntry('Photo.png'));
+		// A tiddler file written since the wiki file was saved, as Native Saver Tiddlers does at each
+		// change: neither download has the change, and the page says so, until the wiki is saved.
+		const later = 'The wiki file does not have the last changes. Open the wiki, save it, then download it again.';
+		// A tiddler that the wiki file has too is no such change, though its file is newer: a save
+		// right after an edit comes before the tiddler's file.
+		await writeFile('wikis/kept/tiddlers/Loader test.tid', 'title: Loader test\n\nkept in the browser');
+		await writeFile('wikis/kept/tiddlers/Loader test.json', JSON.stringify([{ title: 'Loader test', text: 'kept in the browser' }]));
+		await Promise.all([page.waitForEvent('download'), download.click()]);
+		await message(without);
+		await writeFile('wikis/kept/drafts/Draft of Note.tid', 'title: Draft of Note\n\ntyped since');
+		await Promise.all([page.waitForEvent('download'), download.click()]);
+		await message(`${without} ${later}`);
+		await Promise.all([page.waitForEvent('download'), withFiles.click()]);
+		await message(`${unzip}. ${later}`);
+		await writeFile('wikis/kept/Kept notes.html', await readFile('wikis/kept/Kept notes.html'));
+		await Promise.all([page.waitForEvent('download'), download.click()]);
+		await message(without);
 		// A file that cannot be read, e.g. replaced meanwhile: no ZIP, nor the wiki file in its
 		// place, which "Download" gives. The page says why, with the browser's reason, whose full
 		// stop the parentheses do without.
@@ -1562,6 +1606,9 @@ describe('the loader, in Chrome', { skip }, () => {
 		await page.reload();
 		await row.waitFor();
 		assert.deepEqual(await row.locator('button').allTextContents(), ['Download', 'Remove']);
+		await writeFile('wikis/kept/tiddlers/Loader test.json', JSON.stringify([{ title: 'Loader test', text: 'typed since' }]));
+		await Promise.all([page.waitForEvent('download'), download.click()]);
+		await message(later);
 		// A new empty wiki, downloaded from tiddlywiki.com into the storage.
 		const counted = await serveEmptyWiki(wikis.current);
 		try {
@@ -2409,6 +2456,101 @@ describe('the loader, in Chrome', { skip }, () => {
 	});
 
 	// Last: it stops the server.
+	test('tiddler files: a backup put back in place of the wiki file asks before the newer files change it, and either answer holds', async () => {
+		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
+		const SETTINGS = '$:/plugins/theophile.dev/nativesaver-tiddlers/settings';
+		const SAVER = '$:/plugins/slaymaker1907/browser-nativesaver/settings-data';
+		const html = emptyWiki('tiddlywiki', { plugin: true, tiddlers: [
+			...tiddlerFilesSelected(), { title: 'Plan', text: 'the good version' }, { title: 'Gone', text: 'deleted later' },
+			{ title: SAVER, type: 'application/json', 'save-style': 'single-file-version-backup', 'minutes-between-backups': '0', 'show-welcome-modal?': 'no' }
+		] });
+		const address = loader + 'w/tidback/tidback.html';
+		const state = () => page.evaluate(STATE => $tw.wiki.getTiddlerText(STATE), STATE);
+		const text = title => page.evaluate(title => $tw.wiki.getTiddlerText(title, 'none'), title);
+		const names = folder => page.evaluate(async folder => {
+			let dir = await navigator.storage.getDirectory();
+			for (const part of folder.split('/')) {
+				dir = await dir.getDirectoryHandle(part);
+			}
+			return (await Array.fromAsync(dir.keys())).sort();
+		}, folder);
+		const backups = async () => (await names('tidback/backups/tidback').catch(() => [])).map(name => 'tidback/backups/tidback/' + name);
+		const quiet = () => page.waitForFunction(() => !$tw.syncer.isDirty() && !document.body.classList.contains('tc-dirty'));
+		const saveAs = async what => {
+			await quiet();
+			const before = (await backups()).length;
+			await page.evaluate(() => { $tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' }); });
+			return waitFor(async () => {
+				const now = await backups();
+				return now.length > before ? now.at(-1) : null;
+			}, what);
+		};
+		const settings = page.locator(`.tc-tiddler-frame[data-tiddler-title="${SETTINGS}"] .tc-tiddler-body`);
+		const asked = async () => {
+			await openWiki(address);
+			await waitFor(async () => (await state()) === 'ask', 'the question');
+			assert.deepEqual([await text('Plan'), await text('Later'), await text('Gone')], ['the good version', 'none', 'deleted later'], 'the wiki opens as the backup has it');
+			assert.equal(await readFile('tidback/tiddlers/Plan.tid'), 'title: Plan\n\nruined by mistake');
+			assert.match(await page.locator('.tc-alert').innerText(), /The wiki file is a backup\. 3 tiddlers have changed since\. See the settings of Native Saver Tiddlers\./);
+			await page.evaluate(SETTINGS => $tw.wiki.addTiddler({ title: '$:/StoryList', list: SETTINGS }), SETTINGS);
+			await waitFor(async () => /The wiki file is a backup\. 3 tiddlers have changed since\./.test(await settings.innerText()), 'the settings to ask');
+		};
+
+		await page.goto(loader);
+		await writeFile('tidback/tidback.html', html);
+		await addWiki('tidback', 'tidback.html', 'tidback');
+		await openWiki(address);
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start');
+		await fileContains('tidback/tidback.html', 'id="nativesaver-tiddlers-open"');
+		const good = await readFile(await saveAs('a backup of the good version'));
+		assert.match(good, /<script id="nativesaver-backup"/, 'compressed, as the plugin ships it');
+		await page.evaluate(() => {
+			$tw.wiki.addTiddler({ title: 'Plan', text: 'ruined by mistake' });
+			$tw.wiki.addTiddler({ title: 'Later', text: 'added since' });
+			$tw.wiki.deleteTiddler('Gone');
+		});
+		await fileContains('tidback/tiddlers/Later.tid', 'added since');
+		await saveAs('a save of the newer version');
+
+		// The newer tiddlers: the wiki is as it was before the backup came back.
+		await writeFile('tidback/tidback.html', good);
+		await asked();
+		await settings.getByRole('button', { name: 'Load the newer tiddlers' }).click();
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start again');
+		assert.deepEqual([await text('Plan'), await text('Later'), await text('Gone')], ['ruined by mistake', 'added since', 'none']);
+		await waitFor(async () => !/<(script id="|meta name="tw-)nativesaver-backup"/.test(await readFile('tidback/tidback.html')), 'the wiki file saved, no longer a backup');
+		await quiet();
+
+		// The backup's: the files go back to it.
+		await writeFile('tidback/tidback.html', good);
+		await asked();
+		await settings.getByRole('button', { name: 'Keep the backup\'s tiddlers' }).click();
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start again');
+		await waitFor(async () => !/<(script id="|meta name="tw-)nativesaver-backup"/.test(await readFile('tidback/tidback.html')), 'the wiki file saved, no longer a backup');
+		assert.match(await readFile('tidback/tiddlers/Plan.tid'), /\n\nthe good version$/);
+		const files = await names('tidback/tiddlers');
+		assert.ok(files.includes('Gone.tid') && !files.includes('Later.tid'), files.join());
+		const [kept] = (await names('tidback/backups')).filter(name => name.endsWith('.json'));
+		assert.deepEqual(JSON.parse(await readFile('tidback/backups/' + kept)).map(({ title, text }) => [title, text]).sort(), [['Later', 'added since'], ['Plan', 'ruined by mistake']]);
+		assert.match(await page.locator('.tc-alert').innerText(), new RegExp(`back at the backup's version\\. The 2 tiddlers that this replaced are in "backups/${kept.replace(/\./g, '\\.')}"`));
+		await quiet();
+		await openWiki(address);
+		await waitFor(async () => (await state()) === 'yes', 'tiddler files to start, with no question');
+		assert.deepEqual([await text('Plan'), await text('Later'), await text('Gone')], ['the good version', 'none', 'deleted later']);
+		assert.equal(await page.locator('.tc-alert').count(), 0);
+		assert.deepEqual(browserDialogs, []);
+
+		await page.goto(loader);
+		acceptDialogs = true;
+		try {
+			await page.click('#wikis li:has(a[href="w/tidback/tidback.html"]) button:has-text("Remove")');
+			await page.waitForSelector('#wikis a[href="w/tidback/tidback.html"]', { state: 'detached' });
+		} finally {
+			acceptDialogs = false;
+		}
+		browserDialogs.pop();
+	});
+
 	test('tiddler files in two tabs: in sync, each saves on top of the other without a copy, and a tab that opens keeps a file changed elsewhere; apart, an edit of a tiddler the other tab saved is kept as a conflict copy', async () => {
 		const STATE = '$:/temp/plugins/theophile.dev/nativesaver-tiddlers/state';
 		const SAVER_SETTINGS = '$:/plugins/slaymaker1907/browser-nativesaver/settings-data';

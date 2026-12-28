@@ -34,6 +34,12 @@ const OFFERED = {
 		return { fields, tiddlers: JSON.parse(text).tiddlers };
 	}
 };
+// That the library's part for `plugin`, or a request for it, has only that plugin. Its escapes make it a
+// little longer.
+const assertOnly = (plugin, bytes) => {
+	const size = Buffer.byteLength(JSON.stringify(OFFERED[plugin]()));
+	assert.ok(bytes < size * 1.1, `only ${plugin}, of ${size} bytes: ${bytes} bytes`);
+};
 const root = name => new URL('../' + name, import.meta.url);
 const tempFolder = () => mkdtempSync(join(tmpdir(), 'nativesaver-library-'));
 
@@ -213,7 +219,7 @@ describe('the demo wiki, which is the plugin library', () => {
 				assert.equal(served[name], value, title + ': ' + name);
 			}
 			assert.deepEqual(JSON.parse(served.text).tiddlers, tiddlers, title);
-			assert.ok(end - start < 300000, 'only the plugin: ' + (end - start) + ' bytes of ' + library.length);
+			assertOnly(title, end - start);
 		}
 	});
 
@@ -324,7 +330,7 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 		assert.equal(result.tiddlers, Object.keys(buildPlugin().tiddlers).length);
 		const parts = requests.filter(request => request.status === 206);
 		assert.equal(parts.length, 1, JSON.stringify(requests));
-		assert.ok(parts[0].bytes < 300000, 'only the plugin: ' + parts[0].bytes + ' bytes');
+		assertOnly(PLUGIN, parts[0].bytes);
 	});
 
 	test('also from a server that does not send parts of a file', async () => {
@@ -468,6 +474,6 @@ describe('in Chrome, a wiki on the oldest supported TiddlyWiki', { skip: skipWit
 		assert.equal(result.tiddlers, Object.keys(buildPlugin(FILES).tiddlers).length);
 		const parts = requests.filter(request => request.status === 206);
 		assert.equal(parts.length, 1, JSON.stringify(requests));
-		assert.ok(parts[0].bytes < 30000, 'only the companion: ' + parts[0].bytes + ' bytes');
+		assertOnly(COMPANION, parts[0].bytes);
 	});
 });
