@@ -340,6 +340,11 @@ export const rigFor = $tw => function openAdaptorTab({
 		};
 	}
 	fakeTw.syncer = syncer;
+	// TiddlyWiki runs this module once it has started, in a browser only.
+	const passwordMod = pluginLoad('tiddler-files/password.js');
+	if (browserFlag) {
+		passwordMod.startup();
+	}
 
 	saverRef = saverMod.canSave({ wiki }) ? saverMod.create(wiki) : null;
 

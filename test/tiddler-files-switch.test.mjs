@@ -57,6 +57,62 @@ for (const core of CORES) describe('the state of tiddler files, on ' + core.labe
 			}
 		});
 
+		test('tells once that the files written before the wiki had a password are not encrypted, with the setting selected or cleared', async () => {
+			const MARK = '$:/config/nativesaver-tiddlers/told-not-encrypted';
+			const TOLD = 'The wiki has a password: it is saved as one file. The files already in "tiddlers" and "drafts" are not encrypted: they open without it.';
+			const told = tab => tab.alerts().map(alert => alert.fields.message);
+			const { world, url, onDisk } = backend.makeWorld();
+			let html;
+			const first = open({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Alpha', text: 'first' }] });
+			try {
+				await first.flushAndWait();
+				await says(first, 'yes');
+				await until(() => savedManifest(first, world)?.snapshot, 'the wiki file saved with its files');
+				assert.equal(first.wiki.tiddlerExists(MARK), false, 'no password yet');
+				html = world.content('folder/wiki.html');
+				first.tw.crypto.setPassword('secret');
+				await first.flushAndWait();
+				assert.deepEqual(told(first), [TOLD]);
+				assert.equal(first.wiki.getTiddlerText(MARK), 'yes', 'for the next openings');
+				first.tw.crypto.clearPassword();
+				await first.flushAndWait();
+				first.tw.crypto.setPassword('another');
+				await first.flushAndWait();
+				assert.deepEqual(told(first), [TOLD], 'told already');
+				first.tw.crypto.clearPassword();
+			} finally {
+				first.close();
+			}
+			// Opened with the setting cleared, the manifest of the page says that there are files.
+			world.writeFile('folder/wiki.html', html);
+			const cleared = reopen(world, url, { enabled: false });
+			try {
+				await cleared.flushAndWait();
+				assert.deepEqual(told(cleared), []);
+				cleared.tw.crypto.setPassword('secret');
+				await cleared.flushAndWait();
+				assert.deepEqual(told(cleared), [TOLD]);
+			} finally {
+				cleared.close();
+			}
+		});
+
+		test('...and tells nothing in a wiki without tiddler files', async () => {
+			for (const options of [{ enabled: false }, { encrypted: true }, { otherAdaptors: { '$:/plugins/tiddlywiki/tiddlyweb/tiddlywebadaptor.js': { adaptorClass: class {} } } }]) {
+				const { world, url, onDisk } = backend.makeWorld();
+				const tab = open({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Alpha', text: 'first' }], ...options });
+				try {
+					await tab.flushAndWait();
+					tab.tw.crypto.setPassword('secret');
+					await tab.flushAndWait();
+					assert.deepEqual(tab.alerts(), []);
+					assert.equal(tab.wiki.tiddlerExists('$:/config/nativesaver-tiddlers/told-not-encrypted'), false);
+				} finally {
+					tab.close();
+				}
+			}
+		});
+
 		test('says "ask" in a folder with other tiddler files, with one alert, then "yes" once they are loaded', async () => {
 			const { world, url, onDisk } = backend.makeWorld(seedOtherFiles);
 			const tab = open({ world, url, autoPick: onDisk, tiddlers: [{ title: 'Note', text: 'wiki note' }] });

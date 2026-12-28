@@ -198,6 +198,20 @@ describe('tiddler files in Chrome, through the handle of the wiki\'s folder', { 
 		assert.equal(await page.evaluate(() => $tw.wiki.filterTiddlers('[prefix[Kept (conflict]]').length), 0);
 		assert.deepEqual(browserDialogs, []);
 	});
+
+	test('with a password, an alert says that these files are not encrypted, and the wiki is saved as one encrypted file', async () => {
+		await page.evaluate(() => $tw.crypto.setPassword('secret'));
+		const alert = page.locator('.tc-alert', { hasText: 'are not encrypted' });
+		await alert.waitFor({ state: 'visible' });
+		assert.match(await alert.innerText(), /The files already in "tiddlers" and "drafts" are not encrypted: they open without it\./);
+		assert.equal(await alert.count(), 1);
+		assert.equal(await text(STATE), 'password');
+		await page.evaluate(() => $tw.rootWidget.dispatchEvent({ type: 'tm-save-wiki' }));
+		const saved = await file('wiki.html', text => text.includes('encryptedStoreArea') && !text.includes('edited as one file'), 'the wiki saved encrypted');
+		assert.doesNotMatch(saved, /<script id="nativesaver-tiddlers-/);
+		assert.match(await readFile('tiddlers/Kept.tid'), /edited as one file/, 'its file stays, not encrypted');
+		assert.deepEqual(browserDialogs, []);
+	});
 });
 
 // A port nothing listens on, for a server that takes its port as an argument.

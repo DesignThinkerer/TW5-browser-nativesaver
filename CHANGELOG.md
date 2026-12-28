@@ -41,8 +41,8 @@ Fixes from a review of the three plugins and of the loader.
 - **"Remember the wiki file between visits"**, enabled once the file is chosen, remembers it.
 - **A conflict with many changed tiddlers**: the settings took 7 seconds to show 2000 of them.
 - **Companion, a wiki with a password**: the files moved out are not encrypted, and nothing said
-  so. An alert says it once, and the settings do too. The settings of Native Saver Tiddlers say it
-  of the files written before the wiki had a password.
+  so. An alert says it once, and the settings do too.
+- **Tiddlers, a wiki that gets a password**: the same alert, for the files written before.
 - **Companion, square brackets in a title**, e.g. `photo [1].png`: such an image kept all the
   files sent with it in the wiki.
 - **Companion, "Put the files back"** damaged a video or an audio file of a type that TiddlyWiki

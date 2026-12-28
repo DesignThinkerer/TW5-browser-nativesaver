@@ -74,7 +74,7 @@ describe('the tiddler files plugin', () => {
 		assert.match(readme, /asks before it loads them/, 'a folder that already has tiddler files');
 		assert.match(readme, /"Keep the wiki's"/);
 		assert.match(readme, /No file is deleted/);
-		assert.match(readme, /password/);
+		assert.match(readme, /Files written before it had a password are not encrypted\. An alert says so once\./);
 		assert.match(readme, /TiddlyStow v2/);
 		assert.match(readme, /\* A file is a `\.tid` file, as text, whatever its tiddler's type, e\.g\. a stylesheet\. An image kept in the wiki is a `\.json` file\.\n/);
 		// Not compatible with TiddlyWiki on Node.js: said once, with what the plugin does then.

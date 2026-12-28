@@ -36,7 +36,7 @@ To enable it again, select it. The edits made meanwhile go to their files, and t
 !! Limits
 
 * The wiki has to be opened from disk on a computer, or saved by a server that takes PUT in `tiddlers` and `drafts`, such as the loader. Elsewhere it stays one file: on Android, and on ~TiddlyStow v2, which takes PUT at the wiki's address only.
-* A wiki with a password stays one file. Files written before it had a password are not encrypted.
+* A wiki with a password stays one file. Files written before it had a password are not encrypted. An alert says so once.
 * It is not compatible with ~TiddlyWiki on Node.js. In a wiki that ~TiddlyWiki on Node.js serves, or that syncs its tiddlers with another server, this plugin does nothing. Where `tiddlers` has files of ~TiddlyWiki on Node.js, e.g. a `.meta` file or a subfolder, it reads and writes nothing there, and the wiki stays one file. To go on, move the wiki file to a folder of its own.
 * The `tiddlers` and `drafts` folders have to move with the wiki file. A wiki file opened without them writes them again.
 * Backups are copies of the wiki file. They do not hold the edits made since it was last saved.

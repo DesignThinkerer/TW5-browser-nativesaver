@@ -438,6 +438,7 @@ was disabled needs a save and a reload first.
   [TiddlyStow v2](https://btheado.github.io/tiddlystow/v2), which takes PUT at the wiki's
   address only, and on a WebDAV server, where the plugin has not been tried.
 - A wiki with a password stays one file. Files written before it had a password are not encrypted.
+  An alert says so once.
 - The `tiddlers` and `drafts` folders have to move with the wiki file.
 - Backups are copies of the wiki file: they do not hold the edits made since it was last saved.
 - Opening reads the size and the time of each file: about 2 s for 5,000 files from disk.

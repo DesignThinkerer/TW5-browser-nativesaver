@@ -52,7 +52,7 @@ describe('plugin sources', () => {
 const SHIPPED = [
 	{ plugin: SAVER, title: PLUGIN, types: { saver: 'saver', 'backup-copy': 'saver' }, others: [] },
 	{ plugin: FILES, title: COMPANION, types: { uploader: 'uploader', startup: 'startup' }, others: [PLUGIN + '/folder.js'] },
-	{ plugin: TIDDLERS, title: TIDDLER_FILES, types: { adaptor: 'syncadaptor', 'manifest-macro': 'macro' }, others: [PLUGIN + '/folder.js', PLUGIN + '/merge.js'] }
+	{ plugin: TIDDLERS, title: TIDDLER_FILES, types: { adaptor: 'syncadaptor', 'manifest-macro': 'macro', password: 'startup' }, others: [PLUGIN + '/folder.js', PLUGIN + '/merge.js'] }
 ];
 
 for (const { plugin, title: pluginTitle, types, others } of SHIPPED) {

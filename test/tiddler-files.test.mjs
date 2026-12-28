@@ -553,7 +553,7 @@ describe('tiddler-files module source conventions', () => {
 			const header = /^\/\*\\\n([\s\S]*?)\n\n[\s\S]*?\n\\\*\/\n/.exec(source);
 			assert.ok(header, file + ' has /*\\ ... \\*/ header');
 			assert.match(header[1], new RegExp('^title: \\$:\\/plugins\\/theophile\\.dev\\/nativesaver-tiddlers\\/' + modName.replace('.', '\\.') + '$', 'm'));
-			assert.match(header[1], /^module-type: (library|syncadaptor|macro)$/m);
+			assert.match(header[1], /^module-type: (library|syncadaptor|macro|startup)$/m);
 
 			const compiled = readFileSync(new URL('../build/tiddler-files/' + modName, import.meta.url), 'utf8');
 			const comments = compiled.split('\n').filter(line => /^\s*(\/\/|\/\*|\*\s)/.test(line));

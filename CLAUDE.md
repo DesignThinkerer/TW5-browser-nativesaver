@@ -153,6 +153,9 @@ plugins have one version and are released together.
     nothing, and the state is `server`. Cleared,
     the wiki is one file again: the manifest stays, without `snapshot` and without the opening
     script, and the page checks the wiki against the files when the setting is selected again.
+  - `password.ts`: a startup module. As the wiki gets a password, it tells the user, once
+    (`told-not-encrypted`, as the companion's), that the files written before are not encrypted.
+    Also with the setting cleared, where there is no adaptor.
   - `settings.tid`, `readme.tid`, `plugin.info` (no version: the build takes the saver's).
 - `scripts/plugin-files.mjs`: builds the three plugin files, the demo wiki and the site,
   updates `docs/`, makes the release notes. `SAVER`, `FILES` and `TIDDLERS` describe the
