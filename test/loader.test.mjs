@@ -242,7 +242,18 @@ describe('the loader, in Chrome', { skip }, () => {
 		for (const part of parts.slice(0, -1)) {
 			dir = await dir.getDirectoryHandle(part);
 		}
-		return (await (await dir.getFileHandle(parts.at(-1))).getFile()).text();
+		const handle = await dir.getFileHandle(parts.at(-1));
+		for (;;) {
+			const file = await handle.getFile();
+			try {
+				return await file.text();
+			} catch (err) {
+				// Written between the two: Chrome cannot read that version any more.
+				if (err.name !== 'NotReadableError') {
+					throw err;
+				}
+			}
+		}
 	}, path);
 
 	// Polls until `check()` gives something truthy, and gives it.
